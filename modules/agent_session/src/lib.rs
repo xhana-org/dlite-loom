@@ -10,7 +10,7 @@
 //! What happened, as against what changed, goes out once as a [`SessionFact`] to `hear`: a usage
 //! limit, a turn that ended as meant, and the start of a wait on the user.
 //!
-//! Everything the app writes into an agent's prompts is made here, in one place: the seat's
+//! Prompts combine the group’s seat brief with the session’s delivery state: the first
 //! entry line ([`Inner::brief`]) and each letter's head ([`Inner::frame`], by [`Origin`]).
 
 mod ask;
@@ -35,13 +35,13 @@ use entry::History;
 use recent::Recent;
 use loom_contract::{
     Account, AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
-    BranchWorktrees, PromptBlock, Runtime, SeatPresets, TabPlaces, SessionFact, StopReason, TurnEnd,
-    BRIEF, BUILTIN, PermissionKind, PluginDesk, XHANA_ERRORS, head::{HANDOFF, LETTER, READ, UPDATED},
+    BranchWorktrees, PromptBlock, Runtime, GroupSeats, TabPlaces, SessionFact, StopReason, TurnEnd,
+    PermissionKind, PluginDesk, XHANA_ERRORS, head::{HANDOFF, LETTER, READ, UPDATED},
 };
 use loom_storage_io::{AppData, Record};
 use saved::{Meta, Relay, Saved, valid_external_id};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -121,49 +121,8 @@ pub struct Prompt {
     pub origin: Origin,
 }
 
-/// Short, group-local names keep peer references in prompts cheap.
-pub const ADDRESSES: [&str; 32] = [
-    "apple", "pear", "lime", "lemon", "peach", "grape",
-    "mango", "melon", "kiwi", "cherry", "berry", "olive", "orange", "banana",
-    "corn", "carrot", "potato", "onion", "garlic", "tomato", "coconut",
-    "bread", "cheese", "cookie", "peanut", "waffle", "blowfish", "octopus",
-    "shark", "pepper", "donut", "avocado",
-];
-
-/// Where a session sits among the agents that talk to each other: the preset whose skills and
-/// wiring it follows, its role there, its group (the root agent tab it belongs under) and the
-/// address its peers name it by. Fixed when the session starts.
-#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub struct Seat {
-    pub preset: String,
-    pub role: String,
-    pub group: String,
-    pub address: String,
-}
-
-impl Seat {
-    /// Whether the seat in tab `tab` is its group's root: a group is named by its root's tab.
-    pub(crate) fn is_root(&self, tab: &str) -> bool {
-        self.group == tab
-    }
-
-    /// Whether it plays one of the app's own roles: it has its document in its brief and no
-    /// one to talk to, so it is told nothing of `xhana` and gets no credential for it.
-    fn is_builtin(&self) -> bool {
-        self.preset == BUILTIN
-    }
-
-    fn brief(&self, presets: &PresetsCell, tab: &str) -> String {
-        let entry = talk::entry(presets, self).map(|text| format!("{text}\n")).unwrap_or_default();
-        if self.is_builtin() {
-            return format!("{entry}\n");
-        }
-        let header = BRIEF.replace("{role}", &self.role).replace("{address}", &self.address);
-        let role = lock(presets).clone().and_then(|docs| docs.read(&self.preset, &self.role, tab, &self.role).ok())
-            .unwrap_or_else(|| format!("Read your role before acting: `{READ} {}`\n", self.role));
-        format!("{header}\n\n{entry}{role}\n")
-    }
-}
+pub type Seat = loom_contract::Seat<String>;
+pub type Seating = loom_contract::Seating<String>;
 
 /// Standalone sessions also have a provider, but no group address.
 #[derive(Serialize)]
@@ -177,15 +136,6 @@ impl From<&Meta> for SessionIdentity {
     fn from(meta: &Meta) -> Self {
         Self { agent: meta.agent.clone(), title: meta.title.clone(), seat: meta.seat.clone() }
     }
-}
-
-/// What a start is told of the seat; the session picks the address.
-#[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
-pub struct Seating {
-    pub preset: String,
-    pub role: String,
-    /// The group's root agent tab.
-    pub group: String,
 }
 
 /// A setting to apply when a new session opens, before its first prompt. `option` is an option's
@@ -464,9 +414,9 @@ type Hear = Arc<dyn Fn(&str, SessionFact) + Send + Sync>;
 type Places = Arc<dyn TabPlaces<Text = String, Folder = PathBuf>>;
 type PlacesCell = Arc<Mutex<Option<Places>>>;
 type Worktrees = Arc<dyn BranchWorktrees<Text = String, Folder = PathBuf>>;
-type Presets = Arc<dyn SeatPresets<Text = String, Docs = Vec<String>, Wiring = talk::Wired>>;
-/// The preset seats read, once the app sets it ([`Sessions::set_presets`]); every session holds the same cell.
-type PresetsCell = Arc<Mutex<Option<Presets>>>;
+type Groups = Arc<dyn GroupSeats<Text = String, Members = Vec<(String, Seat)>, Links = BTreeMap<String, u8>, Docs = Vec<String>, Wiring = talk::Wired>>;
+/// All executions use the same group authority for the lifetime of the host.
+type GroupsCell = Arc<std::sync::OnceLock<Groups>>;
 
 /// Every tab's agent session.
 pub struct Sessions<R: AgentRuntime> {
@@ -484,8 +434,8 @@ pub struct Sessions<R: AgentRuntime> {
     places: PlacesCell,
     /// Where a seat opened on a branch works ([`Sessions::set_worktrees`]).
     worktrees: Mutex<Option<Worktrees>>,
-    /// What seats read and how they are wired ([`Sessions::set_presets`]).
-    presets: PresetsCell,
+    /// What seats read and how they are wired ([`Sessions::set_groups`]).
+    groups: GroupsCell,
     /// Where worker seats' exchanges stand, by group; a user writing to the group clears it.
     exchanges: Mutex<talk::Exchanges>,
     /// The requests whose senders wait for the answer.
@@ -539,7 +489,7 @@ where
             rt: Handle::current(),
             places: PlacesCell::default(),
             worktrees: Mutex::default(),
-            presets: PresetsCell::default(),
+            groups: GroupsCell::default(),
             exchanges: Mutex::default(),
             waiting: talk::Waiting::default(),
             plugins: Mutex::default(),
@@ -572,8 +522,8 @@ where
     }
 
     /// The preset seats read (`xhana read`) and are wired by, and whether a seat may open.
-    pub fn set_presets(&self, presets: impl SeatPresets<Text = String, Docs = Vec<String>, Wiring = talk::Wired> + 'static) {
-        *lock(&self.presets) = Some(Arc::new(presets));
+    pub fn set_groups(&self, groups: impl GroupSeats<Text = String, Members = Vec<(String, Seat)>, Links = BTreeMap<String, u8>, Docs = Vec<String>, Wiring = talk::Wired> + 'static) {
+        assert!(self.groups.set(Arc::new(groups)).is_ok());
     }
 
     /// Where letters to plugins go.
@@ -581,8 +531,8 @@ where
         *lock(&self.plugins) = Some(Arc::new(desk));
     }
 
-    fn presets(&self) -> Result<Presets, &'static str> {
-        lock(&self.presets).clone().ok_or("UNAVAILABLE")
+    fn groups(&self) -> Result<Groups, &'static str> {
+        self.groups.get().cloned().ok_or("UNAVAILABLE")
     }
 
     /// The runtime that starts the agents.
@@ -788,9 +738,6 @@ where
 
     /// [`Sessions::start`], whoever asks for it.
     pub(crate) fn open(&self, tab: &str, agent: &str, directory: Option<&Path>, settings: Vec<Setting>, seating: Option<Seating>) -> Result<(), &'static str> {
-        if let Some(s) = &seating {
-            self.presets()?.list(&s.preset, &s.role, tab)?;
-        }
         let directory = directory.filter(|d| d.is_absolute() && d.is_dir()).map(Path::to_path_buf)
             .or_else(std::env::home_dir).ok_or("FOLDER")?;
         let directory = directory.as_path();
@@ -798,14 +745,9 @@ where
         let account = loom_policy::store().account(agent);
         account_home(&self.root, agent, account)?;
         let mut tabs = lock(&self.tabs);
-        let seat = match seating {
-            None => None,
-            Some(s) => {
-                let address = self.free_address(&tabs, tab, &s.group).ok_or("FULL")?;
-                Some(Seat { preset: s.preset, role: s.role, group: s.group, address })
-            }
-        };
-        let meta = Meta { agent: agent.into(), account, relay: None, title: None, directory: directory.into(), session: None, epoch: 0, settings: settings.clone(), seat, briefed: false, system_brief: false, handoff: 0, questions: Vec::new(), asked: 0 };
+        let seat = self.groups()?.assign(tab, seating)?;
+        let binding = seat.as_ref().map(|s| s.binding);
+        let meta = Meta { agent: agent.into(), account, relay: None, title: None, directory: directory.into(), session: None, epoch: 0, settings: settings.clone(), seat, binding, briefed: false, system_brief: false, handoff: 0, questions: Vec::new(), asked: 0 };
         let shared = tabs.entry(tab.to_owned()).or_insert_with(|| Shared::new(tab, self, meta.clone(), History::default())).clone();
         drop(tabs);
         let generation = {
@@ -829,35 +771,13 @@ where
         Ok(())
     }
 
-    /// An address no other seat of `group` holds, open now or saved: the one `tab` already has
-    /// there, else a random free name.
-    fn free_address(&self, tabs: &HashMap<String, Arc<Shared<R::Handle>>>, tab: &str, group: &str) -> Option<String> {
-        let mut taken = HashSet::new();
-        let mut own = None;
-        for (at, shared) in tabs {
-            if let Some(seat) = shared.lock().meta.seat.as_ref().filter(|s| s.group == group) {
-                if at == tab { own = Some(seat.address.clone()) } else { taken.insert(seat.address.clone()); }
-            }
-        }
-        let mine = self.dir(tab);
-        for dir in std::fs::read_dir(self.root.join("sessions")).into_iter().flatten().flatten() {
-            if dir.path() == mine {
-                continue;
-            }
-            let meta = Saved::new(dir.path()).read_meta();
-            if let Some(seat) = meta.and_then(|m| m.seat).filter(|s| s.group == group) {
-                taken.insert(seat.address);
-            }
-        }
-        own.filter(|a| !taken.contains(a)).or_else(|| {
-            let free: Vec<_> = ADDRESSES.into_iter().filter(|a| !taken.contains(*a)).collect();
-            fastrand::choice(free).map(str::to_owned)
-        })
+    /// Only resume a conversation under the seat generation it was started with.
+    fn bind(&self, tab: &str, mut meta: Meta) -> Option<Meta> {
+        meta.seat = self.groups().ok()?.seat(tab);
+        (meta.binding == meta.seat.as_ref().map(|s| s.binding)).then_some(meta)
     }
 
-    /// Brings `tab`'s session back: one still running as it is, one whose agent ended reconnected,
-    /// or one saved on disk with its history, resuming the agent's own session. False when the tab
-    /// has none.
+    /// Reconnect an ended agent or restore its conversation from disk.
     pub fn restore(&self, tab: &str) -> bool {
         if let Some(shared) = self.get(tab) {
             let resume = {
@@ -875,6 +795,7 @@ where
             return true;
         }
         let Some((saved, meta, turns)) = Saved::restore(&self.dir(tab)) else { return false };
+        let Some(meta) = self.bind(tab, meta) else { return false };
         let history = History::restore(meta.epoch, turns);
         let session = meta.session.clone();
         let settings = meta.settings.clone();
@@ -1024,7 +945,7 @@ where
         tabs.iter().filter_map(|tab| {
             let identity = match self.get(tab) {
                 Some(shared) => SessionIdentity::from(&shared.lock().meta),
-                None => SessionIdentity::from(&Saved::new(self.dir(tab)).read_meta()?),
+                None => SessionIdentity::from(&self.bind(tab, Saved::new(self.dir(tab)).read_meta()?)?),
             };
             Some((tab.clone(), identity))
         }).collect()
@@ -1227,6 +1148,7 @@ where
             let mut inner = shared.as_ref().map(|s| s.lock());
             saved::remove(&loom_storage_io::seat_values(tab))?;
             saved::remove(&self.dir(tab))?;
+            self.groups()?.assign(tab, None)?;
             if let Some(inner) = inner.as_mut() {
                 inner.closed = true;
                 inner.saved = None;
@@ -1263,7 +1185,7 @@ struct Ties<H> {
     cache: Arc<Cache>,
     /// Every tab's session, to tell a worker seat's group root when it stops.
     tabs: Weak<Mutex<HashMap<String, Arc<Shared<H>>>>>,
-    presets: PresetsCell,
+    groups: GroupsCell,
     /// The app's data folder, where accounts' folders are.
     root: PathBuf,
     /// Where a tab it opens goes in the sidebar.
@@ -1280,7 +1202,7 @@ impl<H> Clone for Ties<H> {
             rt: self.rt.clone(),
             cache: self.cache.clone(),
             tabs: self.tabs.clone(),
-            presets: self.presets.clone(),
+            groups: self.groups.clone(),
             root: self.root.clone(),
             places: self.places.clone(),
             reset_of: self.reset_of.clone(),
@@ -1444,7 +1366,7 @@ impl<H> Inner<H> {
         }
         let role_model = || {
             let seat = self.meta.seat.as_ref()?;
-            let mut wiring = talk::wiring(&ties.presets, &seat.preset)?;
+            let mut wiring = talk::wiring(&ties.groups, &seat.preset)?;
             wiring.models.remove(&seat.role)?.into_iter().find_map(|m| {
                 let rest = m.strip_prefix(agent)?.strip_prefix('/')?;
                 split_rest(agent, rest, &options).map(|(model, effort)| model_settings(model, effort))
@@ -1537,8 +1459,8 @@ impl<H> Inner<H> {
 
     /// What goes ahead of a prompt's own text, each part empty when it has nothing to say: the
     /// brief, the documents changed since, what a long-idle root's peers are doing, the letter's head.
-    fn heads(&mut self, presets: &PresetsCell, tab: &str, origin: &Origin) -> String {
-        [self.brief(presets, tab), self.handoff(), self.updated(), self.peers_note.take().unwrap_or_default(), self.frame(origin)].concat()
+    fn heads(&mut self, groups: &GroupsCell, tab: &str, origin: &Origin) -> String {
+        [self.brief(groups, tab), self.handoff(), self.updated(), self.peers_note.take().unwrap_or_default(), self.frame(origin)].concat()
     }
 
     /// In the first prompt of a new agent session that goes on with this conversation, until a turn
@@ -1580,9 +1502,9 @@ impl<H> Inner<H> {
     }
 
     /// Fall back to the first ordinary prompt when setup did not deliver the brief.
-    fn brief(&mut self, presets: &PresetsCell, tab: &str) -> String {
+    fn brief(&mut self, groups: &GroupsCell, tab: &str) -> String {
         let Some(seat) = self.meta.seat.as_ref().filter(|_| !self.meta.briefed) else { return String::new() };
-        let brief = seat.brief(presets, tab);
+        let brief = groups.get().and_then(|g| g.brief(tab, seat.binding)).unwrap_or_default();
         self.stale.clear();
         self.meta.briefed = true;
         self.save_meta();
@@ -1703,7 +1625,7 @@ impl<H: AgentHandle<Text = String, Directory = Path>> Shared<H> {
             rt: sessions.rt.clone(),
             cache: sessions.cache.clone(),
             tabs: Arc::downgrade(&sessions.tabs),
-            presets: sessions.presets.clone(),
+            groups: sessions.groups.clone(),
             root: sessions.root.clone(),
             places: sessions.places.clone(),
             reset_of: sessions.reset_of.clone(),
@@ -1916,7 +1838,7 @@ impl<H: AgentHandle<Text = String, Directory = Path>> Shared<H> {
                 }
                 AgentUpdate::Tool { id, fields, .. } if conversation => {
                     let seat = inner.meta.seat.as_ref();
-                    let reads = inner.reads.get_or_insert_with(|| talk::reads(&self.ties.presets, seat, &self.tab));
+                    let reads = inner.reads.get_or_insert_with(|| talk::reads(&self.ties.groups, seat, &self.tab));
                     let (workspace, resolver) = (&inner.meta.directory, &inner.resolver);
                     inner.history.tool(id, fields, |call| resolver.resolve(call, workspace, reads.messages.as_deref(), &reads.docs));
                     inner.keep_pending(false);
@@ -2173,7 +2095,7 @@ where
 
     let (seat, in_history) = shared.with(generation, |i| (i.meta.seat.clone(), i.meta.briefed && !i.meta.system_brief))?;
     let instructions = seat.filter(|_| capabilities.system_prompt)
-        .map(|seat| seat.brief(&shared.ties.presets, &shared.tab))
+        .and_then(|seat| shared.ties.groups.get()?.brief(&shared.tab, seat.binding))
         .filter(|text| !text.trim().is_empty());
     let system = instructions.as_deref();
     let (settings, opened, fresh) = match opening {
@@ -2277,7 +2199,7 @@ where
             // An agent's own command goes as written: nothing may come before its slash.
             let text = match prompt.origin {
                 Origin::Command { .. } => prompt.text.clone(),
-                _ => i.heads(&shared.ties.presets, &shared.tab, &prompt.origin) + &prompt.text,
+                _ => i.heads(&shared.ties.groups, &shared.tab, &prompt.origin) + &prompt.text,
             };
             Some((prompt, text))
         });
@@ -2306,7 +2228,7 @@ where
         let ended = finished.as_ref().map(|(ended, _)| *ended);
         shared.changed();
         if let Some((false, Some(seat))) = finished {
-            let role_notify = seat.map(|seat| talk::notifies(&shared.ties.presets, &seat));
+            let role_notify = seat.map(|seat| talk::notifies(&shared.ties.groups, &seat));
             (shared.ties.hear)(&shared.tab, SessionFact::TurnDone { role_notify });
         }
         // At its usage limit, on to the account set for it, the conversation handed over: here, or

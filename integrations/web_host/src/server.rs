@@ -400,7 +400,7 @@ fn principal_json<Id: Serialize>(principal: &Principal<Id>) -> Value {
         Principal::Anonymous => json!({"kind":"anonymous"}),
         Principal::Local => json!({"kind":"local"}),
         Principal::Device { id, scope } => json!({"kind":"device","device":id,"scope":scope}),
-        Principal::Agent { tab } => json!({"kind":"agent","tab":tab}),
+        Principal::Agent { tab, .. } => json!({"kind":"agent","tab":tab}),
         Principal::Plugin { name } => json!({"kind":"plugin","name":name}),
     }
 }

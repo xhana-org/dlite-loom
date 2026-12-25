@@ -21,7 +21,7 @@ impl Service for Fake {
             "peer-token" if reach == Reach::Peer("device-key") => Principal::Device { id: 3, scope: Scope::View },
             "view-token" => Principal::Device { id: 1, scope: Scope::View },
             "manage-token" => Principal::Device { id: 2, scope: Scope::Manage },
-            "agent-credential" if reach == Reach::Local => Principal::Agent { tab: 7 },
+            "agent-credential" if reach == Reach::Local => Principal::Agent { tab: 7, binding: 1 },
             _ => Principal::Anonymous,
         }
     }

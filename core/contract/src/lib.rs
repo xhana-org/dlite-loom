@@ -68,6 +68,47 @@ pub trait PluginDesk: Send + Sync {
 /// The preset key of the roles the app itself ships ([`SeatPresets`]). No user preset has it. Owner: `skill_bake`.
 pub const BUILTIN: &str = "builtin";
 
+/// A group seat and its execution generation. Owner: agent_group.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Seat<S> {
+    pub preset: S,
+    pub role: S,
+    pub group: S,
+    pub address: S,
+    pub binding: u64,
+}
+
+impl<S: AsRef<str>> Seat<S> {
+    pub fn is_root(&self, tab: &str) -> bool { self.group.as_ref() == tab }
+    pub fn is_builtin(&self) -> bool { self.preset.as_ref() == BUILTIN }
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+pub struct Seating<S> {
+    pub preset: S,
+    pub role: S,
+    pub group: S,
+}
+
+/// Only the group owner resolves a seat to a role and its documents.
+pub trait GroupSeats: Send + Sync {
+    type Text;
+    type Members: IntoIterator<Item = (Self::Text, Seat<Self::Text>)>;
+    type Links;
+    fn links(&self, preset: &str, role: &str) -> Self::Links;
+    type Docs;
+    type Wiring;
+    fn assign(&self, tab: &str, seating: Option<Seating<Self::Text>>) -> Result<Option<Seat<Self::Text>>, &'static str>;
+    fn seat(&self, tab: &str) -> Option<Seat<Self::Text>>;
+    fn members(&self, group: &str) -> Self::Members;
+    fn list(&self, tab: &str) -> Result<Self::Docs, &'static str>;
+    fn read(&self, tab: &str, binding: u64, ids: &[Self::Text]) -> Result<Self::Text, (&'static str, Option<Self::Text>)>;
+    fn brief(&self, tab: &str, binding: u64) -> Option<Self::Text>;
+    fn wiring(&self, preset: &str) -> Option<Self::Wiring>;
+}
+
 /// Owner: git.
 pub trait WorktreeFiles<P: ?Sized> {
     type Text;
@@ -627,7 +668,7 @@ pub enum Principal<Id> {
     Local,
     /// An agent session's own commands (`xhana`), proven by what its session handed its process:
     /// `tab` is the session. May only use [`Access::Agent`] commands.
-    Agent { tab: Id },
+    Agent { tab: Id, binding: u64 },
     /// A plugin's script, proven by what the app handed its process. It writes to seats with the same commands.
     Plugin { name: Id },
 }
@@ -947,7 +988,7 @@ mod tests {
         assert!(Principal::<u8>::Anonymous.allows(Access::Public));
         assert!(!Principal::<u8>::Anonymous.allows(Access::Device(Scope::View)));
         // An agent reaches its own commands and nothing else, not even the public ones.
-        let agent: Principal<u8> = Principal::Agent { tab: 1 };
+        let agent: Principal<u8> = Principal::Agent { tab: 1, binding: 1 };
         assert!(agent.allows(Access::Agent));
         assert!([Access::Public, Access::Device(Scope::View), Access::Local].into_iter().all(|a| !agent.allows(a)));
         assert!(!manage.allows(Access::Agent) && !Principal::<u8>::Anonymous.allows(Access::Agent));

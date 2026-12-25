@@ -32,8 +32,9 @@ pub(crate) struct Meta {
     /// Options chosen for this session (e.g. model, thought_level), re-applied on resume.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub settings: Vec<Setting>,
-    /// Where the session sits among the agents that talk; None for a session on its own.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Reattach only to the same execution generation on restore.
+    pub binding: Option<u64>,
+    #[serde(skip)]
     pub seat: Option<Seat>,
     /// The agent's current session received the seat's brief.
     #[serde(default)]

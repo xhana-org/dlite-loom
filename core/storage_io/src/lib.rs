@@ -10,6 +10,7 @@ pub enum Record {
     AgentAdapters,
     /// The models and the role the user last used.
     AgentRecent,
+    GroupSeats,
     GitView,
     Workspaces,
     Bookmarks,
@@ -45,6 +46,7 @@ impl AppData {
             Record::Window => "window.json",
             Record::AgentOptions => "agent-options.json",
             Record::AgentAdapters => "agent-adapters.json",
+            Record::GroupSeats => "group-seats.json",
             Record::AgentRecent => "agent-recent.json",
             Record::GitView => "git-view.json",
             Record::Workspaces => "workspaces.json",

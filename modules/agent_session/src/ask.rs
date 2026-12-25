@@ -139,7 +139,7 @@ where
         let shared = self.get(tab).ok_or("NO_SEAT")?;
         let steps = read(asked, |role| {
             let (preset, _) = self.may_open(tab, role)?;
-            Ok(crate::talk::wiring(&self.presets, &preset).and_then(|mut w| w.models.remove(role)).unwrap_or_default())
+            Ok(crate::talk::wiring(&self.groups, &preset).and_then(|mut w| w.models.remove(role)).unwrap_or_default())
         })?;
         let (id, first) = {
             let mut inner = shared.lock();

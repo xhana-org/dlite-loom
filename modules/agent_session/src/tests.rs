@@ -1,6 +1,8 @@
 //! Sessions against a scripted agent that implements the runtime contract only.
 
 use super::*;
+use loom_contract::BRIEF;
+use std::collections::HashSet;
 use loom_contract::{
     AgentCommand, ConfigChoice, Content, Cost, PermissionChoice, PermissionKind, Speaker, StopReason, TurnUsage, Wiring,
 };
@@ -10,6 +12,7 @@ use std::sync::atomic::AtomicU64;
 /// runs until cancelled, `die` ends the process; anything else replies, calls a tool and reports use.
 #[derive(Default)]
 struct Script {
+    seats: Mutex<BTreeMap<String, Seat>>,
     log: Mutex<Vec<String>>,
     load: bool,
     no_delete: bool,
@@ -306,37 +309,59 @@ fn folder(name: &str) -> PathBuf {
     dir
 }
 
-/// Every role reads its role document and `guide`, except a role named `unready`, whose preset has
-/// no save that passed. The wiring is whatever the test gives.
-struct Presets(Option<talk::Wired>);
+const ADDRESSES: [&str; 6] = ["red", "blue", "green", "gold", "pink", "gray"];
 
-impl SeatPresets for Presets {
+struct TestGroups(Arc<Script>, Option<talk::Wired>);
+
+impl GroupSeats for TestGroups {
     type Text = String;
+    type Members = Vec<(String, Seat)>;
+    type Links = BTreeMap<String, u8>;
+
+    fn links(&self, _: &str, role: &str) -> Self::Links {
+        self.1.as_ref().and_then(|w| w.peers.get(role)).cloned().unwrap_or_default()
+    }
     type Docs = Vec<String>;
     type Wiring = talk::Wired;
 
-    fn list(&self, _: &str, role: &str, tab: &str) -> std::result::Result<Self::Docs, &'static str> {
-        if role == "unready" {
-            return Err("UNAVAILABLE");
-        }
-        // A plugin is placed for orchestrators and for the seat on `w1`.
+    fn assign(&self, tab: &str, seating: Option<Seating>) -> Result<Option<Seat>, &'static str> {
+        let mut seats = lock(&self.0.seats);
+        let Some(s) = seating else { seats.remove(tab); return Ok(None) };
+        if s.role == "unready" { return Err("UNAVAILABLE"); }
+        let address = seats.get(tab).map(|s| s.address.clone()).or_else(|| {
+            ADDRESSES.iter().find(|a| !seats.values().any(|other| other.group == s.group && other.address == **a))
+                .map(|a| a.to_string())
+        }).ok_or("FULL")?;
+        let seat = Seat { preset: s.preset, role: s.role, group: s.group, address, binding: 1 };
+        seats.insert(tab.into(), seat.clone());
+        Ok(Some(seat))
+    }
+
+    fn seat(&self, tab: &str) -> Option<Seat> { lock(&self.0.seats).get(tab).cloned() }
+
+    fn members(&self, group: &str) -> Self::Members {
+        lock(&self.0.seats).iter().filter(|(_, s)| s.group == group).map(|(t, s)| (t.clone(), s.clone())).collect()
+    }
+
+    fn list(&self, tab: &str) -> Result<Vec<String>, &'static str> {
+        let role = self.seat(tab).ok_or("NO_SEAT")?.role;
         let plugin = (role == "orchestrator" || tab == "w1").then_some("plugins.echo");
-        Ok([role, "guide"].into_iter().chain(plugin).map(str::to_owned).collect())
+        Ok([role.as_str(), "guide"].into_iter().chain(plugin).map(str::to_owned).collect())
     }
 
-    fn read(&self, preset: &str, role: &str, _: &str, id: &str) -> std::result::Result<String, &'static str> {
-        let listed = self.list(preset, role, "")?;
-        listed.iter().any(|d| d == id).then(|| format!("# {id}\n")).ok_or("UNKNOWN_ID")
+    fn read(&self, tab: &str, _binding: u64, ids: &[String]) -> Result<String, (&'static str, Option<String>)> {
+        let listed = self.list(tab).map_err(|e| (e, None))?;
+        if ids.is_empty() { return Err(("ARGS", None)); }
+        ids.iter().map(|id| listed.contains(id).then(|| format!("# {id}\n")).ok_or(("UNKNOWN_ID", Some(id.clone()))))
+            .collect::<Result<Vec<_>, _>>().map(|texts| texts.join("\n"))
     }
 
-    fn entry(&self, preset: &str, role: &str) -> std::result::Result<Option<String>, &'static str> {
-        self.list(preset, role, "")?;
-        Ok((role == "worker").then(|| "# entry\n".to_owned()))
+    fn brief(&self, tab: &str, _: u64) -> Option<String> {
+        let s = self.seat(tab)?;
+        Some(if s.is_builtin() { "# entry\n\n\n".into() } else { entry_line(&s.role, &s.address) })
     }
 
-    fn wiring(&self, _: &str) -> Option<talk::Wired> {
-        self.0.clone()
-    }
+    fn wiring(&self, _: &str) -> Option<talk::Wired> { self.1.clone() }
 }
 
 fn sessions(script: &Arc<Script>, data: &Path) -> Sessions<Fake> {
@@ -346,7 +371,7 @@ fn sessions(script: &Arc<Script>, data: &Path) -> Sessions<Fake> {
 fn wired_sessions(script: &Arc<Script>, data: &Path, wiring: Option<talk::Wired>) -> Sessions<Fake> {
     let heard = script.clone();
     let s = Sessions::new(Fake(script.clone()), AppData(data.to_path_buf()), |_, _: Change| {}, move |tab, fact| lock(&heard.facts).push((tab.to_owned(), fact)));
-    s.set_presets(Presets(wiring));
+    s.set_groups(TestGroups(script.clone(), wiring));
     s
 }
 
@@ -1062,13 +1087,13 @@ async fn a_seat_reads_what_its_role_uses_and_opens_only_when_there_is_some() {
     let data = folder("talk-read");
     let (_, s) = team(&data).await;
     let ids = |line: &str| line.split_whitespace().map(String::from).collect::<Vec<_>>();
-    assert_eq!(s.read_doc("w1", &[]), Err(refused("ARGS")), "read names what it reads, the role too");
-    assert_eq!(s.read_doc("w1", &ids("worker")), Ok(serde_json::Value::String("# worker\n".into())));
-    assert_eq!(s.read_doc("w1", &ids("guide")), Ok(serde_json::Value::String("# guide\n".into())));
-    assert_eq!(s.read_doc("w1", &ids("worker guide")), Ok(serde_json::Value::String("# worker\n\n# guide\n".into())));
+    assert_eq!(s.read_doc("w1", 1, &[]), Err(refused("ARGS")), "read names what it reads, the role too");
+    assert_eq!(s.read_doc("w1", 1, &ids("worker")), Ok(serde_json::Value::String("# worker\n".into())));
+    assert_eq!(s.read_doc("w1", 1, &ids("guide")), Ok(serde_json::Value::String("# guide\n".into())));
+    assert_eq!(s.read_doc("w1", 1, &ids("worker guide")), Ok(serde_json::Value::String("# worker\n\n# guide\n".into())));
     let unknown = Refusal { detail: Some("orchestrator".into()), ..refused("UNKNOWN_ID") };
-    assert_eq!(s.read_doc("w1", &ids("guide orchestrator")), Err(unknown));
-    assert_eq!(s.read_doc("solo", &[]), Err(refused("NO_SEAT")));
+    assert_eq!(s.read_doc("w1", 1, &ids("guide orchestrator")), Err(unknown));
+    assert_eq!(s.read_doc("solo", 1, &[]), Err(refused("NO_SEAT")));
     let seat = Some(Seating { preset: "default".into(), role: "unready".into(), group: "g".into() });
     assert_eq!(s.start("late", "claude", Some(Path::new("/work")), vec![], seat), Err("UNAVAILABLE"));
 }
@@ -1355,6 +1380,8 @@ async fn roster_and_peek_only_expose_wired_peers() {
     assert_eq!(callers.len(), 5, "the seatless session gets none");
     let tabs: std::collections::HashSet<_> = callers.iter().map(|c| s.caller(c).unwrap()).collect();
     assert_eq!(tabs.len(), 5);
+    assert_eq!(s.check_binding("w2", 1), Ok(()));
+    assert_eq!(s.check_binding("w2", 2), Err("NO_SEAT"));
     assert_eq!(s.caller("nope"), None);
     assert_eq!(s.caller(""), None);
     s.close("w2").unwrap();

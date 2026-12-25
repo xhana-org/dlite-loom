@@ -299,9 +299,9 @@ impl Service for Hub {
         }
         // An agent's own `xhana`, on this computer, holding what its session handed it.
         if reach == Reach::Local
-            && let Some(tab) = self.0.agents.caller(credential)
+            && let Some((tab, binding)) = self.0.agents.caller(credential)
         {
-            return Principal::Agent { tab };
+            return Principal::Agent { tab, binding };
         }
         if reach == Reach::Local
             && let Some(name) = self.0.scripts.caller(credential)
@@ -590,7 +590,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     // A seat opened on a branch works in that branch's worktree.
     core.agents.set_worktrees(Git::default());
     // Seats read and are wired by their workspace's preset as it last passed.
-    core.agents.set_presets(core.presets.clone());
+    core.agents.set_groups(loom_agent_group::Groups::open(&core.data(), core.presets.clone())?);
     core.agents.set_plugins(loom_plugins::Desk(core.scripts.clone()));
     commands::load_custom_adapters(&core);
     let listener = web_host::bind(config.port, PORT_TRIES).await?;
@@ -620,6 +620,37 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
 #[cfg(test)]
 mod tests {
     use super::is_local;
+
+    #[test]
+    fn group_reads_follow_the_owners_valid_skill_graph() {
+        use loom_contract::{GroupSeats, Seating};
+        use serde_json::json;
+        let dir = tempfile::tempdir().unwrap();
+        let data = super::AppData(dir.path().to_owned());
+        let presets = skill_bake::ServedPresets::new(super::preset_files(super::AppData(data.0.clone())), |_, _| {});
+        let groups = loom_agent_group::Groups::open(&data, presets.clone()).unwrap();
+        let project = |body: &str, stack: &[&str]| serde_json::from_value(json!({
+            "name": "Group test",
+            "entry": {},
+            "roles": {"lead": {"stack": ["skills.private"]}, "worker": {"stack": stack}},
+            "skills": {"test": {"blocks": [{"body": {"text": body}}]}, "private": {}},
+            "edges": [{"from": "entry", "to": "roles.lead"}, {"from": "entry", "to": "roles.worker"}]
+        })).unwrap();
+        presets.create("p", &project("first version", &["skills.test"])).unwrap();
+        assert_eq!(presets.standing("p"), "p");
+        let worker = groups.assign("w", Some(Seating {
+            preset: "p".into(), group: "g".into(), role: "roles.worker".into(),
+        })).unwrap().unwrap();
+        let read = |id: &str| groups.read("w", worker.binding, &[id.to_owned()]);
+        assert!(read("skills.test").unwrap().contains("first version"));
+        assert_eq!(read("skills.private"), Err(("UNKNOWN_ID", Some("skills.private".into()))));
+        assert!(presets.serve("p", &project("invalid", &["skills.missing"])).is_err());
+        assert!(read("skills.test").unwrap().contains("first version"));
+        presets.serve("p", &project("second version", &["skills.test"])).unwrap();
+        assert!(read("skills.test").unwrap().contains("second version"));
+        presets.serve("p", &project("removed", &[])).unwrap();
+        assert_eq!(read("skills.test"), Err(("UNKNOWN_ID", Some("skills.test".into()))));
+    }
 
     #[test]
     fn only_the_secret_makes_the_desktop() {

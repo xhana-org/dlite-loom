@@ -6,7 +6,6 @@
 //! for its answer, which then comes to it and not as a letter.
 
 use crate::entry::Origin;
-use crate::saved::Saved;
 use crate::{OptionValue, Problem, Prompt, Seat, Seating, Sessions, State, Status, lock, now_ms};
 use loom_contract::{Account, AgentError, GitError};
 use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, PLUGINS, PluginDesk, PluginLetter, Wiring, head::PEERS_AFTER_IDLE};
@@ -26,8 +25,8 @@ type Seats = Vec<String>;
 pub(crate) type Wired = Wiring<Peers, Roles, Models, Seats, PathBuf>;
 
 /// How seats of the preset of key `preset` are wired, by its save that passed.
-pub(crate) fn wiring(presets: &crate::PresetsCell, preset: &str) -> Option<Wired> {
-    lock(presets).clone()?.wiring(preset)
+pub(crate) fn wiring(groups: &crate::GroupsCell, preset: &str) -> Option<Wired> {
+    groups.get()?.wiring(preset)
 }
 
 /// What a seat reads and the folder its file messages go in, by its preset's save that passed: what
@@ -39,21 +38,15 @@ pub(crate) struct Reads {
 }
 
 /// What `seat`, on `tab`, reads; nothing for no seat, or when its preset has no save that passed.
-pub(crate) fn reads(presets: &crate::PresetsCell, seat: Option<&Seat>, tab: &str) -> Reads {
+pub(crate) fn reads(groups: &crate::GroupsCell, seat: Option<&Seat>, tab: &str) -> Reads {
     let Some(seat) = seat else { return Reads::default() };
-    let docs = lock(presets).clone().and_then(|l| l.list(&seat.preset, &seat.role, tab).ok()).unwrap_or_default();
-    Reads { docs, messages: wiring(presets, &seat.preset).and_then(|w| w.messages) }
-}
-
-/// The entry `seat`'s role is come in by, as it goes ahead of the seat's first prompt; none when no
-/// entry enters the role, or its preset has no save that passed.
-pub(crate) fn entry(presets: &crate::PresetsCell, seat: &Seat) -> Option<String> {
-    lock(presets).clone()?.entry(&seat.preset, &seat.role).ok().flatten()
+    let docs = groups.get().and_then(|l| l.list(tab).ok()).unwrap_or_default();
+    Reads { docs, messages: wiring(groups, &seat.preset).and_then(|w| w.messages) }
 }
 
 /// Whether `seat`'s role notifies the user when a turn ends (`notifyDone` in its preset's wiring).
-pub(crate) fn notifies(presets: &crate::PresetsCell, seat: &Seat) -> bool {
-    wiring(presets, &seat.preset).is_some_and(|w| w.notify.contains(&seat.role))
+pub(crate) fn notifies(groups: &crate::GroupsCell, seat: &Seat) -> bool {
+    wiring(groups, &seat.preset).is_some_and(|w| w.notify.contains(&seat.role))
 }
 
 /// A role a new chat can take a seat as: the key the wiring calls it, and the keys of the models it prefers.
@@ -248,19 +241,28 @@ where
     R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
 {
     /// The session whose agent holds `credential`, compared without stopping at the first difference.
-    pub fn caller(&self, credential: &str) -> Option<String> {
+    pub fn caller(&self, credential: &str) -> Option<(String, u64)> {
         if credential.is_empty() {
             return None;
         }
         let tabs: Vec<_> = lock(&self.tabs).iter().map(|(tab, shared)| (tab.clone(), shared.clone())).collect();
         tabs.into_iter().find_map(|(tab, shared)| {
             let inner = shared.lock();
-            inner.caller.as_deref().is_some_and(|held| same(held, credential)).then_some(tab)
+            inner.caller.as_deref().is_some_and(|held| same(held, credential)).then_some((tab, inner.meta.binding?))
         })
     }
 
+    /// Recheck the authenticated seat on each command, including on a reused connection.
+    pub fn check_binding(&self, tab: &str, binding: u64) -> std::result::Result<(), &'static str> {
+        let shared = self.get(tab).ok_or("NO_SEAT")?;
+        let inner = shared.lock();
+        if inner.caller.is_none() || inner.meta.binding != Some(binding) { return Err("NO_SEAT"); }
+        drop(inner);
+        self.seat_of(tab).filter(|s| s.binding == binding).map(|_| ()).ok_or("NO_SEAT")
+    }
+
     fn seat_of(&self, tab: &str) -> Option<Seat> {
-        self.get(tab)?.lock().meta.seat.clone()
+        self.groups().ok()?.seat(tab)
     }
 
     /// Queues `prompt` to a seat found in the caller's group. A session gone between finding it and
@@ -269,24 +271,9 @@ where
         self.enqueue(tab, prompt).map_err(|code| Refusal::from(if code == "NO_SESSION" { "ENDED" } else { code }))
     }
 
-    /// Every seat of `group`: open ones as they are now, the others as saved.
     fn seats(&self, group: &str) -> Vec<Found> {
-        let mut found: Vec<Found> = lock(&self.tabs)
-            .iter()
-            .filter_map(|(tab, shared)| shared.lock().meta.seat.clone().map(|seat| Found { tab: tab.clone(), seat }))
-            .filter(|f| f.seat.group == group)
-            .collect();
-        let open: Vec<_> = found.iter().map(|f| self.dir(&f.tab)).collect();
-        for dir in std::fs::read_dir(self.root.join("sessions")).into_iter().flatten().flatten() {
-            if open.contains(&dir.path()) {
-                continue;
-            }
-            let meta = Saved::new(dir.path()).read_meta();
-            if let (Some(seat), Some(tab)) = (meta.and_then(|m| m.seat).filter(|s| s.group == group), dir.file_name().to_str()) {
-                found.push(Found { tab: tab.to_owned(), seat });
-            }
-        }
-        found
+        let Ok(owner) = self.groups() else { return Vec::new() };
+        owner.members(group).into_iter().map(|(tab, seat)| Found { tab, seat }).collect()
     }
 
     /// The caller's seat and the seat at `address` in its group, with the turnarounds the wiring
@@ -306,8 +293,8 @@ where
 
     /// The turnarounds `me`'s role has with `role` in its preset's wiring, if they are wired.
     fn wired(&self, me: &Seat, role: &str) -> Option<u8> {
-        let wiring = wiring(&self.presets, &me.preset)?;
-        wiring.peers.get(&me.role)?.get(role).map(|turns| (*turns).min(MAX_ROUND_TRIPS))
+        let links = self.groups().ok()?.links(&me.preset, &me.role);
+        links.get(role).copied()
     }
 
     /// Whether `from` may write to `to`, and how. A seat is named by its address, a plugin by its document's path;
@@ -317,7 +304,7 @@ where
             (Party::Seat(tab), Some(plugin)) => {
                 let me = self.seat_of(tab).ok_or("NO_SEAT")?;
                 // Its document says that it is placed for the seat, and for agents.
-                if asks && !self.presets()?.list(&me.preset, &me.role, tab)?.iter().any(|doc| doc == to) {
+                if asks && !self.groups()?.list(tab)?.iter().any(|doc| doc == to) {
                     return Err(Refusal { detail: Some(plugin.to_owned()), ..Refusal::from("NOT_PLACED") });
                 }
                 Ok(Line { to: Party::Plugin(plugin.to_owned()), from: format!("{}{AT}{tab}", me.address), turns: None })
@@ -425,10 +412,11 @@ where
     pub fn peers(&self, from: &str) -> Result<Roster> {
         let me = self.seat_of(from).ok_or("NO_SEAT")?;
         let worktrees = lock(&self.worktrees).clone();
+        let links = self.groups()?.links(&me.preset, &me.role);
         let peers = self.seats(&me.group).into_iter()
             .filter(|f| f.tab != from)
             .filter_map(|f| {
-                self.wired(&me, &f.seat.role)?;
+                links.get(&f.seat.role)?;
                 let status = self.status(&f.tab);
                 Some(Peer {
                     address: f.seat.address,
@@ -462,23 +450,15 @@ where
 
     /// The documents `ids` name, one after another, of those the caller's role reads; none is `ARGS`.
     /// One it cannot read refuses them all, naming it.
-    pub fn read_doc(&self, from: &str, ids: &[String]) -> Result<Value> {
-        let me = self.seat_of(from).ok_or("NO_SEAT")?;
-        let presets = self.presets()?;
-        let ids: Vec<&str> = ids.iter().map(|id| id.trim()).filter(|id| !id.is_empty()).collect();
-        if ids.is_empty() {
-            return Err("ARGS".into());
-        }
-        let texts = ids.iter()
-            .map(|id| presets.read(&me.preset, &me.role, from, id).map_err(|code| Refusal { detail: Some((*id).to_owned()), ..Refusal::from(code) }))
-            .collect::<Result<Vec<_>>>()?;
-        Ok(Value::String(texts.join("\n")))
+    pub fn read_doc(&self, from: &str, binding: u64, ids: &[String]) -> Result<Value> {
+        self.groups()?.read(from, binding, ids).map(Value::String)
+            .map_err(|(code, detail)| Refusal { detail, ..Refusal::from(code) })
     }
 
     /// The roles a new chat can take a seat as in the preset of key `preset`, by its save that passed: what a seat
     /// follows, not an edit still unsaved.
     pub fn chat_roles(&self, preset: &str) -> Vec<ChatRole> {
-        let Some(mut wiring) = wiring(&self.presets, preset) else { return Vec::new() };
+        let Some(mut wiring) = wiring(&self.groups, preset) else { return Vec::new() };
         wiring
             .seats
             .into_iter()
@@ -489,16 +469,16 @@ where
     /// A new save of the preset of key `preset` is served, changing documents `changed`: its seats read it afresh,
     /// and each that read it and whose role reads one of them names those in its next prompt.
     pub fn reread(&self, preset: &str, changed: &[String]) {
-        let Ok(presets) = self.presets() else { return };
+        let Ok(groups) = self.groups() else { return };
         let tabs: Vec<_> = lock(&self.tabs).values().cloned().collect();
         for shared in tabs {
             let mut inner = shared.lock();
-            let Some(seat) = inner.meta.seat.clone().filter(|s| s.preset == preset) else { continue };
+            let Some(_) = inner.meta.seat.as_ref().filter(|s| s.preset == preset) else { continue };
             inner.reads = None;
             if !inner.meta.briefed || changed.is_empty() {
                 continue;
             }
-            let Ok(reads) = presets.list(preset, &seat.role, &shared.tab) else { continue };
+            let Ok(reads) = groups.list(&shared.tab) else { continue };
             inner.stale.extend(reads.into_iter().filter(|id| changed.contains(id)));
         }
     }

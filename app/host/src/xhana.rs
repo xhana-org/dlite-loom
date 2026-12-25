@@ -174,7 +174,13 @@ pub(crate) fn is_command(name: &str) -> bool {
 /// or refusal given back as it is.
 pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: Value) -> Answer {
     let from = match caller {
-        Principal::Agent { tab } => Party::Seat(tab.clone()),
+        Principal::Agent { tab, binding } => {
+            core.agents.check_binding(tab, *binding).map_err(code)?;
+            if name == "agent_read" {
+                return core.agents.read_doc(tab, *binding, &args::<Read>(a)?.ids).map_err(refused);
+            }
+            Party::Seat(tab.clone())
+        }
         Principal::Plugin { name } => Party::Plugin(name.clone()),
         _ => return Err(code("NO_SEAT")),
     };
@@ -195,7 +201,6 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         _ => return Err(code("DENIED")),
     };
     match name {
-        "agent_read" => agents.read_doc(tab, &args::<Read>(a)?.ids).map_err(refused),
         "agent_peers" => agents.peers(tab).map(|roster| roster.text()).map(Value::String).map_err(refused),
         "agent_receive" => Err(code("DENIED")),
         "agent_peek" => {
