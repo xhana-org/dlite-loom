@@ -58,7 +58,7 @@ const here = (role: string) => ({ workspace: shownWorkspace()?.id ?? null, sessi
 /** The plugins the sessions of `role` in the shown workspace have, and so what their agents read. */
 export const pluginsOf = (role: string) => shown(pins(), here(role)).flatMap(({ view }) => view.kind === "plugin" && view.name ? [view.name] : []);
 /** Turns a plugin on for those sessions, where it was last, or off. */
-export function turnPlugin(role: string, name: string, on: boolean) {
+export function turnPlugin(role: string, name: string, on: boolean, view: boolean) {
   const at = here(role);
-  if (at.workspace !== null) keepPins(turned(latest, name, { scope: { workspace: at.workspace }, role }, on, at, homeOf));
+  if (at.workspace !== null) keepPins(turned(latest, name, { scope: { workspace: at.workspace }, role }, on, at, homeOf, view));
 }

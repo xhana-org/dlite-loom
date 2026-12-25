@@ -1,13 +1,14 @@
-import type { Audience, KeptPin, Scope, Side } from "../../../services/workspaces";
+import type { Audience, KeptPin, Scope, PaneSide } from "../../../services/workspaces";
 import { besides, holds, shown, width, type Here, type Home } from "../../../shared/state/pinRules.ts";
 import type { PreviewView } from "./previewView";
 
 // Every open view and where it sits, as plain values. What the changes mean to the host and the
 // screen is views.ts.
 
-export const SIDES = ["header", "footer", "composer", "sidebar_right"] as const satisfies readonly Side[];
+/** The sides a view shows at. */
+export const SIDES = ["header", "footer", "composer", "sidebar_right"] as const satisfies readonly PaneSide[];
 /** A view is a tab in a session's preview, or pinned to a side for an audience. */
-export type Pin = Audience & { side: Side };
+export type Pin = Audience & { side: PaneSide };
 export type Place = { session: string } | Pin;
 
 /** An open view and the views it went through: `back` newest last, `forward` the ones stepped back from. */
@@ -28,7 +29,7 @@ export interface Room { active: string | null; visible: boolean }
 
 export interface Views {
   list: readonly OpenView[];
-  /** The pins with no view open here: turned off, or of a kind this device cannot show. */
+  /** The pins with no view open here: turned off, or in the background, or of a kind this device cannot show. */
   rest: readonly KeptPin[];
   rooms: Readonly<Record<string, Room>>;
 }
@@ -46,14 +47,11 @@ const standing = (views: Views) => views.list.flatMap(v => { const pin = pinOf(v
 /** The record of pins these views make. */
 export const record = (views: Views): KeptPin[] => [...standing(views).map(({ id: _, ...pin }) => pin), ...views.rest];
 
-/** The pins the scene shows, over those turned off for it. */
-const shownIn = (views: Views, scene: Here) => shown<KeptPin & { id?: string }>([...standing(views), ...views.rest.filter(p => !p.on)], scene);
+/** The pins the scene shows, over those turned off or with nothing to show for it. */
+const shownIn = (views: Views, scene: Here) => shown<KeptPin & { id?: string }>([...standing(views), ...views.rest.filter(p => !p.on || p.side === "background")], scene);
 /** The pinned views to see on a side, in order. */
-export const pinned = (views: Views, side: Side, scene: Here): OpenView[] =>
+export const pinned = (views: Views, side: PaneSide, scene: Here): OpenView[] =>
   shownIn(views, scene).filter(p => p.side === side).flatMap(p => views.list.find(v => v.id === p.id) ?? []);
-/** Whether the scene's agent works with plugin `name`: its session has a role, and shows it. */
-export const placedIn = (views: Views, name: string, scene: Here) =>
-  scene.role !== undefined && shownIn(views, scene).some(p => p.view.kind === "plugin" && p.view.name === name);
 /** Drops what view `id`, pinned as `pin`, has the last word on. */
 function claim(views: Views, id: string, pin: KeptPin, home: Home): Views {
   const left = new Set(besides(standing(views), pin, home).map(p => p.id));

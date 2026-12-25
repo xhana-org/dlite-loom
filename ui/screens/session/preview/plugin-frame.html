@@ -13,12 +13,20 @@
       window.addEventListener("load", () => {
         // document.open() removes the root. Apply the gesture policy to the loaded view.
         if (window.matchMedia("(pointer: coarse)").matches) document.documentElement.style.touchAction = "pan-y pinch-zoom";
-        port.postMessage({ kind: "ready", data: document.querySelector('meta[name="loom-data"]')?.content || null });
+        port.postMessage({ kind: "ready" });
       }, { once: true });
       // The app sees nothing that happens in here, so it is told when the user comes in and where a finger goes.
       const entered = () => port.postMessage({ kind: "focus" });
       window.addEventListener("focus", entered);
       window.addEventListener("pointerdown", entered, true);
+      // The app checks what is asked to be saved, and says how it went.
+      window.addEventListener("loom:save", ({ detail }) => {
+        const file = String(detail?.file);
+        let text;
+        try { text = JSON.stringify(detail.value, null, 2); } catch { /* told below */ }
+        if (text === undefined) window.dispatchEvent(new CustomEvent("loom:saved", { detail: { file, error: "PLUGIN_SYNTAX" } }));
+        else port.postMessage({ kind: "save", file, text });
+      });
       forwardTouches(port);
       document.write("<!doctype html>" + policy + event.data);
       document.close();
@@ -29,7 +37,9 @@
             document.documentElement.style.setProperty("--" + key, color);
           }
         } else if (data.kind === "snapshot") {
-          window.dispatchEvent(new CustomEvent("loom:data", { detail: data.value }));
+          window.dispatchEvent(new CustomEvent("loom:data", { detail: { file: data.file, value: data.value } }));
+        } else if (data.kind === "saved") {
+          window.dispatchEvent(new CustomEvent("loom:saved", { detail: { file: data.file, error: data.error } }));
         }
       };
     }, { once: true });

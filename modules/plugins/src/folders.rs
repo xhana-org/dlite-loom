@@ -1,34 +1,43 @@
-//! Which plugins are installed: the folders are the one word on it. The user adds and deletes them by hand.
-use super::{Result, package};
-use loom_contract::{FileWatch, WatchScope, is_node_id};
-use std::collections::BTreeSet;
+//! Which plugins are installed and what they say: the folders are the one word on it. The user adds, edits
+//! and deletes them by hand.
+use super::{Shelf, VIEW};
+use loom_contract::{FileWatch, Span, WatchScope};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::mpsc;
 use std::time::Duration;
 
-/// Whether plugin `name` has no folder. One that cannot be looked at is not taken for deleted.
-pub fn removed(root: &Path, name: &str) -> bool {
-    package(root, name) == Err("PLUGIN_MISSING")
+type Result<T> = std::result::Result<T, &'static str>;
+
+/// What agents and the scripts go by, of each plugin: its manifest and the forms of its copies. The data
+/// of a plugin changes all the time, and its followers hear of that on their own.
+fn standing(shelf: &Shelf) -> BTreeMap<String, String> {
+    shelf.names().into_iter().map(|name| {
+        let dir = shelf.root().join(&name);
+        let mut says = std::fs::read_to_string(dir.join(super::manifest::FILE)).unwrap_or_default();
+        says.push(if dir.join(VIEW).is_file() { 'v' } else { '-' });
+        match shelf.manifest(&name) {
+            Ok(manifest) => for data in manifest.data.iter().filter(|d| d.per != Span::All) { says.push_str(&shelf.form(&name, &data.file)); },
+            Err(why) => says.push_str(why),
+        }
+        (name, says)
+    }).collect()
 }
 
-fn installed(root: &Path) -> BTreeSet<String> {
-    let names = std::fs::read_dir(root).into_iter().flatten().flatten().filter_map(|entry| entry.file_name().into_string().ok());
-    names.filter(|name| is_node_id(name) && !removed(root, name)).collect()
-}
-
-/// Calls `changed` each time a plugin's folder has come or gone, until the answer is dropped.
-pub fn watch_folders<G>(root: &Path, watcher: impl FileWatch<Path, Guard = G>, changed: impl Fn() + Send + 'static) -> Result<G> {
+/// Calls `changed` each time a plugin has come, gone or says otherwise, until the answer is dropped.
+pub fn watch_folders<G>(shelf: &Shelf, watcher: impl FileWatch<Path, Guard = G>, changed: impl Fn() + Send + 'static) -> Result<G> {
+    let root = shelf.root();
     std::fs::create_dir_all(root).map_err(|_| "PLUGIN_WATCH")?;
     let (tx, rx) = mpsc::sync_channel(1);
-    let mut known = installed(root);
+    let mut known = standing(shelf);
     // The whole tree: a watch tells of files, and a folder put in whole is told of by those in it.
     let guard = watcher.watch(root, WatchScope::Tree, move |_| { let _ = tx.try_send(()); }).map_err(|_| "PLUGIN_WATCH")?;
-    let root = root.to_path_buf();
+    let shelf = shelf.clone();
     std::thread::Builder::new().name("plugin-folders".into()).spawn(move || {
         while rx.recv().is_ok() {
             std::thread::sleep(Duration::from_millis(250));
             let _ = rx.try_recv();
-            let now = installed(&root);
+            let now = standing(&shelf);
             if now != known {
                 known = now;
                 changed();
@@ -40,7 +49,7 @@ pub fn watch_folders<G>(root: &Path, watcher: impl FileWatch<Path, Guard = G>, c
 
 #[cfg(test)]
 #[test]
-fn tells_of_folders_that_come_and_go_and_of_nothing_else() {
+fn tells_of_plugins_that_come_go_or_say_otherwise_and_not_of_their_data() {
     use std::fs;
     use std::sync::{Arc, Mutex};
     type Emit = Box<dyn Fn(Option<&Path>) + Send>;
@@ -54,23 +63,28 @@ fn tells_of_folders_that_come_and_go_and_of_nothing_else() {
             Ok(())
         }
     }
-    let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().join("plugins");
+    let desk = super::tests::Desk::new();
+    let shelf = &desk.shelf;
     let (fake, (tx, rx)) = (Fake::default(), mpsc::channel());
-    watch_folders(&root, fake.clone(), move || { let _ = tx.send(()); }).unwrap();
+    watch_folders(shelf, fake.clone(), move || { let _ = tx.send(()); }).unwrap();
     let event = || super::lock(&fake.0).as_ref().unwrap()(None);
     let told = |wait| rx.recv_timeout(Duration::from_millis(wait)).is_ok();
-    assert!(removed(&root, "cpu"));
-    assert!(!removed(&root, "../cpu"), "no plugin's name: it says nothing of a folder");
-    fs::create_dir(root.join("cpu")).unwrap();
+    assert!(shelf.removed("cpu"));
+    assert!(!shelf.removed("../cpu"), "no plugin's name: it says nothing of a folder");
+    desk.write("cpu", "plugin.toml", r#"{ "data": [{ "file": "form.jsonc", "per": "session" }, { "file": "data.json" }] }"#);
     event();
     assert!(told(5000));
-    assert!(!removed(&root, "cpu"));
-    fs::write(root.join("cpu/data.jsonc"), "{}").unwrap();
+    assert!(!shelf.removed("cpu"));
+    desk.write("cpu", "data.json", "{}");
     event();
-    assert!(!told(600), "a file in it changed");
-    fs::remove_dir_all(root.join("cpu")).unwrap();
+    assert!(!told(600), "its data changed");
+    for (file, text) in [("form.jsonc", "// new"), ("index.html", "<p>"), ("plugin.toml", "{}")] {
+        desk.write("cpu", file, text);
+        event();
+        assert!(told(5000), "{file}");
+    }
+    fs::remove_dir_all(shelf.root().join("cpu")).unwrap();
     event();
     assert!(told(5000));
-    assert!(removed(&root, "cpu"));
+    assert!(shelf.removed("cpu"));
 }

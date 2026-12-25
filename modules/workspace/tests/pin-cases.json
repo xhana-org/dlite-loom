@@ -24,7 +24,13 @@
       "expect": ["b header workspace:w1 roles.worker on", "c sidebar_right all any on", "d sidebar_right all any on"] },
     { "why": "one off holds no side", "here": { "session": "t1", "workspace": "w1", "role": "roles.worker" },
       "pins": ["a header all any on", "b header workspace:w1 any off"],
-      "expect": ["a header all any on"] }
+      "expect": ["a header all any on"] },
+    { "why": "the background holds any number", "here": { "session": "t1", "workspace": "w1", "role": "roles.worker" },
+      "pins": ["a background all any on", "b background workspace:w1 roles.worker on", "c header all any on"],
+      "expect": ["a background all any on", "b background workspace:w1 roles.worker on", "c header all any on"] },
+    { "why": "in the background for a few, it shows on no side for them", "here": { "session": "t1", "workspace": "w1", "role": "roles.worker" },
+      "pins": ["a header all any on", "a background workspace:w1 any on"],
+      "expect": ["a background workspace:w1 any on"] }
   ],
   "put": [
     { "why": "said for more, what was said for some of them goes", "put": "a footer all any on",

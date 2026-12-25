@@ -14,8 +14,8 @@
 /modules/quota : 에이전트별 마지막 사용량 답을 두고 다시 읽을 때를 정함
 /integrations/agent_quota : 각 에이전트 CLI가 이 PC에 둔 정보로 남은 구독 사용량 읽기(토큰은 읽기만)
 /integrations/acp_runtime : 공식 ACP Rust SDK로 에이전트 어댑터 시작·연결(src/lib.rs), 내장·사용자 어댑터와 PATHEXT 실행 파일 해석(src/adapters.rs), 어댑터가 도는 곳의 표(src/runtime.rs), ACP 메시지 → 계약 업데이트 변환(src/updates.rs), 모의 에이전트 테스트(src/tests.rs)
-/modules/plugins : 플러그인 목록·화면·값 구독·수집기·승인 지문, bundled/ 앱에 든 플러그인
-/integrations/script_process : 플러그인 수집기 스크립트 실행, 하위 프로세스까지 종료
+/modules/plugins : 플러그인 manifest·화면·데이터·스크립트 수명, bundled/ 앱에 든 플러그인
+/integrations/script_process : 플러그인 스크립트 실행, 하위 프로세스까지 종료
 /integrations/web_push : Web Push 암호화(RFC 8291)·VAPID 서명(RFC 8292)과 푸시 서비스로만 가는 전송(SSRF 차단)
 /integrations/web_host : 루프백 HTTP/WebSocket 호스트(src/server.rs: Host·Origin 검사, 핸드셰이크, 권한 검사, 이벤트 발행, 정적 파일, WebSocket·DataChannel 공통 세션)와 `client` 기능의 동기 1회 호출 클라이언트(src/client.rs, `xhana`용)
 /integrations/tailscale : Tailscale Serve로 HTTPS 노출·철회(기존 설정·Funnel은 건드리지 않음)
@@ -29,7 +29,7 @@
 /modules/git : 작업 폴더 git의 층 스택 조립, 작업 폴더·기준 설정, 브랜치 전환·생성, 연결된 worktree 목록·제거와 브랜치 좌석 worktree 마련
 /integrations/git_cli : git 실행 파일의 기계용 출력(porcelain v2, -z, 통합 diff) 읽기와 스테이지·커밋·worktree 쓰기
 /integrations/local_files : 프리셋 파일(`.toml`) 읽기·쓰기(`versioned_toml.rs`), 앱 데이터 JSON 읽기·쓰기, 대상 토큰 및 임시 파일 교체
-/modules/skill_bake : 프리셋 모델·검사·굽기·서빙 — src/model.rs `Preset`과 경로·종류 표, src/project_file.rs 스키마 검사·기기 자리 기록, src/graph.rs 그래프 규칙(연결 뜻·쌓기 판정), src/slots.rs 한 노드의 슬롯 항목 수집(`attached`), src/render.rs Markdown 작성, src/communication.rs 통신 언어·포맷, src/english.rs 영어가 원문에서 어긋났는지, src/phrases.rs 지시 문구, src/seed.rs 기본 블록, src/output.rs 결과·진단, src/wiring.rs 역할 배선과 열 수 있는 역할, src/serve.rs 통과본(한 번 구운 문서·역할별 읽기·배선)과 바뀐 문서, src/plugins.rs 승인된 플러그인을 문서로 넣기와 역할의 플러그인 목록, builtin/ 앱에 컴파일되는 비공개 역할 문서(security-review.md), src/extension_builder.rs·extension_builder.toml 앱에 내장된 시스템 프리셋(제작 역할, 플러그인·프리셋 파일 작성 규격 스킬), default_preset.<언어>.toml 기본 파이프라인, src/tests.rs 검증
+/modules/skill_bake : 프리셋 모델·검사·굽기·서빙 — src/model.rs `Preset`과 경로·종류 표, src/project_file.rs 스키마 검사·기기 자리 기록, src/graph.rs 그래프 규칙(연결 뜻·쌓기 판정), src/slots.rs 한 노드의 슬롯 항목 수집(`attached`), src/render.rs Markdown 작성, src/communication.rs 통신 언어·포맷, src/english.rs 영어가 원문에서 어긋났는지, src/phrases.rs 지시 문구, src/seed.rs 기본 블록, src/output.rs 결과·진단, src/wiring.rs 역할 배선과 열 수 있는 역할, src/serve.rs 통과본(한 번 구운 문서·역할별 읽기·배선)과 바뀐 문서, src/plugins.rs 확인한 플러그인을 문서로 넣기와 역할의 플러그인 목록, builtin/ 앱에 컴파일되는 역할 문서(security-review.md, extension-builder-role.md, plugin-authoring.md, skill-authoring.md), src/extension_builder.rs 익스텐션 빌더 역할, default_preset.<언어>.toml 기본 파이프라인, src/tests.rs 검증
 /ui : Solid.js 프론트엔드 (UI Constitution v1)
     /shell : 진입점(main.tsx)·전역 스타일(global.css.ts)·연결 상태 분기(App.tsx)·로그인 후 메인 프레임(MainShell.tsx)
         /titleBar : 상단 타이틀바 섹션(TitleBar.tsx — 화면 전환·설정·원격·창 조작)
@@ -66,7 +66,7 @@
 /docs : 프로젝트 문서들
     /architecture.md : FSA·UI 인스턴스 문서 (스택 핀, 세그먼트 사전, 호출 경계)
     /features.md : 현재 기능 명세 — 진입점, 호출 방식, 명령·이벤트·네이티브 IPC 표, 앱 데이터, 에이전트에 보내는 것
-    /plugin-architecture.md : 플러그인 기능의 구조·종류 분기·승인·불변 조건 (앱 개발용, 플러그인에 관한 유일한 구조 문서)
+    /plugin-architecture.md : 플러그인 기능의 구조·명령·불변 조건 (앱 개발용, 플러그인에 관한 유일한 구조 문서)
     /todo.md : 할 일 목록
     /acp-rust-sdk-reference.md : ACP Rust SDK 참고
     /ui : 프론트엔드 메타 헌법서

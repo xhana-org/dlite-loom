@@ -13,13 +13,13 @@ import { openMenu as openContextMenu } from "../../../shared/interactions/contex
 import { buildViewMenu } from "../../../shared/interactions/menus";
 import { isBookmarked } from "../state/bookmarks";
 import { addressOf, titleOf, webGuess, type PreviewView } from "../state/previewView";
-import type { Side } from "../../../services/workspaces";
+import type { PaneSide } from "../../../services/workspaces";
 import { canPin, canStep, close, reload, step, viewOf, type SessionPreviews } from "../state/views";
 import { BookmarkMenu } from "./BookmarkMenu";
 import { createTimeline } from "./DiffTimeline";
 import { TabCount } from "./TabCount";
 import { ViewBody } from "./ViewBody";
-import { collecting, CollectorButton, ViewIcon } from "./ViewLabel";
+import { operable, PluginButton, ViewIcon } from "./ViewLabel";
 import * as css from "./PreviewPane.css";
 
 const BLANK: PreviewView = { kind: "blank" };
@@ -34,7 +34,7 @@ export function PreviewPane(props: {
   /** The pane is up, on the session on screen. */
   shown: boolean;
   bindBack: (back: () => void) => void;
-  onPin: (id: string, side: Side) => void;
+  onPin: (id: string, side: PaneSide) => void;
   /** Opens a browsed folder as a new workspace. */
   onAddWorkspace?: (path: string, name: string) => void;
 }) {
@@ -175,13 +175,13 @@ export function PreviewPane(props: {
               <For each={ids()}>{id => {
                 const view = () => viewOf(id)?.view ?? BLANK;
                 return <div class={css.tab} data-drag-id={id} data-active={id === previews.active()?.id ? "yes" : undefined}>
-                  <Show when={collecting(view())}>{name => <CollectorButton name={name()} />}</Show>
+                  <Show when={operable(view())}>{name => <PluginButton name={name()} />}</Show>
                   <button type="button" class={css.tabLabel} onPointerDown={e => dragTab(e, id)} role="tab" data-tip={addressOf(view()) || titleOf(view())}
                     onContextMenu={e => { e.preventDefault(); tabMenu(id, e.clientX, e.clientY); }}
                     aria-selected={id === previews.active()?.id ? "true" : "false"}
                     onClick={() => previews.select(id)}
                     onAuxClick={e => { if (e.button === 1) close(id); }}>
-                    <Show when={!collecting(view())}><ViewIcon view={view()} /></Show>
+                    <Show when={!operable(view())}><ViewIcon view={view()} /></Show>
                     <span>{titleOf(view())}</span>
                   </button>
                   <button type="button" class={css.tabClose} aria-label={titleOf(view()) + " 닫기"}
@@ -225,9 +225,9 @@ export function PreviewPane(props: {
           <For each={ids()}>{id => {
             const view = () => viewOf(id)?.view ?? BLANK;
             return <li class={css.card} data-drag-id={id} data-active={id === previews.active()?.id ? "yes" : undefined}>
-              <Show when={collecting(view())}>{name => <CollectorButton name={name()} />}</Show>
+              <Show when={operable(view())}>{name => <PluginButton name={name()} />}</Show>
               <button type="button" class={css.cardOpen} onPointerDown={e => dragTab(e, id)} onClick={() => pick(id)}>
-                <Show when={!collecting(view())}><ViewIcon view={view()} /></Show>
+                <Show when={!operable(view())}><ViewIcon view={view()} /></Show>
                 <span class={css.cardText}>
                   <strong>{titleOf(view())}</strong>
                   <small>{addressOf(view()) || (view().kind === "folder" ? "내 PC" : "주소 없음")}</small>

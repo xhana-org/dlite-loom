@@ -96,11 +96,11 @@ export type BlockTemplates = {
 };
 export const templates = () => call<BlockTemplates>("templates");
 export const graphRules = () => call<GraphRules>("graph_rules");
-/** The system preset built into the app: shown, never edited. */
+/** The roles built into the app: shown, never edited. */
 export const extensionBuilder = () => call<Preset>("extension_builder");
-/** A plugin on the host with a guide for agents, which a role uses by its name. `review`: the guide waits for the
- * user's approval. `broken`: it cannot be read. `reports`: each session's agent writes the values its view shows. */
-export type PresetPlugin = { name: string; description: Words; state: "ready" | "review" | "broken"; reports: boolean };
+/** A plugin on the host with something to say to agents, which a role uses by its name. `review`: the user did not let it run
+ * yet. `broken`: its `plugin.toml` cannot be read. `has_view`: it has something to show. */
+export type PresetPlugin = { name: string; description: Words; state: "ready" | "review" | "broken"; has_view: boolean };
 export const presetPlugins = () => call<PresetPlugin[]>("preset_plugins");
 /** Node `path` of unsaved preset `key` as seats would read it once saved. */
 export const bake = (key: string, preset: Preset, path: string, workspace?: string) => call<Result>("bake", { key, preset, path, workspace });

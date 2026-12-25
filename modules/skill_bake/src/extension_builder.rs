@@ -1,12 +1,38 @@
-//! The system preset: a role that builds plugins and presets for the user, and the skills it reads. It is
-//! compiled into the app and baked apart from the user's preset, by its own entry. Nothing a user's preset
-//! holds, their own or one they were given, reaches what its seats read. A user's role may be joined to
-//! one of its roles: the two then talk, and the user's role reads who that is.
+//! The extension builder: a role that builds plugins and presets for the user, and the two guides it reads.
+//! Its documents are the app's own (`builtin/`), given as they are written: nothing a user's preset holds,
+//! their own or one they were given, reaches them, and none of them names a role of it. A user's role may be
+//! joined to it: the two then talk, and the user's role reads who that is.
 use crate::model::{Edge, Preset, Role};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
-/// The preset, as its file's text.
-pub const EXTENSION_BUILDER: &str = include_str!("../extension_builder.toml");
+const ROLE: &str = include_str!("../builtin/extension-builder-role.md");
+/// The guides it reads when it needs them: each id, when that is, and the text.
+const GUIDES: [(&str, &str, &str); 2] = [
+    ("system_plugin-authoring", "플러그인 빌드법. 플러그인을 만들거나 고치기 전에 읽는다.", include_str!("../builtin/plugin-authoring.md")),
+    ("system_skill-authoring", "스킬 빌드법. 스킬 프리셋(`.toml`)을 만들거나 고치기 전에 읽는다.", include_str!("../builtin/skill-authoring.md")),
+];
+/// What roles joined to it read of it: enough to know what to hand over.
+const DESCRIPTION: &str = "플러그인(화면, 데이터, 스크립트, MCP·외부 서비스 연동)과 스킬 프리셋(`.toml`)을 만들고 고치고 배치하는 에이전트. 이런 제작은 직접 하지 않고 여기에 맡긴다.";
+/// The shipped preset's role that talks to the user, joined to it until the user says otherwise. In a preset
+/// with no such role, the user joins one.
+const FIRST_JOINED: &str = "roles.orchestrator";
+
+/// The extension builder, as its own preset.
+pub fn extension_builder() -> Preset {
+    let text = |text: &str| json!({ "body": { "text": text } });
+    let guides: serde_json::Map<_, _> = GUIDES.iter()
+        .map(|(id, when, guide)| ((*id).to_owned(), json!({ "description": { "text": when }, "blocks": [text(guide)] }))).collect();
+    let stack: Vec<String> = GUIDES.iter().map(|(id, ..)| format!("skills.{id}")).collect();
+    serde_json::from_value(json!({
+        "entry": {},
+        "roles": { "system_builder": {
+            "position": [-260, 8], "description": { "text": DESCRIPTION }, "stack": stack, "blocks": [text(ROLE), { "slot": "references" }],
+        } },
+        "skills": guides,
+        "edges": [{ "from": "entry", "to": "roles.system_builder" }, { "from": FIRST_JOINED, "to": "roles.system_builder" }],
+    })).expect("extension_builder")
+}
 
 /// Whether `path` names one of its nodes. No id of a user's preset holds a `_`, so none can pass for one.
 pub(crate) fn is_system(path: &str) -> bool {
@@ -44,6 +70,19 @@ impl Preset {
             .partition(|e| self.node(&e.from).is_some() && self.node(&e.to).is_some());
         self.edges = own;
         Joined(joined)
+    }
+
+    /// The system preset as the editor draws it: its roles alone. What they read is the app's to keep.
+    pub(crate) fn roles_alone(&self) -> Preset {
+        let mut drawn = self.clone();
+        drawn.skills.clear();
+        drawn.commands.clear();
+        drawn.docs.clear();
+        for role in drawn.roles.values_mut() {
+            role.stack.clear();
+            role.commands = None;
+        }
+        drawn
     }
 
     /// Joins the copy that bakes: each system role an edge names gets a place in it, with what it is and

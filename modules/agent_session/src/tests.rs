@@ -315,11 +315,13 @@ impl SeatPresets for Presets {
     type Docs = Vec<String>;
     type Wiring = talk::Wired;
 
-    fn list(&self, _: &str, role: &str, _: &str) -> std::result::Result<Self::Docs, &'static str> {
+    fn list(&self, _: &str, role: &str, tab: &str) -> std::result::Result<Self::Docs, &'static str> {
         if role == "unready" {
             return Err("UNAVAILABLE");
         }
-        Ok([role, "guide"].map(str::to_owned).into())
+        // A plugin is placed for orchestrators and for the seat on `w1`.
+        let plugin = (role == "orchestrator" || tab == "w1").then_some("plugins.echo");
+        Ok([role, "guide"].into_iter().chain(plugin).map(str::to_owned).collect())
     }
 
     fn read(&self, preset: &str, role: &str, _: &str, id: &str) -> std::result::Result<String, &'static str> {
@@ -503,7 +505,7 @@ async fn cancel_stops_the_turn_and_hands_back_what_was_queued() {
     let (script, data) = (script(false), folder("cancel"));
     let s = sessions(&script, &data);
     s.start("tab", "claude", Some(Path::new("/work")), vec![], None).unwrap();
-    let origin = Origin::Request { from: "kiwi".into() };
+    let origin = Origin::Request { from: "kiwi".into(), ticket: None };
     for text in ["slow", "next", "last"] {
         s.prompt("tab", Prompt { text: text.into(), files: vec![], origin: origin.clone() }).unwrap();
     }
@@ -1144,13 +1146,13 @@ async fn a_request_reaches_the_seat_framed_with_who_to_answer() {
     let (script, s) = team(&data).await;
     let w1: &str = &address(&s, "w1").unwrap();
     let w2: &str = &address(&s, "w2").unwrap();
-    assert_eq!(s.request("w1", w2, "check this".into(), vec![]), Ok("queued: 1".into()));
+    assert_eq!(s.request(&seat_at("w1"), w2, "check this".into(), vec![], None), Ok("queued: 1".into()));
     until("delivered", || s.read("w2", ChatCursor::default()).is_some_and(|r| !r.chat.history.turns.is_empty())).await;
     let turn = &s.read("w2", ChatCursor::default()).unwrap().chat.history.turns[0];
-    assert_eq!(turn.entries[0], AgentEntry::User { text: "check this".into(), files: vec![], origin: Origin::Request { from: w1.into() } });
+    assert_eq!(turn.entries[0], AgentEntry::User { text: "check this".into(), files: vec![], origin: Origin::Request { from: w1.into(), ticket: None } });
     let sent = format!("prompt {}[xhana request] Reply to: {w1}\ncheck this", entry_line("worker", w2));
     assert!(script.log().contains(&sent), "{:?}", script.log());
-    s.respond("w2", w1, "looks fine".into(), vec![]).unwrap();
+    s.respond(&seat_at("w2"), w1, Ok("looks fine".into()), vec![]).unwrap();
     until("answered", || script.log().iter().any(|l| l.ends_with(&format!("[xhana response] From: {w2}\nlooks fine")))).await;
 }
 
@@ -1160,15 +1162,144 @@ async fn only_wired_seats_of_the_same_group_can_be_reached() {
     let (_, s) = team(&data).await;
     let root: &str = &address(&s, "g").unwrap();
     let w1: &str = &address(&s, "w1").unwrap();
-    let w2: &str = &address(&s, "w2").unwrap();
     let stray: &str = &address(&s, "stray").unwrap();
     // The stray role only talks to itself.
-    assert_eq!(s.request("w1", stray, "x".into(), vec![]), Err(refused("UNWIRED")));
-    assert_eq!(s.request("stray", w1, "x".into(), vec![]), Err(refused("UNWIRED")));
-    assert_eq!(s.request("other", w1, "x".into(), vec![]), Err(refused("UNKNOWN_ADDRESS")));
-    assert_eq!(s.request("w1", w1, "x".into(), vec![]), Err(refused("UNKNOWN_ADDRESS")), "not to itself");
-    assert_eq!(s.request("solo", root, "x".into(), vec![]), Err(refused("NO_SEAT")));
-    assert_eq!(s.request("w1", w2, " ".into(), vec![]), Err(refused("ARGS")));
+    assert_eq!(s.request(&seat_at("w1"), stray, "x".into(), vec![], None), Err(refused("UNWIRED")));
+    assert_eq!(s.request(&seat_at("stray"), w1, "x".into(), vec![], None), Err(refused("UNWIRED")));
+    assert_eq!(s.request(&seat_at("other"), w1, "x".into(), vec![], None), Err(refused("UNKNOWN_ADDRESS")));
+    assert_eq!(s.request(&seat_at("w1"), w1, "x".into(), vec![], None), Err(refused("UNKNOWN_ADDRESS")), "not to itself");
+    assert_eq!(s.request(&seat_at("solo"), root, "x".into(), vec![], None), Err(refused("NO_SEAT")));
+}
+
+/// The fake agents share one script, which runs one prompt at a time.
+async fn settled(s: &Sessions<Fake>) {
+    // A published status lags what happened.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    for tab in ["g", "w1", "w2"] {
+        until("settled", || s.status(tab).is_some_and(|st| st.state == State::Idle && st.queued.is_empty())).await;
+    }
+}
+
+fn seat_at(tab: &str) -> talk::Party {
+    talk::Party::Seat(tab.into())
+}
+fn script_of(name: &str) -> talk::Party {
+    talk::Party::Plugin(name.into())
+}
+
+type Taken = (String, Option<String>, String);
+/// Takes every letter down, for the test to answer, and says who owns the plugin.
+#[derive(Clone, Default)]
+struct Letters(Arc<Mutex<Vec<Taken>>>, Arc<Mutex<Option<String>>>);
+impl loom_contract::PluginDesk for Letters {
+    type Text = String;
+    type Files = Vec<String>;
+    fn deliver(&self, plugin: &str, letter: loom_contract::PluginLetter<String, Vec<String>>) -> std::result::Result<(), &'static str> {
+        if plugin == "off" {
+            return Err("PLUGIN_OFF");
+        }
+        lock(&self.0).push((plugin.to_owned(), letter.reply_to, letter.text));
+        Ok(())
+    }
+    fn owner(&self, _: &str) -> Option<String> {
+        lock(&self.1).clone()
+    }
+}
+
+#[tokio::test]
+async fn one_who_waits_gets_the_answer_itself_and_a_late_one_comes_as_a_letter() {
+    let data = folder("talk-wait");
+    let (script, s) = team(&data).await;
+    let s = Arc::new(s);
+    let w1 = address(&s, "w1").unwrap();
+    let w2 = address(&s, "w2").unwrap();
+    let ask = |seconds| { let (s, w2) = (s.clone(), w2.clone()); tokio::task::spawn_blocking(move || s.request(&seat_at("w1"), &w2, "check".into(), vec![], Some(seconds))) };
+    let reply_to = |n: usize| {
+        let turns = s.read("w2", ChatCursor::default()).map(|r| r.chat.history.turns.clone()).unwrap_or_default();
+        turns.iter().filter_map(|t| match &t.entries[0] {
+            AgentEntry::User { origin: Origin::Request { from, ticket: Some(ticket) }, .. } => Some(format!("{from}#{ticket}")),
+            _ => None,
+        }).nth(n)
+    };
+    let asked = ask(30);
+    until("asked", || reply_to(0).is_some()).await;
+    let to = reply_to(0).unwrap();
+    assert!(script.log().iter().any(|l| l.contains(&format!("[xhana request] Reply to: {to}\ncheck"))), "the head says it whole");
+    // Another seat's answer under that ticket is not the one waited for.
+    settled(&s).await;
+    s.respond(&seat_at("g"), &to, Ok("not me".into()), vec![]).unwrap();
+    until("not me", || script.log().iter().any(|l| l.ends_with("\nnot me"))).await;
+    settled(&s).await;
+    s.respond(&seat_at("w2"), &to, Ok("done".into()), vec!["a.md".into()]).unwrap();
+    assert_eq!(asked.await.unwrap(), Ok("done\nFile: a.md".into()));
+    assert!(!script.log().iter().any(|l| l.ends_with("\ndone")), "it came once, and not as a letter");
+    // Waiting counts as any turnaround does, until the user writes.
+    s.prompt("w1", Prompt { text: "go on".into(), files: vec![], origin: Origin::User }).unwrap();
+    settled(&s).await;
+    assert_eq!(ask(1).await.unwrap(), Err(refused("TIMEOUT")));
+    until("asked again", || reply_to(1).is_some()).await;
+    settled(&s).await;
+    s.respond(&seat_at("w2"), &reply_to(1).unwrap(), Ok("late".into()), vec![]).unwrap();
+    until("late", || script.log().iter().any(|l| l.ends_with(&format!("[xhana response] From: {w2}\nlate")))).await;
+    settled(&s).await;
+    // Who did not wait answers to the address alone.
+    s.respond(&seat_at("w2"), &w1, Ok("plain".into()), vec![]).unwrap();
+    assert!(lock(&s.waiting.open).is_empty());
+}
+
+#[tokio::test]
+async fn seats_and_a_plugin_write_to_each_other() {
+    let data = folder("talk-plugin");
+    let (script, s) = team(&data).await;
+    let s = Arc::new(s);
+    let letters = Letters::default();
+    assert_eq!(s.request(&seat_at("w1"), "plugins.echo", "x".into(), vec![], None), Err(refused("PLUGIN_OFF")), "no desk");
+    s.set_plugins(letters.clone());
+    let w1 = address(&s, "w1").unwrap();
+    assert_eq!(s.request(&seat_at("w2"), "plugins.echo", "x".into(), vec![], None), Err(Refusal { detail: Some("echo".into()), ..refused("NOT_PLACED") }));
+    // Two seats ask at once: each answer finds the one it is for.
+    let ask = |tab: &'static str| { let s = s.clone(); tokio::task::spawn_blocking(move || s.request(&seat_at(tab), "plugins.echo", tab.into(), vec![], Some(30))) };
+    let asked = [ask("w1"), ask("g")];
+    until("both asked", || lock(&letters.0).len() == 2).await;
+    let both: Vec<_> = lock(&letters.0).drain(..).rev().collect();
+    for (plugin, to, text) in both {
+        assert_eq!(plugin, "echo");
+        let forged = format!("forged for {text}");
+        s.respond(&script_of("other"), to.as_deref().unwrap(), Ok(forged.clone()), vec![]).unwrap();
+        until("forged", || script.log().iter().any(|l| l.ends_with(&forged))).await;
+        settled(&s).await;
+        s.respond(&script_of("echo"), to.as_deref().unwrap(), Ok(format!("for {text}")), vec![]).unwrap();
+    }
+    let [a, b] = asked;
+    assert_eq!((a.await.unwrap(), b.await.unwrap()), (Ok("for w1".into()), Ok("for g".into())));
+    // Not waited for, the answer is a letter that says where it is from.
+    s.request(&seat_at("w1"), "plugins.echo", "later".into(), vec![], None).unwrap();
+    let to = lock(&letters.0).pop().unwrap().1.unwrap();
+    assert_eq!(to, format!("{w1}@w1"));
+    s.respond(&script_of("echo"), &to, Err("boom".into()), vec![]).unwrap();
+    until("told", || script.log().iter().any(|l| l.ends_with(&format!("[xhana response] From: plugins.echo\nIt could not answer. boom")))).await;
+    settled(&s).await;
+    let failed = ask("w1");
+    until("asked", || lock(&letters.0).len() == 1).await;
+    let to = lock(&letters.0).pop().unwrap().1.unwrap();
+    s.respond(&script_of("echo"), &to, Err("boom".into()), vec![]).unwrap();
+    assert_eq!(failed.await.unwrap(), Err(Refusal { detail: Some("boom".into()), ..refused("SCRIPT") }));
+    assert_eq!(s.respond(&script_of("echo"), &w1, Ok("x".into()), vec![]), Err(refused("UNKNOWN_ADDRESS")), "an address alone is no one's");
+
+    // The script writes first, to its owner alone, and the seat answers it.
+    assert_eq!(s.request(&script_of("echo"), "", "x".into(), vec![], None), Err(refused("NO_OWNER")));
+    assert_eq!(s.request(&script_of("echo"), &w1, "x".into(), vec![], None), Err(refused("DENIED")));
+    *lock(&letters.1) = Some("w1".into());
+    s.request(&script_of("echo"), "", "news".into(), vec![], None).unwrap();
+    until("news", || script.log().iter().any(|l| l.contains("[xhana request] Reply to: plugins.echo\n") && l.ends_with("\nnews"))).await;
+    settled(&s).await;
+    s.respond(&seat_at("w1"), "plugins.echo", Ok("thanks".into()), vec![]).unwrap();
+    assert_eq!(lock(&letters.0).pop().unwrap(), ("echo".to_owned(), None, "thanks".to_owned()));
+    // Not without end, until the user writes there.
+    lock(&s.exchanges).values_mut().flat_map(|pairs| pairs.values_mut()).for_each(|e| e.turns = loom_contract::MAX_ROUND_TRIPS);
+    assert_eq!(s.request(&script_of("echo"), "", "x".into(), vec![], None), Err(Refusal { peer: Some(w1.clone()), root: address(&s, "g"), ..refused("TOO_MANY") }));
+    s.prompt("w1", Prompt { text: "go on".into(), files: vec![], origin: Origin::User }).unwrap();
+    s.request(&script_of("echo"), "", "x".into(), vec![], None).unwrap();
 }
 
 #[tokio::test]
@@ -1178,7 +1309,7 @@ async fn two_workers_turn_around_only_so_often_until_the_user_writes() {
     let root: &str = &address(&s, "g").unwrap();
     let w1: &str = &address(&s, "w1").unwrap();
     let w2: &str = &address(&s, "w2").unwrap();
-    let send = |from: &str, to: &str| s.request(from, to, "x".into(), vec![]).map(|_| ());
+    let send = |from: &str, to: &str| s.request(&seat_at(from), to, "x".into(), vec![], None).map(|_| ());
     // One way is free; each turnaround counts; the limit is 2.
     for _ in 0..3 {
         send("w1", w2).unwrap();
@@ -1269,7 +1400,7 @@ async fn a_worker_that_stops_tells_its_root_at_once_and_the_root_can_schedule_it
     let w1: &str = &address(&s, "w1").unwrap();
     let w2: &str = &address(&s, "w2").unwrap();
     // w1 hits its usage limit on what the root asked.
-    s.request("g", w1, "limit".into(), vec![]).unwrap();
+    s.request(&seat_at("g"), w1, "limit".into(), vec![], None).unwrap();
     until("notice", || !logged(&script, "[xhana notice]").is_empty()).await;
     let notices = logged(&script, "[xhana notice]");
     assert_eq!(notices.len(), 1);
@@ -1293,14 +1424,14 @@ async fn a_worker_whose_agent_ends_is_reported_and_woken_by_the_next_letter() {
     let data = folder("talk-ended");
     let (script, s) = team(&data).await;
     let w2: &str = &address(&s, "w2").unwrap();
-    s.request("g", w2, "die".into(), vec![]).unwrap();
+    s.request(&seat_at("g"), w2, "die".into(), vec![], None).unwrap();
     until("notice", || !logged(&script, &format!("{w2} stopped")).is_empty()).await;
     let notice = logged(&script, &format!("{w2} stopped"));
     // (The scripted agent's own updates reach the session started last, so only its end shows here.)
     assert!(notice[0].ends_with(&format!("{w2} stopped: its agent ended")), "{notice:?}");
     until("ended", || s.status("w2").is_some_and(|st| st.state == State::Ended)).await;
     // The next letter brings it back.
-    s.request("g", w2, "again".into(), vec![]).unwrap();
+    s.request(&seat_at("g"), w2, "again".into(), vec![], None).unwrap();
     until("answered", || script.log().iter().any(|l| l.ends_with("\nagain"))).await;
 
     // The user cancelling, the root failing, a closed tab: no notice.
@@ -1319,7 +1450,7 @@ async fn waking_a_stopped_seat_sends_one_line_not_the_prompt_again() {
     let data = folder("talk-wake");
     let (script, s) = team(&data).await;
     let w1: &str = &address(&s, "w1").unwrap();
-    s.request("g", w1, "limit".into(), vec![]).unwrap();
+    s.request(&seat_at("g"), w1, "limit".into(), vec![], None).unwrap();
     until("stopped", || s.status("w1").is_some_and(|st| st.error.is_some())).await;
     assert_eq!(s.resume_later("g", w1, Some(0)), Ok("under a minute".into()));
     // It fires two seconds past the time asked, as the usage window settles.
@@ -1342,7 +1473,7 @@ async fn a_seat_stopped_without_a_reset_time_is_woken_when_its_used_up_window_re
     let (_, s) = team(&data).await;
     let w1: &str = &address(&s, "w1").unwrap();
     let w2: &str = &address(&s, "w2").unwrap();
-    s.request("g", w1, "spent".into(), vec![]).unwrap();
+    s.request(&seat_at("g"), w1, "spent".into(), vec![], None).unwrap();
     until("stopped", || s.status("w1").is_some_and(|st| st.error.is_some())).await;
     assert_eq!(s.resume_later("g", w1, None), Err(refused("NO_RESET")), "nothing to ask yet");
     let at = (now_ms() / 1000) as i64 + 7170;
@@ -1351,7 +1482,7 @@ async fn a_seat_stopped_without_a_reset_time_is_woken_when_its_used_up_window_re
     until("scheduled", || s.status("w1").is_some_and(|st| st.scheduled_at == Some(at))).await;
 
     // The usage windows win over the time an agent gave with its error (59 min, one window).
-    s.request("g", w2, "limit".into(), vec![]).unwrap();
+    s.request(&seat_at("g"), w2, "limit".into(), vec![], None).unwrap();
     until("stopped", || s.status("w2").is_some_and(|st| st.error.is_some())).await;
     assert_eq!(s.resume_later("g", w2, None), Ok("1 h 59 min".into()));
     until("scheduled", || s.status("w2").is_some_and(|st| st.scheduled_at == Some(at))).await;
@@ -1474,7 +1605,7 @@ async fn a_usage_limit_is_heard_once_per_stop_from_any_session() {
     // One at a time: the scripted agent runs one prompt across its sessions.
     s.prompt("solo", Prompt { text: "limit".into(), files: vec![], origin: Origin::User }).unwrap();
     until("heard", || limits(&script) == 1).await;
-    s.request("g", w1, "limit".into(), vec![]).unwrap();
+    s.request(&seat_at("g"), w1, "limit".into(), vec![], None).unwrap();
     until("heard", || limits(&script) == 2).await;
     idle_with_tab(&s, "g", 1).await;
     let mut tabs: Vec<String> = lock(&script.facts).iter().filter(|(_, fact)| matches!(fact, SessionFact::Limited { .. })).map(|(tab, fact)| {
@@ -1484,7 +1615,7 @@ async fn a_usage_limit_is_heard_once_per_stop_from_any_session() {
     tabs.sort();
     assert_eq!(tabs, ["solo", "w1"]);
     // A failure with no reset time is no fact.
-    s.request("g", w2, "spent".into(), vec![]).unwrap();
+    s.request(&seat_at("g"), w2, "spent".into(), vec![], None).unwrap();
     until("stopped", || s.status("w2").is_some_and(|st| st.error.is_some())).await;
     assert_eq!(limits(&script), 2);
 }
@@ -1503,7 +1634,7 @@ async fn a_finished_turn_and_a_wait_on_the_user_are_heard() {
     let (script, s) = team(&data).await;
     let w1: &str = &address(&s, "w1").unwrap();
     // The fact says whether the seat's role is listed under `notify`; a seatless session has no role.
-    s.request("g", w1, "hello".into(), vec![]).unwrap();
+    s.request(&seat_at("g"), w1, "hello".into(), vec![], None).unwrap();
     until("w1 done", || !heard(&script, "w1").is_empty()).await;
     assert_eq!(heard(&script, "w1"), [SessionFact::TurnDone { role_notify: Some(true) }]);
     s.prompt("g", Prompt { text: "hi".into(), files: vec![], origin: Origin::User }).unwrap();
@@ -1655,7 +1786,7 @@ async fn the_next_session_opens_on_what_the_user_last_used() {
     assert!(told.load(std::sync::atomic::Ordering::Relaxed) >= 2, "the screens hear of it");
     // A session an agent opens is not the user's pick, nor is a prompt to a worker.
     let before = models(&s);
-    s.request("g", &s.session_identities(&["w1".into()])["w1"].seat.as_ref().unwrap().address, "go".into(), vec![]).unwrap();
+    s.request(&seat_at("g"), &s.session_identities(&["w1".into()])["w1"].seat.as_ref().unwrap().address, "go".into(), vec![], None).unwrap();
     s.prompt("w1", Prompt { text: "a".into(), files: vec![], origin: Origin::User }).unwrap();
     assert_eq!(models(&s), before);
     // A model changed in a running session counts once the user goes on with it.
@@ -1889,7 +2020,7 @@ async fn a_seat_relayed_at_its_limit_goes_on_with_the_other_account_once() {
     assert!(!s.peers("g").unwrap().text().contains("relay"), "a seat is who it is: no relay marked on it");
 
     // At its limit it goes on there with what it was doing: no stop, nothing for the root.
-    s.request("g", w1, "limit".into(), vec![]).unwrap();
+    s.request(&seat_at("g"), w1, "limit".into(), vec![], None).unwrap();
     until("on account 1", || s.status("w1").is_some_and(|st| st.account == 1 && st.state == State::Idle && st.error.is_none())).await;
     assert!(script.log().iter().any(|l| l == "connect claude @claude-1"));
     let woken = script.log().into_iter().rev().find(|l| l.contains(loom_contract::head::HANDOFF)).unwrap();
@@ -1902,7 +2033,7 @@ async fn a_seat_relayed_at_its_limit_goes_on_with_the_other_account_once() {
     assert!(logged(&script, "[xhana notice]").is_empty());
 
     // On the account it went to, its limit stops it: that is where the relay points.
-    s.request("g", w1, "limit".into(), vec![]).unwrap();
+    s.request(&seat_at("g"), w1, "limit".into(), vec![], None).unwrap();
     until("notice", || !logged(&script, "[xhana notice]").is_empty()).await;
     assert_eq!(s.status("w1").unwrap().account, 1);
     // The fake agent answers one prompt at a time: the root's notice first.
@@ -1923,7 +2054,7 @@ async fn a_seat_relayed_at_its_limit_goes_on_with_the_other_account_once() {
     assert_eq!(s.relay("g", w1, "claude:1", None), Ok("claude:1 at its limit".into()));
     AppData(data.clone()).remove_account(Account { agent: "claude", n: 1 }).unwrap();
     let before = logged(&script, "[xhana notice]").len();
-    s.request("g", w1, "limit".into(), vec![]).unwrap();
+    s.request(&seat_at("g"), w1, "limit".into(), vec![], None).unwrap();
     until("notice", || logged(&script, "[xhana notice]").len() > before).await;
     let notice = logged(&script, "[xhana notice]").pop().unwrap();
     let said = loom_contract::XHANA_ERRORS.iter().find(|(c, _)| *c == "NO_ACCOUNT").unwrap().1;
@@ -1944,7 +2075,7 @@ async fn a_seat_relayed_at_its_limit_goes_on_with_the_other_account_once() {
     assert_eq!(address(&s, "w1").as_deref(), Some(w1));
     // Its target is where it is now: its limit stops it there.
     let before = logged(&script, "[xhana notice]").len();
-    s.request("g", w1, "limit".into(), vec![]).unwrap();
+    s.request(&seat_at("g"), w1, "limit".into(), vec![], None).unwrap();
     until("notice", || logged(&script, "[xhana notice]").len() > before).await;
     until("root answered", root_answered).await;
     // A model picked with the account goes over that of the node.

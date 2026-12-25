@@ -13,3 +13,7 @@ blocks = [
 - 쓰지 못하면 다시 시도하지 말고 답변을 이어 간다.
 """ } },
 ]
+
+[[data]]
+file = "data.jsonc"
+per = "session"

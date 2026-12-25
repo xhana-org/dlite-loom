@@ -1,4 +1,4 @@
-import type { Audience, KeptPin } from "../../services/workspaces";
+import type { Audience, KeptPin, Side } from "../../services/workspaces";
 
 // Which pinned views a session shows, as plain values. The host answers agents by the same rules
 // (modules/workspace/src/pins.rs), and tests/pin-cases.json beside it holds the two together.
@@ -7,6 +7,9 @@ import type { Audience, KeptPin } from "../../services/workspaces";
 export interface Here { workspace: string | null; session: string | null; role?: string }
 /** The workspace a session is in. */
 export type Home = (session: string) => string | undefined;
+
+/** The sides that hold any number of views, none hiding another. */
+const HOLDS_MANY: readonly Side[] = ["sidebar_right", "background"];
 
 const viewKey = ({ view }: KeptPin) => `${view.kind}:${view.name ?? view.path ?? view.url ?? ""}`;
 /** For how many: what is for fewer goes before what is for more. */
@@ -28,7 +31,7 @@ const narrowest = <P extends KeptPin>(pins: readonly P[]) => pins.reduce<P | und
 export function shown<P extends KeptPin>(pins: readonly P[], here: Here): P[] {
   const held = pins.filter(pin => holds(pin, here));
   const stand = held.filter(pin => pin.on && narrowest(held.filter(p => viewKey(p) === viewKey(pin))) === pin);
-  return stand.filter(pin => pin.side === "sidebar_right" || narrowest(stand.filter(p => p.side === pin.side)) === pin);
+  return stand.filter(pin => HOLDS_MANY.includes(pin.side) || narrowest(stand.filter(p => p.side === pin.side)) === pin);
 }
 
 /** The pins left once `pin` is put for its audience. The last word holds: what was said of its view for any of them goes. */
@@ -36,18 +39,18 @@ export const besides = <P extends KeptPin>(pins: readonly P[], pin: KeptPin, hom
   pins.filter(p => viewKey(p) !== viewKey(pin) || !covers(pin, p, home));
 
 /** The pins with plugin `name` turned on for an audience, where it was last, or off. One never placed, or whose place
- * another view took, goes to the right column. */
-export function turned(pins: readonly KeptPin[], name: string, audience: Audience, on: boolean, here: Here, home: Home): KeptPin[] {
-  const plugin: KeptPin = { side: "sidebar_right", ...audience, on, weight: 1, view: { kind: "plugin", name } };
+ * another view took, goes to the right column; one with no view stands in the background. */
+export function turned(pins: readonly KeptPin[], name: string, audience: Audience, on: boolean, here: Here, home: Home, view = true): KeptPin[] {
+  const plugin: KeptPin = { side: view ? "sidebar_right" : "background", ...audience, on, weight: 1, view: { kind: "plugin", name } };
   const own = (p: KeptPin) => viewKey(p) === viewKey(plugin);
   const last = narrowest(pins.filter(p => own(p) && covers(p, audience, home)));
   const rest = besides(pins, plugin, home);
   const there = shown(rest, here);
   // What is said for more says the same: no exception to it is needed.
   if (on && last && there.some(p => own(p) && p.side === last.side)) return rest;
-  const taken = on && there.some(p => p.side === last?.side && !own(p) && width(p) <= width(audience));
+  const taken = on && there.some(p => p.side === last?.side && !HOLDS_MANY.includes(p.side) && !own(p) && width(p) <= width(audience));
   return [...rest, { ...plugin, side: last && !taken ? last.side : plugin.side, weight: last?.weight ?? 1 }];
 }
 
 /** Tells one record from another by what it says, however it is written. */
-export const signOf = (pins: readonly KeptPin[]) => JSON.stringify(pins.map(p => [p.side, p.scope, p.role ?? null, p.on, p.weight, viewKey(p)]));
+export const signOf = (pins: readonly KeptPin[]) => JSON.stringify(pins.map(p => [p.side, p.since ?? null, p.scope, p.role ?? null, p.on, p.weight, viewKey(p)]));

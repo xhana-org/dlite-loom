@@ -24,11 +24,11 @@ const WAIT: Duration = Duration::from_secs(30);
 const CONNECT: Duration = Duration::from_secs(3);
 
 /// Calls command `name` with `args` on the host at `address` (`127.0.0.1:<port>`) as the holder
-/// of `credential`. `Ok` is the command's own answer: its value, or the refusal it gave.
-pub fn call(address: &str, credential: &str, name: &str, args: Value) -> Result<Result<Value, Value>, Unanswered> {
+/// of `credential`, which may take `more` than a command usually does. `Ok` is the command's own answer: its value, or the refusal it gave.
+pub fn call(address: &str, credential: &str, name: &str, args: Value, more: Duration) -> Result<Result<Value, Value>, Unanswered> {
     let target = address.to_socket_addrs().ok().and_then(|mut all| all.next()).ok_or(Unanswered::Unreachable)?;
     let stream = TcpStream::connect_timeout(&target, CONNECT).map_err(|_| Unanswered::Unreachable)?;
-    stream.set_read_timeout(Some(WAIT)).map_err(|_| Unanswered::Unreachable)?;
+    stream.set_read_timeout(Some(WAIT + more)).map_err(|_| Unanswered::Unreachable)?;
     let (mut socket, _) = tungstenite::client(format!("ws://{address}/ws"), stream).map_err(|_| Unanswered::Unreachable)?;
     // A session's credential is not signed over the connection's challenge, so it goes at once.
     send(&mut socket, json!({"t": "hello", "protocol": loom_contract::HOST_PROTOCOL, "credential": credential}))?;

@@ -2,12 +2,17 @@
 //! sessions that carry them out. Only a caller proven as a session's agent reaches them.
 
 use crate::Core;
-use loom_contract::Principal;
+use loom_agent_session::Party;
+use loom_contract::{PLUGINS, Principal, Span};
+use std::time::Duration;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
 type Answer = Result<Value, Value>;
+
+/// How long one `receive` waits before its caller asks again.
+const RECEIVE: Duration = Duration::from_secs(20);
 
 /// A refusal as the CLI reads it: `{code, peer?}`.
 fn refused(refusal: impl serde::Serialize) -> Value {
@@ -25,10 +30,21 @@ fn args<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, Value> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Send {
+    /// Left out by a plugin's script alone.
+    #[serde(default)]
     to: String,
+    #[serde(default)]
+    wait: Option<u64>,
     text: String,
     #[serde(default)]
     files: Vec<String>,
+}
+
+impl Send {
+    /// One that says something, in words or files.
+    fn read(a: Value) -> Result<Self, Value> {
+        args::<Self>(a).and_then(|a| if a.text.trim().is_empty() && a.files.is_empty() { Err(code("ARGS")) } else { Ok(a) })
+    }
 }
 
 #[derive(Deserialize)]
@@ -111,14 +127,20 @@ fn named<T: serde::de::DeserializeOwned>(word: Option<&str>, code: &'static str)
 /// Places a plugin for the sessions the caller says, or turns it off for them, as the session it works for has it.
 fn place(core: &Core, tab: &str, a: &Placing) -> Answer {
     use loom_workspace::{Refused, Scope, Wish};
-    let name = a.plugin.strip_prefix("plugins.").unwrap_or(&a.plugin);
-    let waits = crate::commands::plugin_waits(core, name).map_err(|()| refusal("NOT_INSTALLED", name))?;
+    let name = a.plugin.strip_prefix(PLUGINS).unwrap_or(&a.plugin);
+    let shelf = crate::plugins::shelf(&core.data());
+    if !shelf.names().iter().any(|there| there == name) {
+        return Err(refusal("NOT_INSTALLED", name));
+    }
+    let state = core.scripts.state(name);
     let wish = Wish {
         name,
         side: named(a.place.as_deref(), "NO_PLACE")?,
-        reach: named(a.scope.as_deref(), "NO_SCOPE")?,
+        has_view: shelf.has_view(name),
+        reach: named::<Span>(a.scope.as_deref(), "NO_SCOPE")?,
         role: a.role.as_deref().map(|word| role_named(core, tab, word)).transpose()?,
         used: core.presets.plugins().iter().any(|p| p.name == name),
+        at: crate::now_ms(),
     };
     let changed = crate::pins::change(core, None, |layout, pins| {
         let home = |session: &str| layout.here(session).map(|here| here.workspace.to_owned());
@@ -130,16 +152,16 @@ fn place(core: &Core, tab: &str, a: &Placing) -> Answer {
         })
     });
     let (_, pin) = changed.map_err(|failed| refusal("NO_RECORD", failed))??;
-    let state = a.place.as_ref().map_or("off".to_owned(), |place| format!("placed at {place}"));
+    let where_to = if pin.on { format!("placed at {}", json!(pin.side).as_str().unwrap_or_default()) } else { "off".to_owned() };
     let sessions = match pin.audience.scope {
         Scope::Session(_) => "this session",
         Scope::Workspace(_) => "this workspace",
         Scope::All => "all workspaces",
     };
     let lines = [
-        Some(format!("{name}: {state} in {sessions}, for {}", pin.audience.role.as_deref().unwrap_or("every role"))),
-        (pin.on && waits == Ok(true)).then(|| "Next: the app asks the user to approve it; until then it shows no new values, and agents do not read it.".into()),
-        waits.err().filter(|_| pin.on).map(|why| format!("Its scripts are refused: {why}.")),
+        Some(format!("{name}: {where_to} in {sessions}, for {}", pin.audience.role.as_deref().unwrap_or("every role"))),
+        (pin.on && !state.known).then(|| "Next: the app tells the user of this new plugin; its scripts run and agents read it once they let it.".into()),
+        state.problem.filter(|_| pin.on).map(|why| format!("Its plugin.toml cannot be used: {why}.")),
     ];
     Ok(Value::String(lines.into_iter().flatten().collect::<Vec<_>>().join("\n")))
 }
@@ -151,19 +173,31 @@ pub(crate) fn is_command(name: &str) -> bool {
 /// One command, one call to the sessions: its arguments read as the table names them, its answer
 /// or refusal given back as it is.
 pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: Value) -> Answer {
-    let Principal::Agent { tab } = caller else { return Err(code("NO_SEAT")) };
+    let from = match caller {
+        Principal::Agent { tab } => Party::Seat(tab.clone()),
+        Principal::Plugin { name } => Party::Plugin(name.clone()),
+        _ => return Err(code("NO_SEAT")),
+    };
     let agents = &core.agents;
+    // Letters are the same for whoever writes them; the rest is for agents.
+    let tab = match (&from, name) {
+        (_, "agent_request") => {
+            let a = Send::read(a)?;
+            return agents.request(&from, &a.to, a.text, a.files, a.wait).map(Value::String).map_err(refused);
+        }
+        (_, "agent_respond") => {
+            let a = Send::read(a)?;
+            return agents.respond(&from, &a.to, Ok(a.text), a.files).map(Value::String).map_err(refused);
+        }
+        // An agent's letters come to it as prompts. Null: none came for a while.
+        (Party::Plugin(plugin), "agent_receive") => return Ok(json!(core.scripts.receive(plugin, RECEIVE))),
+        (Party::Seat(tab), _) => tab,
+        _ => return Err(code("DENIED")),
+    };
     match name {
         "agent_read" => agents.read_doc(tab, &args::<Read>(a)?.ids).map_err(refused),
         "agent_peers" => agents.peers(tab).map(|roster| roster.text()).map(Value::String).map_err(refused),
-        "agent_request" => {
-            let a: Send = args(a)?;
-            agents.request(tab, &a.to, a.text, a.files).map(Value::String).map_err(refused)
-        }
-        "agent_respond" => {
-            let a: Send = args(a)?;
-            agents.respond(tab, &a.to, a.text, a.files).map(Value::String).map_err(refused)
-        }
+        "agent_receive" => Err(code("DENIED")),
         "agent_peek" => {
             let a: Peek = args(a)?;
             agents.peek(tab, &a.of, a.lines).map(Value::String).map_err(refused)
@@ -226,13 +260,19 @@ mod tests {
     }
 
     #[test]
+    fn a_letter_says_something_in_words_or_files() {
+        let read = |text: &str, files: &[&str]| Send::read(json!({ "to": "kiwi", "text": text, "files": files })).map(|_| ());
+        assert_eq!((read("hi", &[]), read("", &["a.md"]), read(" \n", &[])), (Ok(()), Ok(()), Err(code("ARGS"))));
+    }
+
+    #[test]
     fn every_command_in_the_table_reads_into_its_arguments() {
         for verb in XHANA {
             let a = sample(verb);
             let read = match verb.command {
-                "agent_peers" | "agent_quota" => true,
+                "agent_peers" | "agent_quota" | "agent_receive" => true,
                 "agent_read" => args::<Read>(a).is_ok(),
-                "agent_request" | "agent_respond" => args::<Send>(a).is_ok(),
+                "agent_request" | "agent_respond" => Send::read(a).is_ok(),
                 "agent_peek" => args::<Peek>(a).is_ok(),
                 "agent_resume_seat" => args::<Resume>(a).is_ok(),
                 "agent_relay_seat" => args::<Relay>(a).is_ok(),

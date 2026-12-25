@@ -16,14 +16,53 @@ pub fn is_node_id(id: &str) -> bool {
     id.len() <= 64 && id.starts_with(|c: char| c.is_ascii_lowercase()) && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-/// Runs a plugin's collector script. Owner: plugins.
-pub trait CollectorLaunch<P: ?Sized> {
+/// How far something reaches. Owner: `workspace`; plugins say by it how many copies of a data file there are.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "lowercase"))]
+pub enum Span {
+    Session,
+    Workspace,
+    All,
+}
+
+/// What the path of a plugin's document starts with, its name after it; the plugin is written to by the same.
+pub const PLUGINS: &str = "plugins.";
+
+/// How a script ended: its exit code when it had one, and what it printed when it was given input.
+pub struct ScriptEnd<S> {
+    pub code: Option<i32>,
+    pub out: S,
+    pub err: S,
+}
+
+/// Runs a plugin's script. Owner: plugins.
+pub trait ScriptLaunch<P: ?Sized> {
+    type Text;
     /// Dropping it ends the script and everything the script started.
     type Guard;
-    /// Starts `script` in its own folder. `ended` hears once that it is over, with its exit code when
-    /// it had one, also when the guard ended it.
-    fn launch(&self, script: &P, ended: impl FnOnce(Option<i32>) + Send + 'static)
+    /// Starts the command line `run` in the plugin's `folder` with `env` added to the app's own. With `input`, that is
+    /// its stdin and what it prints is kept. `ended` hears once that it is over, also when the guard ended it.
+    fn launch(&self, folder: &P, run: &str, env: &[(Self::Text, Self::Text)], input: Option<&str>, ended: impl FnOnce(ScriptEnd<Self::Text>) + Send + 'static)
         -> Result<Self::Guard, &'static str>;
+}
+
+/// What a plugin gets from a seat, as its script reads it: a request, or the answer to one of its own.
+#[cfg_attr(feature = "serde", derive(serde::Serialize), serde(rename_all = "camelCase"))]
+pub struct PluginLetter<S, F> {
+    /// Where an answer goes, given back as it is; none when this is an answer.
+    pub reply_to: Option<S>,
+    pub text: S,
+    pub files: F,
+}
+
+/// Takes seats' letters to plugins. Owner: `agent_session`, which knows who may write to whom.
+pub trait PluginDesk: Send + Sync {
+    type Text;
+    type Files;
+    /// `PLUGIN_OFF` when nothing of the plugin's is there to take it, `BUSY` when too much waits.
+    fn deliver(&self, plugin: &str, letter: PluginLetter<Self::Text, Self::Files>) -> Result<(), &'static str>;
+    /// The session (its tab) a plugin's script writes to first.
+    fn owner(&self, plugin: &str) -> Option<Self::Text>;
 }
 
 /// The preset key of the roles the app itself ships ([`SeatPresets`]). No user preset has it. Owner: `skill_bake`.
@@ -589,6 +628,8 @@ pub enum Principal<Id> {
     /// An agent session's own commands (`xhana`), proven by what its session handed its process:
     /// `tab` is the session. May only use [`Access::Agent`] commands.
     Agent { tab: Id },
+    /// A plugin's script, proven by what the app handed its process. It writes to seats with the same commands.
+    Plugin { name: Id },
 }
 
 /// What a command or event needs from its caller.
@@ -607,7 +648,7 @@ pub enum Access {
 impl<Id> Principal<Id> {
     pub fn allows(&self, access: Access) -> bool {
         match (self, access) {
-            (Principal::Agent { .. }, access) => access == Access::Agent,
+            (Principal::Agent { .. } | Principal::Plugin { .. }, access) => access == Access::Agent,
             (_, Access::Public) | (Principal::Local, _) => true,
             (Principal::Device { scope, .. }, Access::Device(need)) => *scope >= need,
             _ => false,
@@ -805,7 +846,13 @@ pub const XHANA: &[XhanaVerb] = &[
     XhanaVerb {
         word: "request",
         command: "agent_request",
-        args: &[arg(ArgForm::Word, "to", true), arg(ArgForm::Many("--file"), "files", false), arg(ArgForm::Message, "text", false)],
+        // A plugin's script names no one: it writes to the session that owns the plugin.
+        args: &[arg(ArgForm::Word, "to", false), arg(ArgForm::Count("--wait"), "wait", false), arg(ArgForm::Many("--file"), "files", false), arg(ArgForm::Message, "text", false)],
+    },
+    XhanaVerb {
+        word: "receive",
+        command: "agent_receive",
+        args: &[],
     },
     XhanaVerb {
         word: "respond",

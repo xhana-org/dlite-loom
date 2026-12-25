@@ -5,7 +5,7 @@
 use crate::english::Matched;
 use crate::graph::Link;
 use crate::model::{Kind, Preset, Node, Words};
-use crate::plugins::{Listed, Offer, listed, seat_file};
+use crate::plugins::{Listed, Offer, files, listed};
 use crate::project_file::Invalid;
 use crate::extension_builder::{Joined, is_system};
 use crate::slots::attached;
@@ -14,7 +14,7 @@ use crate::output::Output;
 use crate::records::keep_record;
 use crate::{bake, bake_node, default_preset, graph_rules};
 use loom_contract::head::READ;
-use loom_contract::{BUILTIN, SeatPresets};
+use loom_contract::{BUILTIN, PLUGINS, SeatPresets};
 use loom_storage_io::Revision;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -68,12 +68,14 @@ pub struct PresetFiles {
     pub stand_in: Box<dyn Fn() -> String + Send + Sync>,
     /// The file agents keep docs node `id`'s records in: one for that id, whatever the preset.
     pub record: Box<dyn Fn(&str) -> PathBuf + Send + Sync>,
-    /// The system preset (`EXTENSION_BUILDER`).
+    /// The system preset ([`crate::extension_builder()`]).
     pub system: Preset,
     /// The plugins on this computer that have a guide.
     pub plugins: Box<dyn Fn() -> Vec<Offer> + Send + Sync>,
     /// The names of the plugins placed where the seat of a role on a tab is: `placed(tab, role)`.
     pub placed: Box<dyn Fn(&str, &str) -> Vec<String> + Send + Sync>,
+    /// The data files of a plugin as the seat on a tab has them, each there to read and write: `copies(tab, plugin)`.
+    pub copies: Box<dyn Fn(&str, &str) -> Vec<(String, PathBuf)> + Send + Sync>,
 }
 /// Why a save was not stored: the schema does not hold, or the store refused (`STALE`, `WRITE`, …).
 #[derive(Debug, PartialEq, Serialize)]
@@ -114,8 +116,6 @@ pub(crate) struct Served {
     /// The entry each role's seats come in by, by the role's path; roles no entry enters have none.
     pub(crate) entries: HashMap<String, String>,
     pub(crate) wiring: PresetWiring,
-    /// The plugins each seat writes its own values for: reading one names its file. With the form it starts as.
-    pub(crate) written: HashMap<String, String>,
 }
 
 impl Served {
@@ -134,7 +134,13 @@ impl ServedPresets {
     pub fn new(mut files: PresetFiles, changed: impl Fn(&str, &[String]) + Send + Sync + 'static) -> Self {
         // It ships with the app, whose tests bake it.
         let joined = files.system.take_joined();
-        let system = Arc::new(passed(&files.system).expect("extension_builder.toml"));
+        let mut system = passed(&files.system).expect("extension_builder");
+        // Its role's own document is what comes ahead of the first prompt.
+        for (role, docs) in &mut system.reads {
+            docs.retain(|id| id != "entry");
+            system.entries.insert(role.clone(), role.clone());
+        }
+        let system = Arc::new(system);
         Self { system, joined, files: Arc::new(files), revision: Arc::default(), changed: Arc::new(changed), served: Arc::default() }
     }
 
@@ -322,7 +328,7 @@ impl ServedPresets {
         listed((self.files.plugins)())
     }
 
-    /// The user approved a plugin: every preset seats read is served again with its guide.
+    /// Plugins say otherwise, or the user let one run: every preset seats read is served again with its guide.
     pub fn refresh(&self) {
         let keys: BTreeSet<String> = self.served.lock().unwrap_or_else(PoisonError::into_inner).keys().map(|(key, _)| key.clone()).collect();
         for key in keys {
@@ -357,7 +363,7 @@ impl ServedPresets {
         let stale = data.node(path).map(|node| crate::english::stale(&node, &matched)).unwrap_or_default();
         let mut read = data.clone();
         read.drop_moved(&matched);
-        placed.extend(path.strip_prefix("plugins.").map(str::to_owned));
+        placed.extend(path.strip_prefix(PLUGINS).map(str::to_owned));
         read.fill_plugins((self.files.plugins)(), &placed);
         read.fill_records(&self.files.record);
         read.fill_system(&self.files.system, joined);
@@ -373,10 +379,10 @@ impl ServedPresets {
         data.check()?;
         let mut read = data.clone();
         read.drop_moved(matched);
-        let written = read.fill_plugins((self.files.plugins)(), placed);
+        read.fill_plugins((self.files.plugins)(), placed);
         read.fill_records(&self.files.record);
         read.fill_system(&self.files.system, joined);
-        Ok((Served { written, ..passed(&read)? }, read))
+        Ok((passed(&read)?, read))
     }
 
     /// Preset `key` as its seats read it where plugins `placed` are.
@@ -401,8 +407,8 @@ impl ServedPresets {
 
 impl ServedPresets {
     /// The system preset, for the editor to show.
-    pub fn system(&self) -> &Preset {
-        &self.files.system
+    pub fn system(&self) -> Preset {
+        self.files.system.roles_alone()
     }
 
     /// The roles of preset `key`, its own alone.
@@ -437,8 +443,8 @@ impl SeatPresets for ServedPresets {
             return Err("UNKNOWN_ID");
         }
         let mut text = served.texts.get(id).cloned().ok_or("UNKNOWN_ID")?;
-        if let Some(form) = served.written.get(id) {
-            text.push_str(&format!("\n{}\n", seat_file(tab, id, form)));
+        if let Some(plugin) = id.strip_prefix(PLUGINS) {
+            text.push_str(&files(&(self.files.copies)(tab, plugin)));
         }
         if let Some(doc) = id.strip_prefix("docs.").filter(|_| !is_system(id)) {
             keep_record(&(self.files.record)(doc));
@@ -482,7 +488,7 @@ fn passed(data: &Preset) -> Result<Served, &'static str> {
     }
     let reads = data.roles().filter_map(|(role, _)| Some((role.clone(), read_by(data, &role)?.into_iter().map(|n| n.path).collect()))).collect();
     let entries = data.roles().filter_map(|(role, _)| Some((role.clone(), entry_of(data, &role)?.path))).collect();
-    Ok(Served { texts, reads, entries, wiring: wiring(data), written: HashMap::new() })
+    Ok(Served { texts, reads, entries, wiring: wiring(data) })
 }
 
 /// The command seats read document `path` of `p` by, when some role's seats read it.

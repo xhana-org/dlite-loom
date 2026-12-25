@@ -17,7 +17,8 @@ pub enum Record {
     Settings,
     Remote,
     Push,
-    PluginApprovals,
+    /// The plugins the user was told of and let run.
+    KnownPlugins,
     /// The plugins the app came with that it has installed once.
     BundledPlugins,
     /// The views pinned around the chat.
@@ -52,7 +53,7 @@ impl AppData {
             Record::Settings => "settings.json",
             Record::Remote => "remote.json",
             Record::Push => "push.json",
-            Record::PluginApprovals => "plugin-approvals.json",
+            Record::KnownPlugins => "known-plugins.json",
             Record::BundledPlugins => "bundled-plugins.json",
             Record::Pins => "pins.json",
         };
@@ -193,10 +194,15 @@ pub fn default_message_directory() -> PathBuf {
         .join(name)
 }
 
-/// The folder a sidebar tab's agent writes its plugins' values in, one file for each. Beside the
-/// messages, not in the app's data: an agent's sandbox may write there.
+/// The folder the session on a sidebar tab has its own copies of plugins' data in, by plugin. Beside
+/// the messages, not in the app's data: an agent's sandbox may write there.
 pub fn seat_values(tab: &str) -> PathBuf {
-    default_message_directory().join("plugins").join(AppData::safe_name(tab))
+    default_message_directory().join("plugins").join("sessions").join(AppData::safe_name(tab))
+}
+
+/// The same for the copies a workspace's sessions share.
+pub fn workspace_values(id: &str) -> PathBuf {
+    default_message_directory().join("plugins").join("workspaces").join(AppData::safe_name(id))
 }
 
 /// A record's version and its I/O share the same lock. A fresh host epoch

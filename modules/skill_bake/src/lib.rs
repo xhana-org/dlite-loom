@@ -23,10 +23,10 @@ pub use english::{Matched, Stale};
 pub use graph::{GraphRules, graph_rules};
 pub use model::{AutoSlot, Block, Kind, Preset};
 pub use output::{Output, SlotItem};
-pub use plugins::{GUIDE_VERSION, Guide, Listed, Offer, Standing, Values};
+pub use plugins::{Guide, Listed, Offer, Standing};
 pub use project_file::{Invalid, Layout, Layouts, VERSION};
 pub use serve::{Draft, PresetFiles, Refused, SHIPPED, ServedPresets};
-pub use extension_builder::{Joined, EXTENSION_BUILDER};
+pub use extension_builder::{Joined, extension_builder};
 pub use seed::{Templates, default_blocks, templates};
 
 /// The presets the app ships, by the language their text is written in: `default_preset.<lang>.toml`.

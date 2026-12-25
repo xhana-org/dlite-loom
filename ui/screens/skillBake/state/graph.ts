@@ -189,22 +189,20 @@ export function newDoc(preset: Preset) {
   return id;
 }
 
-/** Shows the nodes of `system`, the app's own preset, beside the user's. They are drawn like any other and never edited
+/** Shows the roles of `system`, the app's own, beside the user's. They are drawn like any other and never edited
  * or saved; only an edge joining one to a role of the user's is the user's. Its entry stays out: the user's is not the
  * one its roles come in by. */
 export function showSystem(preset: Preset, system: Preset) {
   for (const [id, role] of Object.entries(system.roles)) {
     preset.roles[id] = { ...role, position: role.position ? [...role.position] : freePlace(preset) };
-    for (const [section, item] of (role.stack ?? []).map((p) => p.split("."))) if (section === "skills" && item && system.skills[item]) preset.skills[item] = { ...system.skills[item] };
-    for (const doc of role.commands ?? []) if (system.commands[doc]) preset.commands[doc] = { ...system.commands[doc] };
   }
 }
 
 /** `preset` with none of their nodes. The edges to them stay: the host keeps those beside the preset. */
 export function withoutSystem(preset: Preset): Preset {
-  const own = <T>(section: Section, nodes: Record<string, T>) =>
-    Object.fromEntries(Object.entries(nodes).filter(([id]) => !isSystemNode(`${section}.${id}`)));
-  return { ...preset, roles: own("roles", preset.roles), skills: own("skills", preset.skills), commands: own("commands", preset.commands) };
+  const own = <T>(nodes: Record<string, T>) =>
+    Object.fromEntries(Object.entries(nodes).filter(([id]) => !isSystemNode(`roles.${id}`)));
+  return { ...preset, roles: own(preset.roles) };
 }
 
 /** Where a new card goes: the first free place in rows from the top left. */

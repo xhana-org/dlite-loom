@@ -1,6 +1,7 @@
 //! The command table: each command's arguments (named as the screen sends them) and the module
 //! call it routes to. Access was checked by the web host before a command gets here.
 
+use crate::plugins;
 use crate::{Core, easy, now_ms};
 use loom_contract::{Access, Principal, Reach, Runtime, Scope};
 use std::sync::Arc;
@@ -483,7 +484,7 @@ fn remote_changed(core: &Core) {
 fn push_owner(caller: &Principal<String>) -> &str {
     match caller {
         Principal::Device { id, .. } => id,
-        Principal::Local | Principal::Anonymous | Principal::Agent { .. } => DESKTOP,
+        Principal::Local | Principal::Anonymous | Principal::Agent { .. } | Principal::Plugin { .. } => DESKTOP,
     }
 }
 const DESKTOP: &str = "desktop";
@@ -503,85 +504,6 @@ struct PushEndpoint {
 #[derive(Deserialize)]
 struct PluginName {
     name: String,
-}
-
-#[derive(Deserialize)]
-struct PluginOpen {
-    name: String,
-    /// False for a client coming back to a collector it saw stopped.
-    start: bool,
-}
-
-/// Tells every client that may run plugins how a collector stands.
-fn plugin_state(core: &Arc<Core>) -> impl Fn(&str, &loom_plugins::State) + Send + 'static {
-    let weak = Arc::downgrade(core);
-    move |name, state| if let Some(core) = weak.upgrade() {
-        core.publish("plugin-state", Access::Device(Scope::Manage), json!({ "name": name, "state": state }));
-    }
-}
-
-/// What collectors run on: the plugin folder, the scripts' processes and the approvals record.
-macro_rules! plugin_host {
-    ($core:expr) => {
-        loom_plugins::Host {
-            root: &$core.data().plugins(),
-            launcher: script_process::ScriptProcess,
-            approved: |name: &str| $core.data().access(Record::PluginApprovals, local_files::read_app_json::<Approvals>).map(|kept| kept.get(name).cloned()),
-            approve: |name: &str, approval: &loom_plugins::Approval| approve_plugin(&$core.data(), name, approval).inspect(|()| $core.presets.refresh()),
-            changed: plugin_state($core),
-        }
-    };
-}
-/// What the user approved, by plugin.
-pub(crate) type Approvals = std::collections::BTreeMap<String, loom_plugins::Approval>;
-
-/// Whether installed plugin `name` waits for approval, or why its scripts are refused; `Err`: not installed.
-pub(crate) fn plugin_waits(core: &Core, name: &str) -> Result<Result<bool, &'static str>, ()> {
-    let data = core.data();
-    let approved: Approvals = data.access(Record::PluginApprovals, local_files::read_app_json).unwrap_or_default();
-    match loom_plugins::waits(&data.plugins(), name, approved.get(name)) {
-        Err("PLUGIN_MISSING" | "PLUGIN_NAME") => Err(()),
-        waits => Ok(waits),
-    }
-}
-
-pub(crate) fn approve_plugin(data: &loom_storage_io::AppData, name: &str, approval: &loom_plugins::Approval) -> Result<(), &'static str> {
-    data.access(Record::PluginApprovals, |path| {
-        local_files::update_app_json(path, |kept: &mut Approvals| { kept.insert(name.into(), approval.clone()); })
-    })
-}
-
-/// Installs the plugins the app comes with, each one time.
-pub(crate) fn install_plugins(data: &loom_storage_io::AppData) -> Result<(), &'static str> {
-    data.access(Record::BundledPlugins, |path| {
-        let mut given: std::collections::BTreeSet<String> = local_files::read_app_json(path)?;
-        let before = given.clone();
-        let installed = loom_plugins::install(&data.plugins(), &mut given, |name, approval| approve_plugin(data, name, approval));
-        if given != before {
-            local_files::write_app_json(path, &given)?;
-        }
-        installed
-    })
-}
-
-/// Drops the approvals of plugins whose folders are gone: put back, they ask again.
-pub(crate) fn forget_removed(data: &loom_storage_io::AppData) -> Result<(), &'static str> {
-    let root = data.plugins();
-    data.access(Record::PluginApprovals, |path| {
-        let gone = |name: &String| loom_plugins::removed(&root, name);
-        if !local_files::read_app_json::<Approvals>(path)?.keys().any(gone) {
-            return Ok(());
-        }
-        local_files::update_app_json(path, |kept: &mut Approvals| kept.retain(|name, _| !gone(name)))
-    })
-}
-
-/// A plugin's folder came or went: its approval goes with it, seats read their documents as they now are, and
-/// the screens show the pins there now are.
-pub(crate) fn plugins_changed(core: &Core) {
-    let _ = forget_removed(&core.data());
-    core.presets.refresh();
-    crate::pins::reread(core);
 }
 
 /// A preset as the screens list it.
@@ -687,11 +609,12 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         "fs_paste" => done(local_files::paste_entry(args(a)?)),
         // Unlike a chat or terminal link, a path picked in a folder tab or typed in the address bar
         // need not appear anywhere first: browsing the host's folders already reaches it.
-        "plugin_list" => done(loom_plugins::list(&core.data().plugins())),
-        "plugin_view" => done(loom_plugins::view(&core.data().plugins(), args(a)?)),
+        "plugin_list" => ok(plugins::shelf(&core.data()).list()),
+        "plugin_view" => done(plugins::shelf(&core.data()).view(args(a)?)),
+        "plugin_save" => done(plugins::shelf(&core.data()).save(args(a)?)),
         "plugin_follow" => {
             let weak = Arc::downgrade(core);
-            done(core.plugins.follow(&session.data, &core.data().plugins(), args(a)?, file_watch::NativeWatch, move |source| {
+            done(core.plugins.follow(&session.data, &plugins::shelf(&core.data()), args(a)?, file_watch::NativeWatch, move |source| {
                 if let Some(core) = weak.upgrade() {
                     if let Some(host) = core.host.get() {
                         host.publish_where(web_host::Event { name: "plugin-changed", access: Access::Device(Scope::Manage), data: json!(source) },
@@ -704,18 +627,16 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             session.data.unfollow(&args::<loom_plugins::Source>(a)?);
             ok(())
         }
-        "plugin_data" => done(session.data.read(&core.data().plugins(), args(a)?)),
-        "plugin_open" => {
-            let a: PluginOpen = args(a)?;
-            done(core.collectors.open(&session.collectors, plugin_host!(core), &a.name, a.start))
-        }
-        "plugin_run" => done(core.collectors.run(&session.collectors, plugin_host!(core), args(a)?)),
-        "plugin_stop" => done(session.collectors.stop(&args::<PluginName>(a)?.name, plugin_state(core))),
+        "plugin_data" => done(session.data.read(&plugins::shelf(&core.data()), args(a)?)),
+        "plugin_state" => ok(core.scripts.state(&args::<PluginName>(a)?.name)),
+        "plugin_open" => ok(core.scripts.view(&session.views, &args::<PluginName>(a)?.name)),
+        "plugin_run" => done(plugins::run(core, &args::<PluginName>(a)?.name)),
+        "plugin_stop" => ok(core.scripts.stop(&args::<PluginName>(a)?.name)),
         "plugin_close" => {
-            session.collectors.close(&args::<PluginName>(a)?.name);
+            session.views.close(&args::<PluginName>(a)?.name);
             ok(())
         }
-        "plugin_review" => done(loom_plugins::review(&core.data().plugins(), args(a)?)),
+        "plugin_review" => done(plugins::shelf(&core.data()).review(args(a)?)),
         "file_preview" => {
             let a: PreviewPath = args(a)?;
             let lower = a.path.trim_start().to_ascii_lowercase();
@@ -778,7 +699,7 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             let a: TabInput = args(a)?;
             let by = match caller {
                 Principal::Device { id, .. } => loom_terminal::Writer::Device(id.clone()),
-                Principal::Local | Principal::Anonymous | Principal::Agent { .. } => loom_terminal::Writer::Desktop,
+                Principal::Local | Principal::Anonymous | Principal::Agent { .. } | Principal::Plugin { .. } => loom_terminal::Writer::Desktop,
             };
             done(core.terminal.input(&a.tab, &by, a.input))
         }
@@ -970,7 +891,8 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         "save_workspace_layout" => {
             let a = args::<Workspaces>(a)?;
             let layout = a.layout.normalized();
-            changed(core, "workspaces-changed", core.workspaces.commit(a.revision, || {
+            let before: loom_workspace::Layout = core.data().access(Record::Workspaces, local_files::read_app_json).unwrap_or_default();
+            let saved = core.workspaces.commit(a.revision, || {
                 core.data().access(Record::Workspaces, |path| {
                     local_files::write_app_json_after(path, &layout, || {
                         layout.retire(&a.removed, a.delete,
@@ -980,7 +902,15 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
                             |id| core.terminal.close(id))
                     })
                 })
-            }))
+            });
+            if saved.is_ok() {
+                // A workspace that is gone takes the plugin data of its own with it.
+                for gone in before.workspaces.iter().filter(|w| layout.workspaces.iter().all(|kept| kept.id != w.id)) {
+                    let _ = std::fs::remove_dir_all(loom_storage_io::workspace_values(&gone.id));
+                }
+                core.scripts.soon();
+            }
+            changed(core, "workspaces-changed", saved)
         }
 
         "pins" => done(crate::pins::read(core)),
@@ -1232,7 +1162,7 @@ mod tests {
         use loom_contract::SeatPresets;
         let dir = tempfile::tempdir().unwrap();
         let data = loom_storage_io::AppData(dir.path().to_path_buf());
-        super::install_plugins(&data).unwrap();
+        crate::plugins::install(&data).unwrap();
         let presets = presets(dir.path());
         presets.serve("default", &preset).unwrap();
         let layout = serde_json::json!({"workspaces": [{"id": "w1", "name": "w", "tabs": [{"id": "host-test-seat"}]}]});
@@ -1243,48 +1173,43 @@ mod tests {
         let text = read("plugins.next-task");
         let folder = loom_storage_io::seat_values("host-test-seat");
         std::fs::remove_dir_all(&folder).unwrap();
-        assert!(text.contains("\"tasks\": []") && text.contains(&folder.join("next-task.jsonc").display().to_string()), "{text}");
+        assert!(text.contains("\"tasks\": []") && text.contains(&folder.join("next-task").join("data.jsonc").display().to_string()), "{text}");
         println!("{text}");
     }
 
     #[test]
-    fn the_system_skills_say_what_the_app_takes() {
-        // The first example of a language in a skill, as a reader copies it.
-        let example = |guide: &'static str, lang: &str| guide.split_once(&format!("```{lang}\n")).unwrap().1.split_once("```").unwrap().0;
-        let (plugin, preset) = skill_bake::EXTENSION_BUILDER.split_once("[skills.system_plugin-authoring]").unwrap().1.split_once("[skills.system_preset-authoring]").unwrap();
-        let opened = local_files::decode_project(example(preset, "toml"), skill_bake::VERSION, skill_bake::Preset::open).unwrap();
+    fn the_builders_guides_say_what_the_app_takes() {
+        use loom_contract::{ArgForm::{Count, Flag, Group, List, Many}, SeatPresets};
         let dir = tempfile::tempdir().unwrap();
+        let data = loom_storage_io::AppData(dir.path().to_path_buf());
         let presets = skill_bake::ServedPresets::new(crate::preset_files(loom_storage_io::AppData(dir.path().to_path_buf())), |_, _| {});
-        assert!(presets.serve("guide", &opened).is_ok());
-        for verb in loom_contract::XHANA {
-            assert!(preset.contains(&format!("| `xhana {}", verb.word)), "{} is not told", verb.word);
+        let read = |id: &str| presets.read("any", "roles.system_builder", "tab", id).unwrap();
+        // Its own document comes ahead of its first prompt and names the two others.
+        let role = presets.entry("any", "roles.system_builder").unwrap().unwrap();
+        let guides = ["skills.system_plugin-authoring", "skills.system_skill-authoring"];
+        for guide in guides { assert!(role.contains(&format!("- `xhana read {guide}`: ")), "{role}"); }
+        let [plugin, skill] = guides.map(read);
+        for verb in loom_contract::XHANA.iter().filter(|verb| !matches!(verb.word, "read" | "receive")) {
+            let line = skill.lines().find(|line| line.starts_with('|') && line.contains(&format!("`xhana {}", verb.word))).unwrap_or_else(|| panic!("{} is not told", verb.word));
             for arg in verb.args {
-                use loom_contract::ArgForm::{Count, Flag, Group, List, Many};
                 if let Flag(flag) | Many(flag) | Count(flag) | List(flag) | Group(flag, _) = arg.form {
-                    assert!(preset.contains(&format!("{flag} ")), "{} {flag} is not told", verb.word);
+                    assert!(skill.contains(&format!("{flag} ")), "{} {flag} is not told: {line}", verb.word);
                 }
             }
         }
-        assert!(local_files::decode_project(example(plugin, "toml"), skill_bake::GUIDE_VERSION, skill_bake::Guide::open).is_ok());
-        for (lang, file) in [
-            ("toml", include_str!("../../../modules/plugins/bundled/next-task/plugin.toml")),
-            ("jsonc", include_str!("../../../modules/plugins/bundled/next-task/data.jsonc")),
-            ("html", include_str!("../../../modules/plugins/bundled/next-task/index.html")),
-        ] {
-            assert_eq!(example(plugin, lang), file, "the example is the plugin the app comes with");
-        }
-        // The app's own bakes and is read, whatever preset the workspace has.
-        use loom_contract::SeatPresets;
-        let read = |id: &str| presets.read("guide", "roles.system_builder", "tab", id).unwrap();
-        for skill in ["skills.system_plugin-authoring", "skills.system_preset-authoring"] {
-            assert!(read("roles.system_builder").contains(&format!("- `xhana read {skill}`: ")));
-            assert!(read(skill).len() > 5000);
-        }
+        for word in ["receive", "respond", "request"] { assert!(plugin.contains(&format!("xhana {word}")), "{word}"); }
+        // The example, as a reader copies it, is one the app takes, and agents are told of it.
+        let example = plugin.split_once("```toml\n").unwrap().1.split_once("```").unwrap().0;
+        let folder = data.plugins().join("notion");
+        std::fs::create_dir_all(&folder).unwrap();
+        for (file, text) in [("plugin.toml", example), ("recent.json", "{}")] { std::fs::write(folder.join(file), text).unwrap(); }
+        let manifest = crate::plugins::shelf(&data).manifest("notion").unwrap();
+        assert_eq!((manifest.data.len(), manifest.scripts.len()), (1, 1));
+        assert!(crate::plugins::offers(&data).iter().any(|offer| offer.name == "notion" && offer.guide.is_ok() && !offer.known));
         // The preset the app ships is joined by its orchestrator, though its own file says nothing of it.
         assert!(!skill_bake::default_preset("ko").contains("system_"));
         assert!(presets.read("new", "roles.orchestrator", "tab", "roles.orchestrator").unwrap().contains("- roles.system_builder · "));
         assert!(!presets.read("new", "roles.worker", "tab", "roles.worker").unwrap().contains("system_builder"));
-        assert!(read("commands.system_talk").contains("xhana respond"));
     }
 
     #[test]
@@ -1299,7 +1224,7 @@ mod tests {
     #[test]
     fn levels() {
         use loom_contract::{Access, Scope};
-        for name in ["plugin_list", "plugin_view", "plugin_follow", "plugin_unfollow", "plugin_data", "plugin_open", "plugin_run", "plugin_stop", "plugin_close", "plugin_review"] {
+        for name in ["plugin_list", "plugin_view", "plugin_follow", "plugin_unfollow", "plugin_data", "plugin_save", "plugin_state", "plugin_open", "plugin_run", "plugin_stop", "plugin_close", "plugin_review"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)));
         }
         for name in ["command_history", "save_command_history", "host_folders", "fs_rename", "fs_delete", "fs_paste", "file_preview", "save_workspace_layout", "save_bookmarks", "save_layout", "save_preset", "finish_preset", "create_preset", "apply_preset", "save_pins"] {

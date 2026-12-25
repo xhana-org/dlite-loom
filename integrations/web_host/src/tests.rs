@@ -355,7 +355,7 @@ async fn a_program_here_makes_one_call_as_its_agent() {
     let address = format!("127.0.0.1:{}", host.port());
     let run = |credential: &'static str, name: &'static str| {
         let address = address.clone();
-        tokio::task::spawn_blocking(move || call(&address, credential, name, json!({"to":"kiwi"})))
+        tokio::task::spawn_blocking(move || call(&address, credential, name, json!({"to":"kiwi"}), Duration::ZERO))
     };
     assert_eq!(run("agent-credential", "talk").await.unwrap(), Ok(Ok(json!({"name":"talk","args":{"to":"kiwi"}}))));
     // An agent reaches its own commands only; a credential the host does not know is turned away.

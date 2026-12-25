@@ -4,9 +4,9 @@ import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, icon, radius, size } = vars;
 
-/** Runs or stops a plugin's collector, where the view's icon would be. */
-export const collector = style({});
-globalStyle(`button.${collector}${collector}`, {
+/** Runs or stops a plugin's scripts, where the view's icon would be. */
+export const pluginButton = style({});
+globalStyle(`button.${pluginButton}${pluginButton}`, {
   display: "grid",
   placeItems: "center",
   flexShrink: 0,
@@ -19,6 +19,6 @@ globalStyle(`button.${collector}${collector}`, {
   color: "inherit",
   cursor: "pointer",
 });
-globalStyle(`button.${collector}${collector}:hover`, { background: tint(color.text, 12) });
-globalStyle(`button.${collector}${collector}[aria-label] > svg.lucide`, { width: icon.sm, height: icon.sm, fill: "currentColor" });
-globalStyle(`button.${collector}${collector}[data-running]`, { color: color.accent });
+globalStyle(`button.${pluginButton}${pluginButton}:hover`, { background: tint(color.text, 12) });
+globalStyle(`button.${pluginButton}${pluginButton}[aria-label] > svg.lucide`, { width: icon.sm, height: icon.sm, fill: "currentColor" });
+globalStyle(`button.${pluginButton}${pluginButton}[data-running]`, { color: color.accent });

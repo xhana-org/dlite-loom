@@ -1,38 +1,39 @@
 import { call, listen, watchStatus } from "./host";
 
 export type PluginCatalog = { directory: string; names: string[] };
+/** What a plugin's view is opened with: its document (null: it has nothing to show) and the data files it gets and may save. */
+export type PluginDocument = { html: string | null; data: string[] };
 type Snapshot = { revision: string; text: string };
 
 export const listPlugins = () => call<PluginCatalog>("plugin_list");
-export const pluginView = (name: string) => call<string>("plugin_view", { name });
-/** A plugin's data file. `session`: whose values, when each session's agent writes its own. */
-export type PluginSource = { name: string; file: string; session: string | null };
+export const pluginView = (name: string) => call<PluginDocument>("plugin_view", { name });
+/** A plugin's data file, and for whom, where each session or workspace has its own. */
+export type PluginSource = { name: string; file: string; session: string | null; workspace: string | null };
 /** Tells this connection of the file's changes, once after each read of it. */
 export const followPlugin = (source: PluginSource) => call<void>("plugin_follow", source);
 export const unfollowPlugin = (source: PluginSource) => call<void>("plugin_unfollow", source);
 /** The followed file as it is now; null while it is still at `revision`. */
 export const pluginData = (source: PluginSource, revision?: string) =>
   call<Snapshot | null>("plugin_data", { ...source, revision });
+/** Keeps `text` as the whole of the file. */
+export const savePluginData = (source: PluginSource, text: string) => call<void>("plugin_save", { ...source, text });
 export const onPluginChange = (changed: (source: PluginSource) => void) => listen("plugin-changed", changed);
 export const onPluginLink = (changed: (open: boolean) => void) =>
   watchStatus(status => changed(status.link === "open"));
 
-/** How a plugin's collector stands. `static`: it has none. `review`: its code or words for agents, by
- * this digest, were never approved on the host; `runs`: it has a collector. `code`: it ended by itself with this exit code. */
-export type CollectorState =
-  | { kind: "static" }
-  | { kind: "review"; digest: string; runs: boolean }
-  | { kind: "running" }
-  | { kind: "stopped"; code: number | null };
+/** A script of a plugin's and when it runs. `code`: it ended by itself with this exit code. `failed`: it could not start. */
+export type PluginScript = { run: string; while: "view" | "placed" | "app" | "call"; running: boolean; code: number | null; failed: boolean };
+/** How a plugin stands on the host. `known`: the user was told of it and let it run. `problem`: why its `plugin.toml` cannot be read. */
+export type PluginState = { known: boolean; problem: string | null; scripts: PluginScript[] };
 
-/** Holds the plugin open on this connection, and starts its collector when nobody held it (unless `start` is false). */
-export const openPlugin = (name: string, start: boolean) => call<CollectorState>("plugin_open", { name, start });
-/** Lets go of the plugin; its collector ends with the last connection that held it. */
+export const pluginState = (name: string) => call<PluginState>("plugin_state", { name });
+/** Holds the plugin's view open on this connection. */
+export const openPlugin = (name: string) => call<PluginState>("plugin_open", { name });
 export const closePlugin = (name: string) => call<void>("plugin_close", { name });
-/** Starts the collector, if there is one; `approve` is the digest the user approved. */
-export const runPlugin = (name: string, approve?: string) => call<CollectorState>("plugin_run", { name, approve });
-export const stopPlugin = (name: string) => call<CollectorState>("plugin_stop", { name });
-/** What a reviewer is asked about the plugin: its folder and files. */
+/** Lets the plugin run, from here on, and starts what ended or was stopped. */
+export const runPlugin = (name: string) => call<PluginState>("plugin_run", { name });
+export const stopPlugin = (name: string) => call<PluginState>("plugin_stop", { name });
+/** What a reviewer is asked about the plugin: its folder and scripts. */
 export const pluginReview = (name: string) => call<string>("plugin_review", { name });
-export const onPluginState = (changed: (change: { name: string; state: CollectorState }) => void) =>
+export const onPluginState = (changed: (change: { name: string; state: PluginState }) => void) =>
   listen("plugin-state", changed);

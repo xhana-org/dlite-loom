@@ -425,19 +425,17 @@ test("copying a command list in the store gives the other role a list of its own
 });
 
 test("system nodes are drawn beside the preset's, never edited and never saved", () => {
-  const system = { entry: {}, roles: { system_b: { stack: ["commands", "skills.system_g"], commands: ["system_t"] } }, skills: { system_g: {} }, commands: { system_t: {} }, edges: [{ from: "entry", to: "roles.system_b" }] };
+  const system = { entry: {}, roles: { system_b: {} }, skills: {}, commands: {}, edges: [{ from: "entry", to: "roles.system_b" }] };
   const s = state();
   const before = structuredClone(s.preset);
   showSystem(s.preset, system);
-  const builder = "roles.system_b", guide = "skills.system_g";
-  assert.ok(roots(s.preset).includes(builder) && !roots(s.preset).includes(guide));
+  const builder = "roles.system_b";
+  assert.ok(roots(s.preset).includes(builder));
   assert.deepEqual(withoutSystem(s.preset), before);
-  assert.equal(canConnect(rules, s.preset, "roles.lead", guide), false);
   assert.equal(canDock(rules, s.preset, "Skill", builder), false);
   assert.ok(idProblem(s.preset, builder, "mine"));
-  for (const copy of [false, true]) assert.equal(dock(s, guide, builder, "roles.lead", copy, { x: 0, y: 0 }), undefined);
-  removeSelected({ ...s, session: { ...s.session, document: builder, selected: [builder, guide] } });
-  assert.ok(s.preset.roles.system_b && s.preset.skills.system_g);
+  removeSelected({ ...s, session: { ...s.session, document: builder, selected: [builder] } });
+  assert.ok(s.preset.roles.system_b);
   assert.deepEqual(withoutSystem(s.preset), before);
   // An edge from a role of the user's is the user's: it is saved.
   s.preset.edges.push({ from: "roles.lead", to: builder });

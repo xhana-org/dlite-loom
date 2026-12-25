@@ -73,7 +73,7 @@ const XHANA_RULE_DIALOG: DialogBlueprint<XhanaRuleDialogItemId, XhanaRuleDialogS
   header: ["close"], banner: [], sections: ["why"], footer: ["decline", "allow"],
 };
 
-/** 플러그인 첫 실행(승인한 적 없는 코드의 수집기를 켤 때). 닫으면 실행하지 않는다. */
+/** 새 플러그인의 첫 실행(처음 보는 플러그인을 열거나 놓을 때 한 번). 닫으면 실행하지 않는다. */
 const PLUGIN_DIALOG: DialogBlueprint<PluginDialogItemId, PluginDialogSectionId> = {
   title: "플러그인 확인", size: "narrow", nav: false,
   header: [], banner: [], sections: ["why"], footer: ["cancel", "run", "review"],

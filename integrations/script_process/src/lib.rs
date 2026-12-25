@@ -1,44 +1,67 @@
-//! Runs a plugin's collector script in the background and ends it with everything it started.
-use loom_contract::CollectorLaunch;
+//! Runs a plugin's script in the background and ends it with everything it started.
+use loom_contract::{ScriptEnd, ScriptLaunch};
+use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::thread::{Builder, JoinHandle, spawn};
 
 #[derive(Clone, Copy)]
 pub struct ScriptProcess;
 
-fn command(script: &Path) -> Option<Command> {
-    let python = if cfg!(windows) { "python" } else { "python3" };
-    let mut command = match script.extension()?.to_str()? {
-        "ps1" => {
-            let mut c = Command::new(if cfg!(windows) { "powershell.exe" } else { "pwsh" });
-            c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]);
-            c
-        }
-        "py" => Command::new(python),
-        "js" | "mjs" => Command::new("node"),
-        "sh" => Command::new("sh"),
-        _ => return None,
-    };
-    command.arg(script).current_dir(script.parent()?)
-        // A bytecode cache would change the folder the user approved.
-        .env("PYTHONDONTWRITEBYTECODE", "1")
-        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    Some(command)
+/// `run` as the system's own shell reads it: what it starts, and how, is for whoever wrote it to say.
+fn shell(run: &str) -> Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let mut command = Command::new("cmd.exe");
+        // The console's encoding is that of the letters.
+        command.raw_arg(format!("/D /S /C \"chcp 65001 <nul >nul & {run}\""));
+        command
+    }
+    #[cfg(unix)]
+    {
+        let mut command = Command::new("sh");
+        command.args(["-c", run]);
+        command
+    }
 }
 
-impl CollectorLaunch<Path> for ScriptProcess {
+impl ScriptLaunch<Path> for ScriptProcess {
+    type Text = String;
     type Guard = tree::Guard;
 
-    fn launch(&self, script: &Path, ended: impl FnOnce(Option<i32>) + Send + 'static) -> Result<Self::Guard, &'static str> {
-        let (child, guard, reaped) = tree::spawn(command(script).ok_or("PLUGIN_RUN")?).map_err(|_| "PLUGIN_RUN")?;
-        let mut child = child;
-        std::thread::Builder::new().name("plugin-collector".into()).spawn(move || {
+    fn launch(&self, folder: &Path, run: &str, env: &[(String, String)], input: Option<&str>, ended: impl FnOnce(ScriptEnd<String>) + Send + 'static) -> Result<Self::Guard, &'static str> {
+        let pipe = || if input.is_some() { Stdio::piped() } else { Stdio::null() };
+        let mut command = shell(run);
+        command.current_dir(folder)
+            // Letters are UTF-8, whatever the system's own encoding is.
+            .env("PYTHONUTF8", "1")
+            .envs(env.iter().map(|(name, value)| (name, value)))
+            .stdin(pipe()).stdout(pipe()).stderr(pipe());
+        let (mut child, guard, reaped) = tree::spawn(command).map_err(|_| "PLUGIN_RUN")?;
+        // Each pipe on its own thread: one left full would hold the script up.
+        if let Some((mut stdin, input)) = child.stdin.take().zip(input.map(str::to_owned)) {
+            spawn(move || { let _ = stdin.write_all(input.as_bytes()); });
+        }
+        let (out, err) = (child.stdout.take().map(all_of), child.stderr.take().map(all_of));
+        Builder::new().name("plugin-script".into()).spawn(move || {
+            let said = |pipe: Option<JoinHandle<String>>| pipe.and_then(|pipe| pipe.join().ok()).unwrap_or_default();
+            let (out, err) = (said(out), said(err));
             let code = child.wait().ok().and_then(|status| status.code());
             reaped();
-            ended(code);
+            ended(ScriptEnd { code, out, err });
         }).map_err(|_| "PLUGIN_RUN")?;
         Ok(guard)
     }
+}
+
+/// All a pipe gives, once it closes.
+fn all_of(mut pipe: impl Read + Send + 'static) -> JoinHandle<String> {
+    spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = pipe.read_to_end(&mut bytes);
+        String::from_utf8_lossy(&bytes).into_owned()
+    })
 }
 
 #[cfg(windows)]

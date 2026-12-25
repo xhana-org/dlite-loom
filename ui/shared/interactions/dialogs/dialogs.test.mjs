@@ -497,7 +497,7 @@ test("a plugin's first run recommends the review, and running once a review was 
   assert.deepEqual(primary(view(true)), ["run"]);
   for (const item of view(false).footer) item.run();
   assert.deepEqual(ran, ["cancel", "run", "review"]);
-  // With no collector, only the data comments are approved: nothing speaks of running.
+  // With no script, nothing speaks of running.
   for (const reviewed of [false, true]) assert.doesNotMatch(JSON.stringify(view(reviewed, false)), /실행/);
 });
 

@@ -1,16 +1,22 @@
 //! Seats talking to each other (`xhana`): a request or a response is a prompt in the other seat's
 //! queue, marked with who sent it. Who may talk to whom is the wiring of the preset's save that passed, within
-//! one group; two worker seats get a number of turnarounds until a user writes to the group again.
+//! one group; two worker seats get a number of turnarounds until a user writes to the group again. A plugin
+//! is written to by its document's path; its script answers, and writes to the session that owns it. Who may
+//! write to whom is told once (`line`), whichever two they are; the rest is the same for all. Any sender may wait
+//! for its answer, which then comes to it and not as a letter.
 
 use crate::entry::Origin;
 use crate::saved::Saved;
 use crate::{OptionValue, Problem, Prompt, Seat, Seating, Sessions, State, Status, lock, now_ms};
 use loom_contract::{Account, AgentError, GitError};
-use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, Wiring, head::PEERS_AFTER_IDLE};
+use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, PLUGINS, PluginDesk, PluginLetter, Wiring, head::PEERS_AFTER_IDLE};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
 
 type Peers = BTreeMap<String, BTreeMap<String, u8>>;
 type Roles = BTreeSet<String>;
@@ -58,6 +64,101 @@ pub struct ChatRole {
 }
 
 
+/// Stands before the ticket in what a waited-for answer is sent to.
+pub(crate) const TICKET: char = '#';
+/// Stands between a seat's address and its tab where a plugin is told whom to answer: an address alone is
+/// one of a group's.
+const AT: char = '@';
+
+pub(crate) type Desk = Arc<dyn PluginDesk<Text = String, Files = Vec<String>>>;
+
+/// What came of a request: what was said, or why nothing could be.
+pub type Said = std::result::Result<String, String>;
+
+/// Who writes, and who is written to.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Party {
+    /// The seat on this tab.
+    Seat(String),
+    /// The plugin by this name, through its script.
+    Plugin(String),
+}
+
+/// That one may write to another, and how.
+struct Line {
+    to: Party,
+    /// How whoever gets it knows the sender: where an answer goes.
+    from: String,
+    /// The two in their group's exchanges, and how often they may turn around; none for no limit.
+    turns: Option<Turns>,
+}
+
+struct Turns {
+    group: String,
+    /// The sender and the other, as the group knows them.
+    pair: [String; 2],
+    limit: u8,
+    /// Each letter counts, not only a turnaround.
+    each: bool,
+}
+
+pub(crate) struct Waiter {
+    /// Who was asked. No one else's answer counts.
+    asked: Party,
+    told: mpsc::Sender<Said>,
+}
+
+/// The requests waited for, by ticket.
+#[derive(Default)]
+pub(crate) struct Waiting {
+    next: AtomicU64,
+    pub(crate) open: Mutex<HashMap<String, Waiter>>,
+}
+
+/// A request being waited for.
+struct Wait {
+    ticket: String,
+    answer: mpsc::Receiver<Said>,
+    limit: Duration,
+}
+
+impl Waiting {
+    /// Starts a wait for `asked`'s answer. Its ticket is no other's, before a restart of the app or after.
+    fn start(&self, asked: &Party, seconds: u64) -> Wait {
+        let ticket = format!("{:x}-{}", now_ms(), self.next.fetch_add(1, Ordering::Relaxed));
+        let (told, answer) = mpsc::channel();
+        lock(&self.open).insert(ticket.clone(), Waiter { asked: asked.clone(), told });
+        Wait { ticket, answer, limit: Duration::from_secs(seconds) }
+    }
+
+    /// Gives `said` by `from` to whoever waits under `ticket`; false when no one does.
+    fn tell(&self, ticket: Option<&str>, from: &Party, said: &Said) -> bool {
+        let mut open = lock(&self.open);
+        let Some(ticket) = ticket.filter(|t| open.get(*t).is_some_and(|w| w.asked == *from)) else { return false };
+        open.remove(ticket).is_some_and(|waiter| waiter.told.send(said.clone()).is_ok())
+    }
+
+    /// The answer, once it comes. Late, it goes the way of any letter.
+    fn end(&self, wait: Wait) -> Result<String> {
+        let said = wait.answer.recv_timeout(wait.limit).ok().or_else(|| {
+            lock(&self.open).remove(&wait.ticket);
+            // It may have come just before that.
+            wait.answer.try_recv().ok()
+        });
+        match said {
+            Some(Ok(text)) => Ok(text),
+            Some(Err(why)) => Err(Refusal { detail: Some(why), ..Refusal::from("SCRIPT") }),
+            None => Err("TIMEOUT".into()),
+        }
+    }
+}
+
+/// An answer as the one waiting for it reads it.
+fn with_files(text: &str, files: &[String]) -> String {
+    let files = files.iter().map(|file| format!("File: {file}"));
+    std::iter::once(text.to_owned()).filter(|t| !t.is_empty()).chain(files).collect::<Vec<_>>().join("\n")
+}
+
 /// Lines `peek` gives unless asked for another number, and the most it gives.
 const PEEK_LINES: usize = 10;
 const MAX_PEEK_LINES: usize = 100;
@@ -99,7 +200,7 @@ pub struct OpenSeat {
 #[derive(Default)]
 pub(crate) struct Exchange {
     last: String,
-    turns: u8,
+    pub(crate) turns: u8,
 }
 
 /// Each group's exchanges, by the pair of addresses (in order).
@@ -209,48 +310,108 @@ where
         wiring.peers.get(&me.role)?.get(role).map(|turns| (*turns).min(MAX_ROUND_TRIPS))
     }
 
-    /// Asks the seat at `to` something from `from`'s seat; its answer comes later as a response.
-    /// Answers what waits in its queue now.
-    pub fn request(&self, from: &str, to: &str, text: String, files: Vec<String>) -> Result<String> {
-        self.send(from, to, |me| Origin::Request { from: me }, text, files).map(queued)
-    }
-
-    /// Answers the seat at `to` from `from`'s seat, and what waits in its queue now.
-    pub fn respond(&self, from: &str, to: &str, text: String, files: Vec<String>) -> Result<String> {
-        self.send(from, to, |me| Origin::Response { from: me }, text, files).map(queued)
-    }
-
-    /// Sends a letter from `from`'s seat to the seat at `to`, marked by `origin` with the sender's
-    /// address. Two worker seats turning the exchange around past their limit get `LIMIT`.
-    fn send(&self, from: &str, to: &str, origin: fn(String) -> Origin, text: String, files: Vec<String>) -> Result<usize> {
-        if text.trim().is_empty() && files.is_empty() {
-            return Err("ARGS".into());
+    /// Whether `from` may write to `to`, and how. A seat is named by its address, a plugin by its document's path;
+    /// to a plugin's script, a seat is what it was told to answer, or, when it `asks` and names no one, its owner.
+    fn line(&self, from: &Party, to: &str, asks: bool) -> Result<Line> {
+        match (from, to.strip_prefix(PLUGINS)) {
+            (Party::Seat(tab), Some(plugin)) => {
+                let me = self.seat_of(tab).ok_or("NO_SEAT")?;
+                // Its document says that it is placed for the seat, and for agents.
+                if asks && !self.presets()?.list(&me.preset, &me.role, tab)?.iter().any(|doc| doc == to) {
+                    return Err(Refusal { detail: Some(plugin.to_owned()), ..Refusal::from("NOT_PLACED") });
+                }
+                Ok(Line { to: Party::Plugin(plugin.to_owned()), from: format!("{}{AT}{tab}", me.address), turns: None })
+            }
+            (Party::Seat(tab), None) => {
+                let (me, other, limit) = self.reach(tab, to)?;
+                let workers = !me.is_root(tab) && !other.seat.is_root(&other.tab);
+                let turns = workers.then(|| Turns { group: me.group, pair: [me.address.clone(), other.seat.address], limit, each: false });
+                Ok(Line { to: Party::Seat(other.tab), from: me.address, turns })
+            }
+            (Party::Plugin(plugin), _) => {
+                let tab = match to {
+                    "" if asks => self.desk()?.owner(plugin).ok_or("NO_OWNER")?,
+                    _ if asks => return Err("DENIED".into()),
+                    to => to.split_once(AT).ok_or("UNKNOWN_ADDRESS")?.1.to_owned(),
+                };
+                let from = format!("{PLUGINS}{plugin}");
+                // The two could go on waking each other until the user looks.
+                let turns = asks.then(|| self.seat_of(&tab)).flatten()
+                    .map(|seat| Turns { group: seat.group, pair: [from.clone(), seat.address], limit: MAX_ROUND_TRIPS, each: true });
+                Ok(Line { to: Party::Seat(tab), from, turns })
+            }
         }
-        let (me, other, limit) = self.reach(from, to)?;
-        let workers = !me.is_root(from) && !other.seat.is_root(&other.tab);
-        let key = pair(&me.address, &other.seat.address);
+    }
+
+    /// Asks `to` something. With `wait` (seconds) it answers with what is said back; else with what came of sending
+    /// it, and what is said comes later as a response.
+    pub fn request(&self, from: &Party, to: &str, text: String, files: Vec<String>, wait: Option<u64>) -> Result<String> {
+        let line = self.line(from, to, true)?;
+        let wait = wait.map(|seconds| self.waiting.start(&line.to, seconds));
+        let ticket = wait.as_ref().map(|w| w.ticket.clone());
+        let origin = Origin::Request { from: line.from.clone(), ticket };
+        let sent = self.counted(&line, || self.carry(&line.to, Prompt { text, files, origin }));
+        match (wait, sent) {
+            (Some(wait), Ok(_)) => self.waiting.end(wait),
+            // One that did not go is waited for no more.
+            (Some(wait), Err(refusal)) => {
+                lock(&self.waiting.open).remove(&wait.ticket);
+                Err(refusal)
+            }
+            (None, sent) => sent,
+        }
+    }
+
+    /// Answers what `to` stands for: whoever waits there, or else the seat or plugin itself.
+    pub fn respond(&self, from: &Party, to: &str, said: Said, files: Vec<String>) -> Result<String> {
+        let (to, ticket) = to.split_once(TICKET).map_or((to, None), |(to, ticket)| (to, Some(ticket)));
+        let line = self.line(from, to, false)?;
+        self.counted(&line, || {
+            if self.waiting.tell(ticket, from, &said.clone().map(|text| with_files(&text, &files))) {
+                return Ok("sent".into());
+            }
+            let text = said.unwrap_or_else(|why| format!("It could not answer. {why}"));
+            self.carry(&line.to, Prompt { text, files, origin: Origin::Response { from: line.from.clone() } })
+        })
+    }
+
+    /// Sends by `line` when the two have turns left, and counts it once it went.
+    fn counted(&self, line: &Line, send: impl FnOnce() -> Result<String>) -> Result<String> {
+        let Some(Turns { group, pair: [me, other], limit, each }) = &line.turns else { return send() };
         let mut exchanges = lock(&self.exchanges);
-        let exchange = exchanges.entry(me.group.clone()).or_default();
-        let turns = match exchange.get(&key) {
-            Some(e) if workers && e.last != me.address => e.turns + 1,
-            Some(e) => e.turns,
-            None => 0,
-        };
-        // The exchange stops here; the sender reports what it has to the group's root.
-        if workers && turns > limit {
-            let root = self.seats(&me.group).into_iter().find(|f| f.seat.is_root(&f.tab)).map(|f| f.seat.address);
-            return Err(Refusal { code: "LIMIT", peer: Some(other.seat.address), root, detail: None });
+        let exchange = exchanges.entry(group.clone()).or_default();
+        let key = pair(me, other);
+        let turns = exchange.get(&key).map_or(0, |e| e.turns + u8::from(*each || e.last != *me));
+        // The exchange stops here; a seat reports what it has to the group's root.
+        if turns > *limit {
+            let root = self.seats(group).into_iter().find(|f| f.seat.is_root(&f.tab)).map(|f| f.seat.address);
+            return Err(Refusal { peer: Some(other.clone()), root, ..Refusal::from(if *each { "TOO_MANY" } else { "LIMIT" }) });
         }
-        if !self.awake(&other.tab) {
-            return Err("ENDED".into());
+        let sent = send()?;
+        exchange.insert(key, Exchange { last: me.clone(), turns });
+        Ok(sent)
+    }
+
+    /// Takes a letter to whoever it is for.
+    fn carry(&self, to: &Party, letter: Prompt) -> Result<String> {
+        match to {
+            Party::Seat(tab) => {
+                if !self.awake(tab) || self.seat_of(tab).is_none() {
+                    return Err("ENDED".into());
+                }
+                self.queue_to(tab, letter)?;
+                Ok(queued(self.status(tab).map_or(0, |s| s.queued.len() + 1)))
+            }
+            Party::Plugin(plugin) => {
+                let reply_to = letter.origin.reply_to();
+                self.desk()?.deliver(plugin, PluginLetter { reply_to, text: letter.text, files: letter.files })?;
+                Ok("sent".into())
+            }
         }
-        let origin = origin(me.address.clone());
-        self.queue_to(&other.tab, Prompt { text, files, origin })?;
-        if workers {
-            exchange.insert(key, Exchange { last: me.address, turns });
-        }
-        drop(exchanges);
-        Ok(self.status(&other.tab).map_or(0, |s| s.queued.len() + 1))
+    }
+
+    fn desk(&self) -> Result<Desk> {
+        Ok(lock(&self.plugins).clone().ok_or("PLUGIN_OFF")?)
     }
 
     /// The user wrote to a seat of `group`: every exchange there starts over.

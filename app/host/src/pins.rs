@@ -3,6 +3,7 @@
 use crate::Core;
 use loom_contract::{Access, Scope as Level};
 use loom_storage_io::{AppData, Record, Revision};
+use loom_plugins::Placed;
 use loom_workspace::{Audience, Here, Layout, Pin, Pins, Scope, Side};
 use serde_json::json;
 
@@ -18,7 +19,7 @@ fn kept(data: &AppData) -> Result<Pins, &'static str> {
 
 /// Whether the pin's plugin was deleted.
 fn gone(data: &AppData, pin: &Pin) -> bool {
-    pin.name().is_some_and(|name| loom_plugins::removed(&data.plugins(), name))
+    pin.name().is_some_and(|name| crate::plugins::shelf(data).removed(name))
 }
 
 /// The record without the pins of deleted plugins, which are nowhere, and those with their places in it: the
@@ -32,6 +33,26 @@ fn present(data: &AppData) -> Result<(Pins, Vec<(usize, Pin)>), &'static str> {
 pub(crate) fn placed(data: &AppData, tab: &str, role: &str) -> Vec<String> {
     let (Ok(layout), Ok((pins, _))) = (layout(data), present(data)) else { return Vec::new() };
     layout.here(tab).map(|here| pins.plugins(Here { role: Some(role), ..here })).unwrap_or_default()
+}
+
+/// The workspace tab `tab` is in.
+pub(crate) fn workspace_of(data: &AppData, tab: &str) -> Option<String> {
+    layout(data).ok()?.here(tab).map(|here| here.workspace.to_owned())
+}
+
+/// Where plugins are placed now, for their scripts to run by.
+pub(crate) fn placed_for_scripts(core: &Core) -> Result<Placed, &'static str> {
+    let data = core.data();
+    let (layout, (pins, _)) = (layout(&data)?, present(&data)?);
+    let tabs: Vec<String> = layout.agent_tabs().map(str::to_owned).collect();
+    let sessions = core.agents.session_identities(&tabs);
+    let role_of = |tab: &str| sessions.get(tab).map(|session| session.seat.as_ref().map(|seat| seat.role.clone()));
+    Ok(Placed { on: pins.on(), open: pins.open(&layout, role_of) })
+}
+
+/// The session that owns plugin `name`.
+pub(crate) fn owner(data: &AppData, name: &str) -> Option<String> {
+    present(data).ok()?.0.owner(&layout(data).ok()?, name).map(str::to_owned)
 }
 
 pub(crate) fn read(core: &Core) -> Result<(u64, Pins), &'static str> {
@@ -105,6 +126,7 @@ pub(crate) fn change<T, E>(core: &Core, on: Option<u64>, change: impl FnOnce(&La
             core.agents.reread_by(&tab, &core.presets.rebaked(&preset, &role, before, after));
         }
     }
+    core.scripts.soon();
     Ok(Ok((edited.revision, edited.answer)))
 }
 

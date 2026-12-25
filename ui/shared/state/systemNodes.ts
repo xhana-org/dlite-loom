@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 
-// The nodes of the preset built into the app (skill_bake's `extension_builder.toml`). They always work; this device shows them or not.
+// The nodes of the preset built into the app (skill_bake's extension builder). They always work; this device shows them or not.
 
 const KEY = "loom.systemNodes";
 const read = () => { try { return localStorage.getItem(KEY) === "shown"; } catch { return false; } };

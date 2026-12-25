@@ -24,10 +24,10 @@ type Reading = {
 const readings = new Map<string, Reading>();
 let listening = false;
 
-const keyOf = ({ name, file, session }: PluginSource) => JSON.stringify([name, file, session]);
+const keyOf = ({ name, file, session, workspace }: PluginSource) => JSON.stringify([name, file, session, workspace]);
 function sourceOf(key: string): PluginSource {
-  const [name, file, session] = JSON.parse(key);
-  return { name, file, session };
+  const [name, file, session, workspace] = JSON.parse(key);
+  return { name, file, session, workspace };
 }
 
 const follows = createHolds({

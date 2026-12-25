@@ -12,7 +12,7 @@ import ShieldQuestionMark from "@lucide/solid/icons/shield-question-mark";
 import Square from "@lucide/solid/icons/square";
 import TableIcon from "@lucide/solid/icons/table";
 import { Match, Show, Switch } from "solid-js";
-import { collectorOf, toggleCollector } from "../state/pluginCollectors";
+import { pluginStateOf, togglePlugin } from "../state/pluginScripts";
 import type { PreviewView } from "../state/previewView";
 import * as css from "./ViewLabel.css";
 
@@ -31,23 +31,19 @@ export function ViewIcon(props: { view: PreviewView }) {
   </Switch>;
 }
 
-/** The plugin a view shows, when it has a collector to run or words for agents to approve. */
-export const collecting = (view: PreviewView) => {
-  const state = view.kind === "plugin" && view.name ? collectorOf(view.name) : undefined;
-  return view.kind === "plugin" && state && state.kind !== "static" ? view.name : null;
+/** The plugin a view shows, when it has scripts to start or stop, or is new to the user. */
+export const operable = (view: PreviewView) => {
+  const state = view.kind === "plugin" && view.name ? pluginStateOf(view.name) : undefined;
+  return view.kind === "plugin" && state && (!state.known || state.scripts.some(s => s.while !== "call")) ? view.name : null;
 };
 
-/** The plugin's collector in place of the view's icon: runs it, or stops it. With only words for agents
- * to approve, it asks about them. */
-export function CollectorButton(props: { name: string }) {
-  const running = () => collectorOf(props.name)?.kind === "running";
-  const asks = () => {
-    const state = collectorOf(props.name);
-    return state?.kind === "review" && !state.runs;
-  };
-  const label = () => running() ? "스크립트 정지" : asks() ? "사용법 확인" : "스크립트 실행";
-  return <button type="button" class={css.collector} data-collector aria-label={`${props.name} ${label()}`} data-tip={label()}
-    data-running={running() ? "" : undefined} onClick={() => toggleCollector(props.name)}>
-    <Show when={running()} fallback={asks() ? <ShieldQuestionMark aria-hidden="true" /> : <Play aria-hidden="true" />}><Square aria-hidden="true" /></Show>
+/** The plugin's button in place of the view's icon: starts its scripts or stops them. For a new one, it tells of it first. */
+export function PluginButton(props: { name: string }) {
+  const running = () => pluginStateOf(props.name)?.scripts.some(s => s.running) ?? false;
+  const fresh = () => pluginStateOf(props.name)?.known === false;
+  const label = () => fresh() ? "새 플러그인 확인" : running() ? "스크립트 정지" : "스크립트 실행";
+  return <button type="button" class={css.pluginButton} data-plugin-button aria-label={`${props.name} ${label()}`} data-tip={label()}
+    data-running={running() ? "" : undefined} onClick={() => togglePlugin(props.name)}>
+    <Show when={running()} fallback={fresh() ? <ShieldQuestionMark aria-hidden="true" /> : <Play aria-hidden="true" />}><Square aria-hidden="true" /></Show>
   </button>;
 }

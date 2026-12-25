@@ -1,32 +1,36 @@
 //! The data files connections follow: one watcher for each file, shared by every connection on it.
-use super::package::{DATA, seated};
-use super::{Result, Snapshot, data, lock, metadata, package, read, snapshot};
-use loom_contract::{FileWatch, WatchScope, is_node_id};
+use super::{At, Result, Shelf, lock};
+use loom_contract::{FileWatch, Span, WatchScope};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
+    hash::{DefaultHasher, Hasher},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, Weak, mpsc},
     time::Duration,
 };
-
-const MAX_WATCHES: usize = 32;
 
 /// A plugin's data file: what is followed, read and reported as changed.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub struct Source {
     name: String,
     file: String,
-    /// The session whose values are shown, where each writes its own.
-    session: Option<String>,
+    /// For whom, where there is more than one copy.
+    #[serde(flatten)]
+    at: At,
 }
 
-impl Source {
-    /// The folder and file of the session's own values, when the package in `dir` has sessions write them.
-    fn own(&self, dir: &Path) -> Option<(PathBuf, String)> {
-        let session = self.session.as_ref().filter(|_| self.file == DATA && seated(dir))?;
-        Some((loom_storage_io::seat_values(session), format!("{}.jsonc", self.name)))
-    }
+#[derive(Serialize)]
+pub struct Snapshot {
+    revision: String,
+    text: String,
+}
+
+fn snapshot(text: String, revision: Option<String>) -> Option<Snapshot> {
+    let mut hash = DefaultHasher::new();
+    hash.write(text.as_bytes());
+    let next = format!("{:x}", hash.finish());
+    (revision.as_ref() != Some(&next)).then_some(Snapshot { revision: next, text })
 }
 
 #[derive(Deserialize)]
@@ -63,18 +67,11 @@ impl<G> Followed<G> {
         lock(&self.0).get_mut(source).is_some_and(|follow| std::mem::take(&mut follow.armed))
     }
 
-    pub fn read(&self, root: &Path, request: Read) -> Result<Option<Snapshot>> {
+    pub fn read(&self, shelf: &Shelf, request: Read) -> Result<Option<Snapshot>> {
         let Read { source, revision } = request;
         // Rearm before opening the file so a concurrent replacement triggers another read.
         lock(&self.0).get_mut(&source).ok_or("PLUGIN_INACTIVE")?.armed = true;
-        // Until the session writes its own, the form is what there is to show.
-        if let Some((folder, file)) = source.own(&package(root, &source.name)?) {
-            match read(&folder, &file, 256 * 1024) {
-                Err("PLUGIN_MISSING") => {}
-                text => return snapshot(text?, revision),
-            }
-        }
-        data(root, &source.name, &source.file, revision)
+        Ok(snapshot(shelf.text(&source.name, &source.file, &source.at)?, revision))
     }
 
     pub fn unfollow(&self, source: &Source) {
@@ -86,29 +83,27 @@ impl<G> Followed<G> {
 impl<G> Watches<G> {
     /// Follows `source` for the connection. `changed` hears of its changes, whoever follows it.
     pub fn follow(
-        &self, followed: &Followed<G>, root: &Path, source: Source,
+        &self, followed: &Followed<G>, shelf: &Shelf, source: Source,
         watcher: impl FileWatch<Path, Guard = G>, changed: impl Fn(&Source) + Send + 'static,
     ) -> Result<()> {
-        if !source.file.strip_suffix(".jsonc").is_some_and(is_node_id) { return Err("PLUGIN_NAME"); }
-        let dir = package(root, &source.name)?;
-        if !metadata(&dir.join("index.html"))?.is_file() { return Err("PLUGIN_MISSING"); }
-        let watch = self.watch(&dir, &source, watcher, changed)?;
+        let watch = self.watch(shelf, &source, watcher, changed)?;
         lock(&followed.0).insert(source, Follow { _watch: watch, armed: false });
         Ok(())
     }
 
     fn watch(
-        &self, dir: &Path, source: &Source,
+        &self, shelf: &Shelf, source: &Source,
         watcher: impl FileWatch<Path, Guard = G>, changed: impl Fn(&Source) + Send + 'static,
     ) -> Result<Arc<G>> {
         let mut all = lock(&self.0);
         all.retain(|_, weak| weak.strong_count() > 0);
         if let Some(watch) = all.get(source).and_then(Weak::upgrade) { return Ok(watch); }
-        if all.len() >= MAX_WATCHES { return Err("PLUGIN_LIMIT"); }
-        let own = source.own(dir);
-        // Its folder must be there to be watched.
-        if let Some((folder, _)) = &own { std::fs::create_dir_all(folder).map_err(|_| "PLUGIN_WATCH")?; }
-        let (dir, target) = own.map_or_else(|| (dir.to_path_buf(), PathBuf::from(&source.file)), |(folder, file)| (folder, file.into()));
+        let data = shelf.declared(&source.name, &source.file)?;
+        // With no copy to follow, the form shows: it is what the file in the folder is.
+        let path = shelf.place(&source.name, &data, &source.at).unwrap_or_else(|| shelf.root().join(&source.name).join(&source.file));
+        let (dir, target) = path.parent().zip(path.file_name()).map(|(dir, file)| (dir.to_path_buf(), PathBuf::from(file))).ok_or("PLUGIN_WATCH")?;
+        // The folder must be there to be watched.
+        if data.per != Span::All { std::fs::create_dir_all(&dir).map_err(|_| "PLUGIN_WATCH")?; }
         let (tx, rx) = mpsc::sync_channel(1);
         // Watch the parent so atomic rename, deletion and recreation all work.
         let guard = watcher.watch(&dir, WatchScope::Directory, move |path| {
@@ -133,7 +128,7 @@ impl<G> Watches<G> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
+    use crate::tests::Desk;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[derive(Clone, Default)]
@@ -151,22 +146,20 @@ mod tests {
         }
     }
 
-    fn source(name: &str) -> Source { Source { name: name.into(), file: "data.jsonc".into(), session: None } }
+    fn source(name: &str) -> Source { Source { name: name.into(), file: "data.jsonc".into(), at: At::default() } }
 
     #[test]
     fn follows_several_files_each_on_its_own() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path();
+        let desk = Desk::new();
         for name in ["cpu", "quota"] {
-            fs::create_dir(root.join(name)).unwrap();
-            fs::write(root.join(name).join("index.html"), "<p>").unwrap();
-            fs::write(root.join(name).join("data.jsonc"), name).unwrap();
+            desk.write(name, "plugin.toml", r#"{ "data": [{ "file": "data.jsonc" }] }"#);
+            desk.write(name, "data.jsonc", name);
         }
         let (fake, all) = (Fake::default(), Watches::default());
         let (a, b) = (Followed::default(), Followed::default());
         let alive = || fake.0.load(Ordering::SeqCst);
-        let follow = |by: &Followed<Alive>, name: &str| all.follow(by, root, source(name), fake.clone(), |_| {});
-        let read = |by: &Followed<Alive>, name: &str| by.read(root, Read { source: source(name), revision: None });
+        let follow = |by: &Followed<Alive>, name: &str| all.follow(by, &desk.shelf, source(name), fake.clone(), |_| {});
+        let read = |by: &Followed<Alive>, name: &str| by.read(&desk.shelf, Read { source: source(name), revision: None });
 
         assert_eq!(read(&a, "cpu").err(), Some("PLUGIN_INACTIVE"));
         follow(&a, "cpu").unwrap();
@@ -174,7 +167,9 @@ mod tests {
         follow(&b, "cpu").unwrap();
         assert_eq!(alive(), 2);
         assert_eq!(read(&a, "cpu").unwrap().unwrap().text, "cpu");
-        assert_eq!(read(&a, "quota").unwrap().unwrap().text, "quota");
+        let quota = read(&a, "quota").unwrap().unwrap();
+        assert_eq!(quota.text, "quota");
+        assert!(a.read(&desk.shelf, Read { source: source("quota"), revision: Some(quota.revision) }).unwrap().is_none());
 
         // Told once until it reads again, and only of the file that changed.
         assert!(a.notify(&source("cpu")));
@@ -193,33 +188,7 @@ mod tests {
         drop(a);
         assert_eq!(alive(), 0);
 
-        assert_eq!(all.follow(&Followed::default(), root, Source { name: "cpu".into(), file: "../x.jsonc".into(), session: None }, fake.clone(), |_| {}), Err("PLUGIN_NAME"));
-    }
-
-    #[test]
-    fn a_session_shows_its_own_values_once_it_wrote_them() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path();
-        for name in ["next", "cpu"] {
-            fs::create_dir(root.join(name)).unwrap();
-            for (file, text) in [("index.html", "<p>"), ("data.jsonc", "form"), ("plugin.toml", "")] { fs::write(root.join(name).join(file), text).unwrap(); }
-        }
-        fs::write(root.join("cpu/collect.py"), "").unwrap();
-        let (all, by) = (Watches::default(), Followed::default());
-        let read = |name: &str, session: &str| {
-            let of = Source { session: Some(session.into()), ..source(name) };
-            all.follow(&by, root, of.clone(), Fake::default(), |_| {}).unwrap();
-            by.read(root, Read { source: of, revision: None }).unwrap().unwrap().text
-        };
-        let [a, b] = ["plugins-test-a", "plugins-test-b"];
-        let folder = loom_storage_io::seat_values(a);
-        assert_eq!(read("next", a), "form");
-        // Some shells put a mark at the head of a UTF-8 file.
-        fs::write(folder.join("next.jsonc"), "\u{feff}mine").unwrap();
-        fs::write(folder.join("cpu.jsonc"), "not read").unwrap();
-        assert_eq!(read("next", a), "mine");
-        assert_eq!(read("next", b), "form", "another session's stay its own");
-        assert_eq!(read("cpu", a), "form", "a collector's values are one for all");
-        for tab in [a, b] { fs::remove_dir_all(loom_storage_io::seat_values(tab)).unwrap(); }
+        let other = Source { file: "plugin.toml".into(), ..source("cpu") };
+        assert_eq!(all.follow(&Followed::default(), &desk.shelf, other, fake.clone(), |_| {}), Err("PLUGIN_UNDECLARED"));
     }
 }

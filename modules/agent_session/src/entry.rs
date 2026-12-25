@@ -66,7 +66,12 @@ pub enum Source {
 pub enum Origin {
     #[default]
     User,
-    Request { from: String },
+    Request {
+        from: String,
+        /// Names this one request while its sender waits for the answer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ticket: Option<String>,
+    },
     Response { from: String },
     /// One of the agent's own commands (`/compact`), run by another seat; it goes as written.
     Command { from: String },
@@ -107,10 +112,16 @@ impl Origin {
     /// What it names in its head: the seat, or the questionnaire it answers.
     pub fn from(&self) -> Option<&str> {
         match self {
-            Origin::Request { from } | Origin::Response { from } | Origin::Command { from } | Origin::Notice { from } => Some(from),
+            Origin::Request { from, .. } | Origin::Response { from } | Origin::Command { from } | Origin::Notice { from } => Some(from),
             Origin::Answer { question } => Some(question),
             Origin::User | Origin::Resume => None,
         }
+    }
+
+    /// What an answer to it is sent to, given back as it is; none when it asks for none.
+    pub(crate) fn reply_to(&self) -> Option<String> {
+        let Origin::Request { from, ticket } = self else { return None };
+        Some(ticket.as_ref().map_or_else(|| from.clone(), |ticket| format!("{from}{}{ticket}", crate::talk::TICKET)))
     }
 
     /// A letter's label for what it names, in its head; None for a prompt that goes as it is

@@ -8,6 +8,9 @@ use loom_contract::{ArgForm, HOST_PORT, XHANA, XHANA_ERRORS, XHANA_HOST, XHANA_S
 use serde_json::{Map, Value};
 use std::io::Read;
 use std::process::ExitCode;
+use std::time::Duration;
+
+const RECEIVE: &str = "agent_receive";
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().skip(1).collect();
@@ -16,7 +19,13 @@ fn main() -> ExitCode {
     let Some(args) = parse(verb, &words[1..], &mut std::io::stdin()) else { return refuse("ARGS", &[]) };
     let Ok(session) = std::env::var(XHANA_SESSION) else { return refuse("NO_SEAT", &[]) };
     let host = std::env::var(XHANA_HOST).unwrap_or_else(|_| format!("127.0.0.1:{HOST_PORT}"));
-    match web_host::client::call(&host, &session, verb.command, args) {
+    let more = Duration::from_secs(args.get("wait").and_then(Value::as_u64).unwrap_or(0));
+    let mut answer = web_host::client::call(&host, &session, verb.command, args.clone(), more);
+    // The host says nothing came yet; whoever receives goes on waiting.
+    while verb.command == RECEIVE && matches!(answer, Ok(Ok(Value::Null))) {
+        answer = web_host::client::call(&host, &session, verb.command, args.clone(), more);
+    }
+    match answer {
         Ok(Ok(answer)) => {
             print!("{}", render(&answer));
             ExitCode::SUCCESS
@@ -36,7 +45,7 @@ fn main() -> ExitCode {
 /// `stdin` is read only when the message is `-`: an agent's shell may leave it open and empty.
 fn parse(verb: &XhanaVerb, words: &[String], stdin: &mut impl Read) -> Option<Value> {
     let mut args = Map::new();
-    let mut positional = verb.args.iter().filter(|a| a.form == ArgForm::Word);
+    let mut positional = verb.args.iter().filter(|a| a.form == ArgForm::Word).peekable();
     let rest_form = verb.args.iter().find(|a| matches!(a.form, ArgForm::Message | ArgForm::Words));
     let group = verb.args.iter().position(|a| matches!(a.form, ArgForm::Group(..)));
     let mut message: Option<Vec<String>> = None;
@@ -81,7 +90,7 @@ fn parse(verb: &XhanaVerb, words: &[String], stdin: &mut impl Read) -> Option<Va
                 ArgForm::Count(_) => { into.insert(arg.key.into(), value.parse::<u64>().ok()?.into()); }
                 _ => { into.insert(arg.key.into(), value.clone().into()); }
             }
-        } else if let Some(arg) = positional.next() {
+        } else if let Some(arg) = positional.next_if(|arg| arg.required || word != "-") {
             args.insert(arg.key.into(), word.clone().into());
         } else if rest_form.is_some() {
             message = Some(vec![word.clone()]);
@@ -153,7 +162,9 @@ mod tests {
         assert_eq!(parse(verb("respond"), &words("apple done, see above"), &mut stdin),
             Some(json!({"to": "apple", "text": "done, see above"})));
         assert_eq!(parse(verb("request"), &words("pear -"), &mut stdin), Some(json!({"to": "pear", "text": "from stdin"})));
-        assert_eq!(parse(verb("request"), &[], &mut stdin), None, "the address is required");
+        assert_eq!(parse(verb("respond"), &[], &mut stdin), None, "the address is required");
+        // A plugin's script names no one: what is left is the message.
+        assert_eq!(parse(verb("request"), &words("--wait 30 -"), &mut "news".as_bytes()), Some(json!({"wait": 30, "text": "news"})));
         assert_eq!(parse(verb("create"), &words("worker --branch x"), &mut stdin), None, "--model is required");
         assert_eq!(parse(verb("create"), &words("worker --model claude/opus/high"), &mut stdin),
             Some(json!({"role": "worker", "model": "claude/opus/high"})));

@@ -183,6 +183,11 @@ impl AcpRuntime {
 
     /// Lets sessions started from now on reach the host with `xhana`, and keeps the shim a runtime
     /// may call it through.
+    /// What a program run beside the agents is handed for its `xhana` to act as `caller`.
+    pub fn xhana_env(&self, caller: &str) -> Vec<(String, String)> {
+        launch_env(Runtime::Native, lock(&self.xhana).clone().map(|xhana| (caller, xhana)), None)
+    }
+
     pub fn set_xhana(&self, xhana: Xhana) {
         let shim = xhana.shims.join("xhana");
         if std::fs::read_to_string(&shim).ok().as_deref() != Some(runtime::SHIM) {

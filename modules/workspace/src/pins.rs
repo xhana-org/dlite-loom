@@ -1,8 +1,11 @@
 //! The views pinned around the chat: where each stands and which sessions it is for. What a session shows is
 //! what its agent reads, and this record alone says so (`Pins::shown`). The screens draw by the same rules
 //! (`ui/shared/state/pinRules.ts`), held to them by `tests/pin-cases.json`. Panel sizes are each device's own.
+use crate::Layout;
+use loom_contract::Span;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::HashSet;
 
 /// Where a pinned view stands. The names are the agents' too (`xhana place-plugin`).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,6 +19,15 @@ pub enum Side {
     Composer,
     /// The column right of the chat, which stacks any number.
     SidebarRight,
+    /// Nowhere on the screen, any number: its audience has it all the same.
+    Background,
+}
+
+impl Side {
+    /// Whether it holds any number of views, none hiding another.
+    fn holds_many(self) -> bool {
+        matches!(self, Side::SidebarRight | Side::Background)
+    }
 }
 
 /// The sessions a pinned view is for.
@@ -86,6 +98,9 @@ pub struct Pin {
     /// Its share of the column's height, against its neighbours'.
     #[serde(default = "one")]
     pub weight: f64,
+    /// When it was last put for one session (Unix ms): of a plugin's, the latest owns it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<u64>,
     /// What it shows, as the screens write it.
     pub view: Value,
 }
@@ -96,7 +111,7 @@ fn one() -> f64 {
 
 impl Pin {
     pub fn plugin(name: &str, side: Side, audience: Audience, on: bool) -> Self {
-        Self { side, audience, on, weight: one(), view: json!({ "kind": "plugin", "name": name }) }
+        Self { side, audience, on, weight: one(), since: None, view: json!({ "kind": "plugin", "name": name }) }
     }
 
     /// The plugin it shows, when it shows one.
@@ -105,25 +120,20 @@ impl Pin {
     }
 }
 
-/// How far a plugin reaches, as an agent says it.
-#[derive(Deserialize, Clone, Copy)]
-#[serde(rename_all = "snake_case")]
-pub enum Reach {
-    Session,
-    Workspace,
-    All,
-}
-
 /// What an agent asks of a plugin. What it leaves out stays as it was where the agent works.
 pub struct Wish<'a> {
     pub name: &'a str,
     /// Where to; none: off.
     pub side: Option<Side>,
-    pub reach: Option<Reach>,
+    /// It has something to show. One with nothing stands in the background, wherever it is put.
+    pub has_view: bool,
+    pub reach: Option<Span>,
     /// For which role; `Some(None)`: any.
     pub role: Option<Option<String>>,
     /// Agents use it, so it says for which role.
     pub used: bool,
+    /// Now, in Unix ms.
+    pub at: u64,
 }
 
 /// Why a wish was not granted.
@@ -149,7 +159,7 @@ impl Pins {
         let held: Vec<&Pin> = self.0.iter().filter(|p| p.audience.holds(here)).collect();
         let first = |pin: &Pin, of: &dyn Fn(&Pin) -> bool| held.iter().copied().filter(|p| of(p)).min_by_key(|p| p.audience.width()).is_some_and(|p| std::ptr::eq(p, pin));
         let stands = |pin: &Pin| pin.on && first(pin, &|p| p.view == pin.view);
-        held.iter().copied().filter(|pin| stands(pin) && (pin.side == Side::SidebarRight || first(pin, &|p| p.side == pin.side && stands(p)))).collect()
+        held.iter().copied().filter(|pin| stands(pin) && (pin.side.holds_many() || first(pin, &|p| p.side == pin.side && stands(p)))).collect()
     }
 
     /// The plugins `here` shows, which its agent reads.
@@ -157,15 +167,39 @@ impl Pins {
         self.shown(here).into_iter().filter_map(Pin::name).map(str::to_owned).collect()
     }
 
+    /// The plugins some pin has on, for anyone.
+    pub fn on(&self) -> HashSet<String> {
+        self.0.iter().filter(|p| p.on).filter_map(Pin::name).map(str::to_owned).collect()
+    }
+
+    /// Those of them an open session has. A session is open while its tab is in `layout`; `role_of` tells the role
+    /// of one that has begun.
+    pub fn open(&self, layout: &Layout, role_of: impl Fn(&str) -> Option<Option<String>>) -> HashSet<String> {
+        layout.agent_tabs().filter_map(|tab| {
+            let role = role_of(tab)?;
+            Some(self.plugins(Here { role: role.as_deref(), ..layout.here(tab)? }))
+        }).flatten().collect()
+    }
+
+    /// The session that owns plugin `name`, which its scripts write to: of the open ones it is on for by itself, the
+    /// latest.
+    pub fn owner(&self, layout: &Layout, name: &str) -> Option<&str> {
+        let own = self.0.iter().filter(|p| p.on && p.name() == Some(name)).filter_map(|p| match &p.audience.scope {
+            Scope::Session(id) => layout.here(id).map(|_| (p.since, id.as_str())),
+            _ => None,
+        });
+        own.max_by_key(|(since, _)| *since).map(|(_, id)| id)
+    }
+
     /// Places a plugin, or turns it off, as an agent asks.
     pub fn grant(&mut self, wish: Wish, here: Here, home: &dyn Fn(&str) -> Option<String>) -> Result<Pin, Refused> {
         let said = |p: &&Pin| wish.role.as_ref().is_none_or(|role| p.audience.role.is_none() || p.audience.role == *role);
         let ours = self.0.iter().filter(|p| p.name() == Some(wish.name) && p.audience.scope.holds(here)).filter(said);
         let last = ours.min_by_key(|p| (!p.on, p.audience.width())).filter(|p| p.on || wish.side.is_some());
-        let side = wish.side.or(last.map(|p| p.side)).ok_or(Refused::NotPlaced)?;
+        let side = wish.side.or(last.map(|p| p.side)).map(|side| if wish.has_view { side } else { Side::Background }).ok_or(Refused::NotPlaced)?;
         let scope = match (wish.reach, last) {
-            (Some(Reach::All), _) => Scope::All,
-            (Some(Reach::Session), _) => Scope::Session(here.session.unwrap_or_default().to_owned()),
+            (Some(Span::All), _) => Scope::All,
+            (Some(Span::Session), _) => Scope::Session(here.session.unwrap_or_default().to_owned()),
             (None, Some(last)) => last.audience.scope.clone(),
             _ => Scope::Workspace(here.workspace.to_owned()),
         };
@@ -177,7 +211,8 @@ impl Pins {
             (None, None) if wish.used => return Err(Refused::Role),
             (None, None) => None,
         };
-        let pin = Pin::plugin(wish.name, side, Audience { scope, role }, wish.side.is_some());
+        let since = matches!(scope, Scope::Session(_)).then_some(wish.at);
+        let pin = Pin { since, ..Pin::plugin(wish.name, side, Audience { scope, role }, wish.side.is_some()) };
         self.put(pin.clone(), here, home).map(|()| pin).map_err(Refused::Taken)
     }
 
@@ -186,7 +221,7 @@ impl Pins {
     fn put(&mut self, pin: Pin, here: Here, home: &dyn Fn(&str) -> Option<String>) -> Result<(), Value> {
         let here = Here { role: pin.audience.role.as_deref(), ..here };
         let rival = |p: &&Pin| p.side == pin.side && p.view != pin.view && p.audience.width() <= pin.audience.width();
-        if let Some(there) = self.shown(here).into_iter().find(rival).filter(|_| pin.on && pin.side != Side::SidebarRight) {
+        if let Some(there) = self.shown(here).into_iter().find(rival).filter(|_| pin.on && !pin.side.holds_many()) {
             return Err(there.view.clone());
         }
         let goes = |p: &Pin| p.view == pin.view && pin.audience.covers(&p.audience, home);
@@ -262,21 +297,42 @@ mod tests {
         const WORKER: &str = "roles.worker";
         let here = Here { session: Some("t1"), workspace: "w1", role: None };
         let mut pins = Pins(vec![read("cpu header workspace:w1 any on"), read("next composer all roles.lead on")]);
-        let mut ask = |name, side, reach, role: Option<&str>, used| {
+        let mut ask = |name, side: Option<Side>, reach, role: Option<&str>, used| {
             let role = role.map(|role| Some(role.to_owned()).filter(|role| role != "any"));
-            pins.grant(Wish { name, side, reach, role, used }, here, &|_| None)
+            pins.grant(Wish { name, side, has_view: true, reach, role, used, at: 7 }, here, &|_| None).map(|pin| Pin { since: None, ..pin })
         };
         let cpu = read("cpu header workspace:w1 any on").view;
         assert_eq!(ask("new", Some(Side::Footer), None, None, true), Err(Refused::Role), "agents use it, so it says whose");
         assert_eq!(ask("new", Some(Side::Footer), None, Some(WORKER), true), Ok(read("new footer workspace:w1 roles.worker on")), "for the workspace");
         assert_eq!(ask("next", Some(Side::SidebarRight), None, None, true), Ok(read("next sidebar_right all roles.lead on")), "moved, for whom it was");
-        for reach in [None, Some(Reach::All)] {
+        for reach in [None, Some(Span::All)] {
             assert_eq!(ask("done", Some(Side::Header), reach, None, false), Err(Refused::Taken(cpu.clone())), "the other would hide it, or it the other");
         }
-        assert_eq!(ask("done", Some(Side::Header), Some(Reach::Session), Some(WORKER), true), Ok(read("done header session:t1 any on")), "a session has one role");
-        assert_eq!(ask("next", None, Some(Reach::Workspace), None, true), Ok(read("next sidebar_right workspace:w1 roles.lead off")), "off here alone");
+        assert_eq!(ask("done", Some(Side::Header), Some(Span::Session), Some(WORKER), true), Ok(read("done header session:t1 any on")), "a session has one role");
+        assert_eq!(ask("next", None, Some(Span::Workspace), None, true), Ok(read("next sidebar_right workspace:w1 roles.lead off")), "off here alone");
         assert_eq!(ask("gone", None, None, None, false), Err(Refused::NotPlaced));
         assert_eq!(pins.plugins(here), ["done"], "over the workspace's");
         assert_eq!(serde_json::to_value(&pins.0[1]).unwrap(), json!({"side": "sidebar_right", "scope": "all", "role": "roles.lead", "on": true, "weight": 1.0, "view": {"kind": "plugin", "name": "next"}}));
+    }
+
+    #[test]
+    fn one_with_no_view_stands_in_the_background_and_the_latest_open_session_it_is_put_for_owns_it() {
+        let layout = |tabs: &[&str]| serde_json::from_value::<Layout>(json!({ "workspaces": [{ "id": "w1", "name": "w", "tabs": tabs.iter().map(|id| json!({ "id": id })).collect::<Vec<_>>() }] })).unwrap();
+        let both = layout(&["t1", "t2"]);
+        let mut pins = Pins(vec![read("a header all any on")]);
+        let mut put = |session, on: bool, reach, at| {
+            let here = Here { session: Some(session), workspace: "w1", role: None };
+            let pin = pins.grant(Wish { name: "mcp", side: on.then_some(Side::Header), has_view: false, reach: Some(reach), role: None, used: false, at }, here, &|_| None).unwrap();
+            assert_eq!(pin.side, Side::Background, "beside any other, wherever it is put");
+            (pins.plugins(here).len(), pins.owner(&both, "mcp").map(str::to_owned))
+        };
+        assert_eq!(put("t1", true, Span::All, 1), (2, None), "for everyone and no one's own");
+        assert_eq!(put("t1", true, Span::Session, 2), (2, Some("t1".into())));
+        assert_eq!(put("t2", true, Span::Session, 3), (2, Some("t2".into())));
+        assert_eq!(put("t1", true, Span::Session, 4), (2, Some("t1".into())), "put there again");
+        assert_eq!(pins.owner(&layout(&["t2"]), "mcp"), Some("t2"), "the other's tab is closed");
+        assert_eq!(pins.on(), HashSet::from(["a".to_owned(), "mcp".to_owned()]));
+        let open = |tabs: &[&str], begun: &[&str]| pins.open(&layout(tabs), |tab| begun.contains(&tab).then_some(None)).len();
+        assert_eq!((open(&["t1"], &["t1"]), open(&["t1"], &[]), open(&[], &["t1"])), (2, 0, 0), "a tab, and a session begun in it");
     }
 }

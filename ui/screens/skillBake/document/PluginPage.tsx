@@ -6,9 +6,9 @@ import * as css from "./PluginPage.css";
 
 /** Why seats do not read the plugin. */
 const PROBLEMS = {
-  missing: "사용법(plugin.toml)이 없는 플러그인입니다.",
-  review: "사용법을 승인하지 않아 에이전트에게 보이지 않습니다. 프리뷰에서 이 플러그인을 열어 승인하세요.",
-  broken: "사용법(plugin.toml)의 형식이 잘못되어 에이전트에게 보이지 않습니다.",
+  missing: "에이전트용 사용법(plugin.toml의 description)이 없는 플러그인입니다.",
+  review: "새 플러그인이라 아직 에이전트에게 보이지 않습니다. 프리뷰에서 이 플러그인을 열어 실행하세요.",
+  broken: "plugin.toml의 형식이 잘못되어 에이전트에게 보이지 않습니다.",
 };
 
 /** A plugin's document: the guide in its folder, as seats read it. The preset holds none of it to edit. */

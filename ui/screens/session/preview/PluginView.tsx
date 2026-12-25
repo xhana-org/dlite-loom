@@ -1,40 +1,40 @@
 import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
-import { listPlugins, pluginView, type PluginCatalog } from "../../../services/plugins";
-import { collectorOf, reports } from "../state/pluginCollectors";
-import { placedHere } from "../state/views";
+import { listPlugins, pluginView, savePluginData, type PluginCatalog, type PluginDocument } from "../../../services/plugins";
+import { pluginStateOf, togglePlugin } from "../state/pluginScripts";
 import { subscribePlugin } from "../state/pluginSubscription";
 import { vars } from "../../../shared/tokens/theme.css";
 import * as css from "./PluginView.css";
 
 const errors: Record<string, string> = {
   PLUGIN_WATCH: "데이터 파일을 감시할 수 없어요. 새로 고침해 주세요.",
-  PLUGIN_LIMIT: "동시에 감시할 수 있는 파일 수를 초과했습니다.",
   PLUGIN_NAME: "플러그인 이름은 영어 소문자로 시작하고 소문자, 숫자, -만 쓸 수 있어요.",
-  PLUGIN_LINK: "바로가기나 연결된 경로는 열 수 없어요.",
-  PLUGIN_MISSING: "설치 폴더와 index.html 파일을 확인하세요.",
+  PLUGIN_MISSING: "설치 폴더에 index.html 또는 plugin.toml이 있는지 확인하세요.",
   PLUGIN_READ: "플러그인 파일을 읽을 수 없어요.",
-  PLUGIN_LARGE: "파일 크기 제한을 넘었어요. HTML은 2 MiB, JSONC는 256 KiB까지 지원합니다.",
   PLUGIN_FORMAT: "UTF-8 파일로 저장하세요.",
+  PLUGIN_MANIFEST: "plugin.toml의 형식이 잘못되어 데이터와 스크립트를 쓸 수 없습니다.",
+  PLUGIN_UNDECLARED: "plugin.toml의 [[data]]에 없는 파일입니다.",
   PLUGIN_SYNTAX: "데이터 파일의 JSONC 문법이 잘못되어 갱신하지 못했습니다.",
   DENIED: "플러그인을 열려면 관리 권한이 필요합니다.",
   OFFLINE: "호스트에 연결한 뒤 새로 고침하세요.",
 };
 
-/** Why the data stands still, when the collector does not run. */
+/** What keeps the plugin from doing all it says. */
 function idle(name: string): string {
-  const state = collectorOf(name);
-  if (state?.kind === "review" && !state.runs) return "승인하지 않은 사용법이나 데이터 주석이 있습니다. 탭의 버튼을 눌러 확인하세요.";
-  if (state?.kind === "review") return "실행을 승인하지 않아 데이터가 갱신되지 않습니다. 탭의 실행 버튼을 누르세요.";
-  if (reports(name) && !placedHere(name)) return "견본 값입니다. 역할이 있는 세션에 고정하면 그 에이전트가 값을 씁니다.";
-  if (state?.kind !== "stopped") return "";
-  return state.code ? `스크립트가 오류로 종료되었습니다(코드 ${state.code}). 탭의 실행 버튼으로 다시 켤 수 있습니다.`
-    : "스크립트가 꺼져 있습니다. 탭의 실행 버튼으로 켤 수 있습니다.";
+  const state = pluginStateOf(name);
+  if (!state) return "";
+  if (state.problem) return errors[state.problem] ?? "plugin.toml을 읽을 수 없습니다.";
+  if (!state.known) return "새 플러그인입니다. 탭의 버튼을 눌러 실행하거나 검토하세요.";
+  const failed = state.scripts.find(s => s.failed);
+  if (failed) return `${failed.run}을(를) 실행하지 못했습니다. 실행할 프로그램이 설치되어 있는지 확인하세요.`;
+  const ended = state.scripts.find(s => s.code !== null);
+  return !ended ? "" : ended.code ? `${ended.run}이(가) 오류로 종료되었습니다(코드 ${ended.code}). 탭의 실행 버튼으로 다시 켤 수 있습니다.`
+    : `${ended.run}이(가) 끝났습니다. 탭의 실행 버튼으로 다시 켤 수 있습니다.`;
 }
 const problem = (e: unknown) => errors[String(e)] ?? "플러그인을 열 수 없어요.";
 
-export function PluginView(props: { name: string; session: string | null; active: boolean; onOpen: (name: string) => void }) {
+export function PluginView(props: { name: string; session: string | null; workspace: string | null; active: boolean; onOpen: (name: string) => void }) {
   const [catalog, setCatalog] = createSignal<PluginCatalog | null>(null);
-  const [html, setHtml] = createSignal<string | null>(null);
+  const [view, setView] = createSignal<PluginDocument | null>(null);
   const [error, setError] = createSignal("");
   const name = props.name;
   onSettled(() => {
@@ -43,7 +43,7 @@ export function PluginView(props: { name: string; session: string | null; active
       try {
         if (name) {
           const document = await pluginView(name);
-          if (!stopped) setHtml(() => document);
+          if (!stopped) setView(() => document);
         } else {
           const list = await listPlugins();
           if (!stopped) setCatalog(() => list);
@@ -55,7 +55,7 @@ export function PluginView(props: { name: string; session: string | null; active
     void load();
     return () => { stopped = true; };
   });
-  return <Show when={html() !== null} fallback={
+  return <Show when={view()} fallback={
     <div class={css.list}>
       <Show when={catalog()} fallback={
         <><strong>{error() || "불러오는 중…"}</strong>
@@ -67,21 +67,43 @@ export function PluginView(props: { name: string; session: string | null; active
           <For each={list().names} fallback={<span>설치된 플러그인이 없습니다.</span>}>{item =>
             <button type="button" class={css.item} onClick={() => props.onOpen(item)}>plugin/{item}</button>}
           </For>
-          <span>아래 위치에 이름별 폴더를 만들고 index.html을 넣은 뒤 새로 고침하세요.</span>
+          <span>아래 위치에 이름별 폴더를 만들고 index.html이나 plugin.toml을 넣은 뒤 새로 고침하세요.</span>
           <code class={css.path}>{list().directory}</code>
         </>}
       </Show>
     </div>
-  }>
-    <Show when={props.active}><Frame name={name} session={props.session} html={html()!} /></Show>
+  }>{document =>
+    <Show when={document().html !== null} fallback={<Scripts name={name} />}>
+      <Show when={props.active}><Frame name={name} session={props.session} workspace={props.workspace} html={document().html!} data={document().data} /></Show>
+    </Show>}
   </Show>;
+}
+
+const WHILE = { view: "화면이 열려 있는 동안", placed: "놓인 세션이 열려 있는 동안", app: "앱이 켜져 있는 동안", call: "요청마다 한 번" };
+
+/** A plugin with nothing to show: what of it runs. */
+function Scripts(props: { name: string }) {
+  const state = () => pluginStateOf(props.name);
+  const running = () => state()?.scripts.some(s => s.running) ?? false;
+  return <div class={css.list}>
+    <strong>{props.name}</strong>
+    <span>화면이 없는 플러그인입니다.</span>
+    <For each={state()?.scripts ?? []}>{script =>
+      <span>{script.run} · {WHILE[script.while]}{script.while === "call" ? "" : script.running ? " · 실행 중" : " · 꺼짐"}</span>}
+    </For>
+    <Show when={idle(props.name)}>{text => <span role="status">{text()}</span>}</Show>
+    <Show when={state() && (!state()!.known || state()!.scripts.some(s => s.while !== "call"))}>
+      <button type="button" class={css.item} onClick={() => togglePlugin(props.name)}>{running() ? "정지" : "실행"}</button>
+    </Show>
+  </div>;
 }
 
 /** A finger in the frame's document. */
 type FrameTouch = { id: number; x: number; y: number; screenX: number; screenY: number };
-/** What the frame tells: its document is up and names its data file, the user came in, or a touch. */
+/** What the frame tells: its document is up, the user came in, a touch, or a data file to keep. */
 type FrameMessage =
-  | { kind: "ready"; data: string | null }
+  | { kind: "ready" }
+  | { kind: "save"; file: string; text: string }
   | { kind: "focus" }
   | { kind: "touch"; type: string; touches: FrameTouch[]; scrolled?: boolean };
 
@@ -109,9 +131,9 @@ function repeatTouches(frame: () => HTMLIFrameElement) {
 }
 
 /** The view runs on as `session` changes; only its values do. */
-function Frame(props: { name: string; session: string | null; html: string }) {
+function Frame(props: { name: string; session: string | null; workspace: string | null; html: string; data: string[] }) {
   const [error, setError] = createSignal("");
-  const [file, setFile] = createSignal<string | null>(null);
+  const [ready, setReady] = createSignal(false);
   const [visible, setVisible] = createSignal(document.visibilityState === "visible");
   const visibility = () => setVisible(() => document.visibilityState === "visible");
   const channel = new MessageChannel();
@@ -137,14 +159,22 @@ function Frame(props: { name: string; session: string | null; html: string }) {
     channel.port1.onmessage = ({ data }: MessageEvent<FrameMessage>) => {
       if (data.kind === "focus") frame.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
       else if (data.kind === "touch") touch(data);
-      else {
+      else if (data.kind === "save") void save(data.file, data.text);
+      else if (data.kind === "ready") {
         clearTimeout(timeout);
         setError(() => "");
         theme();
-        if (typeof data.data === "string") setFile(() => data.data);
+        setReady(() => true);
       }
     };
     child.postMessage(props.html, "*", [channel.port2]);
+  }
+  const at = () => ({ session: props.session, workspace: props.workspace });
+  async function save(file: string, text: string) {
+    let error: string | null = null;
+    try { await savePluginData({ name: props.name, file, ...at() }, text); }
+    catch (e) { error = String(e); }
+    channel.port1.postMessage({ kind: "saved", file, error });
   }
   onSettled(() => {
     document.addEventListener("visibilitychange", visibility);
@@ -161,13 +191,16 @@ function Frame(props: { name: string; session: string | null; html: string }) {
       channel.port2.close();
     };
   });
-  createEffect(() => ({ name: props.name, file: visible() ? file() : null, session: props.session }), ({ name, file, session }) => {
-    if (!file) return;
-    return subscribePlugin({ name, file, session }, {
-      deliver: value => channel.port1.postMessage({ kind: "snapshot", value }),
-      status: e => setError(() => !e ? "" :
-        e === "PLUGIN_MISSING" ? file + " 파일을 기다리고 있습니다." : problem(e)),
-    });
+  createEffect(() => visible() && ready() ? props.data.map(file => ({ name: props.name, file, ...at() })) : [], sources => {
+    const problems = new Map<string, string>();
+    const releases = sources.map(source => subscribePlugin(source, {
+      deliver: value => channel.port1.postMessage({ kind: "snapshot", file: source.file, value }),
+      status: e => {
+        problems.set(source.file, !e ? "" : e === "PLUGIN_MISSING" ? source.file + " 파일을 기다리고 있습니다." : problem(e));
+        setError(() => [...problems.values()].find(Boolean) ?? "");
+      },
+    }));
+    return () => { for (const release of releases) release(); };
   });
   return <>
     <iframe ref={frame} title={props.name} class={css.frame} sandbox="allow-scripts" referrerpolicy="no-referrer"

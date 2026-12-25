@@ -32,4 +32,5 @@ test("a role's plugin is turned off for one workspace and comes back where it wa
   assert.deepEqual(turn([], "next", true), all(["next sidebar_right workspace:w1 roles.worker on"]));
   const taken = all(["next header workspace:w1 roles.worker off", "cpu header workspace:w1 roles.worker on"]);
   assert.equal(turn(taken, "next", true).at(-1).side, "sidebar_right");
+  assert.equal(turned([], "mcp", own, true, here, home, false)[0].side, "background", "one with no view");
 });

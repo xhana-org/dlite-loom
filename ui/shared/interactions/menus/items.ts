@@ -1,5 +1,5 @@
 import type { Kind } from "../../../services/bake";
-import type { Side } from "../../../services/workspaces";
+import type { PaneSide } from "../../../services/workspaces";
 import { kindLabel } from "../../nodeKinds.ts";
 import type { ContextMenuEntry } from "../contextMenu";
 import { chordLabel } from "../shortcuts.ts";
@@ -296,7 +296,7 @@ export interface FileBrowserMenuHandlers {
   remove: (path: string, name: string, isDir: boolean) => void;
 }
 
-export type ViewMenuItemId = `pin-${Side}` | "unpin" | "close-view";
+export type ViewMenuItemId = `pin-${PaneSide}` | "unpin" | "close-view";
 
 /** 미리보기 탭과 고정 패널이 같이 쓴다. */
 export interface ViewMenuContext {
@@ -306,10 +306,10 @@ export interface ViewMenuContext {
   pinnable: boolean;
   /** 탭으로 받아 줄 세션이 화면에 있는지. */
   hasSession: boolean;
-  handlers: { pin: (side: Side) => void; unpin: () => void; close: () => void };
+  handlers: { pin: (side: PaneSide) => void; unpin: () => void; close: () => void };
 }
 
-const pinSpec = (side: Side, label: string) => ({ pinned, pinnable, handlers }: ViewMenuContext): ContextMenuEntry | null =>
+const pinSpec = (side: PaneSide, label: string) => ({ pinned, pinnable, handlers }: ViewMenuContext): ContextMenuEntry | null =>
   pinned || !pinnable ? null : { id: "pin-" + side, label, run: () => handlers.pin(side) };
 
 export const VIEW_ITEM_SPECS: Record<ViewMenuItemId, (ctx: ViewMenuContext) => ContextMenuEntry | null> = {

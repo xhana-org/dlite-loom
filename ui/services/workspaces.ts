@@ -24,11 +24,14 @@ export type FolderPage = { current:Folder|null; parent:string|null; entries:Fold
 export const hostFolders = (path:string|null, offset:number, includeFiles=false) =>
   call<FolderPage>("host_folders",{path,offset,include_files:includeFiles});
 
-/** Where a pinned view sits: above or below the chat or just above its composer (one each), or stacked in the right column. */
-export type Side = "header" | "footer" | "composer" | "sidebar_right";
+/** Where a pinned view shows: above or below the chat or just above its composer (one each), or stacked in the right column. */
+export type PaneSide = "header" | "footer" | "composer" | "sidebar_right";
+/** Where a pinned view sits: at one of those, or in the background, where nothing shows and its audience has it all the same. */
+export type Side = PaneSide | "background";
 export type Scope = "all" | { workspace: string } | { session: string };
-/** Whom a pinned view is for: every session, those of a workspace, or one; of any role, or of one, by its path. */
-export type Audience = { scope: Scope; role?: string };
+/** Whom a pinned view is for: every session, those of a workspace, or one; of any role, or of one, by its path. `since`: when it
+ * was put for one session; of a plugin's, the latest owns it. */
+export type Audience = { scope: Scope; role?: string; since?: number };
 /** A pinned view as the host keeps it for every device. Off, it keeps its place and shows to none of its audience. */
 export type KeptPin = Audience & { side: Side; on: boolean; weight: number; view: { kind: string; name?: string; path?: string | null; url?: string } };
 export const loadPins = () => call<[number, KeptPin[]]>("pins");

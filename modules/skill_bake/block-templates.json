@@ -40,7 +40,7 @@
     },
     "plugins": {
       "title": "Available plugins",
-      "description": "Views the user watches. Use each when its line says so; read its document first."
+      "description": "Use each when its line says so; read its document first."
     },
     "communication": {
       "title": "Communication",

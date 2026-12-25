@@ -10,11 +10,11 @@ import { buildPinMenu, buildViewMenu } from "../../../shared/interactions/menus"
 import { firstSize, keepSizes, resize, sizes } from "../state/dockSizes";
 import { barred } from "../state/pinFocus";
 import { addressOf, titleOf } from "../state/previewView";
-import type { Side } from "../../../services/workspaces";
+import type { PaneSide } from "../../../services/workspaces";
 import { aim, audienceOf, canPin, canStep, close, pinned, reload, share, step, viewOf, type Reach, type SessionPreviews } from "../state/views";
 import { createTimeline } from "./DiffTimeline";
 import { ViewBody } from "./ViewBody";
-import { collecting, CollectorButton, ViewIcon } from "./ViewLabel";
+import { operable, PluginButton, ViewIcon } from "./ViewLabel";
 import * as css from "./PinPane.css";
 
 /** Where the pin keeps the view, as its button says. */
@@ -23,7 +23,7 @@ const REACH: Record<Reach, string> = { all: "모든 화면에 고정됨", worksp
 /** A view pinned beside the chat, for as many sessions as its pin says; its handle is PinHandle.tsx. */
 export function PinPane(props: {
   id: string;
-  side: Side;
+  side: PaneSide;
   shown: boolean;
   /** The shown session's folder, which a pinned `diff` follows. */
   home: string | null;
@@ -111,7 +111,7 @@ export function PinPane(props: {
     <Show when={props.side === "footer" || props.side === "composer"}><Edge /></Show>
     <Show when={barred() === props.id}>
       <div class={css.bar} role="toolbar" aria-label={titleOf(view())}>
-        <Show when={collecting(view())} fallback={<ViewIcon view={view()} />}>{name => <CollectorButton name={name()} />}</Show>
+        <Show when={operable(view())} fallback={<ViewIcon view={view()} />}>{name => <PluginButton name={name()} />}</Show>
         <span class={css.title} data-tip={addressOf(view())}>{titleOf(view())}</span>
         <button type="button" class={css.tool} aria-label="뒤로" data-tip="뒤로" disabled={!canStep(open(), "back")} onClick={() => step(props.id, "back")}><ArrowLeft aria-hidden="true" /></button>
         <button type="button" class={css.tool} aria-label="앞으로" data-tip="앞으로" disabled={!canStep(open(), "forward")} onClick={() => step(props.id, "forward")}><ArrowRight aria-hidden="true" /></button>

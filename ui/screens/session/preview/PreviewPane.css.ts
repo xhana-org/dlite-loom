@@ -376,6 +376,6 @@ globalStyle(`button.${fold}${fold}`, {
 globalStyle(`button.${fold}${fold}:hover`, { background: color.hover });
 globalStyle(`button.${fold}${fold}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md });
 
-/** A collector's button takes the tab icon's place, and its margins. */
-globalStyle(`${tab} > [data-collector]`, { marginLeft: space[1.5] });
-globalStyle(`[data-collector] + button.${tabLabel}${tabLabel}`, { paddingLeft: space[1] });
+/** A plugin's button takes the tab icon's place, and its margins. */
+globalStyle(`${tab} > [data-plugin-button]`, { marginLeft: space[1.5] });
+globalStyle(`[data-plugin-button] + button.${tabLabel}${tabLabel}`, { paddingLeft: space[1] });

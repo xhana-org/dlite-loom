@@ -14,12 +14,12 @@ pub(crate) struct Phrases {
     /// format's extension, which says all), or inline.
     pub(crate) format_file: String,
     pub(crate) format_inline: String,
-    /// A plugin's values: their title, how a seat writes its own in `{form}` and to which file, and
-    /// where it reads those a program writes.
-    pub(crate) plugin_values: String,
-    pub(crate) plugin_write: String,
+    /// A plugin's data files: the form a copy of `{file}` takes, then their title, what a seat does with
+    /// them and where each of its own is.
+    pub(crate) plugin_form: String,
+    pub(crate) plugin_data: String,
+    pub(crate) plugin_use: String,
     pub(crate) plugin_file: String,
-    pub(crate) plugin_read: String,
     /// Where a docs node's records are kept, in `{path}`: the title and the line of its last block.
     pub(crate) record: String,
     pub(crate) record_file: String,

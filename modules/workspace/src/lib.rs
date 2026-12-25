@@ -5,7 +5,7 @@
 
 mod pins;
 
-pub use pins::{Audience, Here, Pin, Pins, Reach, Refused, Scope, Side, Wish};
+pub use pins::{Audience, Here, Pin, Pins, Refused, Scope, Side, Wish};
 
 use loom_contract::{SeatPlace, TabPlaces};
 use serde::{Deserialize, Serialize};
@@ -208,6 +208,11 @@ impl Layout {
             },
         }
         true
+    }
+
+    /// The tabs of agent sessions, in every workspace.
+    pub fn agent_tabs(&self) -> impl Iterator<Item = &str> {
+        self.workspaces.iter().flat_map(|w| &w.tabs).filter(|t| t.kind == TabKind::Agent).map(|t| t.id.as_str())
     }
 
     /// Tab `id` and the workspace it is in.

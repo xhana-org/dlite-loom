@@ -78,6 +78,7 @@ fn memory_files(
         write_matched: Box::new(move |_: &str, m: &crate::Matched| { *kept.lock().unwrap() = Some(m.clone()); Ok(()) }),
         plugins: Box::new(plugins),
         placed: Box::new(|_, _| Vec::new()),
+        copies: Box::new(|_, _| Vec::new()),
         record: Box::new(record),
         read_joined: { let joined = joined.clone(); Box::new(move |_| Ok(joined.lock().unwrap().clone())) },
         write_joined: Box::new(move |_, edges| { *joined.lock().unwrap() = Some(edges.clone()); Ok(()) }),
@@ -260,24 +261,24 @@ fn a_docs_node_is_one_document_linked_wherever_it_is_stacked() {
     assert!(bake(&p, "docs.arch").text.contains("모듈은 core만 본다"));
 }
 
-/// An approved plugin whose guide holds `description` and one block of `body`.
+/// A plugin the user let run whose guide holds `description` and one block of `body`.
 fn offer(name: &str, description: &str, body: &str) -> Offer {
     let guide = serde_json::from_value::<Guide>(json!({"description": {"text": description}, "blocks": [{"body": {"text": body}}]})).unwrap();
-    Offer { name: name.into(), approved: true, guide: guide.open(), values: None }
+    Offer { name: name.into(), known: true, guide: guide.open(), data: Vec::new(), has_view: true }
 }
 
 #[test]
-fn a_plugin_bakes_from_its_folders_guide_and_goes_without_an_approved_one() {
+fn a_plugin_bakes_from_its_folders_guide_and_goes_without_one_the_user_let_run() {
     let p = preset(json!({
         "roles": {"r": {}, "own": {"blocks": [{"body": "일"}]}},
         "edges": [{"from": "entry", "to": "roles.r"}]
     }));
     p.validate().unwrap();
     let mut read = p.clone();
-    read.fill_plugins(vec![offer("next", "턴을 끝낼 때", "값을 쓴다"), Offer { approved: false, ..offer("wait", "a", "b") }, Offer { guide: Err("FORMAT"), ..offer("bad", "a", "b") }, offer("off", "a", "안 놓임")], &["next", "wait", "gone", "bad"].map(str::to_owned));
+    read.fill_plugins(vec![offer("next", "턴을 끝낼 때", "값을 쓴다"), Offer { known: false, ..offer("wait", "a", "b") }, Offer { guide: Err("FORMAT"), ..offer("bad", "a", "b") }, offer("off", "a", "안 놓임")], &["next", "wait", "gone", "bad"].map(str::to_owned));
     let role = bake(&read, "roles.r");
     assert!(role.issues.is_empty());
-    assert_eq!(texts(&role, "plugins"), "- `xhana read plugins.next`: 턴을 끝낼 때", "only the approved one, and the role still bakes");
+    assert_eq!(texts(&role, "plugins"), "- `xhana read plugins.next`: 턴을 끝낼 때", "only the one let run, and the role still bakes");
     assert!(bake(&read, "plugins.next").text.starts_with("# plugins.next\n\n값을 쓴다"));
     assert!(!read.nodes().any(|n| n.path == "plugins.off"), "one not placed is no one's to read");
     assert!(bake(&read, "roles.own").text.contains("xhana read plugins.next"), "a role with blocks of its own gets the one that lists them");
@@ -295,15 +296,15 @@ fn a_plugin_bakes_from_its_folders_guide_and_goes_without_an_approved_one() {
 #[test]
 fn approving_a_plugin_serves_it_to_seats_and_names_what_changed() {
     use loom_contract::SeatPresets;
-    let approved = Arc::new(Mutex::new(false));
+    let known = Arc::new(Mutex::new(false));
     let heard: Arc<Mutex<Vec<String>>> = Arc::default();
-    let (now, hear) = (approved.clone(), heard.clone());
+    let (now, hear) = (known.clone(), heard.clone());
     let data = || preset(json!({"roles": {"r": {}}, "edges": [{"from": "entry", "to": "roles.r"}]}));
     let presets = plugin_presets(move || Some(data()), || None, move |_, ids| hear.lock().unwrap().extend_from_slice(ids),
-        move || vec![Offer { approved: *now.lock().unwrap(), ..offer("next", "제안", "쓴다") }], |_| vec!["next".into()]);
+        move || vec![Offer { known: *now.lock().unwrap(), ..offer("next", "제안", "쓴다") }], |_| vec!["next".into()]);
     assert_eq!(presets.read("p", "roles.r", "tab", "plugins.next"), Err("UNKNOWN_ID"), "the seat opens without it");
-    assert_eq!(serde_json::to_value(presets.plugins()).unwrap(), json!([{"name": "next", "description": {"text": "제안"}, "state": "review", "reports": false}]));
-    *approved.lock().unwrap() = true;
+    assert_eq!(serde_json::to_value(presets.plugins()).unwrap(), json!([{"name": "next", "description": {"text": "제안"}, "state": "review", "has_view": true}]));
+    *known.lock().unwrap() = true;
     presets.refresh();
     assert!(presets.read("p", "roles.r", "tab", "plugins.next").unwrap().contains("쓴다"));
     assert_eq!(*heard.lock().unwrap(), ["plugins.next", "roles.r"]);
@@ -333,29 +334,22 @@ fn seats_of_one_role_read_the_plugins_placed_where_each_is() {
 }
 
 #[test]
-fn a_seat_reads_the_form_of_its_values_and_its_own_file() {
+fn a_seat_reads_how_a_plugins_data_is_written_and_where_its_own_is() {
     use loom_contract::SeatPresets;
     let data = || preset(json!({"roles": {"r": {}}, "edges": [{"from": "entry", "to": "roles.r"}]}));
-    let presets = plugin_presets(move || Some(data()), || None, |_, _| {}, || vec![
-        Offer { values: Some(Values::Seat("{ \"next\": [] /* one line each */ }\n".into())), ..offer("next", "제안", "쓴다") },
-        Offer { values: Some(Values::Program("C:/plugins/cpu/data.jsonc".into())), ..offer("cpu", "상태", "본다") },
-    ], |_| vec!["next".into(), "cpu".into()]);
+    let mut files = memory_files(move || Some(data()), || None, || vec![
+        Offer { data: vec![("next.jsonc".into(), Some("{ \"next\": [] /* one line each */ }\n".into())), ("all.json".into(), None)], ..offer("next", "제안", "쓴다") },
+        offer("mcp", "조회", "묻는다"),
+    ]);
+    files.placed = Box::new(|_, _| vec!["next".into(), "mcp".into()]);
+    files.copies = Box::new(|tab, plugin| if plugin == "next" { vec![("next.jsonc".into(), format!("C:/{tab}/next.jsonc").into()), ("all.json".into(), "C:/all.json".into())] } else { Vec::new() });
+    let presets = ServedPresets::new(files, |_, _| {});
     let read = |tab: &str, id: &str| presets.read("p", "roles.r", tab, id).unwrap();
-    let tabs = ["skill-bake-test-a", "skill-bake-test-b"];
-    for tab in tabs {
-        let (folder, text) = (loom_storage_io::seat_values(tab), read(tab, "plugins.next"));
-        assert!(text.contains("쓴다\n\n## Values\n\n") && text.contains("```jsonc\n{ \"next\": [] /* one line each */ }\n```"), "{text}");
-        assert!(text.ends_with(&format!("\nYour file, already there: `{}`\n", folder.join("next.jsonc").display())), "{text}");
-        let file = folder.join("next.jsonc");
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ \"next\": [] /* one line each */ }\n", "the form is there to edit");
-        std::fs::write(&file, "mine").unwrap();
-        read(tab, "plugins.next");
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine", "reading again keeps what it wrote");
-        std::fs::remove_dir_all(folder).unwrap();
-    }
-    assert_eq!(read(tabs[0], "plugins.cpu"), read(tabs[1], "plugins.cpu"), "a program's file is one for all");
-    assert!(read(tabs[0], "plugins.cpu").contains("`C:/plugins/cpu/data.jsonc`"));
-    assert!(!loom_storage_io::seat_values(tabs[0]).exists());
+    let text = read("one", "plugins.next");
+    assert!(text.contains("쓴다\n\n`next.jsonc` takes this form") && text.contains("```jsonc\n{ \"next\": [] /* one line each */ }\n```"), "{text}");
+    assert!(text.ends_with("- `next.jsonc`: `C:/one/next.jsonc`\n- `all.json`: `C:/all.json`\n") && !text.contains("`all.json` takes"), "{text}");
+    assert!(read("two", "plugins.next").contains("`C:/two/next.jsonc`"));
+    assert!(!read("one", "plugins.mcp").contains("Data files"));
 }
 
 #[test]
@@ -715,8 +709,9 @@ fn nothing_in_a_users_preset_reaches_a_system_role() {
     let wiring = presets.wiring("p").unwrap();
     assert_eq!(wiring.seats, ["roles.r", own], "the user opens it as any role");
     assert_eq!(wiring.peers[own].keys().collect::<Vec<_>>(), [own], "it talks to no role of the preset's");
-    assert_eq!(presets.list("p", own, "tab").unwrap(), ["entry", own, "skills.system_g"]);
-    assert!(presets.entry("p", own).unwrap().unwrap().contains("앱의 규칙"));
+    assert_eq!(presets.list("p", own, "tab").unwrap(), [own, "skills.system_g"]);
+    assert_eq!(presets.entry("p", own).unwrap().unwrap(), presets.read("p", own, "t", own).unwrap(), "its document comes first, whole");
+    assert!(presets.system().roles["system_b"].stack.is_empty() && presets.system().skills.is_empty(), "the editor draws the role alone");
     for id in presets.list("p", own, "tab").unwrap() {
         assert!(!presets.read("p", own, "t", &id).unwrap().contains("푸시"), "{id}");
     }

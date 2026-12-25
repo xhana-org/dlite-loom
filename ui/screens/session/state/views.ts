@@ -4,18 +4,18 @@ import { can } from "../../../services/host";
 import { native } from "../../../services/native";
 import type { SourcePreview } from "../../../services/terminal";
 import { onWebMoved, webStep } from "../../../services/web";
-import type { Audience, KeptPin, Side } from "../../../services/workspaces";
+import type { Audience, KeptPin, PaneSide } from "../../../services/workspaces";
 import { signOf, type Here } from "../../../shared/state/pinRules";
 import { homeOf, keepHomes, keepPins } from "../../../shared/state/pins";
-import { showPlugin, usedByAgents } from "./pluginCollectors";
+import { meetPlugins, showPlugin, usedByAgents } from "./pluginScripts";
 import { previewAddress } from "./previewAddress";
 import { addressOf, isWeb, type PreviewView } from "./previewView";
-import { add, change, closeRoom, EMPTY, pinned as pinnedIn, placedIn, prune, record, remove, roomOf, setRoom, SIDES, tabsOf, toPin, toTab, turnOff, type OpenView, type Place, type Room, type Views } from "./viewList";
+import { add, change, closeRoom, EMPTY, pinned as pinnedIn, prune, record, remove, roomOf, setRoom, SIDES, tabsOf, toPin, toTab, turnOff, type OpenView, type Place, type Room, type Views } from "./viewList";
 import { closeWeb, webMoved } from "./webViews";
 
 // Every open view of the app in one list: the sessions' preview tabs and the views pinned around
 // the chat. A view keeps its id wherever it moves, so its native webview and its plugin's
-// collector live exactly as long as the list has it.
+// view live exactly as long as the list has it.
 
 /** Views a tab remembers each way. */
 const HISTORY = 50;
@@ -54,15 +54,16 @@ function settlePlugins() {
   const now = new Set(latest.list.flatMap(({ view }) => view.kind === "plugin" && view.name ? [view.name] : []));
   for (const [name, release] of plugins) if (!now.has(name)) { plugins.delete(name); release(); }
   for (const name of now) if (!plugins.has(name)) plugins.set(name, showPlugin(name));
+  meetPlugins(latest.rest.flatMap(({ view, side, on }) => on && side === "background" && view.kind === "plugin" && view.name ? [view.name] : []));
 }
 
 // Reading.
 
 export const viewOf = (id: string) => views().list.find(v => v.id === id);
-/** Whether the shown session's agent works with plugin `name`. */
-export const placedHere = (name: string) => placedIn(views(), name, shownScene());
+/** The workspace the stage shows. */
+export const shownWorkspaceId = () => shownScene().workspace;
 /** The pinned views the scene shows on a side. */
-export const pinned = (side: Side) => pinnedIn(views(), side, shownScene());
+export const pinned = (side: PaneSide) => pinnedIn(views(), side, shownScene());
 /** Every pinned view, the ones of other scenes too: they go on running. */
 export const allPins = () => views().list.filter(v => "side" in v.place);
 /** Says where every pane is; differs whenever one of them moved. */
@@ -134,7 +135,7 @@ export function setScene(next: Here) {
 function firstFor(view: PreviewView): Audience {
   const { session, workspace, role } = scene;
   const used = view.kind === "plugin" && usedByAgents(view.name);
-  if (used && role === undefined && session !== null) return { scope: { session } };
+  if (used && role === undefined && session !== null) return { scope: { session }, since: Date.now() };
   return { scope: workspace === null ? "all" : { workspace }, role: used ? role : undefined };
 }
 const pinAt = (open: OpenView | undefined) => open && "side" in open.place ? open.place : null;
@@ -142,7 +143,7 @@ const find = (id: string) => latest.list.find(v => v.id === id);
 
 /** Pins a view to a side, or moves a pinned one there as it is; `at` counts among the others of the right column. That
  * column lies under the preview, which folds to show it. */
-export function pin(id: string, side: Side, at?: number) {
+export function pin(id: string, side: PaneSide, at?: number) {
   const open = find(id);
   if (!open || !canPin(open.view)) return;
   const others = pinnedIn(latest, side, scene).filter(v => v.id !== id);
@@ -168,7 +169,7 @@ export function aim(id: string, to: { reach: Reach } | { role: string | undefine
   // A session has one role, so a pin for one says none; for more again, it says whose as at first.
   const role = "role" in to ? to.role : to.reach === "session" ? undefined : audienceOf(open).reach === "session" ? firstFor(open.view).role : own.role;
   const scope = "role" in to ? own.scope : to.reach === "all" ? "all" : to.reach === "workspace" ? workspace !== null && { workspace } : session !== null && { session };
-  if (scope) commit(toPin(latest, id, { side: own.side, scope, role }, scene, homeOf));
+  if (scope) commit(toPin(latest, id, { side: own.side, scope, role, since: scope !== "all" && "session" in scope ? Date.now() : undefined }, scene, homeOf));
 }
 /** Closes the views pinned for a workspace or a session that is no more. */
 export function keepPinsFor(workspaces: readonly { id: string; tabs: readonly { id: string }[] }[]) {
@@ -188,11 +189,11 @@ export function share(first: string, second: string, part: number) {
 /** Shows the record as it is now. A pin that is still there keeps its view, running on as it was. */
 export function showPins(pins: readonly KeptPin[]) {
   if (signOf(pins) === signOf(record(latest))) return;
-  const shows = (pin: KeptPin) => pin.on && canPin(pin.view as PreviewView) && (pin.view.kind !== "plugin" || can("manage"));
+  const shows = (pin: KeptPin): pin is KeptPin & { side: PaneSide } => pin.on && pin.side !== "background" && canPin(pin.view as PreviewView) && (pin.view.kind !== "plugin" || can("manage"));
   const before = latest.list.filter(pinAt);
   const files: string[] = [];
-  const now = pins.filter(shows).map(({ side, scope, role, weight, view: kept }) => {
-    const view = kept as PreviewView, place = { side, scope, role };
+  const now = pins.filter(shows).map(({ side, scope, role, since, weight, view: kept }) => {
+    const view = kept as PreviewView, place = { side, scope, role, since };
     const at = before.findIndex(v => (v.view.kind === view.kind || view.kind === "none") && addressOf(v.view) === addressOf(view));
     const own = at < 0 ? made(view, place) : before.splice(at, 1)[0]!;
     if (at < 0 && view.kind === "none") files.push(own.id);

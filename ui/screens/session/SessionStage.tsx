@@ -17,7 +17,7 @@ import { firstSize, keepSizes, LIMITS, resize, sizes } from "./state/dockSizes";
 import { barred, focusPin } from "./state/pinFocus";
 import { takeBack } from "./state/terminalBack";
 import { footerInset, headerInset } from "./state/stageInsets";
-import type { Side } from "../../services/workspaces";
+import type { PaneSide } from "../../services/workspaces";
 import { pins } from "../../shared/state/pins";
 import { allPins, canPin, keepPinsFor, pin, pinned, sessionPreviews, setScene, showPins, startViews, unpin, viewOf, type SessionPreviews } from "./state/views";
 import * as css from "./SessionStage.css";
@@ -40,7 +40,7 @@ const NEAR = 12;
 type StageRoom = SessionPreviews & { back: () => void };
 type Page = "chat" | "column" | "preview";
 /** `tabs`: back among the preview's tabs. */
-type Landing = { side: Side | "tabs"; at: number; inset: string };
+type Landing = { side: PaneSide | "tabs"; at: number; inset: string };
 
 /** The chat of the shown session with everything around it: its preview, and the views pinned above it,
  * below it and in the right column, which stay as the sessions change. */
@@ -146,7 +146,7 @@ export function SessionStage(props: {
   const scene = createMemo(() => [props.active, page(), props.shown].join(), { name: "SessionStage.scene" });
   createEffect(scene, () => { focusPin(null); });
 
-  function pinTo(id: string, side: Side, at?: number) {
+  function pinTo(id: string, side: PaneSide, at?: number) {
     pin(id, side, at);
     if (!props.compact) return;
     // Show the page it went to.
@@ -351,7 +351,7 @@ export function SessionStage(props: {
     </For>
     <Show when={props.shown === null}><Box page="chat" inset={chatInset()}>{props.empty}</Box></Show>
     <For each={panes()}>{id => {
-      const side = createMemo((): Side => { const place = viewOf(id)?.place; return place && "side" in place ? place.side : "sidebar_right"; });
+      const side = createMemo((): PaneSide => { const place = viewOf(id)?.place; return place && "side" in place ? place.side : "sidebar_right"; });
       const on = (): Page => side() === "sidebar_right" ? "column" : "chat";
       const covered = () => !props.compact && side() === "sidebar_right" && previewUp();
       /** Pinned for another scene or under another view, or no chat on screen has the line it stands in. */
@@ -418,7 +418,7 @@ function Room(props: {
   aside: boolean;
   enter: (room: StageRoom) => void; leave: () => void;
   onTyping: (on: boolean) => void;
-  onPin: (id: string, side: Side) => void;
+  onPin: (id: string, side: PaneSide) => void;
   onAddWorkspace?: (path: string, name: string) => void;
   children: (room: SessionPreviews) => JSX.Element;
 }) {

@@ -4,12 +4,11 @@ edition.workspace = true
 version.workspace = true
 
 [dependencies]
-loom_contract = { path = "../../core/contract" }
+loom_contract = { path = "../../core/contract", features = ["serde"] }
 loom_policy = { path = "../../core/policy" }
 loom_storage_io = { path = "../../core/storage_io" }
 serde.workspace = true
-sha2 = "0.10"
+serde_json.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
 tempfile = "3"

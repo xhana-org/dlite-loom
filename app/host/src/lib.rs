@@ -6,6 +6,7 @@ mod commands;
 mod easy;
 mod xhana;
 mod pins;
+mod plugins;
 
 use loom_contract::{Access, Principal, Reach, Scope, SessionFact};
 use loom_storage_io::{AppData, Record};
@@ -156,8 +157,8 @@ pub(crate) struct Core {
     quota: Quota,
     git: Git,
     plugins: loom_plugins::Watches<file_watch::Guard>,
-    collectors: loom_plugins::Collectors<Collector>,
-    /// Hears of plugin folders coming and going.
+    scripts: Arc<plugins::Scripts>,
+    /// Hears of plugin folders coming, going and changing.
     plugin_folders: OnceLock<file_watch::Guard>,
     remote: Remote,
     push: Push,
@@ -199,6 +200,7 @@ impl Core {
             })
         })?;
         self.publish("workspaces-changed", Access::Device(Scope::View), json!(revision));
+        self.scripts.soon();
         Ok(())
     }
 
@@ -233,13 +235,11 @@ impl Core {
     }
 }
 
-type Collector = <script_process::ScriptProcess as loom_contract::CollectorLaunch<std::path::Path>>::Guard;
-
-/// What one connection keeps going: the plugin data it follows and the collectors it holds.
+/// What one connection keeps going: the plugin data it follows and the plugins' views it has open.
 #[derive(Default)]
 pub struct Session {
     pub(crate) data: loom_plugins::Followed<file_watch::Guard>,
-    pub(crate) collectors: loom_plugins::Held<Collector>,
+    pub(crate) views: loom_plugins::Held,
 }
 
 /// The service the web host runs.
@@ -271,7 +271,7 @@ pub fn access(name: &str) -> Option<Access> {
         "terminal_start" | "terminal_input" | "terminal_link"
         | "command_history" | "save_command_history"
         | "host_folders" | "fs_rename" | "fs_delete" | "fs_paste" | "file_preview"
-        | "plugin_list" | "plugin_view" | "plugin_follow" | "plugin_unfollow" | "plugin_data"
+        | "plugin_list" | "plugin_view" | "plugin_follow" | "plugin_unfollow" | "plugin_data" | "plugin_save" | "plugin_state"
         | "plugin_open" | "plugin_run" | "plugin_stop" | "plugin_close" | "plugin_review"
         | "save_settings" | "save_workspace_layout" | "save_bookmarks" | "save_layout" | "save_preset" | "finish_preset" | "create_preset" | "apply_preset" | "save_pins"
         | "quota_refresh" | "quota_refresh_all" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch"
@@ -299,6 +299,11 @@ impl Service for Hub {
             && let Some(tab) = self.0.agents.caller(credential)
         {
             return Principal::Agent { tab };
+        }
+        if reach == Reach::Local
+            && let Some(name) = self.0.scripts.caller(credential)
+        {
+            return Principal::Plugin { name };
         }
         match self.0.remote.authenticate(credential, challenge, reach, now_ms(), self.0.save_remote()) {
             Some((id, scope)) => Principal::Device { id, scope },
@@ -400,11 +405,11 @@ impl Running {
         format!("http://127.0.0.1:{}/", self.port())
     }
 
-    /// Ends every shell, agent and collector, then stops the server and closes every socket.
+    /// Ends every shell, agent and script, then stops the server and closes every socket.
     pub fn shutdown(&self) {
         self.core.terminal.close_all();
         self.core.agents.close_all();
-        self.core.collectors.stop_all();
+        self.core.scripts.stop_all();
         easy::stop(&self.core);
         if let Some(host) = self.core.host.get() {
             host.shutdown();
@@ -444,13 +449,14 @@ pub(crate) fn preset_files(data: AppData) -> skill_bake::PresetFiles {
     let (kept_keys, layout) = (source.clone(), source.clone());
     let (draft, drafted) = (source.clone(), source.clone());
     let places = source.clone();
+    let copies = source.clone();
     let records = source.clone();
     skill_bake::PresetFiles {
         read: Box::new(move |key: &str| local_files::read_project(&source.preset_source(key), skill_bake::VERSION, skill_bake::Preset::open)),
         write: Box::new(move |key: &str, preset: &skill_bake::Preset| local_files::write_project(&target.preset_source(key), skill_bake::VERSION, preset)),
         decode: Box::new(|text: &str| local_files::decode_project(text, skill_bake::VERSION, skill_bake::Preset::open)),
         // Its ids are ones the schema gives no user's preset.
-        system: local_files::decode_project(skill_bake::EXTENSION_BUILDER, skill_bake::VERSION, |preset: skill_bake::Preset| Ok(preset)).expect("extension_builder.toml"),
+        system: skill_bake::extension_builder(),
         read_matched: Box::new(move |key: &str| local_files::read_app_json(&english.preset_english(key))),
         write_matched: Box::new(move |key: &str, matched: &skill_bake::Matched| local_files::write_app_json(&kept.preset_english(key), matched)),
         read_draft: Box::new(move |key: &str| local_files::read_app_json(&draft.preset_draft(key))),
@@ -464,19 +470,8 @@ pub(crate) fn preset_files(data: AppData) -> skill_bake::PresetFiles {
         write_joined: Box::new(move |key: &str, edges: &skill_bake::Joined| local_files::write_app_json(&joined.preset_joined(key), edges)),
         placed: Box::new(move |tab: &str, role: &str| pins::placed(&places, tab, role)),
         record: Box::new(move |id: &str| records.doc_record(id)),
-        plugins: Box::new(move || {
-            let approved: commands::Approvals = installed.access(Record::PluginApprovals, local_files::read_app_json).unwrap_or_default();
-            let guides = loom_plugins::guides(&installed.plugins(), |name| approved.get(name));
-            guides.into_iter().map(|g| skill_bake::Offer {
-                name: g.name,
-                approved: g.approved,
-                values: g.values.map(|v| match v {
-                    loom_plugins::Values::Seat(form) => skill_bake::Values::Seat(form),
-                    loom_plugins::Values::Program(path) => skill_bake::Values::Program(path),
-                }),
-                guide: g.text.and_then(|text| local_files::decode_project(&text, skill_bake::GUIDE_VERSION, skill_bake::Guide::open)),
-            }).collect()
-        }),
+        plugins: Box::new(move || plugins::offers(&installed)),
+        copies: Box::new(move |tab: &str, plugin: &str| plugins::copies(&copies, tab, plugin)),
     }
 }
 
@@ -500,6 +495,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
                 if let Some(core) = weak.upgrade() {
                     core.publish("agent-changed", Access::Device(Scope::View), json!({ "tab": tab, "activity": change.activity }));
                     if change.identity {
+                        core.scripts.soon();
                         core.publish("agent-identity-changed", Access::Device(Scope::View), json!(tab));
                     }
                 }
@@ -539,7 +535,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         quota: Quota::new(QuotaWire { acp, fallback: agent_quota::AgentQuota, runtime: rt_handle.clone(), data: AppData(data.0.clone()) }),
         git: Git::default(),
         plugins: loom_plugins::Watches::default(),
-        collectors: loom_plugins::Collectors::default(),
+        scripts: Arc::new(plugins::scripts(&data, weak)),
         plugin_folders: OnceLock::new(),
         remote: Remote::new(config.exposure, saved, keys.clone()),
         // The push services see the web app's address as the contact, never a person's.
@@ -554,12 +550,12 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     });
     wire_settings(&core);
     // Before any seat reads: the shipped preset's roles have it stacked. Without it they go on.
-    let _ = commands::install_plugins(&core.data());
-    let _ = commands::forget_removed(&core.data());
+    let _ = plugins::install(&core.data());
+    let _ = plugins::forget_removed(&core.data());
     let weak = Arc::downgrade(&core);
-    let folders = loom_plugins::watch_folders(&core.data().plugins(), file_watch::NativeWatch, move || {
+    let folders = loom_plugins::watch_folders(&plugins::shelf(&core.data()), file_watch::NativeWatch, move || {
         if let Some(core) = weak.upgrade() {
-            commands::plugins_changed(&core);
+            plugins::changed(&core);
         }
     });
     if let Ok(guard) = folders {
@@ -586,11 +582,14 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     core.agents.set_worktrees(Git::default());
     // Seats read and are wired by their workspace's preset as it last passed.
     core.agents.set_presets(core.presets.clone());
+    core.agents.set_plugins(loom_plugins::Desk(core.scripts.clone()));
     commands::load_custom_adapters(&core);
     let listener = web_host::bind(config.port, PORT_TRIES).await?;
     let (host, server) = Host::start(listener, Hub(core.clone()), &config.extra_local)?;
     let _ = core.host.set(host);
     core.agents.runtime().set_xhana(acp_runtime::Xhana { host: format!("127.0.0.1:{}", core.port()), bin: config.cli_dir, shims: core.data().shims() });
+    // Scripts call the host by its port.
+    core.scripts.start();
     // Remote access left on: expose again (the CLI can be slow, so off the start path).
     let restore = core.clone();
     tokio::task::spawn_blocking(move || {

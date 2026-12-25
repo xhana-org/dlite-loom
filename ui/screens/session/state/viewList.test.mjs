@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { add, closeRoom, EMPTY, pinned, prune, remove, roomOf, setRoom, SIDES, placedIn, record, tabsOf, toPin, toTab, turnOff } from "./viewList.ts";
+import { add, closeRoom, EMPTY, pinned, prune, remove, roomOf, setRoom, SIDES, record, tabsOf, toPin, toTab, turnOff } from "./viewList.ts";
 
 const view = (id, place) => ({ id, place, view: { kind: "folder", path: id }, back: [], forward: [], loads: 0, weight: 1 });
 const S = { session: "s" }, T = { session: "t" };
@@ -89,7 +89,6 @@ test("a pin for a role shows with its sessions alone, over one for any", () => {
   assert.equal(ids(all, "header", worker), "n");
   assert.equal(ids(all, "header", { ...scene, role: "roles.lead" }), "b");
   assert.equal(ids(all, "header", scene), "b", "a session with no role");
-  assert.deepEqual([worker, scene].map((s) => placedIn(all, "next", s)), [true, false]);
   // Pinned for the same role and place, the newcomer takes it; what is for any role stays under it.
   const next = toPin(add(all, view("c", { session: S.session })), "c", { ...at("header"), role: "roles.worker" }, worker, home);
   assert.equal(ids(next, "header", worker), "c");

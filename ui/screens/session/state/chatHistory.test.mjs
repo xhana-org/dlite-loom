@@ -17,7 +17,7 @@ test("plugin data and theme updates reuse one document and dispatch only the pay
   const writes = [], colors = new Map(), received = [], sent = [], heard = {};
   let connect;
   const document = {
-    querySelector: selector => selector.includes("http-equiv") ? {outerHTML:"<meta>"} : {content:"metrics.json"},
+    querySelector: () => ({outerHTML:"<meta>"}),
     documentElement: {style:{setProperty:(key, value) => colors.set(key, value)}},
     open: () => writes.push("open"), write: text => writes.push(text), close: () => writes.push("close"),
   };
@@ -27,7 +27,7 @@ test("plugin data and theme updates reuse one document and dispatch only the pay
       else heard[type] = handler;
     },
     matchMedia: () => ({matches:false}),
-    dispatchEvent: e => received.push([e.type, e.detail]),
+    dispatchEvent: e => received.push(JSON.parse(JSON.stringify([e.type, e.detail]))),
   };
   runInNewContext(script, { window, self:{origin:"null"}, parent, location, document, CustomEvent, Element:class {} });
   const port = { postMessage: value => sent.push(JSON.parse(JSON.stringify(value))) };
@@ -41,19 +41,26 @@ test("plugin data and theme updates reuse one document and dispatch only the pay
   heard.touchend({type:"touchend", touches:[]});
   heard.touchmove({type:"touchmove", touches:[finger]});
   assert.deepEqual(sent, [
-    {kind:"ready", data:"metrics.json"}, {kind:"focus"},
+    {kind:"ready"}, {kind:"focus"},
     {kind:"touch", type:"touchstart", touches:[{id:7, x:1, y:2, screenX:11, screenY:12}]},
     {kind:"touch", type:"touchend", touches:[]},
   ]);
   for (let n=0; n<100; n++) {
     port.onmessage({data:{kind:"theme", colors:{accent:String(n)}}});
-    port.onmessage({data:{kind:"snapshot", value:{n}}});
+    port.onmessage({data:{kind:"snapshot", file:"a.json", value:{n}}});
   }
   assert.deepEqual(writes, ["open", "<!doctype html><meta><input>", "close"]);
   assert.equal(colors.get("--accent"), "99");
   assert.equal(received.length, 100);
-  assert.deepEqual(received[0], ["loom:data", {n:0}]);
-  assert.deepEqual(received.at(-1), ["loom:data", {n:99}]);
+  assert.deepEqual(received[0], ["loom:data", {file:"a.json", value:{n:0}}]);
+  assert.deepEqual(received.at(-1), ["loom:data", {file:"a.json", value:{n:99}}]);
+  // What the view saves goes to the app whole, and how it went comes back.
+  heard["loom:save"]({detail:{file:"a.json", value:{n:1}}});
+  assert.deepEqual(sent.at(-1), {kind:"save", file:"a.json", text:'{\n  "n": 1\n}'});
+  port.onmessage({data:{kind:"saved", file:"a.json", error:null}});
+  assert.deepEqual(received.at(-1), ["loom:saved", {file:"a.json", error:null}]);
+  heard["loom:save"]({detail:{file:"a.json"}});
+  assert.deepEqual(received.at(-1), ["loom:saved", {file:"a.json", error:"PLUGIN_SYNTAX"}]);
 });
 
 test("preview addresses reserve the plugin namespace and preserve native diff and paths", () => {

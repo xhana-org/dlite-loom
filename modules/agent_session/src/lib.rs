@@ -25,7 +25,7 @@ mod tests;
 
 pub use ask::{AskModel, AskQuestion, AskStep, Questionnaire, Step};
 pub use entry::{AgentEntry, Origin, Source, Turn};
-pub use talk::{ChatRole, OpenSeat, Peer, Refusal, Roster};
+pub use talk::{ChatRole, OpenSeat, Party, Peer, Refusal, Roster, Said};
 pub use store::{
     Activity, ChatView, ChoiceInfo, Reading, CommandInfo, Metrics, OptionInfo, OptionValue, PermissionAsk, PermissionChoiceInfo, SeatAsks,
     State, Status, Unsent, Waiting,
@@ -36,7 +36,7 @@ use recent::Recent;
 use loom_contract::{
     Account, AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
     BranchWorktrees, PromptBlock, Runtime, SeatPresets, TabPlaces, SessionFact, StopReason, TurnEnd,
-    BRIEF, BUILTIN, PermissionKind, XHANA_ERRORS, head::{HANDOFF, LETTER, READ, UPDATED},
+    BRIEF, BUILTIN, PermissionKind, PluginDesk, XHANA_ERRORS, head::{HANDOFF, LETTER, READ, UPDATED},
 };
 use loom_storage_io::{AppData, Record};
 use saved::{Meta, Relay, Saved, valid_external_id};
@@ -487,6 +487,10 @@ pub struct Sessions<R: AgentRuntime> {
     presets: PresetsCell,
     /// Where worker seats' exchanges stand, by group; a user writing to the group clears it.
     exchanges: Mutex<talk::Exchanges>,
+    /// The requests whose senders wait for the answer.
+    waiting: talk::Waiting,
+    /// Takes seats' letters to plugins ([`Sessions::set_plugins`]).
+    plugins: Mutex<Option<talk::Desk>>,
     /// When an account (by key) can work again after a usage limit: read from its usage windows.
     reset_of: ResetCell,
 }
@@ -536,6 +540,8 @@ where
             worktrees: Mutex::default(),
             presets: PresetsCell::default(),
             exchanges: Mutex::default(),
+            waiting: talk::Waiting::default(),
+            plugins: Mutex::default(),
             reset_of: ResetCell::default(),
         }
     }
@@ -567,6 +573,11 @@ where
     /// The preset seats read (`xhana read`) and are wired by, and whether a seat may open.
     pub fn set_presets(&self, presets: impl SeatPresets<Text = String, Docs = Vec<String>, Wiring = talk::Wired> + 'static) {
         *lock(&self.presets) = Some(Arc::new(presets));
+    }
+
+    /// Where letters to plugins go.
+    pub fn set_plugins(&self, desk: impl PluginDesk<Text = String, Files = Vec<String>> + 'static) {
+        *lock(&self.plugins) = Some(Arc::new(desk));
     }
 
     fn presets(&self) -> Result<Presets, &'static str> {
@@ -1588,7 +1599,7 @@ impl<H> Inner<H> {
     /// label. Prompts that are not letters start with nothing.
     fn frame(&self, origin: &Origin) -> String {
         match (origin.label(), origin.from()) {
-            (Some(label), Some(from)) => format!("[{LETTER} {}] {label}: {from}\n", origin.kind()),
+            (Some(label), Some(from)) => format!("[{LETTER} {}] {label}: {}\n", origin.kind(), origin.reply_to().as_deref().unwrap_or(from)),
             _ => String::new(),
         }
     }
