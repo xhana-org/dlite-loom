@@ -54,6 +54,18 @@ impl Service for Fake {
     fn versions(&self) -> Versions {
         Versions { app: "0.1.0".into(), protocol: PROTOCOL_VERSION, asset: "abc".into() }
     }
+    fn device_name(&self) -> Option<&str> {
+        Some("desk")
+    }
+}
+
+#[tokio::test]
+async fn only_signed_in_clients_hear_the_computer_name() {
+    let host = start().await;
+    for (credential, name) in [(None, json!(null)), (Some("wrong"), json!(null)), (Some("view-token"), json!("desk")), (Some("local-secret"), json!("desk"))] {
+        let (_, welcome) = signed_in(host.port(), credential, &[]).await;
+        assert_eq!(welcome["name"], name, "{credential:?}");
+    }
 }
 
 async fn start() -> Host<Fake> {

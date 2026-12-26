@@ -132,6 +132,8 @@ pub struct Config {
     /// Loopback names the desktop may also use (the dev server, `localhost:1420`).
     pub extra_local: Vec<String>,
     pub app_version: String,
+    /// This computer's name, shown on the devices that connect to it.
+    pub device_name: Option<String>,
     pub exposure: Exposure,
     /// Where the web app for Easy Connect is hosted.
     pub easy_site: String,
@@ -167,6 +169,7 @@ pub(crate) struct Core {
     keys: Arc<dyn loom_contract::KeyStore + Send + Sync>,
     host: OnceLock<Host<Hub>>,
     versions: Versions,
+    device_name: Option<String>,
     easy: easy::Slot,
     runtime_links: rtc_host::Negotiations,
     easy_site: String,
@@ -351,6 +354,10 @@ impl Service for Hub {
 
     fn versions(&self) -> Versions {
         self.0.versions.clone()
+    }
+
+    fn device_name(&self) -> Option<&str> {
+        self.0.device_name.as_deref()
     }
 }
 
@@ -563,6 +570,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         keys,
         host: OnceLock::new(),
         versions: Versions { app: config.app_version, protocol: PROTOCOL_VERSION, asset: asset_version() },
+        device_name: config.device_name,
         easy: Default::default(),
         runtime_links: rtc_host::Negotiations::new(config.stun.clone()),
         easy_site: config.easy_site,

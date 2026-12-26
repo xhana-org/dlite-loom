@@ -508,7 +508,7 @@
 
 ### 프로토콜 (v4) 및 상태 동기화
 
-* **핸드셰이크 & 메시지:** 호스트가 연결마다 `challenge{nonce}`(128비트 hex)를 먼저 보내고, 클라이언트 `hello{protocol, credential}` → `welcome{versions{app, protocol, asset}, principal, rejected}` 또는 `incompatible`(`4009`). 성공 응답은 `web_host`가 결과를 응답 버퍼에 직렬화하고 호출 id를 붙인다. 이벤트는 수신자가 있을 때 한 번 직렬화해 전송 큐 간에 공유한다. `call{id, name, args}` → `reply{id, ok|err}`, 서버 푸시 `event{name, data}`(이름·권한·데이터 일반형 봉투로 Watchdog 등 확장 가능).
+* **핸드셰이크 & 메시지:** 호스트가 연결마다 `challenge{nonce}`(128비트 hex)를 먼저 보내고, 클라이언트 `hello{protocol, credential}` → `welcome{versions{app, protocol, asset}, principal, rejected, name}`(`name`은 호스트 컴퓨터 이름, 인증된 연결에만 전달하고 그 외에는 null. 기기는 이를 저장해 오프라인에서도 표시하며 표시 순서는 별명 → `name` → 공개키 앞자리) 또는 `incompatible`(`4009`). 성공 응답은 `web_host`가 결과를 응답 버퍼에 직렬화하고 호출 id를 붙인다. 이벤트는 수신자가 있을 때 한 번 직렬화해 전송 큐 간에 공유한다. `call{id, name, args}` → `reply{id, ok|err}`, 서버 푸시 `event{name, data}`(이름·권한·데이터 일반형 봉투로 Watchdog 등 확장 가능).
 * **단절 & 갱신:** 오프라인 중 입력은 자동 재전송하지 않는다(`OFFLINE`, 사용자 재전송). 종료 코드: `4001`(해제됨), `4008`(느림/재로그인), `4009`(호환 불가), `1001`(서버 종료). `asset`은 내장 `index.html` 해시로, 변경 감지 시 입력 초안을 유지한 채 1회 새로고침한다.
 * **배치·프리셋 낙관적 잠금:** `workspace_layout`·`load_layout`·`load_preset`은 `[버전, 데이터]`를 반환한다. 저장은 `storage_io`의 `Revision` 일치 시에만 허용하며 불일치 시 `STALE`을 반환한다. 성공 시 `workspaces-changed`·`layouts-changed`·`presets-changed`로 버전을 전파하고, 클라이언트는 재연결·통지 시 최신 상태를 읽되 미저장 프리셋 편집은 보존한다. 프리셋은 편집이 확정될 때(텍스트 입력칸의 포커스 이탈, 그 밖의 변경은 즉시) 자동 저장되고, 저장은 한 줄로 직렬화되어 각자 아직 뒤처졌을 때만 쓴다. 종료는 대기 중인 저장을 마친 뒤에만 진행한다.
 

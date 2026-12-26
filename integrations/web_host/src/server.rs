@@ -27,7 +27,8 @@
 //! host → `{"t":"challenge","nonce":hex}` first, then
 //! client → `{"t":"hello","protocol":N,"credential":string|null}`, then
 //! `{"t":"call","id":n,"name":s,"args":{…}}`.
-//! host → `{"t":"welcome","versions":{…},"principal":{…}}` or `{"t":"incompatible","versions":{…}}`,
+//! host → `{"t":"welcome","versions":{…},"principal":{…},"name":string|null}` (the computer's name,
+//! null until the client is signed in) or `{"t":"incompatible","versions":{…}}`,
 //! `{"t":"reply","id":n,"ok":…}` / `{"t":"reply","id":n,"err":…}`, `{"t":"event","name":s,"data":…}`.
 
 use axum::{
@@ -127,6 +128,8 @@ pub trait Service: Send + Sync + 'static {
     fn remote_host(&self) -> Option<String>;
     fn asset(&self, path: &str) -> Option<Asset>;
     fn versions(&self) -> Versions;
+    /// This computer's name, told only to signed-in clients.
+    fn device_name(&self) -> Option<&str> { None }
 }
 
 /// An event for every socket whose caller has `access`.
@@ -461,7 +464,8 @@ async fn connection<S: Service, L: Link>(inner: Arc<Inner<S>>, mut link: L, reac
     };
     let principal = credential.map_or(Principal::Anonymous, |c| inner.service.authenticate(c, &challenge, key));
     let rejected = credential.is_some() && principal == Principal::Anonymous;
-    let welcome = json!({"t":"welcome","versions":versions,"principal":principal_json(&principal),"rejected":rejected});
+    let name = if principal == Principal::Anonymous { None } else { inner.service.device_name() };
+    let welcome = json!({"t":"welcome","versions":versions,"principal":principal_json(&principal),"rejected":rejected,"name":name});
     if !link.send(&welcome.to_string()).await {
         return;
     }

@@ -249,7 +249,14 @@ export function Stack(props: {
             </Show>;
           return <section class={css.card} data-open={open().includes(id()) ? "yes" : undefined}>
             <div class={css.headRow} data-open={open().includes(id()) ? "yes" : undefined} onClick={() => toggleLayer(layer())}>
-              <button class={css.head} aria-expanded={open().includes(id()) ? "true" : "false"} onClick={e => { e.stopPropagation(); toggleLayer(layer()); }}>
+              <div
+                role="button"
+                tabindex={0}
+                class={css.head}
+                aria-expanded={open().includes(id()) ? "true" : "false"}
+                onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleLayer(layer()); } }}
+                onClick={e => { e.stopPropagation(); toggleLayer(layer()); }}
+              >
                 <span class={[css.mark, css.markTone[kind()]]}>
                   {kind() === "staged" ? <CircleCheck aria-hidden="true" /> : kind() === "unstaged" ? <PencilLine aria-hidden="true" /> : <GitCommitHorizontal aria-hidden="true" />}
                 </span>
@@ -259,7 +266,7 @@ export function Stack(props: {
                     <span class={css.sub}><span class={css.hash}>{commit.short}</span>{commit.author} · {when(commit.time)}</span>}
                   </Show>
                 </span>
-              </button>
+              </div>
               <Move paths={[]} label={to() === "stage" ? "Stage All" : "Unstage All"} class={css.move} />
               <span class={css.spacer} />
               <Show when={!layer().commit}>
@@ -282,10 +289,12 @@ export function Stack(props: {
                       const fid = () => fileId(layer().key, f());
                       const active = () => selected()?.id === fid();
                       return <div class={css.fileRow} data-selected={active() ? "yes" : undefined}>
-                        <button
-                          type="button"
+                        <div
+                          role="button"
+                          tabindex={0}
                           class={css.file}
                           aria-current={active() ? "true" : undefined}
+                          onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectFile(layer().key, f()); } }}
                           onClick={() => selectFile(layer().key, f())}
                           data-tip={CHANGE[f().change][1]}
                         >
@@ -294,7 +303,7 @@ export function Stack(props: {
                           <span class={css.meta}>
                             {f().binary ? "바이너리" : f().added === null ? "" : <Counts added={f().added ?? 0} removed={f().removed ?? 0} />}
                           </span>
-                        </button>
+                        </div>
                         <Move
                           paths={f().from ? [f().from!, f().path] : [f().path]}
                           label={to() === "stage" ? "Stage" : "Unstage"}

@@ -1,4 +1,6 @@
+import ArrowUpDown from "@lucide/solid/icons/arrow-up-down";
 import Box from "@lucide/solid/icons/box";
+import Check from "@lucide/solid/icons/check";
 import ChevronDown from "@lucide/solid/icons/chevron-down";
 import ChevronUp from "@lucide/solid/icons/chevron-up";
 import ChevronsUpDown from "@lucide/solid/icons/chevrons-up-down";
@@ -38,6 +40,7 @@ export function WorkspaceDeck(props: {
 }) {
   let trackEl: HTMLUListElement | undefined;
   const [windowStart, setWindowStart] = createSignal(0);
+  const [mobileReorder, setMobileReorder] = createSignal(false);
 
   const activeIndex = createMemo(() => {
     const idx = props.workspaces.findIndex(w => w.id === props.activeId);
@@ -51,9 +54,14 @@ export function WorkspaceDeck(props: {
     setWindowStart(() => clamped);
   }
 
-  // Keep the active workspace inside the 3-row window and clamp when workspaces are added/removed.
-  createEffect(() => [props.mobile, activeIndex(), maxStart()] as const, ([isMobile, idx, max]) => {
-    if (isMobile) return;
+  // Exit mobile reorder mode when switching to desktop or when fewer than 2 workspaces remain.
+  createEffect(() => [props.mobile, props.workspaces.length] as const, ([isMobile, count]) => {
+    if (!isMobile || count <= 1) setMobileReorder(() => false);
+  });
+
+  // Keep the active workspace inside the 3-row window (desktop or mobile reorder mode).
+  createEffect(() => [props.mobile, mobileReorder(), activeIndex(), maxStart()] as const, ([isMobile, reordering, idx, max]) => {
+    if (isMobile && !reordering) return;
     setWindowStart(cur => {
       const bounded = Math.min(cur, max);
       if (idx < bounded) return idx;
@@ -62,7 +70,7 @@ export function WorkspaceDeck(props: {
     });
   });
 
-  createEffect(() => windowStart(), step => {
+  createEffect(() => [windowStart(), mobileReorder(), props.mobile] as const, ([step]) => {
     trackEl?.style.setProperty("--deck-step", String(step));
   });
 
@@ -84,7 +92,6 @@ export function WorkspaceDeck(props: {
 
   // ── Mobile circular 3-card sliding carousel ───────────────────────
   let mobileTrackEl: HTMLDivElement | undefined;
-  const [instant, setInstant] = createSignal(false);
   let touchId: number | null = null;
   let startX = 0, startY = 0, lastX = 0, lastTime = 0, speed = 0;
   let axis: "none" | "x" | "y" = "none";
@@ -104,6 +111,12 @@ export function WorkspaceDeck(props: {
     return list.length > 1 ? list[(activeIndex() + 1) % list.length] : undefined;
   }, { name: "WorkspaceDeck.nextWorkspace" });
 
+  function setInstantDOM(on: boolean) {
+    if (!mobileTrackEl) return;
+    if (on) mobileTrackEl.dataset.instant = "";
+    else delete mobileTrackEl.dataset.instant;
+  }
+
   function setSwipeOffset(px: number) {
     mobileTrackEl?.style.setProperty("--deck-swipe-x", `${px}px`);
   }
@@ -121,11 +134,12 @@ export function WorkspaceDeck(props: {
     const { delta, timer } = pendingStep;
     window.clearTimeout(timer);
     pendingStep = undefined;
-    setInstant(() => true);
+    // Disable transition synchronously before resetting offset so the track never animates backward.
+    setInstantDOM(true);
     setSwipeOffset(0);
     stepWorkspace(delta);
-    // Re-enable smooth transitions on the next paint after the recentered card commits.
-    requestAnimationFrame(() => setInstant(() => false));
+    void mobileTrackEl?.offsetWidth;
+    setInstantDOM(false);
   }
 
   function onTouchStart(e: TouchEvent) {
@@ -152,7 +166,7 @@ export function WorkspaceDeck(props: {
       if (Math.abs(dx) > Math.abs(dy) * 1.2) {
         axis = "x";
         swiped = true;
-        setInstant(() => true);
+        setInstantDOM(true);
       } else {
         axis = "y";
         return;
@@ -184,7 +198,7 @@ export function WorkspaceDeck(props: {
         : dx >= SWIPE_COMMIT_PX || speed >= SWIPE_FLICK_PX_MS
           ? -1
           : 0;
-    setInstant(() => false);
+    setInstantDOM(false);
     if (delta === 0) {
       setSwipeOffset(0);
       return;
@@ -221,147 +235,186 @@ export function WorkspaceDeck(props: {
     })),
   }]);
 
+  const renderThreeRowList = () => (
+    <ul
+      ref={el => {
+        trackEl = el;
+        dropZone(el, "workspaceList", {
+          onDrop: (item, at) => props.onMove?.(item.id, at),
+        });
+      }}
+      class={css.track}
+      role="listbox"
+      aria-label="워크스페이스 목록"
+    >
+      <For each={props.workspaces} keyed={w => w.id}>{w => {
+        const active = () => w().id === props.activeId;
+        return (
+          <li
+            class={css.item}
+            data-ws-id={w().id}
+            data-drag-id={w().id}
+            data-active={active() ? "" : undefined}
+            role="option"
+            aria-selected={active() ? "true" : "false"}
+            onPointerDown={e => beginDrag(e, w().id)}
+            onContextMenu={e => props.onContextMenu?.(e, w().id)}
+          >
+            <button
+              type="button"
+              class={css.itemButton}
+              title={w().folder ?? "홈 폴더"}
+              onClick={() => props.onSelect(w().id)}
+            >
+              <span class={css.glyph} aria-hidden="true"><Box /></span>
+              <span class={css.body}>
+                <span class={css.name}>{ops.workspaceName(w())}</span>
+                <span class={css.sub}>
+                  <Show when={props.subtitleIcon}>{icon =>
+                    <span class={css.subIcon} aria-hidden="true">{icon()()}</span>
+                  }</Show>
+                  <span class={css.subText}>{props.subtitle(w())}</span>
+                </span>
+              </span>
+            </button>
+          </li>
+        );
+      }}</For>
+    </ul>
+  );
+
   return (
     <section class={css.deck} aria-label="워크스페이스 선택">
       <Show when={!props.mobile} fallback={
         <Show when={activeWorkspace()}>{ws => (
           <div class={css.mobileWrap} data-gesture="">
-            <WheelPicker
-              title="워크스페이스"
-              icon={<Box aria-hidden="true" />}
-              columns={wheelColumns()}
-              loop={true}
-              disabled={props.workspaces.length <= 1}
-              confirm={values => {
-                const picked = values[0];
-                if (picked) props.onSelect(picked);
-              }}
-              trigger={open => {
-                const renderCardContent = (entry: WorkspaceEntry, idxNum: number) => (
-                  <>
-                    <span class={css.mobileGlyph} aria-hidden="true"><Box /></span>
-                    <span class={css.body}>
-                      <span class={css.name}>{ops.workspaceName(entry)}</span>
-                      <span class={css.sub}>
-                        <Show when={props.subtitleIcon}>{icon =>
-                          <span class={css.subIcon} aria-hidden="true">{icon()()}</span>
-                        }</Show>
-                        <span class={css.subText}>{props.subtitle(entry)}</span>
-                      </span>
-                    </span>
-                    <Show when={props.workspaces.length > 1}>
-                      <span class={css.mobileMeta}>
-                        <span class={css.mobileHint}>
-                          <span>{idxNum}/{props.workspaces.length}</span>
-                          <ChevronsUpDown aria-hidden="true" />
+            <div class={css.mobileStage} data-reordering={mobileReorder() ? "" : undefined}>
+              <Show when={!mobileReorder()} fallback={renderThreeRowList()}>
+                <WheelPicker
+                  title="워크스페이스"
+                  icon={<Box aria-hidden="true" />}
+                  columns={wheelColumns()}
+                  loop={false}
+                  disabled={props.workspaces.length <= 1}
+                  confirm={values => {
+                    const picked = values[0];
+                    if (picked) props.onSelect(picked);
+                  }}
+                  trigger={open => {
+                    const renderCardContent = (entry: WorkspaceEntry, idxNum: number) => (
+                      <>
+                        <span class={css.mobileGlyph} aria-hidden="true"><Box /></span>
+                        <span class={css.body}>
+                          <span class={css.name}>{ops.workspaceName(entry)}</span>
+                          <span class={css.sub}>
+                            <Show when={props.subtitleIcon}>{icon =>
+                              <span class={css.subIcon} aria-hidden="true">{icon()()}</span>
+                            }</Show>
+                            <span class={css.subText}>{props.subtitle(entry)}</span>
+                          </span>
                         </span>
-                      </span>
-                    </Show>
-                  </>
-                );
-                const total = () => props.workspaces.length;
-                const prevIdx = () => ((activeIndex() - 1 + total()) % total()) + 1;
-                const nextIdx = () => ((activeIndex() + 1) % total()) + 1;
-                return (
-                  <div
-                    ref={el => { mobileTrackEl = el; }}
-                    class={css.mobileTrack}
-                    data-multi={total() > 1 ? "" : undefined}
-                    data-instant={instant() ? "" : undefined}
-                    data-gesture=""
-                    onTouchStart={onTouchStart}
-                    onTouchMove={onTouchMove}
-                    onTouchEnd={() => finishSwipe(false)}
-                    onTouchCancel={() => finishSwipe(true)}
-                    onTransitionEnd={e => {
-                      if (e.target === mobileTrackEl && e.propertyName === "transform") commitPendingSlide();
-                    }}
+                        <Show when={props.workspaces.length > 1}>
+                          <span class={css.mobileMeta}>
+                            <span class={css.mobileHint}>
+                              <span>{idxNum}/{props.workspaces.length}</span>
+                              <ChevronsUpDown aria-hidden="true" />
+                            </span>
+                          </span>
+                        </Show>
+                      </>
+                    );
+                    const total = () => props.workspaces.length;
+                    const prevIdx = () => ((activeIndex() - 1 + total()) % total()) + 1;
+                    const nextIdx = () => ((activeIndex() + 1) % total()) + 1;
+                    return (
+                      <div
+                        ref={el => { mobileTrackEl = el; }}
+                        class={css.mobileTrack}
+                        data-multi={total() > 1 ? "" : undefined}
+                        data-gesture=""
+                        onTouchStart={onTouchStart}
+                        onTouchMove={onTouchMove}
+                        onTouchEnd={() => finishSwipe(false)}
+                        onTouchCancel={() => finishSwipe(true)}
+                        onTransitionEnd={e => {
+                          if (e.target === mobileTrackEl && e.propertyName === "transform") commitPendingSlide();
+                        }}
+                      >
+                        <Show when={prevWorkspace()}>{prev => (
+                          <div class={css.mobileCard} aria-hidden="true">
+                            {renderCardContent(prev(), prevIdx())}
+                          </div>
+                        )}</Show>
+                        <button
+                          type="button"
+                          class={css.mobileCard}
+                          data-gesture=""
+                          aria-haspopup="dialog"
+                          aria-label={`${ops.workspaceName(ws())} 워크스페이스 선택`}
+                          onPointerDown={e => { const id = activeWorkspace()?.id; if (id) beginMobileHold(e, id); }}
+                          onContextMenu={e => { const id = activeWorkspace()?.id; if (id) props.onContextMenu?.(e, id); }}
+                          onClick={() => {
+                            if (swiped) { swiped = false; return; }
+                            if (props.workspaces.length > 1) open();
+                          }}
+                        >
+                          {renderCardContent(ws(), activeIndex() + 1)}
+                        </button>
+                        <Show when={nextWorkspace()}>{next => (
+                          <div class={css.mobileCard} aria-hidden="true">
+                            {renderCardContent(next(), nextIdx())}
+                          </div>
+                        )}</Show>
+                      </div>
+                    );
+                  }}
+                />
+              </Show>
+            </div>
+            <Show when={props.workspaces.length > 1}>
+              <div class={css.mobileBar}>
+                <Show when={mobileReorder()} fallback={
+                  <Show when={props.workspaces.length <= 8} fallback={<span />}>
+                    <div class={css.dots} aria-hidden="true">
+                      <For each={props.workspaces} keyed={w => w.id}>{w =>
+                        <span class={css.dot} data-active={w().id === props.activeId ? "" : undefined} />
+                      }</For>
+                    </div>
+                  </Show>
+                }>
+                  <Show when={maxStart() > 0} fallback={<span />}>
+                    <span class={css.pagerArrows}>
+                      <button type="button" class={css.stepBtn} aria-label="이전 워크스페이스"
+                        disabled={windowStart() <= 0} onClick={() => setStep(windowStart() - 1)}>
+                        <ChevronUp aria-hidden="true" />
+                      </button>
+                      <button type="button" class={css.stepBtn} aria-label="다음 워크스페이스"
+                        disabled={windowStart() >= maxStart()} onClick={() => setStep(windowStart() + 1)}>
+                        <ChevronDown aria-hidden="true" />
+                      </button>
+                    </span>
+                  </Show>
+                </Show>
+                <Show when={can("manage")}>
+                  <button
+                    type="button"
+                    class={css.reorderToggle}
+                    aria-pressed={mobileReorder() ? "true" : "false"}
+                    aria-label={mobileReorder() ? "순서 변경 완료" : "워크스페이스 순서 변경"}
+                    onClick={() => setMobileReorder(v => !v)}
                   >
-                    <Show when={prevWorkspace()}>{prev => (
-                      <div class={css.mobileCard} aria-hidden="true">
-                        {renderCardContent(prev(), prevIdx())}
-                      </div>
-                    )}</Show>
-                    <button
-                      type="button"
-                      class={css.mobileCard}
-                      data-gesture=""
-                      aria-haspopup="dialog"
-                      aria-label={`${ops.workspaceName(ws())} 워크스페이스 선택`}
-                      onPointerDown={e => { const id = activeWorkspace()?.id; if (id) beginMobileHold(e, id); }}
-                      onContextMenu={e => { const id = activeWorkspace()?.id; if (id) props.onContextMenu?.(e, id); }}
-                      onClick={() => {
-                        if (swiped) { swiped = false; return; }
-                        if (props.workspaces.length > 1) open();
-                      }}
-                    >
-                      {renderCardContent(ws(), activeIndex() + 1)}
-                    </button>
-                    <Show when={nextWorkspace()}>{next => (
-                      <div class={css.mobileCard} aria-hidden="true">
-                        {renderCardContent(next(), nextIdx())}
-                      </div>
-                    )}</Show>
-                  </div>
-                );
-              }}
-            />
-            <Show when={props.workspaces.length > 1 && props.workspaces.length <= 8}>
-              <div class={css.dots} aria-hidden="true">
-                <For each={props.workspaces} keyed={w => w.id}>{w =>
-                  <span class={css.dot} data-active={w().id === props.activeId ? "" : undefined} />
-                }</For>
+                    <Show when={mobileReorder()} fallback={<><ArrowUpDown aria-hidden="true" /><span>순서</span></>}>
+                      <Check aria-hidden="true" /><span>완료</span>
+                    </Show>
+                  </button>
+                </Show>
               </div>
             </Show>
           </div>
         )}</Show>
       }>
         <div class={css.viewportClip} onWheel={onWheel}>
-          <ul
-            ref={el => {
-              trackEl = el;
-              dropZone(el, "workspaceList", {
-                onDrop: (item, at) => props.onMove?.(item.id, at),
-              });
-            }}
-            class={css.track}
-            role="listbox"
-            aria-label="워크스페이스 목록"
-          >
-            <For each={props.workspaces} keyed={w => w.id}>{w => {
-              const active = () => w().id === props.activeId;
-              return (
-                <li
-                  class={css.item}
-                  data-ws-id={w().id}
-                  data-drag-id={w().id}
-                  data-active={active() ? "" : undefined}
-                  role="option"
-                  aria-selected={active() ? "true" : "false"}
-                  onPointerDown={e => beginDrag(e, w().id)}
-                  onContextMenu={e => props.onContextMenu?.(e, w().id)}
-                >
-                  <button
-                    type="button"
-                    class={css.itemButton}
-                    title={w().folder ?? "홈 폴더"}
-                    onClick={() => props.onSelect(w().id)}
-                  >
-                    <span class={css.glyph} aria-hidden="true"><Box /></span>
-                    <span class={css.body}>
-                      <span class={css.name}>{ops.workspaceName(w())}</span>
-                      <span class={css.sub}>
-                        <Show when={props.subtitleIcon}>{icon =>
-                          <span class={css.subIcon} aria-hidden="true">{icon()()}</span>
-                        }</Show>
-                        <span class={css.subText}>{props.subtitle(w())}</span>
-                      </span>
-                    </span>
-                  </button>
-                </li>
-              );
-            }}</For>
-          </ul>
+          {renderThreeRowList()}
         </div>
         <Show when={maxStart() > 0}>
           <div class={css.pager}>

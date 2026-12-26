@@ -182,6 +182,7 @@ pub fn run() {
                 port,
                 extra_local: if cfg!(debug_assertions) { vec!["localhost:1420".into()] } else { vec![] },
                 app_version: app.package_info().version.to_string(),
+                device_name: device_name(),
                 exposure: loom_host::Exposure::Tailscale(Default::default()),
                 easy_site: loom_host::EASY_SITE.into(),
                 stun: loom_host::default_stun(),
@@ -209,7 +210,7 @@ pub fn run() {
                 .and_then(|data| data.access(Record::Window, local_files::read_app_json::<(u32, u32)>))
                 .unwrap_or_default();
             let (width, height) = if size.0 >= 360 && size.1 >= 480 { size } else { (1664, 1040) };
-            let mut window = WebviewWindowBuilder::new(app, "main", url)
+            let window = WebviewWindowBuilder::new(app, "main", url)
                 .title("DliteLoom")
                 .decorations(cfg!(target_os = "macos"))
                 .inner_size(width as f64, height as f64)
@@ -220,17 +221,12 @@ pub fn run() {
                         browser::page_started(window.app_handle());
                     }
                 });
-            if let Some(name) = device_name() {
-                window = window.initialization_script(format!("window.__DLITE_DEVICE_NAME__ = {name:?};"));
-            }
             #[cfg(target_os = "macos")]
-            {
-                window = window
-                    .title_bar_style(tauri::TitleBarStyle::Overlay)
-                    .hidden_title(true)
-                    .traffic_light_position(tauri::LogicalPosition::new(14.0, 18.0))
-                    .initialization_script("window.__DLITE_NATIVE_CONTROLS__ = true;");
-            }
+            let window = window
+                .title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true)
+                .traffic_light_position(tauri::LogicalPosition::new(14.0, 18.0))
+                .initialization_script("window.__DLITE_NATIVE_CONTROLS__ = true;");
             let window = window.build()?;
             if let Ok(Some(screen)) = window.current_monitor() {
                 let max = screen.work_area().size.to_logical::<u32>(screen.scale_factor());

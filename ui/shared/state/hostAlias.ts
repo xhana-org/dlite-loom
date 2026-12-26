@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import type { Host } from "../../services/host";
-import { desktop, deviceName } from "../../services/native";
+import { desktop } from "../../services/native";
 
 const ALIAS_PREFIX = "loom.hostAlias.";
 const [aliasRev, setAliasRev] = createSignal(0);
@@ -21,7 +21,7 @@ export function writeHostAlias(id: string, value: string) {
 }
 
 export function hostFallbackName(host: Host): string {
-  return host.viaEasy ? host.id.slice(0, 10) : desktop ? (deviceName || "Local") : location.hostname;
+  return host.hostName() || (host.viaEasy ? host.id.slice(0, 10) : desktop ? "Local" : location.hostname);
 }
 
 export function hostLabel(host: Host): string {

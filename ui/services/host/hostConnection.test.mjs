@@ -81,6 +81,29 @@ test("local and Easy connections isolate authentication, matching call IDs, even
   local.stopHost();
 });
 
+test("a host's name is kept for while it is offline", async () => {
+  const saved = new Map();
+  globalThis.window = Object.assign(new EventTarget(), { setTimeout });
+  globalThis.document = new EventTarget();
+  globalThis.localStorage = { getItem:k => saved.get(k) ?? null, setItem:(k, v) => saved.set(k, v) };
+  let wire;
+  globalThis.openWire = () => wire = { send() {}, close() { this.onclose(1000); } };
+  const target = { host:"named", relays:[], ticket:null, secret:"" };
+  const welcome = (principal, name) => wire.onmessage(JSON.stringify({ t:"welcome", versions:{ asset:"1" }, principal, name }));
+  const host = createHost(target);
+  host.startHost();
+  await setImmediate();
+  welcome({ kind:"anonymous" }, null);
+  flush();
+  assert.equal(host.hostName(), "");
+  welcome({ kind:"device", scope:"view" }, "DESKTOP");
+  flush();
+  assert.equal(host.hostName(), "DESKTOP");
+  host.stopHost();
+  assert.equal(createHost(target).hostName(), "DESKTOP");
+  delete globalThis.localStorage;
+});
+
 test("an observed host batches metadata without subscribing to conversation bodies", async () => {
   const { createSessionIndex } = await import("../../shared/state/sessionIndex.ts");
   const calls = [], listeners = new Map(), updates = [];

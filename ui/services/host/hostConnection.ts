@@ -48,6 +48,17 @@ export function createHost(easy:Target|null) {
   }
   /** Which desktop this device's key is for. */
   const KEY_NAME = easy ? `loom.device.${easy.host}` : "loom.device";
+  const NAME_KEY = `loom.hostName.${id}`;
+  const [hostName, setHostName] = createSignal(savedName());
+  /** The host computer's name as it last told this device, kept for while it is offline. */
+  function savedName(): string {
+    try { return localStorage.getItem(NAME_KEY) ?? ""; } catch { return ""; }
+  }
+  function keepName(name: unknown) {
+    if (typeof name !== "string" || !name) return;
+    setHostName(() => name);
+    try { localStorage.setItem(NAME_KEY, name); } catch { /* told again on the next connection */ }
+  }
   const RANK: Record<Scope,number> = { view:0, manage:1 };
 
   let status: Status = { link:"connecting", principal:{ kind:"anonymous" }, versions:null, problem:null };
@@ -133,6 +144,7 @@ export function createHost(easy:Target|null) {
         if (message.rejected && !local) forget();
         signedIn = true;
         const principal: Principal = message.principal;
+        keepName(message.name);
         // Signed in as a paired device: its key is bound now, so the ticket is no longer needed.
         if (principal.kind === "device") spendTicket();
         set({ principal, versions, problem:null, link: principal.kind === "anonymous" ? "pairing" : "open" });
@@ -320,7 +332,7 @@ export function createHost(easy:Target|null) {
     return () => { stop(); void off.then(dispose=>dispose()); };
   }
 
-  return { id, local, viaEasy, easyTicket, easyShareLink, hostStatus, currentStatus, watchStatus, can, canNow,
+  return { id, local, viaEasy, hostName, easyTicket, easyShareLink, hostStatus, currentStatus, watchStatus, can, canNow,
     pairingKey, signIn, retryNow, startHost, stopHost, call, listen, watchRecord };
 }
 

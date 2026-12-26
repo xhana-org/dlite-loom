@@ -38,6 +38,7 @@ export const listPane = style({
   gap: space[1.5],
   minWidth: 0,
   minHeight: 0,
+  overflowX: "clip",
   overflowY: "auto",
   overscrollBehavior: "contain",
   paddingRight: space[0.5],
@@ -84,8 +85,7 @@ export const headRow = style({
   selectors: { "&:hover": { background: color.hover } },
 });
 
-export const head = style({});
-globalStyle(`button.${head}${head}`, {
+export const head = style({
   flex: "0 1 auto",
   display: "flex",
   gap: space[2.5],
@@ -100,6 +100,10 @@ globalStyle(`button.${head}${head}`, {
   color: color.text,
   fontWeight: font.weight.normal,
   cursor: "pointer",
+  outline: "none",
+  selectors: {
+    "&:focus-visible": { boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}` },
+  },
 });
 
 export const mark = style({
@@ -206,8 +210,7 @@ export const fileRow = style({
   },
 });
 
-export const file = style({});
-globalStyle(`button.${file}${file}`, {
+export const file = style({
   flex: 1,
   display: "flex",
   gap: space[2],
@@ -223,6 +226,10 @@ globalStyle(`button.${file}${file}`, {
   cursor: "pointer",
   fontSize: font.size.xs,
   fontWeight: font.weight.normal,
+  outline: "none",
+  selectors: {
+    "&:focus-visible": { boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}` },
+  },
 });
 
 const moveButton = {
@@ -393,6 +400,7 @@ export const diffTitle = style({
 export const diffBody = style({
   flex: "1 1 0",
   minHeight: 0,
+  overflowX: "clip",
   overflowY: "auto",
   overscrollBehavior: "contain",
   padding: space[2.5],

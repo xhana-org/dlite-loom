@@ -235,6 +235,64 @@ export const mobileWrap = style({
   touchAction: "pan-y",
 });
 
+/** Smoothly animates height between 1-row swipe card and 3-row DnD list on mobile. */
+export const mobileStage = style({
+  position: "relative",
+  overflow: "hidden",
+  height: `calc(${size[12]} + ${space[2]})`,
+  transition: `height ${motion.duration.base} ${motion.ease.out}`,
+  selectors: {
+    "&[data-reordering]": {
+      height: `calc(3 * ${deckRowHeight} + 2 * ${deckGap})`,
+    },
+  },
+  "@media": {
+    [responsive.reducedMotion]: { transition: "none" },
+  },
+});
+
+export const mobileBar = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: space[2],
+  paddingTop: space[1.5],
+  minHeight: size[5.5],
+});
+
+export const reorderToggle = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: space[1],
+  height: size[5.5],
+  padding: `0 ${space[2]}`,
+  margin: 0,
+  border: `${stroke[1]} solid ${color.border}`,
+  borderRadius: radius.full,
+  background: tint(color.text, 5),
+  color: color.textMuted,
+  font: "inherit",
+  fontSize: font.size.xs,
+  fontWeight: font.weight.medium,
+  cursor: "pointer",
+  outline: "none",
+  transition: `background ${ease}, color ${ease}, border-color ${ease}`,
+  selectors: {
+    "&:hover": { background: tint(color.text, 9), color: color.text },
+    "&[aria-pressed=true]": {
+      background: tint(color.accent, 18),
+      borderColor: tint(color.accent, 45),
+      color: color.accent,
+      fontWeight: font.weight.semibold,
+    },
+    "&:focus-visible": { boxShadow: `inset 0 0 0 ${stroke[1]} ${color.accent}` },
+  },
+});
+globalStyle(`${reorderToggle} > svg.lucide`, {
+  width: vars.icon.sm,
+  height: vars.icon.sm,
+});
+
 export const mobileTrack = style({
   display: "flex",
   width: "100%",
@@ -342,9 +400,7 @@ globalStyle(`${mobileHint} > svg.lucide`, {
 export const dots = style({
   display: "flex",
   alignItems: "center",
-  justifyContent: "center",
   gap: space[1],
-  paddingTop: space[1.5],
 });
 
 export const dot = style({
