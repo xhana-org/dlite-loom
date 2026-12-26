@@ -68,6 +68,38 @@ pub trait PluginDesk: Send + Sync {
 /// The preset key of the roles the app itself ships ([`SeatPresets`]). No user preset has it. Owner: `skill_bake`.
 pub const BUILTIN: &str = "builtin";
 
+/// The saved location of a role's workers. Owner: skill_bake.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ExecutionTarget<S> {
+    pub runtime: S,
+    pub workspace: S,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct RuntimeIdentity<S> {
+    pub id: S,
+    pub platform: S,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct SessionRef<S> {
+    pub runtime: RuntimeIdentity<S>,
+    pub tab: S,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Membership<S> {
+    pub owner: RuntimeIdentity<S>,
+    pub group: S,
+    pub seat: S,
+    pub role: S,
+    pub address: S,
+}
+
 /// A group seat and its execution generation. Owner: agent_group.
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -77,6 +109,7 @@ pub struct Seat<S> {
     pub group: S,
     pub address: S,
     pub binding: u64,
+    pub execution: SessionRef<S>,
 }
 
 impl<S: AsRef<str>> Seat<S> {
@@ -92,20 +125,56 @@ pub struct Seating<S> {
     pub group: S,
 }
 
+/// One end of a letter, resolved by the owner. The short address is only for display.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Correspondent<S> {
+    Seat { tab: S, binding: u64 },
+    Plugin(S),
+}
+
+/// The sender comes first. A response reverses both endpoints of its request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LetterRoute<S> {
+    pub from: Correspondent<S>,
+    pub to: Correspondent<S>,
+}
+
+/// One group's exchange budget for a pair of correspondents.
+pub struct TurnLimit<S> {
+    pub group: S,
+    pub pair: [S; 2],
+    pub limit: u8,
+    pub each: bool,
+}
+
 /// Only the group owner resolves a seat to a role and its documents.
 pub trait GroupSeats: Send + Sync {
     type Text;
+    type Reply;
+    fn expect(&self, route: &LetterRoute<Self::Text>, reply: Self::Reply) -> Result<Self::Text, &'static str>;
+    fn answer(&self, ticket: &str, route: &LetterRoute<Self::Text>, said: Result<Self::Text, Self::Text>) -> bool;
+    fn cancel_wait(&self, ticket: &str);
+    fn cancel_waits_for(&self, tab: &str, binding: u64);
+    fn begin_turn(&self, limit: &TurnLimit<Self::Text>) -> Result<u64, &'static str>;
+    fn end_turn(&self, limit: &TurnLimit<Self::Text>, reservation: u64, sent: bool);
+    fn reset_turns(&self, group: &str);
     type Members: IntoIterator<Item = (Self::Text, Seat<Self::Text>)>;
     type Links;
     fn links(&self, preset: &str, role: &str) -> Self::Links;
     type Docs;
     type Wiring;
-    fn assign(&self, tab: &str, seating: Option<Seating<Self::Text>>) -> Result<Option<Seat<Self::Text>>, &'static str>;
+    fn identity(&self) -> &RuntimeIdentity<Self::Text>;
+    fn place(&self, tab: &str, seating: Option<Seating<Self::Text>>, execution: Option<SessionRef<Self::Text>>) -> Result<Option<Seat<Self::Text>>, &'static str>;
+    fn assign(&self, tab: &str, seating: Option<Seating<Self::Text>>) -> Result<Option<Seat<Self::Text>>, &'static str> {
+        self.place(tab, seating, None)
+    }
     fn seat(&self, tab: &str) -> Option<Seat<Self::Text>>;
     fn members(&self, group: &str) -> Self::Members;
+    fn remote_seats(&self) -> Self::Members;
     fn list(&self, tab: &str) -> Result<Self::Docs, &'static str>;
     fn read(&self, tab: &str, binding: u64, ids: &[Self::Text]) -> Result<Self::Text, (&'static str, Option<Self::Text>)>;
-    fn brief(&self, tab: &str, binding: u64) -> Option<Self::Text>;
+    type Versions;
+    fn brief(&self, tab: &str, binding: u64) -> Option<(Self::Text, Self::Versions)>;
     fn wiring(&self, preset: &str) -> Option<Self::Wiring>;
 }
 
@@ -136,7 +205,8 @@ pub enum FileImage<T> {
 /// seat as, the entry's roles in order, by key. `messages` is the folder seats write
 /// file messages in, when the preset names one. Owner: `skill_bake`.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
-pub struct Wiring<Peers, Roles, Models, Seats, Folder> {
+pub struct Wiring<Peers, Roles, Models, Seats, Folder, Executions> {
+    pub executions: Executions,
     pub peers: Peers,
     pub notify: Roles,
     pub models: Models,
@@ -223,8 +293,7 @@ pub struct Provider<S, Numbers> {
     pub updated: Option<i64>,
     /// Whether the user has it on: as they set it, else as the table does.
     pub on: bool,
-    /// Where its adapter runs, and whether it is installed there.
-    pub runtime: Runtime,
+    /// Whether the adapter is installed on this host.
     pub installed: bool,
     /// The command line that signs in to an account of it. None: it has its own sign-in only.
     pub login: Option<S>,
@@ -293,8 +362,7 @@ pub enum QuotaError {
 pub trait QuotaSource {
     type Label: AsRef<str>;
     type Windows: IntoIterator<Item = QuotaWindow<Self::Label>>;
-    /// `runtime` is where the agent's adapter runs, when reading starts one.
-    fn fetch(&self, account: Account<&str>, runtime: Runtime) -> Result<Self::Windows, QuotaError>;
+    fn fetch(&self, account: Account<&str>) -> Result<Self::Windows, QuotaError>;
     /// True when reading this agent's quota has a cost of its own (it refreshes the quota on the
     /// provider's side), so it is read only when the user asks.
     fn on_request(&self, _agent: &str) -> bool {
@@ -496,54 +564,24 @@ pub trait AgentSink: Send + Sync + 'static {
     fn update(&self, update: AgentUpdate<'_>);
 }
 
-/// Where an agent's adapter runs, chosen per agent in the settings (`loom_policy`). How each one
-/// starts and reaches the host is a row of `acp_runtime`'s runtime table, its owner.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize), serde(rename_all = "snake_case"))]
-pub enum Runtime {
-    /// On this computer, as any other program.
-    #[default]
-    Native,
-    /// In WSL, started from Windows.
-    Wsl,
-}
-
-impl Runtime {
-    pub const ALL: [Runtime; 2] = [Runtime::Native, Runtime::Wsl];
-    /// Stable keys the settings keep, in [`Runtime::ALL`]'s order.
-    pub const KEYS: &'static [&'static str] = &["native", "wsl"];
-
-    pub const fn key(self) -> &'static str {
-        Self::KEYS[self as usize]
-    }
-
-    pub fn from_key(key: &str) -> Option<Runtime> {
-        Runtime::ALL.into_iter().find(|r| r.key() == key)
-    }
-}
-
 /// Starts agents by key.
 pub trait AgentRuntime {
     type Text: AsRef<str>;
     type Directory: ?Sized;
     type Handle: AgentHandle<Text = Self::Text, Directory = Self::Directory>;
-    /// Starts the agent `key`'s adapter where `runtime` says and connects to it. Every update goes
+    /// Starts the agent `key`'s adapter and connects to it. Every update goes
     /// to `sink` until the process ends. `caller`, when given, is what the agent's own commands
     /// present to the host to be known as this session; it reaches them and nothing else. `home`,
     /// when given, is the folder of the account the agent signs in with (none: its own); an agent
     /// that cannot be pointed at one is `Missing` then.
-    fn connect<K: AgentSink>(&self, key: &str, runtime: Runtime, caller: Option<&str>, home: Option<&Self::Directory>, sink: K)
+    fn connect<K: AgentSink>(&self, key: &str, caller: Option<&str>, home: Option<&Self::Directory>, sink: K)
         -> impl core::future::Future<Output = Result<(Self::Handle, AgentCapabilities), AgentError<Self::Text>>> + Send;
     /// Whether `key` names an agent it can start.
     fn knows(&self, key: &str) -> bool;
-    /// Every agent it can start, each running where `runtime` says: what its table knows of one,
-    /// `accounts` left empty and `updated` unset.
-    fn providers<N: Default>(&self, runtime: impl Fn(&str) -> Runtime) -> impl Iterator<Item = Provider<Self::Text, N>>;
-    /// Whether this computer can start adapters in `runtime`.
-    fn offers(&self, runtime: Runtime) -> bool;
-    /// Each variable a shell needs so that agent `key`'s CLI, started where `runtime` says, signs
-    /// in to the account kept in `home`, by name and value. False for an agent that takes no account.
-    fn account_env<F: FnMut(&str, &str)>(&self, key: &str, runtime: Runtime, home: &Self::Directory, each: F) -> bool;
+    /// Registered agents with empty accounts and no update timestamp.
+    fn providers<N: Default>(&self) -> impl Iterator<Item = Provider<Self::Text, N>>;
+    /// Supplies the shell variable for the account in `home`. False if accounts are unsupported.
+    fn account_env<F: FnMut(&str, &str)>(&self, key: &str, home: &Self::Directory, each: F) -> bool;
 }
 
 /// Where the tabs `agent_session` opens sit (owner: `workspace`): a new worker tab under a group's
@@ -555,6 +593,8 @@ pub trait TabPlaces: Send + Sync {
     /// A new worker tab under `group`, and the folder its workspace works in (None:
     /// it has none). A code from [`XHANA_ERRORS`] when it cannot (`FULL`).
     fn place(&self, group: &str) -> Result<SeatPlace<Self::Text, Self::Folder>, &'static str>;
+    /// An ordinary top-level session in an explicitly selected workspace on this runtime.
+    fn execution(&self, workspace: &str, tab: &str) -> Result<SeatPlace<Self::Text, Self::Folder>, &'static str>;
     /// A new agent tab in the workspace `near` is in, as the sidebar's + adds one. `FULL` when it cannot.
     fn new_tab(&self, near: &str) -> Result<Self::Text, &'static str>;
     /// Takes worker tab `tab` away.
@@ -580,6 +620,13 @@ pub struct SeatPlace<T, F> {
     pub folder: Option<F>,
 }
 
+/// Owner: skill_bake. All fields belong to one seat-visible preset snapshot.
+pub struct RoleDocuments<T, V> {
+    pub entry: Option<T>,
+    pub role: T,
+    pub versions: V,
+}
+
 /// What seats get from their workspace's preset, as its last save that passed the app's checks
 /// (owner: `skill_bake`): what each role reads, and how its seats are wired. `agent_session` asks
 /// when a seat opens, at `xhana read` and whenever it needs the wiring. Only what is attached to
@@ -596,9 +643,9 @@ pub trait SeatPresets: Send + Sync {
     /// Document `id` as the seat on `tab`, one of those, reads it. `UNAVAILABLE`, or `UNKNOWN_ID`
     /// when it is not theirs.
     fn read(&self, preset: &str, role: &str, tab: &str, id: &str) -> Result<Self::Text, &'static str>;
-    /// The entry those seats come in by, as they read it: what goes ahead of their first prompt.
-    /// `None` when no entry enters the role. `UNAVAILABLE` as `list`.
-    fn entry(&self, preset: &str, role: &str) -> Result<Option<Self::Text>, &'static str>;
+    type Versions;
+    /// The initial instructions and readable document versions from one accepted bake.
+    fn documents(&self, preset: &str, role: &str, tab: &str) -> Result<RoleDocuments<Self::Text, Self::Versions>, &'static str>;
     /// How seats of the preset of key `preset` are wired; `None` when it has no save that passed.
     fn wiring(&self, preset: &str) -> Option<Self::Wiring>;
 }
@@ -849,6 +896,15 @@ pub struct XhanaArg {
     pub form: ArgForm,
     pub key: &'static str,
     pub required: bool,
+}
+
+/// A group call can include one delivery to the executing runtime. The caller
+/// waits for both hops plus the requested reply interval, which starts after delivery.
+pub const XHANA_RPC_SECS: u64 = 30;
+pub const XHANA_MAX_WAIT_SECS: u64 = 86_400;
+pub const fn xhana_group_timeout_secs(wait: u64) -> Option<u64> {
+    if wait > XHANA_MAX_WAIT_SECS { return None; }
+    Some(2 * XHANA_RPC_SECS + wait)
 }
 
 /// One `xhana` command: the word an agent types, the host command it runs and how its arguments
@@ -1226,18 +1282,18 @@ pub struct ChatSettings {
     /// `chat.showTimestamp`: show completion time under every agent response (the last response's
     /// time is always shown).
     pub show_timestamp: bool,
-    /// `chat.foldThought`: collapse agent thoughts instead of showing them inline.
-    pub fold_thought: bool,
-    /// `chat.foldRead`: group and collapse read tool calls.
-    pub fold_read: bool,
-    /// `chat.foldSearch`: group and collapse search tool calls.
-    pub fold_search: bool,
-    /// `chat.foldEdit`: group and collapse edit tool calls.
-    pub fold_edit: bool,
-    /// `chat.foldExecute`: group and collapse execute tool calls.
-    pub fold_execute: bool,
-    /// `chat.foldOther`: group and collapse other tool calls (delete, move, fetch, etc.).
-    pub fold_other: bool,
+    /// `chat.foldThought`: how agent thoughts are shown (`"show"`, `"fold"`, `"hide"`).
+    pub fold_thought: &'static str,
+    /// `chat.foldRead`: how read tool calls are shown (`"show"`, `"fold"`, `"hide"`).
+    pub fold_read: &'static str,
+    /// `chat.foldSearch`: how search tool calls are shown (`"show"`, `"fold"`, `"hide"`).
+    pub fold_search: &'static str,
+    /// `chat.foldEdit`: how edit tool calls are shown (`"show"`, `"fold"`, `"hide"`).
+    pub fold_edit: &'static str,
+    /// `chat.foldExecute`: how execute tool calls are shown (`"show"`, `"fold"`, `"hide"`).
+    pub fold_execute: &'static str,
+    /// `chat.foldOther`: how other tool calls are shown (`"show"`, `"fold"`, `"hide"`).
+    pub fold_other: &'static str,
     /// `chat.peersAfterIdle`: the user's prompt to a group root that has not answered for an hour
     /// carries what `xhana peers` shows it.
     pub peers_after_idle: bool,

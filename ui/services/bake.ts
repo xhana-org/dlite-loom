@@ -19,17 +19,17 @@ export const sameBlock = (a: Block, b: Block) => isAuto(a) && isAuto(b) && a.slo
 export type Position = [number, number];
 /** Model keys (`agent/model/effort`, or `agent/model`), in the order the model dialog and a question for a model go by. */
 export type Preferences = string[];
-export type EntrySettings = { messageDirectory?: string; thinking?: string; rules?: string[] };
+export type EntrySettings = { messageDirectory?: string; thinking?: string };
 export type RoleSettings = {
+  execution?: { runtime:string; workspace:string };
   messageLang?: string;
   thinking?: string;
   messageFormat?: string;
   notifyDone?: boolean;
   /** Turnarounds two worker seats of this role get before a user writes again (5 when unset). */
   peerRoundTrips?: number;
-  rules?: string[];
 };
-export type DocSettings = { thinking?: string; rules?: string[] };
+export type DocSettings = { thinking?: string };
 export type Entry = { position?: Position; blocks?: Block[]; settings?: EntrySettings };
 export type Role = {
   position?: Position;

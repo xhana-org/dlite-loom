@@ -3,7 +3,6 @@
 //! shell (the app types it in a terminal tab when the user asks).
 
 use crate::rules::{self, CommandRules};
-use loom_contract::Runtime;
 use std::path::{Path, PathBuf};
 
 /// An agent: its key, its product name, the command line that starts its ACP adapter, the
@@ -43,20 +42,8 @@ const CLAUDE_ACCOUNTS: Accounts = Accounts { folder: "CLAUDE_CONFIG_DIR", login:
 const CODEX_ACCOUNTS: Accounts = Accounts { folder: "CODEX_HOME", login: &["codex", "login"] };
 
 impl Adapter {
-    /// The command line this computer starts: the adapter's, wrapped as `runtime` starts it.
-    pub(crate) fn line(&self, runtime: Runtime) -> Vec<String> {
-        crate::runtime::row(runtime).wrap.iter().map(|w| (*w).to_owned()).chain(self.command.iter().cloned()).collect()
-    }
-
-    /// The command line that signs in to an account of it, wrapped as `runtime` starts it.
-    pub fn login(&self, runtime: Runtime) -> Option<Vec<String>> {
-        let login = self.accounts?.login.iter().map(|w| (*w).to_owned());
-        Some(crate::runtime::row(runtime).wrap.iter().map(|w| (*w).to_owned()).chain(login).collect())
-    }
-
-    /// Whether the program that starts it in `runtime` is on this computer now.
-    pub fn installed(&self, runtime: Runtime) -> bool {
-        crate::runtime::offered(runtime) && self.line(runtime).first().and_then(|program| find(program)).is_some()
+    pub fn installed(&self) -> bool {
+        self.command.first().and_then(|program| find(program)).is_some()
     }
 }
 

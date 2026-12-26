@@ -1,61 +1,20 @@
 import { checkId, commitId, ID_RULE } from "../state/idInput";
 import { SlideToggle } from "../../../shared/components/SlideToggle";
-import { deletable, idOf, isOwn, kindLabel, sectionOf } from "../state/graph";
+import { deletable, idOf, kindLabel, sectionOf } from "../state/graph";
 import { isSystemNode } from "../../../shared/state/systemNodes";
 import { MessageSettings } from "./MessageSettings";
 import { PropertyField } from "./PropertyField";
-import { parseRoundTrips, properties, roundTripsField, ROUND_TRIPS } from "../state/blocks";
+import { parseRoundTrips, roundTripsField, ROUND_TRIPS } from "../state/blocks";
 import { CommandDocs } from "./CommandDocs";
 import { PluginDocs } from "./PluginDocs";
-import { For, Show } from "solid-js";
+import { ExecutionField } from "./ExecutionField";
+import { Show } from "solid-js";
 import { work as w } from "../state/workspaceStore";
 import { Routing } from "./Routing";
 import * as css from "./Inspector.css";
 
 /** A role's seats notify the user when a turn ends, by the global toggle and quiet hours. */
 const NOTIFY_OPTIONS = [{ value: "off", label: "끔" }, { value: "on", label: "켬" }] as const;
-
-/** A node's own instructions: the language it thinks in, and its rules, in order. */
-function Instructions(props: { path: string }) {
-  const rules = () => (w.settingOf(props.path, "rules") as string[] | undefined) ?? [];
-  const thinking = () => w.settingOf(props.path, "thinking") !== undefined;
-  const put = (next: string[]) => w.setting(props.path, "rules", next);
-  function move(index: number, delta: number) {
-    const next = [...rules()];
-    const [rule] = next.splice(index, 1);
-    next.splice(index + delta, 0, rule!);
-    put(next);
-  }
-  return (
-    <div class={css.section}>
-      <strong>지시 사항</strong>
-      <Show when={thinking()}>
-        <div class={css.row}>
-          <PropertyField owner={props.path} kind="thinking"/>
-          <button aria-label="항목 삭제" onClick={() => w.setting(props.path, "thinking", undefined)}>×</button>
-        </div>
-      </Show>
-      <For each={rules()} keyed={false}>
-        {(rule, index) => (
-          <div class={css.item}>
-            <div class={css.row}>
-              <span class={css.grow}>Rule</span>
-              <button aria-label="위로" disabled={index === 0} onClick={() => move(index, -1)}>↑</button>
-              <button aria-label="아래로" disabled={index + 1 === rules().length} onClick={() => move(index, 1)}>↓</button>
-              <button aria-label="항목 삭제" onClick={() => put(rules().filter((_, i) => i !== index))}>×</button>
-            </div>
-            <textarea aria-label="사용자 문장" value={rule()}
-              onInput={e => put(rules().map((r, i) => i === index ? e.currentTarget.value : r))}/>
-          </div>
-        )}
-      </For>
-      <div class={css.row}>
-        <button disabled={thinking()} onClick={() => w.setting(props.path, "thinking", properties.thinking.options[0])}>+ {properties.thinking.label}</button>
-        <button onClick={() => put([...rules(), ""])}>+ Rule</button>
-      </div>
-    </div>
-  );
-}
 
 export function Inspector(props:{collapse:()=>void}) {
   const count = () => w.state.session.selected.length;
@@ -65,7 +24,6 @@ export function Inspector(props:{collapse:()=>void}) {
   const named = () => !!w.node && !!sectionOf(w.node.kind) && w.node.kind !== "CommandDoc";
   /** Built into the app: shown, never edited. */
   const system = () => isSystemNode(path());
-  const lists = () => isOwn(w.node?.kind);
   return (
     <>
       <div class={[css.bar, css.heading]}>
@@ -98,17 +56,21 @@ export function Inspector(props:{collapse:()=>void}) {
             <Show when={w.node?.kind === "Role"}>
               <div class={css.section}>
                 <MessageSettings owner={path()}/>
+                <ExecutionField owner={path()}/>
+                <PropertyField kind="thinking" owner={path()}/>
                 <PropertyField field={roundTripsField} hint="같은 역할끼리" value={String(w.settingOf(path(), "peerRoundTrips") ?? ROUND_TRIPS)}
                   onChange={text => { const turns = parseRoundTrips(text); if (turns) w.roundTrips({ node: path() }, turns); }}/>
-                <label>작업 완료 알림
-                  <SlideToggle label="작업 완료 알림" options={NOTIFY_OPTIONS} value={w.settingOf(path(), "notifyDone") ? "on" : "off"}
-                    pick={value => w.setting(path(), "notifyDone", value === "on")}/>
-                </label>
+                <div class={css.property}>
+                  <span class={css.propertyName}>작업 완료 알림</span>
+                  <div class={css.toggleSlot}>
+                    <SlideToggle label="작업 완료 알림" options={NOTIFY_OPTIONS} value={w.settingOf(path(), "notifyDone") ? "on" : "off"}
+                      pick={value => w.setting(path(), "notifyDone", value === "on")}/>
+                  </div>
+                </div>
               </div>
             </Show>
             <Show when={w.node?.kind === "Role"}><PluginDocs role={path()}/></Show>
             <Show when={w.node?.kind === "Command"}><CommandDocs/></Show>
-            <Show when={!lists()}><Instructions path={path()}/></Show>
           </>
         }>
           <Routing />

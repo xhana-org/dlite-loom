@@ -10,3 +10,7 @@ getrandom = "0.3"
 ring = "0.17"
 serde_json.workspace = true
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+tokio = { version = "1", features = ["sync", "time", "macros"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt"] }

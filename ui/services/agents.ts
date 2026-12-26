@@ -103,11 +103,11 @@ export type Reading = {
   };
 };
 
-/** An agent the app starts, as the host has it now. `runtime`: the runtime key it runs in (as the settings have it), `installed` there.
+/** An agent on the connected host.
  * `install`: the line that installs it, null for a typed-in one; `updates`: whether the same line brings an installed one up to date;
  * `updated`: when the app last ran it, in Unix milliseconds. `custom`: typed in by the user (an ACP adapter's command line). `on`: whether the user has it on: in the model picker, its usage in the status bar.
  * `accounts`: its accounts by number, its own (0) first; `login`: what signs in to one, typed in a terminal pointed at it, null when it can have only its own. */
-export type AgentInfo = { key:string; name:string; runtime:string; installed:boolean; install:string|null; updates:boolean; updated:number|null; custom:boolean; on:boolean;
+export type AgentInfo = { key:string; name:string; installed:boolean; install:string|null; updates:boolean; updated:number|null; custom:boolean; on:boolean;
   accounts:number[]; login:string|null };
 /** The agent's own rules file (on the desktop), whether it already lets `xhana` run without asking, and the rule
  * the app adds there on the user's yes. */
@@ -115,8 +115,8 @@ export type XhanaRule = { present:boolean; file:string; rule:string };
 /** What the user last used: models, newest first, and the role last started with (`standalone` for none; null before the first start). */
 export type LastUsed = { models:ModelKey[]; role:string|null };
 /** The agents the app starts, each one's settings as its last session reported them, the rules file of each that
- * keeps one, the runtimes this computer can start agents in, and what the user last used. */
-export type Registry = { agents:AgentInfo[]; options:Record<string, ConfigOption[]>; rules:Record<string, XhanaRule>; runtimes:string[]; last_used:LastUsed };
+ * keeps one, and what the user last used. */
+export type Registry = { agents:AgentInfo[]; options:Record<string, ConfigOption[]>; rules:Record<string, XhanaRule>; last_used:LastUsed };
 /** A setting for a new session: `option` is an option's id, or its category (`model`, `thought_level`). */
 export type Setting = { option:string; value:OptionValue };
 export type Prompt = { text:string; files:string[] };
@@ -174,7 +174,13 @@ export const scheduleRetry = (tab:string, at_s:number) => call<void>("agent_sche
 
 /** A role a new chat can take a seat as, by its path (`roles.worker`). */
 export type ChatRole = { key: string; models: string[] };
-export type SessionIdentity = { agent: string; title: string | null; seat: (Seat & { address: string }) | null };
+export type RuntimeIdentity = { id: string; platform: string };
+export type SessionRef = { runtime: RuntimeIdentity; tab: string };
+export type Membership = { owner: RuntimeIdentity; group: string; seat: string; role: string; address: string };
+export type SessionIdentity = {
+  agent: string | null; title: string | null; execution: SessionRef; membership: Membership | null;
+  seat: (Seat & { address: string; execution: SessionRef }) | null;
+};
 /** The roles a new chat can take a seat as in preset `key`, by its save that passed, each with the keys of the models checked for it. */
 export const chatRoles = (key: string) => call<ChatRole[]>("chat_roles", { key });
 

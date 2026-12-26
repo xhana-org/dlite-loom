@@ -173,35 +173,43 @@ pub(crate) fn is_command(name: &str) -> bool {
 /// One command, one call to the sessions: its arguments read as the table names them, its answer
 /// or refusal given back as it is.
 pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: Value) -> Answer {
-    let from = match caller {
-        Principal::Agent { tab, binding } => {
-            core.agents.check_binding(tab, *binding).map_err(code)?;
-            if name == "agent_read" {
-                return core.agents.read_doc(tab, *binding, &args::<Read>(a)?.ids).map_err(refused);
-            }
-            Party::Seat(tab.clone())
+    use loom_agent_session::GroupCommand;
+    let agents = &core.agents;
+    let (tab, binding) = match caller {
+        Principal::Agent { tab, binding } => (tab, *binding),
+        Principal::Plugin { name: plugin } => {
+            let from = Party::Plugin(plugin.clone());
+            return match name {
+                "agent_receive" => Ok(json!(core.scripts.receive(plugin, RECEIVE))),
+                "agent_request" | "agent_respond" => {
+                    let a = Send::read(a)?;
+                    if name == "agent_request" {
+                        agents.request(&from, &a.to, a.text, a.files, a.wait)
+                    } else {
+                        agents.respond(&from, &a.to, Ok(a.text), a.files)
+                    }.map(Value::String).map_err(refused)
+                }
+                _ => Err(code("DENIED")),
+            };
         }
-        Principal::Plugin { name } => Party::Plugin(name.clone()),
         _ => return Err(code("NO_SEAT")),
     };
-    let agents = &core.agents;
-    // Letters are the same for whoever writes them; the rest is for agents.
-    let tab = match (&from, name) {
-        (_, "agent_request") => {
-            let a = Send::read(a)?;
-            return agents.request(&from, &a.to, a.text, a.files, a.wait).map(Value::String).map_err(refused);
-        }
-        (_, "agent_respond") => {
-            let a = Send::read(a)?;
-            return agents.respond(&from, &a.to, Ok(a.text), a.files).map(Value::String).map_err(refused);
-        }
-        // An agent's letters come to it as prompts. Null: none came for a while.
-        (Party::Plugin(plugin), "agent_receive") => return Ok(json!(core.scripts.receive(plugin, RECEIVE))),
-        (Party::Seat(tab), _) => tab,
-        _ => return Err(code("DENIED")),
-    };
+    let group = |command| agents.group_command(tab, binding, command).map_err(refused);
     match name {
-        "agent_peers" => agents.peers(tab).map(|roster| roster.text()).map(Value::String).map_err(refused),
+        "agent_read" => return group(GroupCommand::Read(args::<Read>(a)?.ids)),
+        "agent_peers" => return group(GroupCommand::Peers),
+        "agent_request" => {
+            let Send { to, text, files, wait } = Send::read(a)?;
+            return group(GroupCommand::Request { to, text, files, wait });
+        }
+        "agent_respond" => {
+            let Send { to, text, files, .. } = Send::read(a)?;
+            return group(GroupCommand::Respond { to, text, files });
+        }
+        "agent_ask_user" => return agents.ask_user(tab, binding, args::<Ask>(a)?.steps).map(Value::String).map_err(refused),
+        _ => agents.check_binding(tab, binding).map_err(code)?,
+    }
+    match name {
         "agent_receive" => Err(code("DENIED")),
         "agent_peek" => {
             let a: Peek = args(a)?;
@@ -230,10 +238,6 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             core.runtime.block_on(agents.delete_seat(tab, &args::<Seat>(a)?.address)).map(Value::String).map_err(refused)
         }
         "agent_quota" => Ok(Value::String(core.quota.for_agents(core.agents.metered()))),
-        "agent_ask_user" => {
-            let a: Ask = args(a)?;
-            agents.ask_user(tab, a.steps).map(Value::String).map_err(refused)
-        }
         "agent_place_plugin" | "agent_unplace_plugin" => place(core, tab, &args(a)?),
         _ => Err(code("ARGS")),
     }

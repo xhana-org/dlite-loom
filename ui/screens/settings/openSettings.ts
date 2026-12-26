@@ -10,7 +10,7 @@ import {
   watchInstall,
   type InstallWay,
 } from "../../shared/platform/install";
-import type { AgentAccounts, AgentModes, AgentRuntimes, AppInstallContext } from "../../shared/interactions/dialogs";
+import type { AgentAccounts, AgentModes, AppInstallContext } from "../../shared/interactions/dialogs";
 import { leave, remoteDevices, revokeDevice, setDeviceScope, thisDevice, watchRemote, type RemoteDevice } from "../../services/remote";
 import { accountLabel, addAccountFor, allowXhanaFor, ensureRegistry, registry, removeAccountOf } from "../../shared/state/agentRegistry";
 import { runInNewTerminal } from "../../shared/state/terminalRun";
@@ -65,7 +65,7 @@ const PUSH_FAILURES: Record<string, string> = {
   UNSUPPORTED: "이 브라우저에서는 알림을 받을 수 없어요.",
   PUSH_ENDPOINT: "이 브라우저의 알림 서버는 쓸 수 없어요.",
   PUSH_FULL:
-    "알림을 받는 기기가 너무 많아요. 쓰지 않는 기기를 데스크톱 설정 → 연결된 기기에서 해제해 주세요.",
+    "알림을 받는 기기가 너무 많아요. 쓰지 않는 기기를 데스크톱 설정 → 기기에서 해제해 주세요.",
   PUSH_BUSY: "시험 알림을 너무 자주 보냈어요. 1분 뒤 다시 해 주세요.",
   KEY_STORE: "데스크톱의 키 저장소(자격 증명 관리자·키체인·키링)를 읽지 못했어요. 데스크톱에서 잠금을 풀고 다시 해 주세요.",
 };
@@ -178,12 +178,6 @@ function agentModes(): AgentModes[] {
   }));
 }
 
-/** Every agent on or installed here, and the runtimes this computer can start them in. */
-function agentRuntimes(): AgentRuntimes {
-  const known = registry();
-  return { agents: (known?.agents ?? []).filter((a) => a.on || a.installed), offered: known?.runtimes ?? [] };
-}
-
 /** Signs in to `account` in a new terminal of the shown workspace, its shell pointed at the account. */
 function login(account: string) {
   const agent = registry()?.agents.find((a) => a.key === accountParts(account).agent);
@@ -269,7 +263,6 @@ export function openSettings(section?: string) {
         setFailure(() => "");
         allowXhanaFor(agent).catch(() => setFailure(() => "xhana 허용 규칙을 넣지 못했어요. 설정 파일이 주석 등으로 고칠 수 없는 모양일 수 있어요."));
       },
-      runtimes: agentRuntimes(),
       accounts: agentAccounts(),
       notify: {
         desktop,

@@ -118,12 +118,12 @@ pub(crate) fn change<T, E>(core: &Core, on: Option<u64>, change: impl FnOnce(&La
         Err(refused) => return Ok(Err(refused)),
     };
     core.publish("pins-changed", Access::Device(Level::View), json!(edited.revision));
-    for (tab, preset, role) in core.agents.seated() {
+    for (tab, _, role) in core.agents.seated() {
         let Some(here) = edited.layout.here(&tab) else { continue };
         let here = Here { role: Some(&role), ..here };
         let (before, after) = (edited.before.plugins(here), edited.after.plugins(here));
         if before != after {
-            core.agents.reread_by(&tab, &core.presets.rebaked(&preset, &role, before, after));
+            core.agents.reread_by(&tab);
         }
     }
     core.scripts.soon();

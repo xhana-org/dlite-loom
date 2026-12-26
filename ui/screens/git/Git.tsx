@@ -1,5 +1,4 @@
 import Check from "@lucide/solid/icons/check";
-import FolderOpen from "@lucide/solid/icons/folder-open";
 import GitBranch from "@lucide/solid/icons/git-branch";
 import GitBranchPlus from "@lucide/solid/icons/git-branch-plus";
 import RotateCw from "@lucide/solid/icons/rotate-cw";
@@ -65,7 +64,6 @@ export function Git(props:{active:boolean; folder:string|null}) {
     ...[...locals(),...remotes()].filter(b=>!b.current).map(b=>({value:b.name,label:`${b.name}에서`})),
   ],{name:"Git.startOptions"});
   const root = () => overview()?.root ?? "";
-  const rootName = () => root().split(/[\\/]/).filter(Boolean).pop() ?? "";
   const manage = () => can("manage");
 
   function show(next:GitOverview|null) {
@@ -155,8 +153,6 @@ export function Git(props:{active:boolean; folder:string|null}) {
         <p class={css.empty}>{props.folder ? busy() ? "" : "Git 저장소가 아니에요" : "사이드바에서 워크스페이스를 고르세요"}</p>}>
         <header ref={el=>{ sticky.disconnect(); sticky.observe(el); }} class={css.header}>
           <div class={css.bar}>
-            <span class={css.project} data-tip={root()}><FolderOpen aria-hidden="true"/>{rootName()}</span>
-            <span class={css.divider} aria-hidden="true"/>
             <CompactDropdown variant="quiet" class={css.branch} label="작업 브랜치"
               icon={<GitBranch aria-hidden="true"/>}
               options={branchOptions()} value={head()?.branch ?? ""}
@@ -184,7 +180,7 @@ export function Git(props:{active:boolean; folder:string|null}) {
               </Show>
               <Worktrees class={css.tool} trees={overview()?.worktrees ?? []} busy={busy()}
                 remove={manage() ? removeTree : undefined}/>
-              <button type="button" class={css.tool} aria-label="새로 고침" data-tip="새로 고침"
+              <button type="button" class={`${css.tool} ${css.refreshTool}`} aria-label="새로 고침" data-tip="새로 고침"
                 disabled={busy()} onClick={()=>void refresh()}>
                 <RotateCw aria-hidden="true" class={busy() ? css.spinning : undefined}/>
               </button>

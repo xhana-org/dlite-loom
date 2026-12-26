@@ -107,10 +107,26 @@ pub struct ServedPresets {
     joined: Joined,
 }
 
+/// The version is a change detector over baked text, independent of any session or file access.
+#[derive(PartialEq, Eq)]
+pub(crate) struct BakedDocument {
+    pub(crate) text: String,
+    version: u64,
+}
+
+impl From<String> for BakedDocument {
+    fn from(text: String) -> Self {
+        use std::hash::{DefaultHasher, Hasher};
+        let mut hash = DefaultHasher::new();
+        hash.write(text.as_bytes());
+        Self { text, version: hash.finish() }
+    }
+}
+
 /// A save that passed, as seats read it.
 pub(crate) struct Served {
     /// Every node's document, by its path, in file order.
-    pub(crate) texts: IndexMap<String, String>,
+    pub(crate) texts: IndexMap<String, BakedDocument>,
     /// What each role's seats read, by the role's path.
     pub(crate) reads: HashMap<String, Vec<String>>,
     /// The entry each role's seats come in by, by the role's path; roles no entry enters have none.
@@ -317,14 +333,6 @@ impl ServedPresets {
         Ok(())
     }
 
-    /// The documents a seat of `role` in preset `key` goes on reading that say otherwise once the plugins
-    /// placed where it is are `after` and no longer `before`.
-    pub fn rebaked(&self, key: &str, role: &str, before: Vec<String>, after: Vec<String>) -> Vec<String> {
-        let (Ok(before), Ok(after)) = (self.read_from(key, role, before), self.read_from(key, role, after)) else { return Vec::new() };
-        let read = before.reads.get(role).map(Vec::as_slice).unwrap_or_default();
-        after.rebaked(&before).filter(|id| read.contains(id)).collect()
-    }
-
     /// The plugins a role can use.
     pub fn plugins(&self) -> Vec<Listed> {
         listed((self.files.plugins)())
@@ -444,7 +452,7 @@ impl SeatPresets for ServedPresets {
         if !docs.iter().any(|d| d == id) {
             return Err("UNKNOWN_ID");
         }
-        let mut text = served.texts.get(id).cloned().ok_or("UNKNOWN_ID")?;
+        let mut text = served.texts.get(id).ok_or("UNKNOWN_ID")?.text.clone();
         if let Some(plugin) = id.strip_prefix(PLUGINS) {
             text.push_str(&files(&(self.files.copies)(tab, plugin)));
         }
@@ -454,11 +462,22 @@ impl SeatPresets for ServedPresets {
         Ok(text)
     }
 
-    fn entry(&self, preset: &str, role: &str) -> Result<Option<String>, &'static str> {
-        let served = self.read_from(preset, role, Vec::new())?;
-        served.reads.get(role).ok_or("UNAVAILABLE")?;
-        Ok(served.entries.get(role).and_then(|path| served.texts.get(path)).cloned())
+    type Versions = std::collections::BTreeMap<String, u64>;
+
+    fn documents(&self, preset: &str, role: &str, tab: &str) -> Result<loom_contract::RoleDocuments<String, Self::Versions>, &'static str> {
+        let served = self.seated(preset, role, tab)?;
+        let ids = served.reads.get(role).ok_or("UNAVAILABLE")?;
+        let mut versions = Self::Versions::new();
+        for id in ids {
+            versions.insert(id.clone(), served.texts.get(id).ok_or("UNKNOWN_ID")?.version);
+        }
+        Ok(loom_contract::RoleDocuments {
+            entry: served.entries.get(role).and_then(|path| served.texts.get(path)).map(|doc| doc.text.clone()),
+            role: served.texts.get(role).ok_or("UNAVAILABLE")?.text.clone(),
+            versions,
+        })
     }
+
 
     fn wiring(&self, preset: &str) -> Option<PresetWiring> {
         let mut wiring = self.served(preset, Vec::new()).ok()?.wiring.clone();
@@ -486,7 +505,7 @@ fn passed(data: &Preset) -> Result<Served, &'static str> {
         if !out.issues.is_empty() {
             return Err("INVALID");
         }
-        texts.insert(node.path, out.text);
+        texts.insert(node.path, out.text.into());
     }
     let reads = data.roles().filter_map(|(role, _)| Some((role.clone(), read_by(data, &role)?.into_iter().map(|n| n.path).collect()))).collect();
     let entries = data.roles().filter_map(|(role, _)| Some((role.clone(), entry_of(data, &role)?.path))).collect();

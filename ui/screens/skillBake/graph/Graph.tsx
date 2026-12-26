@@ -1,5 +1,6 @@
 import { anchors, height, looseCurve, nearest, ports, routes, snap, width } from "./ports";
-import { isOwn, at, cardItems, canDock, children, deletable, edgeKey, edgeOf, kindAt, kindLabel, places, references, roots, stackable, stackOnly } from "../state/graph";
+import { isOwn, at, canDock, children, deletable, edgeKey, edgeOf, kindAt, kindLabel, places, PLUGINS, references, roots, stackable, stackOnly } from "../state/graph";
+import { pluginsOf } from "../../../shared/state/pins";
 import { Card, dockHeight, dockIndent, type Placement } from "./Card";
 import { createSignal, createEffect, onSettled, createMemo, For, Show } from "solid-js";
 import { bind, register } from "../../../shared/interactions/shortcuts";
@@ -22,7 +23,7 @@ const session = w.state.session;
 const pos = (id: string): Point => places(w.state.preset).get(id) ?? { x: 0, y: 0 };
 const kind = (id: string) => kindAt(w.state.preset, id);
 function box(id: string) {
-  return { ...pos(id), height: height(cardItems(w.state.preset, id).length) };
+  return { ...pos(id), height };
 }
 function rolePair(from: string, to: string) {
   return kind(from) === "Role" && kind(to) === "Role";
@@ -58,9 +59,16 @@ export function Graph(props: { edit: (id: string) => void }) {
       function place(id:string,depth:number,host?:string,parentKey?:string) {
         if (!at(w.state.preset, id) || depth > 2) return;
         const key = parentKey ? parentKey+"/"+id : id;
-        const h = depth ? dockHeight : height(cardItems(w.state.preset, id).length);
+        const h = depth ? dockHeight : height;
         list.push({key,id,host,parentKey,root,depth,x:p.x+depth*dockIndent,y,height:h});
         y += h+4;
+        if (depth === 0 && kind(id) === "Role") {
+          for (const plugin of pluginsOf(id)) {
+            const pluginId = `${PLUGINS}.${plugin}`;
+            list.push({key:`${key}/${pluginId}`,id:pluginId,host:id,parentKey:key,root,depth:1,x:p.x+dockIndent,y,height:dockHeight});
+            y += dockHeight+4;
+          }
+        }
         for (const child of children(w.state.preset, id)) place(child,depth+1,id,key);
       }
       place(root,0);
@@ -91,7 +99,7 @@ export function Graph(props: { edit: (id: string) => void }) {
     }
     const parent = list.find(c => c.key === key);
     if (!parent) return;
-    const before = list.find(c => c.parentKey === parent.key && c.id !== id && p.y < c.y+dockHeight/2);
+    const before = list.find(c => c.parentKey === parent.key && c.id !== id && kind(c.id) !== "PluginDoc" && p.y < c.y+dockHeight/2);
     const next = before ?? list.find(c => c.root === parent.root && c.y > parent.y && !c.key.startsWith(parent.key+"/"));
     return {host:parent.id,before:before?.id,parentKey:parent.key,root:parent.root,gapY:next?.y ?? Infinity};
   }
@@ -209,6 +217,7 @@ export function Graph(props: { edit: (id: string) => void }) {
       return;
     }
     if (additive) { w.pick(id, undefined, true); return; }
+    if (kind(id) === "PluginDoc") { w.pick(id); return; }
     w.pick(id, start);
     target.setPointerCapture(pointer);
     drag = { mode: "move", pointer, id, button, start, client, view: camera() };
@@ -274,7 +283,7 @@ export function Graph(props: { edit: (id: string) => void }) {
       const p = point(e), host = drag.host;
       setSlot(insertion(p, drag.id));
       setCarry(() => ({ key: "carry", id: drag!.id!, x: p.x - drag!.offset!.x, y: p.y - drag!.offset!.y,
-        height: host === undefined ? height(cardItems(w.state.preset, drag!.id!).length) : dockHeight }));
+        height: host === undefined ? height : dockHeight }));
     } else if (drag.id && Math.hypot(dx, dy) > 4) {
       const source = drag.id;
       const { target,port } = destination(e,source);

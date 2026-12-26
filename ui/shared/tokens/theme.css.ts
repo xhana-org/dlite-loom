@@ -82,6 +82,7 @@ export const themeClass = createTheme(vars, {
     mint: "#69d9b9",
     gold: "#ebbe79",
     violet: "#bd9df9",
+    sky: "#6cb6e8",
   },
   git: {
     added: "#8ccf7e",

@@ -3,7 +3,7 @@
 
 use crate::plugins;
 use crate::{Core, easy, now_ms};
-use loom_contract::{Access, Principal, Reach, Runtime, Scope};
+use loom_contract::{Access, Principal, Reach, Scope};
 use std::sync::Arc;
 use loom_storage_io::Record;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -404,14 +404,12 @@ struct AgentTry {
     directory: Option<PathBuf>,
 }
 
-/// The agents the app can start, the settings each offered last, for choosing before a session
-/// opens, each one's own rules file, and the runtimes this computer can start agents in.
+/// Host agents, their cached options and command rules, and the last selection.
 fn agent_registry(core: &Core) -> Answer {
     let agents = core.agents.providers();
     let rules: std::collections::BTreeMap<String, Value> = core.agents.runtime().adapters().into_iter()
         .filter_map(|a| Some((a.key.clone(), xhana_rule(&a, agents.iter().find(|p| p.key == a.key)?)?))).collect();
-    let runtimes: Vec<&str> = core.agents.runtimes().into_iter().map(|r| r.key()).collect();
-    ok(json!({ "agents": agents, "options": core.agents.cached_options(), "rules": rules, "runtimes": runtimes, "last_used": core.agents.last_used() }))
+    ok(json!({ "agents": agents, "options": core.agents.cached_options(), "rules": rules, "last_used": core.agents.last_used() }))
 }
 
 /// Every client hears that the agents, or what they offer, changed.
@@ -421,10 +419,9 @@ pub(crate) fn agents_changed(core: &Core) {
 
 /// The agent's own rules file and whether it lets `xhana` run without asking yet, with the rule
 /// the app would add. None when the app adds no rule there: the agent keeps none, is not
-/// installed, runs elsewhere than this computer's home folder (WSL), or its file is not one the
-/// app can read and keep.
+/// installed, or its file cannot be safely edited.
 fn xhana_rule(adapter: &acp_runtime::Adapter, agent: &loom_agent_session::Provider) -> Option<Value> {
-    let rules = adapter.rules.filter(|_| agent.installed && agent.runtime == Runtime::Native)?;
+    let rules = adapter.rules.filter(|_| agent.installed)?;
     let home = std::env::home_dir()?;
     let present = rules.has_xhana(&home).ok()?;
     Some(json!({ "present": present, "file": rules.path(&home).display().to_string(), "rule": acp_runtime::XHANA_RULE }))
@@ -545,11 +542,70 @@ struct ApplyPreset {
     workspace: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct RuntimeSignal {
+    runtime: loom_contract::RuntimeIdentity<String>,
+    nonce: String,
+    sdp: String,
+}
+
+fn attach_runtime(core: &Arc<Core>, opening: rtc_host::Opening, runtime: loom_contract::RuntimeIdentity<String>, device: Option<(String, loom_remote::RuntimeAccess)>) {
+    let agents = core.agents.clone();
+    let weak = Arc::downgrade(core);
+    let target = device.is_none().then(|| runtime.id.clone());
+    core.runtime.spawn(async move {
+        let (device, access) = device.unzip();
+        let until = async move {
+            match access {
+                Some(access) => access.ended(now_ms).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::pin!(until);
+        let channel = tokio::select! {
+            biased;
+            _ = &mut until => return,
+            link = opening.opened() => link,
+        };
+        if let Some(link) = channel { agents.serve_runtime(link, runtime, device, until).await; }
+        if let Some(id) = target && let Some(core) = weak.upgrade() {
+            core.publish("runtime-link-ended", Access::Local, json!(id));
+        }
+    });
+}
+
 pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal<String>, name: &str, a: Value) -> Answer {
     if crate::xhana::is_command(name) {
         return crate::xhana::run(core, caller, name, a).and_then(ok);
     }
     match name {
+        "runtime_identity" => done(core.agents.identity()),
+        "runtime_targets" => done(core.agents.missing_executions()),
+        "runtime_offer" => {
+            let runtime = args::<loom_contract::RuntimeIdentity<String>>(a)?;
+            if core.agents.connected(&runtime.id) { return ok(()); }
+            let links = &core.runtime_links;
+            let nonce = loom_remote::secret::<16>().map_err(|e| json!(e))?;
+            let sdp = core.runtime.block_on(links.offer(&runtime.id, &nonce)).map_err(|e| json!(e))?;
+            ok(json!({ "runtime": core.agents.identity().map_err(|e| json!(e))?, "nonce": nonce, "sdp": sdp }))
+        }
+        "runtime_answer" => {
+            let Principal::Device { id, .. } = caller else { return Err(json!("DENIED")) };
+            let signal = args::<RuntimeSignal>(a)?;
+            let from = session.peer.as_deref().ok_or(json!("DENIED"))?;
+            let access = core.remote.runtime_access(id, from, now_ms()).map_err(|e| json!(e))?;
+            let links = &core.runtime_links;
+            let answer = core.runtime.block_on(links.answer(id, &signal.nonce, &signal.sdp)).map_err(|e| json!(e))?;
+            attach_runtime(core, answer.opening, signal.runtime, Some((id.clone(), access)));
+            ok(answer.sdp)
+        }
+        "runtime_finish" => {
+            let signal = args::<RuntimeSignal>(a)?;
+            let links = &core.runtime_links;
+            let opening = core.runtime.block_on(links.finish(&signal.runtime.id, &signal.nonce, signal.sdp)).map_err(|e| json!(e))?;
+            attach_runtime(core, opening, signal.runtime, None);
+            ok(())
+        }
         // Only subscribing makes the VAPID key; asking whether this device is subscribed reads none.
         "push_key" => done(core.push.public_key()),
         "push_subscribed" => {
@@ -755,13 +811,11 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             done(core.agents.prompt(&a.tab, a.prompt))
         }
         "agent_cancel" => {
-            core.agents.cancel(&args::<Tab>(a)?.tab);
-            ok(())
+            done(core.agents.cancel(&args::<Tab>(a)?.tab))
         }
         "agent_permission" => {
             let a: AgentAnswer = args(a)?;
-            core.agents.answer(&a.tab, a.request, a.choice.as_deref());
-            ok(())
+            done(core.agents.answer(&a.tab, a.request, a.choice.as_deref()))
         }
         // The user's answers to a questionnaire the tab's agent put to them, or null to cancel it without messaging the agent.
         "agent_answer" => {
@@ -834,11 +888,11 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             agent_registry(core)
         }
         // Turns since the reader's cursor, and the session's status when it changed; null: no session.
-        "agent_follow" => done(session.chats.follow(args::<Tab>(a)?.tab)),
+        "agent_follow" => done(core.agents.follow(&session.chats, args::<Tab>(a)?.tab)),
         "agent_unfollow" => ok(session.chats.release(&args::<Tab>(a)?.tab)),
         "agent_chat" => {
             let a: AgentChat = args(a)?;
-            ok(core.agents.read_window(&a.tab, a.cursor, a.window))
+            done(core.agents.chat(&a.tab, a.cursor, a.window))
         }
         // A link or file path from the tab's conversation: a web page opens in the browser, a file previews.
         "agent_link" => {
@@ -1183,7 +1237,7 @@ mod tests {
         let presets = skill_bake::ServedPresets::new(crate::preset_files(loom_storage_io::AppData(dir.path().to_path_buf())), |_, _| {});
         let read = |id: &str| presets.read("any", "roles.system_builder", "tab", id).unwrap();
         // Its own document comes ahead of its first prompt and names the two others.
-        let role = presets.entry("any", "roles.system_builder").unwrap().unwrap();
+        let role = presets.documents("any", "roles.system_builder", "tab").unwrap().entry.unwrap();
         let guides = ["skills.system_plugin-authoring", "skills.system_skill-authoring"];
         for guide in guides { assert!(role.contains(&format!("- `xhana read {guide}`: ")), "{role}"); }
         // The commands it talks by are written out in it, in the shipped preset's own words.
@@ -1244,6 +1298,10 @@ mod tests {
         assert_eq!(crate::access("agent_follow"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("agent_unfollow"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("agent_chat"), Some(Access::Device(Scope::View)));
+        assert_eq!(crate::access("runtime_answer"), Some(Access::Device(Scope::Manage)));
+        for name in ["runtime_offer", "runtime_finish", "runtime_targets"] {
+            assert_eq!(crate::access(name), Some(Access::Local));
+        }
         assert_eq!(crate::access("agent_identities"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("agent_activities"), Some(Access::Device(Scope::View)));
         for name in ["agent_start", "agent_resume", "agent_prompt", "agent_cancel", "agent_permission", "agent_answer", "agent_set_config", "agent_refresh_options", "agent_schedule_retry", "agent_add", "agent_remove", "agent_try_model"] {

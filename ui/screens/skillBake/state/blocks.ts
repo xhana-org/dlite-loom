@@ -11,10 +11,10 @@ const fileLabels: Record<string,string> = {
 };
 export const formatLabel = (value:string) => Object.hasOwn(fileLabels,value) ? fileLabels[value]! : value;
 /** A value picked from options or typed in; `display` is the label an option shows, the value itself when absent. */
-export type FieldDefinition = { label: string; options: readonly string[]; defaultValue?: string; display?: (value:string) => string };
+export type FieldDefinition = { label: string; options: readonly string[]; defaultValue?: string; optional?: boolean; display?: (value:string) => string };
 /** Settings a node may hold, by their key in its `settings`. */
 export const properties = {
-  thinking: {label:"사고 언어", options:languages, display:languageLabel},
+  thinking: {label:"사고 언어", options:languages, optional:true, display:languageLabel},
   messageLang: {label:"에이전트간 통신 언어", options:languages, display:languageLabel},
   messageFormat: {label:"통신 포맷", defaultValue:"md", options:["md","inline","yaml","txt","json"], display:formatLabel},
 } satisfies Record<string, FieldDefinition>;

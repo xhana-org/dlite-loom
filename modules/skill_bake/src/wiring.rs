@@ -13,7 +13,7 @@ pub type Roles = BTreeSet<String>;
 pub type Models = BTreeMap<String, Vec<String>>;
 pub type Seats = Vec<String>;
 /// A preset's wiring, with the folder its seats write file messages in.
-pub type PresetWiring = Wiring<Peers, Roles, Models, Seats, PathBuf>;
+pub type PresetWiring = Wiring<Peers, Roles, Models, Seats, PathBuf, BTreeMap<String, loom_contract::ExecutionTarget<String>>>;
 
 /// The edges of `p` that mean `link`.
 fn links(p: &Preset, link: Link) -> impl Iterator<Item = &Edge> {
@@ -31,7 +31,11 @@ pub(crate) fn wiring(p: &Preset) -> PresetWiring {
     let mut peers = Peers::new();
     let mut notify = Roles::new();
     let mut models = Models::new();
+    let mut executions = BTreeMap::new();
     for (key, role) in p.roles() {
+        if let Some(target) = &role.settings.execution {
+            executions.insert(key.clone(), target.clone());
+        }
         let checked: Vec<_> = role.model_preferences.iter().flatten().map(|key| key.trim().to_owned()).collect();
         if !checked.is_empty() {
             models.insert(key.clone(), checked);
@@ -46,5 +50,5 @@ pub(crate) fn wiring(p: &Preset) -> PresetWiring {
         peers.entry(e.from.clone()).or_default().insert(e.to.clone(), turns);
         peers.entry(e.to.clone()).or_default().insert(e.from.clone(), turns);
     }
-    Wiring { peers, notify, models, seats: seats(p), messages: p.entry.settings.message_directory.clone() }
+    Wiring { peers, notify, models, executions, seats: seats(p), messages: p.entry.settings.message_directory.clone() }
 }

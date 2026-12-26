@@ -64,8 +64,17 @@ export function createAgentTabs(presetOf: (tab: string) => string, activity: (ta
   function label(id: string, { showEmoji = true } = {}) {
     const identity = identities().get(id);
     if (!identity) return agentLabel(role(id));
-    const { seat } = identity;
-    return agentLabel(seat?.role ?? STANDALONE, seat?.address, showEmoji);
+    const member = identity.membership ?? identity.seat;
+    return located(id, agentLabel(member?.role ?? STANDALONE, member?.address, showEmoji));
+  }
+  function located(id: string, text: string) {
+    const identity = identities().get(id);
+    if (!identity) return text;
+    const { seat, membership, execution } = identity;
+    if (!membership || membership.owner.id === execution.runtime.id) return text;
+    const host = seat ? execution.runtime : membership.owner;
+    const location = identity.agent === null ? "오프라인" : seat ? "실행" : "그룹";
+    return `${location} ${host.platform}@${host.id.slice(0, 8)} · ${text}`;
   }
   /** The path of the role the session in tab `id` has, or will once it starts; none for one that stands alone or has none picked yet. */
   function roleOf(id: string): string | undefined {
@@ -82,6 +91,9 @@ export function createAgentTabs(presetOf: (tab: string) => string, activity: (ta
       return draft ? new Map(old).set(id, { ...draft, agent }) : old;
     }),
     provider: (id: string) => identities().get(id)?.agent ?? drafts().get(id)?.agent,
-    title: (id: string) => identities().get(id)?.title,
+    title: (id: string) => {
+      const text = identities().get(id)?.title;
+      return text && located(id, text);
+    },
   };
 }

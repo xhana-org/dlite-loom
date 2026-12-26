@@ -180,13 +180,15 @@ export type ChatFoldSettingKey = Extract<SettingKey, `chat.fold${string}`>;
 
 export type ChatFoldMenuItemId = ChatFoldSettingKey;
 
+export type ChatFoldMode = "show" | "fold" | "hide";
+
 export interface ChatFoldMenuContext {
-  /** 우클릭된 대상에 해당하는 접기 설정 키 목록(settingsCatalog의 chat.fold* 항목). */
+  /** 우클릭된 대상에 해당하는 표시 설정 키 목록(settingsCatalog의 chat.fold* 항목). */
   keys: readonly ChatFoldSettingKey[];
-  /** 각 설정의 현재 값(true = 기본 접기, false = 기본 펼치기). */
-  folded: Readonly<Record<ChatFoldSettingKey, boolean>>;
+  /** 각 설정의 현재 값("show" = 펼치기, "fold" = 접기, "hide" = 숨기기). */
+  modes: Readonly<Record<ChatFoldSettingKey, ChatFoldMode>>;
   /** 설정 변경 핸들러. */
-  toggle: (key: ChatFoldSettingKey, nextFolded: boolean) => void;
+  set: (key: ChatFoldSettingKey, next: ChatFoldMode) => void;
 }
 
 const CHAT_FOLD_LABELS: Record<ChatFoldSettingKey, string> = {
@@ -199,13 +201,13 @@ const CHAT_FOLD_LABELS: Record<ChatFoldSettingKey, string> = {
 };
 
 function chatFoldSpec(key: ChatFoldSettingKey) {
-  return ({ keys, folded, toggle }: ChatFoldMenuContext): ContextMenuEntry | null => {
+  return ({ keys, modes, set }: ChatFoldMenuContext): ContextMenuEntry | null => {
     if (!keys.includes(key)) return null;
-    const isFolded = folded[key];
+    const isFolded = modes[key] !== "show";
     return {
       id: key,
       label: `${CHAT_FOLD_LABELS[key]} 기본 ${isFolded ? "펼치기" : "접기"}`,
-      run: () => toggle(key, !isFolded),
+      run: () => set(key, isFolded ? "show" : "fold"),
     };
   };
 }

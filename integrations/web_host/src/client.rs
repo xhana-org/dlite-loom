@@ -12,6 +12,8 @@ pub enum Unanswered {
     /// The host could not be reached or the link broke: nothing listens there, or a sandbox
     /// keeps this program from the loopback address. The two look alike from here.
     Unreachable,
+    /// The call may have reached the host, but no reply was received.
+    Unconfirmed,
     /// The host speaks another protocol version.
     Outdated,
     /// The host did not take the credential.
@@ -28,7 +30,7 @@ const CONNECT: Duration = Duration::from_secs(3);
 pub fn call(address: &str, credential: &str, name: &str, args: Value, more: Duration) -> Result<Result<Value, Value>, Unanswered> {
     let target = address.to_socket_addrs().ok().and_then(|mut all| all.next()).ok_or(Unanswered::Unreachable)?;
     let stream = TcpStream::connect_timeout(&target, CONNECT).map_err(|_| Unanswered::Unreachable)?;
-    stream.set_read_timeout(Some(WAIT + more)).map_err(|_| Unanswered::Unreachable)?;
+    stream.set_read_timeout(Some(WAIT)).map_err(|_| Unanswered::Unreachable)?;
     let (mut socket, _) = tungstenite::client(format!("ws://{address}/ws"), stream).map_err(|_| Unanswered::Unreachable)?;
     // A session's credential is not signed over the connection's challenge, so it goes at once.
     send(&mut socket, json!({"t": "hello", "protocol": loom_contract::HOST_PROTOCOL, "credential": credential}))?;
@@ -44,9 +46,11 @@ pub fn call(address: &str, credential: &str, name: &str, args: Value, more: Dura
         Some("incompatible") => return Err(Unanswered::Outdated),
         _ => return Err(Unanswered::Unreachable),
     }
-    send(&mut socket, json!({"t": "call", "id": 1, "name": name, "args": args}))?;
+    let timeout = WAIT.checked_add(more).ok_or(Unanswered::Unreachable)?;
+    socket.get_mut().set_read_timeout(Some(timeout)).map_err(|_| Unanswered::Unreachable)?;
+    send(&mut socket, json!({"t": "call", "id": 1, "name": name, "args": args})).map_err(|_| Unanswered::Unconfirmed)?;
     loop {
-        let message = receive(&mut socket)?;
+        let message = receive(&mut socket).map_err(|_| Unanswered::Unconfirmed)?;
         if message.get("t").and_then(Value::as_str) != Some("reply") {
             continue;
         }

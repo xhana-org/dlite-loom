@@ -174,11 +174,11 @@ export const hint = style({
   userSelect: "none",
 });
 
-/** An editable field: a soft fill instead of an outline. */
+/** An editable field: transparent at rest, revealing a soft fill on focus. */
 const fill = {
   minWidth: 0,
   color: neutral.text,
-  background: color.surface,
+  background: "transparent",
   border: 0,
   outline: "none",
   borderRadius: radius.md,
@@ -186,6 +186,7 @@ const fill = {
   fontFamily: "inherit",
   fontSize: "inherit",
   lineHeight: "inherit",
+  transition: `background ${motion.duration.fast} ${motion.ease.standard}`,
 };
 const field = (rules: Record<string, unknown>) => style({
   selectors: {
@@ -229,7 +230,6 @@ export const textarea = field({
 export const code = field({
   width: "100%",
   padding: `${space[1.5]} ${space[2]}`,
-  background: color.surface,
   resize: "vertical",
   fieldSizing: "content",
   minHeight: "5em",

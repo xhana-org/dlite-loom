@@ -60,12 +60,18 @@ test("groupEntries keeps thoughts outside groups and honors unfolded tool-kind e
   assert.equal(defaultGrouped[5].kind, "entry"); // end
 
   // With edit unfolded (exception): edit stays outside as its own entry; tools 4,5 still group.
-  const editUnfolded = groupEntries(entries, { read: true, search: true, edit: false, execute: true, other: true });
+  const editUnfolded = groupEntries(entries, { thought: "fold", read: "fold", search: "fold", edit: "show", execute: "fold", other: "fold" });
   assert.equal(editUnfolded.length, 7);
   assert.equal(editUnfolded[3].kind, "entry"); // edit ungrouped!
   assert.equal(editUnfolded[3].entry.id, "3");
   assert.equal(editUnfolded[4].kind, "group"); // tools 4, 5
   assert.equal(editUnfolded[4].entries.length, 2);
+
+  // With thought and read hidden: hidden entries disappear without splitting adjacent folded tools.
+  const hidden = groupEntries(entries, { thought: "hide", read: "hide", search: "fold", edit: "fold", execute: "fold", other: "fold" });
+  assert.equal(hidden.length, 4); // user, group(edit 3, search 5), message, end
+  assert.equal(hidden[1].kind, "group");
+  assert.deepEqual(hidden[1].entries.map((e) => e.id), ["3", "5"]);
 });
 
 test("summarizeGroup reflects pure doc reads, partial failures, and live running tools", () => {

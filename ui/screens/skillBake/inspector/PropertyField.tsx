@@ -24,12 +24,21 @@ export function PropertyField(props:{
   const label = () => [definition().label, props.hint].filter(Boolean).join(" · ");
   let input: HTMLInputElement | undefined;
 
+  function clear() {
+    if (props.onChange) props.onChange("");
+    else if (props.owner && props.kind) w.setting(props.owner, props.kind, undefined);
+  }
   function save(next:string) {
     if (!next.trim() || next === value()) return;
     if (props.onChange) props.onChange(next);
     else if (props.owner && props.kind) w.setting(props.owner,props.kind,next);
   }
   function choose(next:string) {
+    if (next === "unset") {
+      setManual(false);
+      clear();
+      return;
+    }
     setManual(next === "");
     if (next) save(next);
     else requestAnimationFrame(() => { input?.focus(); input?.select(); });
@@ -41,11 +50,15 @@ export function PropertyField(props:{
     </span>
     <div class={css.propertyValue}>
       <Dropdown aria-label={label()} onChange={e => choose(e.currentTarget.value)}>
-        <option value="" selected={custom()}>직접입력</option>
-        <Show when={!value() && !manual()}><option disabled selected value="unset">선택 안 함</option></Show>
+        <Show when={definition().optional} fallback={
+          <Show when={!value() && !manual()}><option disabled selected value="unset">선택 안 함</option></Show>
+        }>
+          <option value="unset" selected={!value() && !manual()}>설정 안 함</option>
+        </Show>
         <For each={definition().options}>{option =>
           <option value={option} selected={!custom() && value() === option}>{definition().display?.(option) ?? option}</option>}
         </For>
+        <option value="" selected={custom()}>직접입력</option>
       </Dropdown>
       <Show when={custom()}>
         <input ref={el => {input = el;}} aria-label={label()+" 직접입력"}
@@ -55,7 +68,8 @@ export function PropertyField(props:{
           onBlur={e => {
             const text = e.currentTarget.value.trim();
             if (text) save(text);
-            e.currentTarget.value = text || value();
+            else if (definition().optional) clear();
+            e.currentTarget.value = text || (definition().optional ? "" : value());
             if (!(e.relatedTarget instanceof HTMLSelectElement && e.currentTarget.parentElement?.contains(e.relatedTarget))) setManual(false);
           }}
           onKeyDown={e => {

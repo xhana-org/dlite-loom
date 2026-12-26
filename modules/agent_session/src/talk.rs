@@ -11,10 +11,10 @@ use loom_contract::{Account, AgentError, GitError};
 use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, PLUGINS, PluginDesk, PluginLetter, Wiring, head::PEERS_AFTER_IDLE};
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use loom_contract::{Correspondent, LetterRoute, TurnLimit};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 type Peers = BTreeMap<String, BTreeMap<String, u8>>;
@@ -22,7 +22,7 @@ type Roles = BTreeSet<String>;
 pub(crate) type Models = BTreeMap<String, Vec<String>>;
 type Seats = Vec<String>;
 /// A preset's wiring as `agent_session` reads it.
-pub(crate) type Wired = Wiring<Peers, Roles, Models, Seats, PathBuf>;
+pub(crate) type Wired = Wiring<Peers, Roles, Models, Seats, PathBuf, BTreeMap<String, loom_contract::ExecutionTarget<String>>>;
 
 /// How seats of the preset of key `preset` are wired, by its save that passed.
 pub(crate) fn wiring(groups: &crate::GroupsCell, preset: &str) -> Option<Wired> {
@@ -78,72 +78,20 @@ pub enum Party {
 }
 
 /// That one may write to another, and how.
+type End = Correspondent<String>;
+type Route = LetterRoute<String>;
+type Turns = TurnLimit<String>;
+pub(crate) type Reply = mpsc::SyncSender<Said>;
+
 struct Line {
-    to: Party,
-    /// How whoever gets it knows the sender: where an answer goes.
+    route: Route,
+    /// Address to print in the prompt.
     from: String,
-    /// The two in their group's exchanges, and how often they may turn around; none for no limit.
     turns: Option<Turns>,
 }
 
-struct Turns {
-    group: String,
-    /// The sender and the other, as the group knows them.
-    pair: [String; 2],
-    limit: u8,
-    /// Each letter counts, not only a turnaround.
-    each: bool,
-}
-
-pub(crate) struct Waiter {
-    /// Who was asked. No one else's answer counts.
-    asked: Party,
-    told: mpsc::Sender<Said>,
-}
-
-/// The requests waited for, by ticket.
-#[derive(Default)]
-pub(crate) struct Waiting {
-    next: AtomicU64,
-    pub(crate) open: Mutex<HashMap<String, Waiter>>,
-}
-
-/// A request being waited for.
-struct Wait {
-    ticket: String,
-    answer: mpsc::Receiver<Said>,
-    limit: Duration,
-}
-
-impl Waiting {
-    /// Starts a wait for `asked`'s answer. Its ticket is no other's, before a restart of the app or after.
-    fn start(&self, asked: &Party, seconds: u64) -> Wait {
-        let ticket = format!("{:x}-{}", now_ms(), self.next.fetch_add(1, Ordering::Relaxed));
-        let (told, answer) = mpsc::channel();
-        lock(&self.open).insert(ticket.clone(), Waiter { asked: asked.clone(), told });
-        Wait { ticket, answer, limit: Duration::from_secs(seconds) }
-    }
-
-    /// Gives `said` by `from` to whoever waits under `ticket`; false when no one does.
-    fn tell(&self, ticket: Option<&str>, from: &Party, said: &Said) -> bool {
-        let mut open = lock(&self.open);
-        let Some(ticket) = ticket.filter(|t| open.get(*t).is_some_and(|w| w.asked == *from)) else { return false };
-        open.remove(ticket).is_some_and(|waiter| waiter.told.send(said.clone()).is_ok())
-    }
-
-    /// The answer, once it comes. Late, it goes the way of any letter.
-    fn end(&self, wait: Wait) -> Result<String> {
-        let said = wait.answer.recv_timeout(wait.limit).ok().or_else(|| {
-            lock(&self.open).remove(&wait.ticket);
-            // It may have come just before that.
-            wait.answer.try_recv().ok()
-        });
-        match said {
-            Some(Ok(text)) => Ok(text),
-            Some(Err(why)) => Err(Refusal { detail: Some(why), ..Refusal::from("SCRIPT") }),
-            None => Err("TIMEOUT".into()),
-        }
-    }
+fn endpoint(tab: &str, seat: &Seat) -> End {
+    End::Seat { tab: tab.to_owned(), binding: seat.binding }
 }
 
 /// An answer as the one waiting for it reads it.
@@ -189,19 +137,11 @@ pub struct OpenSeat {
     pub branch: Option<String>,
 }
 
-/// Where two worker seats' exchange stands: who sent last, and how often it turned around.
-#[derive(Default)]
-pub(crate) struct Exchange {
-    last: String,
-    pub(crate) turns: u8,
-}
-
-/// Each group's exchanges, by the pair of addresses (in order).
-pub(crate) type Exchanges = HashMap<String, HashMap<(String, String), Exchange>>;
 
 /// A seat another can see: where it is and how it is doing.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Peer {
+    pub host: Option<String>,
     pub address: String,
     pub role: String,
     /// The model key it runs on (`agent/model/effort`), as its agent last reported it.
@@ -221,6 +161,7 @@ pub struct Peer {
 /// What `peers` answers: the caller's own seat and the seats it may talk to.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Roster {
+    pub host: Option<String>,
     pub address: String,
     pub role: String,
     pub peers: Vec<Peer>,
@@ -232,9 +173,6 @@ struct Found {
     seat: Seat,
 }
 
-fn pair(a: &str, b: &str) -> (String, String) {
-    if a <= b { (a.to_owned(), b.to_owned()) } else { (b.to_owned(), a.to_owned()) }
-}
 
 impl<R> Sessions<R>
 where
@@ -252,14 +190,6 @@ where
         })
     }
 
-    /// Recheck the authenticated seat on each command, including on a reused connection.
-    pub fn check_binding(&self, tab: &str, binding: u64) -> std::result::Result<(), &'static str> {
-        let shared = self.get(tab).ok_or("NO_SEAT")?;
-        let inner = shared.lock();
-        if inner.caller.is_none() || inner.meta.binding != Some(binding) { return Err("NO_SEAT"); }
-        drop(inner);
-        self.seat_of(tab).filter(|s| s.binding == binding).map(|_| ()).ok_or("NO_SEAT")
-    }
 
     fn seat_of(&self, tab: &str) -> Option<Seat> {
         self.groups().ok()?.seat(tab)
@@ -307,13 +237,15 @@ where
                 if asks && !self.groups()?.list(tab)?.iter().any(|doc| doc == to) {
                     return Err(Refusal { detail: Some(plugin.to_owned()), ..Refusal::from("NOT_PLACED") });
                 }
-                Ok(Line { to: Party::Plugin(plugin.to_owned()), from: format!("{}{AT}{tab}", me.address), turns: None })
+                let route = Route { from: endpoint(tab, &me), to: End::Plugin(plugin.to_owned()) };
+                Ok(Line { route, from: format!("{}{AT}{tab}", me.address), turns: None })
             }
             (Party::Seat(tab), None) => {
                 let (me, other, limit) = self.reach(tab, to)?;
+                let route = Route { from: endpoint(tab, &me), to: endpoint(&other.tab, &other.seat) };
                 let workers = !me.is_root(tab) && !other.seat.is_root(&other.tab);
                 let turns = workers.then(|| Turns { group: me.group, pair: [me.address.clone(), other.seat.address], limit, each: false });
-                Ok(Line { to: Party::Seat(other.tab), from: me.address, turns })
+                Ok(Line { route, from: me.address, turns })
             }
             (Party::Plugin(plugin), _) => {
                 let tab = match to {
@@ -323,9 +255,10 @@ where
                 };
                 let from = format!("{PLUGINS}{plugin}");
                 // The two could go on waking each other until the user looks.
-                let turns = asks.then(|| self.seat_of(&tab)).flatten()
-                    .map(|seat| Turns { group: seat.group, pair: [from.clone(), seat.address], limit: MAX_ROUND_TRIPS, each: true });
-                Ok(Line { to: Party::Seat(tab), from, turns })
+                let seat = self.seat_of(&tab).ok_or("ENDED")?;
+                let route = Route { from: End::Plugin(plugin.clone()), to: endpoint(&tab, &seat) };
+                let turns = asks.then(|| Turns { group: seat.group, pair: [from.clone(), seat.address], limit: MAX_ROUND_TRIPS, each: true });
+                Ok(Line { route, from, turns })
             }
         }
     }
@@ -333,20 +266,28 @@ where
     /// Asks `to` something. With `wait` (seconds) it answers with what is said back; else with what came of sending
     /// it, and what is said comes later as a response.
     pub fn request(&self, from: &Party, to: &str, text: String, files: Vec<String>, wait: Option<u64>) -> Result<String> {
+        if wait.is_some_and(|s| s > loom_contract::XHANA_MAX_WAIT_SECS) { return Err("ARGS".into()); }
         let line = self.line(from, to, true)?;
-        let wait = wait.map(|seconds| self.waiting.start(&line.to, seconds));
-        let ticket = wait.as_ref().map(|w| w.ticket.clone());
+        let groups = self.groups()?;
+        let waiting = wait.map(|seconds| {
+            let (reply, receiver) = mpsc::sync_channel(1);
+            groups.expect(&line.route, reply).map(|ticket| (ticket, receiver, seconds))
+        }).transpose()?;
+        let ticket = waiting.as_ref().map(|(ticket, ..)| ticket.clone());
         let origin = Origin::Request { from: line.from.clone(), ticket };
-        let sent = self.counted(&line, || self.carry(&line.to, Prompt { text, files, origin }));
-        match (wait, sent) {
-            (Some(wait), Ok(_)) => self.waiting.end(wait),
-            // One that did not go is waited for no more.
-            (Some(wait), Err(refusal)) => {
-                lock(&self.waiting.open).remove(&wait.ticket);
-                Err(refusal)
-            }
-            (None, sent) => sent,
-        }
+        let sent = self.counted(&line, || self.carry(&line.route.to, Prompt { text, files, origin }));
+        let Some((ticket, receiver, seconds)) = waiting else { return sent };
+        let answer = sent.and_then(|_| {
+            receiver.recv_timeout(Duration::from_secs(seconds)).map_err(|error| match error {
+                mpsc::RecvTimeoutError::Disconnected => Refusal::from("WAIT_INTERRUPTED"),
+                mpsc::RecvTimeoutError::Timeout => Refusal::from("TIMEOUT"),
+            })
+        }).or_else(|error| {
+            // An answer may have reached the owner before the delivery receipt or cancellation.
+            groups.cancel_wait(&ticket);
+            receiver.try_recv().map_err(|_| error)
+        })?;
+        answer.map_err(|why| Refusal { detail: Some(why), ..Refusal::from("SCRIPT") })
     }
 
     /// Answers what `to` stands for: whoever waits there, or else the seat or plugin itself.
@@ -354,42 +295,37 @@ where
         let (to, ticket) = to.split_once(TICKET).map_or((to, None), |(to, ticket)| (to, Some(ticket)));
         let line = self.line(from, to, false)?;
         self.counted(&line, || {
-            if self.waiting.tell(ticket, from, &said.clone().map(|text| with_files(&text, &files))) {
+            if let Some(ticket) = ticket
+                && self.groups()?.answer(ticket, &line.route, said.clone().map(|text| with_files(&text, &files))) {
                 return Ok("sent".into());
             }
             let text = said.unwrap_or_else(|why| format!("It could not answer. {why}"));
-            self.carry(&line.to, Prompt { text, files, origin: Origin::Response { from: line.from.clone() } })
+            self.carry(&line.route.to, Prompt { text, files, origin: Origin::Response { from: line.from.clone() } })
         })
     }
 
     /// Sends by `line` when the two have turns left, and counts it once it went.
     fn counted(&self, line: &Line, send: impl FnOnce() -> Result<String>) -> Result<String> {
-        let Some(Turns { group, pair: [me, other], limit, each }) = &line.turns else { return send() };
-        let mut exchanges = lock(&self.exchanges);
-        let exchange = exchanges.entry(group.clone()).or_default();
-        let key = pair(me, other);
-        let turns = exchange.get(&key).map_or(0, |e| e.turns + u8::from(*each || e.last != *me));
-        // The exchange stops here; a seat reports what it has to the group's root.
-        if turns > *limit {
-            let root = self.seats(group).into_iter().find(|f| f.seat.is_root(&f.tab)).map(|f| f.seat.address);
-            return Err(Refusal { peer: Some(other.clone()), root, ..Refusal::from(if *each { "TOO_MANY" } else { "LIMIT" }) });
-        }
-        let sent = send()?;
-        exchange.insert(key, Exchange { last: me.clone(), turns });
-        Ok(sent)
+        let Some(limit) = &line.turns else { return send() };
+        let groups = self.groups()?;
+        let reservation = groups.begin_turn(limit).map_err(|code| {
+            if !matches!(code, "LIMIT" | "TOO_MANY") { return Refusal::from(code); }
+            let root = groups.seat(&limit.group).filter(|s| s.is_root(&limit.group)).map(|s| s.address);
+            Refusal { peer: Some(limit.pair[1].clone()), root, ..Refusal::from(code) }
+        })?;
+        let sent = send();
+        // A lost receipt cannot prove the other agent did not get a turn.
+        let delivered = sent.is_ok() || matches!(&sent, Err(e) if e.code == "UNCONFIRMED");
+        groups.end_turn(limit, reservation, delivered);
+        sent
     }
 
-    /// Takes a letter to whoever it is for.
-    fn carry(&self, to: &Party, letter: Prompt) -> Result<String> {
+    fn carry(&self, to: &End, letter: Prompt) -> Result<String> {
         match to {
-            Party::Seat(tab) => {
-                if !self.awake(tab) || self.seat_of(tab).is_none() {
-                    return Err("ENDED".into());
-                }
-                self.queue_to(tab, letter)?;
-                Ok(queued(self.status(tab).map_or(0, |s| s.queued.len() + 1)))
+            End::Seat { tab, binding } => {
+                self.route_letter(tab, *binding, letter).map(queued).map_err(Refusal::from)
             }
-            Party::Plugin(plugin) => {
+            End::Plugin(plugin) => {
                 let reply_to = letter.origin.reply_to();
                 self.desk()?.deliver(plugin, PluginLetter { reply_to, text: letter.text, files: letter.files })?;
                 Ok("sent".into())
@@ -403,8 +339,10 @@ where
 
     /// The user wrote to a seat of `group`: every exchange there starts over.
     pub(crate) fn user_wrote(&self, tab: &str) {
-        if let Some(seat) = self.seat_of(tab) {
-            lock(&self.exchanges).remove(&seat.group);
+        if let Ok(groups) = self.groups() && let Some(seat) = groups.seat(tab) {
+            groups.reset_turns(&seat.group);
+        } else if let Some(shared) = self.get(tab) && let Some(a) = &shared.lock().assignment {
+            a.notify(super::runtime_link::Request::UserWrote);
         }
     }
 
@@ -413,24 +351,32 @@ where
         let me = self.seat_of(from).ok_or("NO_SEAT")?;
         let worktrees = lock(&self.worktrees).clone();
         let links = self.groups()?.links(&me.preset, &me.role);
-        let peers = self.seats(&me.group).into_iter()
+        let seats = self.seats(&me.group);
+        let owner = self.groups()?.identity().id.clone();
+        let distributed = seats.iter().any(|s| s.seat.execution.runtime.id != owner);
+        let label = |s: &Seat| distributed.then(|| format!("{}@{:.8}", s.execution.runtime.platform, s.execution.runtime.id));
+        let peers = seats.into_iter()
             .filter(|f| f.tab != from)
             .filter_map(|f| {
                 links.get(&f.seat.role)?;
                 let status = self.status(&f.tab);
+                let remote = f.seat.execution.runtime.id != owner;
+                let worker = super::subscription::worker_status(status.as_deref(), &self.destinations, &f.tab, &f.seat);
                 Some(Peer {
+                    host: label(&f.seat),
                     address: f.seat.address,
                     role: f.seat.role,
                     model: status.as_deref().and_then(model_of),
                     account: status.as_deref().filter(|s| s.account > 0).map(|s| Account { agent: &s.agent, n: s.account }.to_string()),
-                    branch: status.as_deref().zip(worktrees.as_ref()).and_then(|(s, trees)| trees.branch_of(&s.directory)),
-                    state: status.as_deref().map_or_else(|| "ended".to_owned(), state_text),
-                    queued: status.as_ref().map_or(0, |s| s.queued.len()),
+                    branch: status.as_deref().filter(|_| !remote).zip(worktrees.as_ref()).and_then(|(s, trees)| trees.branch_of(&s.directory)),
+                    state: worker.as_ref().map(|s| state_label(s.state, s.activity.answered_ms))
+                        .unwrap_or_else(|| if remote { "offline" } else { "ended" }.into()),
+                    queued: worker.as_ref().map_or(0, |s| s.queued),
                     context: status.as_deref().and_then(context_of),
                 })
             })
             .collect();
-        Ok(Roster { address: me.address, role: me.role, peers })
+        Ok(Roster { host: label(&me), address: me.address, role: me.role, peers })
     }
 
     /// What a group root that has not answered for `LONG_IDLE_MIN` minutes reads ahead of the
@@ -466,37 +412,36 @@ where
             .collect()
     }
 
-    /// A new save of the preset of key `preset` is served, changing documents `changed`: its seats read it afresh,
-    /// and each that read it and whose role reads one of them names those in its next prompt.
-    pub fn reread(&self, preset: &str, changed: &[String]) {
-        let Ok(groups) = self.groups() else { return };
-        let tabs: Vec<_> = lock(&self.tabs).values().cloned().collect();
-        for shared in tabs {
-            let mut inner = shared.lock();
-            let Some(_) = inner.meta.seat.as_ref().filter(|s| s.preset == preset) else { continue };
-            inner.reads = None;
-            if !inner.meta.briefed || changed.is_empty() {
-                continue;
-            }
-            let Ok(reads) = groups.list(&shared.tab) else { continue };
-            inner.stale.extend(reads.into_iter().filter(|id| changed.contains(id)));
+    /// A passed save invalidates the visible snapshot of each seat on this preset.
+    pub fn reread(&self, preset: &str) {
+        for (tab, key, _) in self.seated() {
+            if key == preset { self.reread_by(&tab); }
         }
+        self.release_unused_executors();
     }
 
-    /// Every seat: its tab, its preset and its role.
+    /// Live seats whose documents are owned here, including subscribed executions.
     pub fn seated(&self) -> Vec<(String, String, String)> {
-        let tabs: Vec<_> = lock(&self.tabs).values().cloned().collect();
-        tabs.iter().filter_map(|shared| shared.lock().meta.seat.clone().map(|seat| (shared.tab.clone(), seat.preset, seat.role))).collect()
+        let mut tabs: Vec<_> = lock(&self.tabs).keys().cloned().collect();
+        let remote: Vec<_> = lock(&self.destinations).keys().cloned().collect();
+        tabs.extend(remote);
+        tabs.into_iter().filter_map(|tab| {
+            let seat = self.seat_of(&tab)?;
+            Some((tab, seat.preset, seat.role))
+        }).collect()
     }
 
-    /// The seat on `tab` reads other documents than before, `changed` of those it had saying otherwise: it
-    /// reads them afresh, and names those in its next prompt.
-    pub fn reread_by(&self, tab: &str, changed: &[String]) {
-        let Some(shared) = lock(&self.tabs).get(tab).cloned() else { return };
+    pub fn reread_by(&self, tab: &str) {
+        let Ok(groups) = self.groups() else { return };
+        let Some(seat) = groups.seat(tab) else { return };
+        if seat.execution.runtime.id != groups.identity().id {
+            return self.refresh_assignment(tab, &seat);
+        }
+        let Some(shared) = self.get(tab) else { return };
         let mut inner = shared.lock();
-        inner.reads = None;
-        if inner.meta.briefed {
-            inner.stale.extend(changed.iter().cloned());
+        if inner.meta.binding != Some(seat.binding) { return; }
+        if let Some((_, versions)) = groups.brief(tab, seat.binding) {
+            inner.sync_documents(versions);
         }
     }
 
@@ -504,8 +449,12 @@ where
     pub fn peek(&self, from: &str, of: &str, lines: Option<usize>) -> Result<String> {
         let (_, other, _) = self.reach(from, of)?;
         let lines = lines.unwrap_or(PEEK_LINES).clamp(1, MAX_PEEK_LINES);
-        let Some(shared) = self.get(&other.tab) else {
-            return Ok(format!("{} ({}) · ended", other.seat.address, other.seat.role));
+        self.peek_seat(&other.tab, &other.seat, lines)
+    }
+
+    pub(super) fn preview(&self, tab: &str, address: &str, role: &str, lines: usize) -> String {
+        let Some(shared) = self.get(tab) else {
+            return format!("{address} ({role}) · ended");
         };
         let status = shared.store.status();
         let reading = shared.store.read(ChatCursor::default());
@@ -513,13 +462,13 @@ where
         for turn in reading.chat.history.turns.iter().map(|t| &**t).chain(reading.chat.tail.as_deref()) {
             crate::entry::transcript(turn, crate::entry::PEEK, &mut text);
         }
-        let skip = text.len().saturating_sub(lines);
+        let skip = text.len().saturating_sub(lines.min(MAX_PEEK_LINES));
         let state = state_text(&status);
-        let mut head = format!("{} ({}) · {state} · {} queued", other.seat.address, other.seat.role, status.queued.len());
+        let mut head = format!("{address} ({role}) · {state} · {} queued", status.queued.len());
         if let Some(context) = context_of(&status) {
             head.push_str(&format!(" · context {context}"));
         }
-        Ok(std::iter::once(head).chain(text.into_iter().skip(skip)).collect::<Vec<_>>().join("\n"))
+        std::iter::once(head).chain(text.into_iter().skip(skip)).collect::<Vec<_>>().join("\n")
     }
 
     /// Has the seat at `address` compact its context: its agent's own `/compact` command, queued
@@ -625,11 +574,14 @@ where
     /// the new seat's address, the one thing the caller did not give.
     pub fn open_seat(&self, from: &str, a: OpenSeat) -> Result<String> {
         let (preset, group) = self.may_open(from, &a.role)?;
+        if let Some(target) = self.groups()?.wiring(&preset).and_then(|mut w| w.executions.remove(&a.role)) {
+            return self.open_worker_on(preset, group, a, target);
+        }
         let (agent, model, effort) = self.split_model_key(a.model.trim()).ok_or("ARGS")?;
         let places = lock(&self.places).clone().ok_or("FULL")?;
         let place = places.place(&group)?;
         let settings = crate::model_settings(model, effort);
-        let seating = Seating { preset, role: a.role.clone(), group };
+        let seating = Seating { preset, role: a.role, group };
         let branch = a.branch.as_deref().map(str::trim).filter(|b| !b.is_empty());
         let opened = self.seat_folder(place.folder, branch)
             .and_then(|folder| Ok(self.open(&place.tab, &agent, folder.as_deref(), settings, Some(seating))?))
@@ -641,7 +593,7 @@ where
     }
 
     /// Where a seat placed in `folder` works: there, or with `branch` that branch's worktree.
-    fn seat_folder(&self, folder: Option<PathBuf>, branch: Option<&str>) -> Result<Option<PathBuf>> {
+    pub(super) fn seat_folder(&self, folder: Option<PathBuf>, branch: Option<&str>) -> Result<Option<PathBuf>> {
         let Some(branch) = branch else { return Ok(folder) };
         let folder = folder.ok_or("NO_REPO")?;
         let worktrees = lock(&self.worktrees).clone().ok_or("NO_GIT")?;
@@ -772,7 +724,8 @@ fn queued(count: usize) -> String {
 impl Roster {
     /// What `xhana peers` prints: the caller's own seat, then its peers a line each.
     pub fn text(&self) -> String {
-        format!("address: {}\nrole: {}\npeers:\n{}", self.address, self.role, self.peer_lines())
+        let host = self.host.as_ref().map(|h| format!("\nhost: {h}")).unwrap_or_default();
+        format!("address: {}\nrole: {}{host}\npeers:\n{}", self.address, self.role, self.peer_lines())
     }
 
     fn peer_lines(&self) -> String {
@@ -784,7 +737,7 @@ impl Peer {
     /// One line, each field named, the ones it has not said left out.
     fn line(&self) -> String {
         let given = |key: &str, value: &Option<String>| value.as_ref().map(|v| format!(", {key}: {v}")).unwrap_or_default();
-        format!("- address: {}, role: {}{}{}{}, state: {}, queued: {}{}", self.address, self.role, given("model", &self.model),
+        format!("- address: {}, role: {}{}{}{}{}, state: {}, queued: {}{}", self.address, self.role, given("host", &self.host), given("model", &self.model),
             given("account", &self.account), given("branch", &self.branch), self.state, self.queued, given("context", &self.context))
     }
 }
@@ -796,8 +749,8 @@ fn peers_note(roster: &Roster) -> Option<String> {
 
 #[test]
 fn peers_and_the_idle_note_list_each_peer_the_same_way() {
-    let peer = Peer { address: "pear".into(), role: "worker".into(), model: Some("claude/opus/high".into()), account: None, branch: None, state: "idle 3 min".into(), queued: 0, context: Some("40%".into()) };
-    let roster = Roster { address: "apple".into(), role: "orchestrator".into(), peers: vec![peer] };
+    let peer = Peer { host: None, address: "pear".into(), role: "worker".into(), model: Some("claude/opus/high".into()), account: None, branch: None, state: "idle 3 min".into(), queued: 0, context: Some("40%".into()) };
+    let roster = Roster { host: None, address: "apple".into(), role: "orchestrator".into(), peers: vec![peer] };
     let line = "- address: pear, role: worker, model: claude/opus/high, state: idle 3 min, queued: 0, context: 40%";
     assert_eq!(roster.text(), format!("address: apple\nrole: orchestrator\npeers:\n{line}"));
     assert_eq!(peers_note(&roster).unwrap(), format!("{PEERS_AFTER_IDLE}:\n{line}\n\n"));
@@ -813,10 +766,14 @@ const LONG_IDLE_MIN: u64 = 60;
 /// A seat's state as another seat reads it; an idle one with how long it has been idle since its
 /// last answer, in whole minutes.
 fn state_text(status: &Status) -> String {
-    let state = serde_json::to_value(status.state).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
-    match (status.state, status.metrics.answered_ms) {
+    state_label(status.state, status.metrics.answered_ms)
+}
+
+fn state_label(state: State, answered_ms: Option<u64>) -> String {
+    let label = serde_json::to_value(state).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
+    match (state, answered_ms) {
         (State::Idle, Some(at)) => idle(now_ms().saturating_sub(at) / 60_000),
-        _ => state,
+        _ => label,
     }
 }
 

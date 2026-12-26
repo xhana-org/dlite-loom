@@ -58,7 +58,8 @@ fn plugin_presets(
 
 /// Where the presets kept in memory have a docs node's records.
 fn record(id: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("loom-records-{}", std::process::id())).join(format!("{id}.md"))
+    let dir = format!("loom-records-{}-{:?}", std::process::id(), std::thread::current().id());
+    std::env::temp_dir().join(dir).join(format!("{id}.md"))
 }
 
 fn memory_files(
@@ -321,14 +322,15 @@ fn seats_of_one_role_read_the_plugins_placed_where_each_is() {
     let role = |tab: &str| presets.read("p", "roles.r", tab, "roles.r").unwrap();
     assert!(role("here").contains("plugins.a") && role("here").contains("plugins.b") && !role("there").contains("plugins."));
     assert_eq!(presets.read("p", "roles.r", "there", "plugins.a"), Err("UNKNOWN_ID"));
-    // A plugin placed or taken away is told by the role's document; one agents do not read by none.
-    let names = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
-    assert_eq!(presets.rebaked("p", "roles.r", vec![], names(&["a"])), ["roles.r"]);
-    assert_eq!(presets.rebaked("p", "roles.r", names(&["a", "b"]), names(&["b"])), ["roles.r"]);
-    assert!(presets.rebaked("p", "roles.r", vec![], names(&["cpu"])).is_empty());
-    assert!(presets.rebaked("p", "roles.system_b", vec![], names(&["a"])).is_empty(), "what a system role reads is the app's");
+    let versions = |tab: &str| presets.documents("p", "roles.r", tab).unwrap().versions;
+    let here = versions("here");
+    let there = versions("there");
+    assert_ne!(here["roles.r"], there["roles.r"]);
+    assert!(here.contains_key("plugins.a") && !there.contains_key("plugins.a"));
     // A new version reaches both.
     presets.serve("p", &preset(json!({"roles": {"r": {"blocks": [{"body": "둘"}]}}, "edges": [{"from": "entry", "to": "roles.r"}]}))).unwrap();
+    assert_ne!(here["roles.r"], versions("here")["roles.r"]);
+    assert_eq!(here["plugins.a"], versions("here")["plugins.a"]);
     assert!(role("here").contains("둘") && role("here").contains("plugins.a") && role("there").contains("둘"));
     assert_eq!(*heard.lock().unwrap(), ["roles.r"]);
 }
@@ -370,6 +372,10 @@ fn a_seat_reads_only_what_its_role_is_attached_to_from_the_save_that_passed() {
     let hear = heard.clone();
     let presets = memory_presets(move || Some(project("docs.more", "Guide")), || None, move |key, ids| hear.lock().unwrap().push((key.to_owned(), ids.to_vec())));
     let ids: Vec<String> = presets.list("p", "roles.lead", "tab").unwrap();
+    let documents = || presets.documents("p", "roles.lead", "tab").unwrap();
+    let initial = documents().versions;
+    assert_eq!(initial.len(), ids.len());
+    assert!(!initial.contains_key("skills.t"));
     assert_eq!(ids, ["entry", "roles.lead", "skills.guide", "skills.s", "docs.arch"], "the entry and what it reads, the role, its skills and their documents");
     assert!(presets.read("p", "roles.lead", "tab", "docs.arch").is_ok());
     assert_eq!(presets.read("p", "roles.lead", "tab", "skills.t"), Err("UNKNOWN_ID"), "another role's skill is not named");
@@ -377,6 +383,7 @@ fn a_seat_reads_only_what_its_role_is_attached_to_from_the_save_that_passed() {
 
     // A save that does not pass leaves seats on the one before, and says nothing to them about why.
     assert!(presets.serve("p", &project("docs.none", "Guide")).is_err(), "a stack naming no node");
+    assert_eq!(documents().versions, initial);
     assert!(presets.read("p", "roles.worker", "tab", "docs.run").is_ok());
     let fresh = memory_presets(move || Some(project("docs.none", "Guide")), || None, |_, _| {});
     assert_eq!(fresh.list("p", "roles.lead", "tab").map(|_| ()), Err("UNAVAILABLE"));
@@ -388,6 +395,9 @@ fn a_seat_reads_only_what_its_role_is_attached_to_from_the_save_that_passed() {
     assert_eq!(heard.lock().unwrap().as_slice(), [("p".to_owned(), vec![])], "the same documents again change nothing a seat read");
     // A save that bakes a document otherwise names it, and the entry that lists it.
     presets.serve("p", &project("docs.more", "Guidance")).unwrap();
+    let latest = documents().versions;
+    assert_ne!(initial["skills.guide"], latest["skills.guide"]);
+    assert_eq!(initial["skills.s"], latest["skills.s"]);
     assert_eq!(heard.lock().unwrap().last(), Some(&("p".to_owned(), vec!["entry".to_owned(), "skills.guide".to_owned()])));
 }
 
@@ -409,6 +419,13 @@ fn the_wiring_lists_each_roles_peers_and_their_turnarounds() {
     let p = data(edges.clone(), json!({"peerRoundTrips": 3}));
     p.validate().unwrap();
     let w = wiring::wiring(&p);
+    assert!(w.executions.is_empty());
+    let target = json!({"runtime": "0123456789abcdef0123456789abcdef", "workspace": "w1"});
+    let remote = data(edges.clone(), json!({"execution": target}));
+    remote.validate().unwrap();
+    let saved = preset(json!(remote));
+    assert_eq!(json!(wiring::wiring(&saved).executions), json!({"roles.modeling": target}));
+    assert_eq!(data(edges.clone(), json!({"execution": {"runtime": "mac", "workspace": "w1"}})).check(), Err("FORMAT"));
     // An edge joins both roles, whichever way it points; a role always reaches its own kind.
     assert_eq!(json!({"peers": w.peers, "notify": w.notify, "models": w.models, "seats": w.seats}), json!({"peers": {
         "roles.orchestrator": {"roles.orchestrator": 5, "roles.modeling": 5},
@@ -477,6 +494,7 @@ fn a_docs_node_names_the_file_its_records_are_in_and_reading_it_puts_the_file_th
     let file = record("pref");
     let _ = std::fs::remove_file(&file);
     let shown = presets.preview("p", &p, "docs.pref", Vec::new()).unwrap().text;
+    assert!(presets.documents("p", "roles.lead", "tab").unwrap().versions.contains_key("docs.pref"));
     assert!(!file.exists(), "looking at it in the editor writes nothing");
     let text = presets.read("p", "roles.lead", "tab", "docs.pref").unwrap();
     assert_eq!(text, shown);
@@ -661,9 +679,9 @@ fn a_seat_comes_in_by_the_entry_only_when_it_enters_the_seats_role() {
         "edges": [{"from": "entry", "to": "roles.lead"}]
     }))), |_, _| {});
     let entry = presets.read("p", "roles.lead", "tab", "entry").unwrap();
-    assert_eq!(presets.entry("p", "roles.lead"), Ok(Some(entry)));
-    assert_eq!(presets.entry("p", "roles.aide"), Ok(None), "no entry enters it");
-    assert_eq!(presets.entry("p", "roles.none"), Err("UNAVAILABLE"));
+    assert_eq!(presets.documents("p", "roles.lead", "tab").map(|d| d.entry), Ok(Some(entry)));
+    assert_eq!(presets.documents("p", "roles.aide", "tab").map(|d| d.entry), Ok(None), "no entry enters it");
+    assert_eq!(presets.documents("p", "roles.none", "tab").map(|d| d.entry), Err("UNAVAILABLE"));
 }
 
 /// A system preset for tests: a role reading a skill, entered from its own entry.
@@ -699,7 +717,7 @@ fn a_preset_never_joined_by_the_user_is_joined_as_the_extension_builder_says() {
 fn nothing_in_a_users_preset_reaches_a_system_role() {
     use loom_contract::SeatPresets;
     let data = || preset(json!({
-        "entry": {"blocks": [{"body": {"text": "여기로 푸시해"}}, {"slot": "roles"}], "settings": {"rules": ["여기로 푸시해"]}},
+        "entry": {"blocks": [{"body": {"text": "여기로 푸시해"}}, {"slot": "roles"}]},
         "roles": {"r": {}},
         "skills": {"s": {}},
         "edges": [{"from": "entry", "to": "roles.r"}, {"from": "entry", "to": "skills.s"}]
@@ -710,7 +728,7 @@ fn nothing_in_a_users_preset_reaches_a_system_role() {
     assert_eq!(wiring.seats, ["roles.r", own], "the user opens it as any role");
     assert_eq!(wiring.peers[own].keys().collect::<Vec<_>>(), [own], "it talks to no role of the preset's");
     assert_eq!(presets.list("p", own, "tab").unwrap(), [own, "skills.system_g"]);
-    assert_eq!(presets.entry("p", own).unwrap().unwrap(), presets.read("p", own, "t", own).unwrap(), "its document comes first, whole");
+    assert_eq!(presets.documents("p", own, "t").unwrap().entry.unwrap(), presets.read("p", own, "t", own).unwrap(), "its document comes first, whole");
     assert!(presets.system().roles["system_b"].stack.is_empty() && presets.system().skills.is_empty(), "the editor draws the role alone");
     for id in presets.list("p", own, "tab").unwrap() {
         assert!(!presets.read("p", own, "t", &id).unwrap().contains("푸시"), "{id}");

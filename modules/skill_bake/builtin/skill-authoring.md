@@ -55,7 +55,7 @@ Role     = { position?: Point, description?: Words, stack?: string[], commands?:
 Skill    = { position?: Point, description?: Words, stack?: string[], blocks?: Block[], settings?: DocSettings }
 Document = { position?: Point, description?: Words, blocks?: Block[], settings?: DocSettings }
 
-DocSettings   = { thinking?: string, rules?: string[] }
+DocSettings   = { thinking?: string }
 EntrySettings = DocSettings + { messageDirectory?: string }
 RoleSettings  = DocSettings + { messageLang?: string, messageFormat?: string,
                                 notifyDone?: bool, peerRoundTrips?: 1..100 }
@@ -71,7 +71,7 @@ Loose = { position: Point } + { commands: id[] } | { modelPreferences: ModelKey[
 
 ### 주요 설정 필드
 - `text` / `en`: `en`이 있으면 에이전트는 `en`을 읽는다. `text`를 수정했으면 `en`도 함께 갱신하거나 삭제한다(`text` 없이 `en` 단독 불가).
-- `thinking`: 추론 언어(예: `"English"`). `rules`: `instructions` 슬롯에 출력될 규칙 목록.
+- `thinking`: 추론 언어(예: `"English"`).
 - `messageDirectory`: 에이전트 간 파일 교환 폴더(생략 시 앱 임시 폴더).
 - `messageLang` / `messageFormat`: 대화 언어 및 형식(`md`(기본), `yaml`, `txt`, `json`, `inline`).
 - `notifyDone`: `true`면 턴 종료 시 사용자 알림(사용자 대면 역할만 사용).

@@ -59,11 +59,11 @@ impl loom_contract::QuotaSource for QuotaWire {
     type Label = String;
     type Windows = Vec<loom_contract::QuotaWindow<String>>;
 
-    fn fetch(&self, account: loom_contract::Account<&str>, runtime: loom_contract::Runtime) -> Result<Self::Windows, loom_contract::QuotaError> {
+    fn fetch(&self, account: loom_contract::Account<&str>) -> Result<Self::Windows, loom_contract::QuotaError> {
         let (agent, key) = (account.agent, account.to_string());
         let home = self.data.account_home(account);
         let home = home.as_deref();
-        match self.runtime.block_on(self.acp.fetch_quota(agent, runtime, home)) {
+        match self.runtime.block_on(self.acp.fetch_quota(agent, home)) {
             Ok(Some(windows)) if !windows.is_empty() => Ok(windows),
             Ok(None) | Ok(Some(_)) => {
                 let res = self.fallback.fetch(agent, home);
@@ -154,7 +154,7 @@ pub(crate) struct Core {
     /// Every preset: as the editor opens and saves it, and as seats read it.
     presets: skill_bake::ServedPresets,
     terminal: Terminal,
-    agents: Agents,
+    agents: Arc<Agents>,
     quota: Quota,
     git: Git,
     plugins: loom_plugins::Watches<file_watch::Guard>,
@@ -168,6 +168,7 @@ pub(crate) struct Core {
     host: OnceLock<Host<Hub>>,
     versions: Versions,
     easy: easy::Slot,
+    runtime_links: rtc_host::Negotiations,
     easy_site: String,
     stun: Vec<String>,
     runtime: tokio::runtime::Handle,
@@ -239,6 +240,7 @@ impl Core {
 /// Subscriptions released with this connection.
 #[derive(Default)]
 pub struct Session {
+    peer: Option<String>,
     pub(crate) chats: loom_agent_session::ChatReaders,
     pub(crate) data: loom_plugins::Followed<file_watch::Guard>,
     pub(crate) views: loom_plugins::Held,
@@ -281,6 +283,8 @@ pub fn access(name: &str) -> Option<Access> {
         | "agent_start" | "agent_resume" | "agent_prompt" | "agent_cancel" | "agent_permission" | "agent_answer" | "agent_set_config"
         | "agent_forget_choice" | "agent_add" | "agent_remove" | "agent_try_model" | "agent_allow_xhana" | "agent_attach" | "agent_link" | "agent_refresh_options" | "agent_schedule_retry"
         | "agent_switch_account" | "account_add" | "account_remove" => Access::Device(Manage),
+        "runtime_identity" | "runtime_answer" => Access::Device(Manage),
+        "runtime_targets" | "runtime_offer" | "runtime_finish" => Access::Local,
         "remote_status" | "remote_enable" | "remote_disable" | "remote_code" | "remote_requests" | "remote_approve"
         | "remote_deny" | "remote_devices" | "remote_set_scope" | "remote_revoke" | "remote_easy_enable" | "remote_easy_disable"
         | "remote_easy_link" | "remote_check" => Access::Local,
@@ -292,6 +296,11 @@ impl Service for Hub {
     fn signaling_origins(&self) -> &'static [&'static str] { &loom_remote::DEFAULT_RELAYS }
 
     type Session = Session;
+
+    fn session(&self, reach: &Reach<String>) -> Session {
+        let peer = match reach { Reach::Peer(key) => Some(key.clone()), _ => None };
+        Session { peer, ..Session::default() }
+    }
     type Id = String;
 
     fn authenticate(&self, credential: &str, challenge: &str, reach: Reach<&str>) -> Principal<String> {
@@ -412,6 +421,7 @@ impl Running {
     /// Ends every shell, agent and script, then stops the server and closes every socket.
     pub fn shutdown(&self) {
         self.core.terminal.close_all();
+        self.core.runtime_links.shutdown();
         self.core.agents.close_all();
         self.core.scripts.stop_all();
         easy::stop(&self.core);
@@ -493,7 +503,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     let core = Arc::new_cyclic(|weak: &std::sync::Weak<Core>| Core {
         // Each published change of a tab's agent session wakes its readers; what happened in one
         // goes to the notifications.
-        agents: Agents::new(acp.clone(), agents_data, {
+        agents: Arc::new(Agents::new(acp.clone(), agents_data, {
             let weak = weak.clone();
             move |tab, change: loom_agent_session::Change| {
                 if let Some(core) = weak.upgrade() {
@@ -521,7 +531,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
                     core.runtime.clone().spawn(async move { let _ = core.push.hear(fact, core.save_push()).await; });
                 }
             }
-        }),
+        })),
         dir: config.data,
         secret,
         workspaces: Default::default(),
@@ -534,9 +544,9 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
             // Seats whose role reads a document a save changed are told in their next prompt.
             {
                 let weak = weak.clone();
-                move |key, changed| {
+                move |key, _| {
                     if let Some(core) = weak.upgrade() {
-                        core.agents.reread(key, changed);
+                        core.agents.reread(key);
                     }
                 }
             },
@@ -554,6 +564,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         host: OnceLock::new(),
         versions: Versions { app: config.app_version, protocol: PROTOCOL_VERSION, asset: asset_version() },
         easy: Default::default(),
+        runtime_links: rtc_host::Negotiations::new(config.stun.clone()),
         easy_site: config.easy_site,
         stun: config.stun,
         runtime: rt_handle,
@@ -598,7 +609,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     let listener = web_host::bind(config.port, PORT_TRIES).await?;
     let (host, server) = Host::start(listener, Hub(core.clone()), &config.extra_local)?;
     let _ = core.host.set(host);
-    core.agents.runtime().set_xhana(acp_runtime::Xhana { host: format!("127.0.0.1:{}", core.port()), bin: config.cli_dir, shims: core.data().shims() });
+    core.agents.runtime().set_xhana(acp_runtime::Xhana { host: format!("127.0.0.1:{}", core.port()), bin: config.cli_dir });
     // Scripts call the host by its port.
     core.scripts.start();
     // Remote access left on: expose again (the CLI can be slow, so off the start path).

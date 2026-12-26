@@ -48,7 +48,7 @@ test("parseCount takes whole numbers within limits", () => {
 
 const settings = (over) => ({
   values: { "chat.historyLines": 5000, "usage.showUsed": false, "usage.autoPoll": true }, rules: [], problem: null,
-  failure: "", save() {}, close() {}, agents: [], allowXhana() {}, runtimes: { agents: [], offered: ["native"] }, accounts: { agents: [], add() {}, login() {}, arming: null, arm() {}, remove() {} }, notify: notify(), devices: { desktop: false, list: [], setScope() {}, release() {} }, app: null, ...over,
+  failure: "", save() {}, close() {}, agents: [], allowXhana() {}, accounts: { agents: [], add() {}, login() {}, arming: null, arm() {}, remove() {} }, notify: notify(), devices: { desktop: false, list: [], setScope() {}, release() {} }, app: null, ...over,
 });
 const notify = (over) => ({ desktop: false, support: "ok", subscribed: false, busy: false, result: "", toggle() {}, test() {}, ...over });
 
@@ -60,16 +60,20 @@ test("the desktop manages paired devices in settings, while remote dialog lists 
   const devices = (desktop, list) => ({ desktop, list, setScope: (id, scope) => changed.push([id, scope]), release: (id) => released.push(id) });
   const view = (desktop, list) => buildSettingsDialog(settings({ devices: devices(desktop, list) })).sections.find((s) => s.id === "devices");
   const desktop = view(true, [phone]);
-  assert.equal(desktop.title, "연결된 기기");
-  assert.equal(desktop.items[0].text, "처음 연결 2026-12-01 · 마지막 접속 2026-12-19");
-  assert.deepEqual(desktop.items[0].badge, { icon: "direct", label: "Fast Connect" });
-  assert.equal(view(true, [{ ...phone, way: null }]).items[0].badge, undefined);
-  const scope = desktop.items[1];
+  assert.equal(desktop.title, "기기");
+  const desktopCard = desktop.groups[0];
+  assert.equal(desktopCard.title, "SM-S928N");
+  assert.equal(desktopCard.items[0].text, "처음 연결 2026-12-01 · 마지막 접속 2026-12-19");
+  assert.deepEqual(desktopCard.items[0].badge, { icon: "direct", label: "Fast Connect" });
+  assert.equal(view(true, [{ ...phone, way: null }]).groups[0].items[0].badge, undefined);
+  const scope = desktopCard.items[1];
   assert.equal(scope.value, "view");
   assert.deepEqual(scope.options.map((o) => o.value), ["view", "manage"]);
   scope.pick("manage");
   assert.deepEqual(changed, [["d1", "manage"]]);
-  assert.equal(desktop.items[2].label, "해제");
+  assert.equal(desktopCard.items[2].kind, "actions");
+  assert.equal(desktopCard.items[2].buttons[0].label, "해제");
+  assert.equal(desktopCard.items[2].buttons[0].danger, true);
   assert.equal(view(true, []).empty, "아직 등록된 기기가 없어요.");
   // Remote dialog shows compact device count + settings gear button + name-only lines.
   const remoteDevicesSection = buildRemoteDialog({
@@ -83,11 +87,12 @@ test("the desktop manages paired devices in settings, while remote dialog lists 
   remoteDevicesSection.actions[0].run();
   assert.equal(openedSettings, 1);
   assert.deepEqual(remoteDevicesSection.items.map((i) => i.text), ["SM-S928N"]);
-  // Mobile settings shows only "이 기기".
+  // Mobile settings shows only this device's card.
   const self = view(false, [phone]);
-  assert.equal(self.title, "이 기기");
-  assert.deepEqual(self.items.map((i) => i.label), ["SM-S928N", "연결 해제"]);
-  self.items[1].run();
+  assert.equal(self.title, "기기");
+  assert.equal(self.groups[0].title, "SM-S928N");
+  assert.equal(self.groups[0].items[1].buttons[0].label, "연결 해제");
+  self.groups[0].items[1].buttons[0].run();
   assert.deepEqual(released, ["d1"]);
   assert.equal(view(false, []), undefined);
 });
@@ -142,23 +147,23 @@ test("every grouped key has a spec, sits in one group, and shows only while its 
   for (const spec of Object.values(SPECS)) if (spec.when) assert.equal(SPECS[spec.when].kind, "toggle");
   const rules = Object.entries(SPECS).filter(([, s]) => s.kind !== "perAgent").map(([key, s]) => ({ key, kind: s.kind, min: 0, max: 9, default: 0, choices: ["ko", "en"] }));
   const view = buildSettingsDialog(settings({ rules }));
-  assert.deepEqual(view.sections.map((s) => s.id), ["general", "appearance", "chat", "usage", "terminal", "notify"]);
+  assert.deepEqual(view.sections.map((s) => s.id), ["general", "chat", "agents", "notify"]);
   assert.ok(view.nav);
 });
 
 test("the notification section subscribes this device and sends a test", () => {
   const calls = [];
   const section = (over) => buildSettingsDialog(settings({ notify: notify({ toggle: (on) => calls.push(on), test: () => calls.push("test"), ...over }) }))
-    .sections.find((s) => s.id === "notify").items;
-  const [here, send] = section({ subscribed: true });
+    .sections.find((s) => s.id === "notify").groups.find((g) => g.id === "notify-device").items;
+  const [here, actions] = section({ subscribed: true });
   assert.equal(here.value, "on");
   here.pick("off");
-  send.run();
+  actions.buttons[0].run();
   assert.deepEqual(calls, [false, "test"]);
   // A browser that cannot subscribe says why; the desktop only sends.
   assert.equal(section({ support: "unsupported" })[0].kind, "note");
-  assert.deepEqual(section({ desktop: true, support: "unsupported" }).map((i) => i.id), ["notify-test"]);
-  assert.ok(section({ busy: true }).find((i) => i.id === "notify-test").disabled);
+  assert.deepEqual(section({ desktop: true, support: "unsupported" }).flatMap((i) => i.kind === "actions" ? i.buttons.map((b) => b.id) : [i.id]), ["notify-test"]);
+  assert.ok(section({ busy: true }).find((i) => i.kind === "actions").buttons.find((b) => b.id === "notify-test").disabled);
   assert.equal(section({ result: "done" }).at(-1).text, "done");
 });
 
@@ -171,7 +176,7 @@ test("appearance choices save each display preference separately", () => {
     values: { "appearance.textSize": 2, ...Object.fromEntries(toggles.map(key => [key, true])) },
     save: (key, value) => saved.push([key, value]),
   }));
-  const [size, ...rest] = view.sections.find(section => section.id === "appearance").items;
+  const [size, ...rest] = view.sections.find(section => section.id === "general").groups.find(g => g.id === "appearance").items;
   // The text size is a count shown as its named steps; picking one saves the number.
   assert.equal(size.kind, "choice");
   assert.deepEqual(size.options.map(o => o.value), ["0", "1", "2", "3"]);
@@ -191,12 +196,27 @@ test("the language is picked from the backend's choices by their names", () => {
     values: { language: "ko" },
     save: (key, value) => saved.push([key, value]),
   }));
-  const [language] = view.sections.find(section => section.id === "general").items;
+  const [language] = view.sections.find(section => section.id === "general").groups.find(g => g.id === "appearance").items;
   assert.equal(language.kind, "choice");
   assert.deepEqual(language.options, [{ value: "ko", label: "한국어" }, { value: "en", label: "English" }]);
   assert.equal(language.value, "ko");
   language.pick("en");
   assert.deepEqual(saved, [["language", "en"]]);
+});
+
+test("tool display settings render as dropdowns with show, fold and hide options", () => {
+  const saved = [];
+  const view = buildSettingsDialog(settings({
+    rules: [{ key: "chat.foldRead", kind: "choice", choices: ["show", "fold", "hide"], default: "fold" }],
+    values: { "chat.foldRead": "fold" },
+    save: (key, value) => saved.push([key, value]),
+  }));
+  const [read] = view.sections.find(section => section.id === "chat").groups.find(g => g.id === "chatFold").items;
+  assert.equal(read.kind, "select");
+  assert.deepEqual(read.options, [{ value: "show", label: "펼치기" }, { value: "fold", label: "접기" }, { value: "hide", label: "숨기기" }]);
+  assert.equal(read.value, "fold");
+  read.pick("hide");
+  assert.deepEqual(saved, [["chat.foldRead", "hide"]]);
 });
 
 test("settings fields follow the backend's rules", () => {
@@ -206,7 +226,7 @@ test("settings fields follow the backend's rules", () => {
     { key: "usage.showUsed", kind: "toggle", default: false },
   ];
   const view = buildSettingsDialog(settings({ rules, save: (key, value) => saved.push([key, value]), problem: "FORMAT", failure: "x" }));
-  const fields = view.sections.flatMap((s) => s.items);
+  const fields = view.sections.flatMap((s) => s.groups?.flatMap((g) => g.items) ?? s.items);
   const count = fields.find((f) => f.id === "chat.historyLines");
   assert.equal(count.kind, "count");
   assert.equal(count.fallback, 5000);
@@ -228,11 +248,11 @@ test("each installed agent picks the permission mode its sessions open in, from 
     { key: "antigravity", name: "Antigravity", modes: [{ value: "default", name: "Default" }, { value: "auto", name: "Auto", description: "Approve edits" }] },
     { key: "codex", name: "Codex", modes: [] },
   ];
-  const section = (over) => buildSettingsDialog(settings({
+  const group = (over) => buildSettingsDialog(settings({
     rules: [rule], agents, values: { "agents.permissionMode": { antigravity: "auto", codex: "agent" } },
     save: (key, value) => saved.push([key, value]), ...over,
-  })).sections.find((s) => s.id === "agents");
-  const [agy, codex] = section().items;
+  })).sections.find((s) => s.id === "agents")?.groups.find((g) => g.id === "permissions");
+  const [agy, codex] = group().items;
   assert.equal(agy.kind, "select");
   assert.deepEqual(agy.options.map((o) => o.value), ["", "default", "auto"]);
   assert.equal(agy.value, "auto");
@@ -241,7 +261,7 @@ test("each installed agent picks the permission mode its sessions open in, from 
   // Modes not known yet: the value it has is still shown.
   assert.deepEqual(codex.options.map((o) => o.value), ["", "agent"]);
   // Before the backend's rules arrive there is no section.
-  assert.equal(section({ rules: [] }), undefined);
+  assert.equal(group({ rules: [] }), undefined);
 });
 
 test("an agent whose rules file lacks the xhana rule can get it from its permission row", () => {
@@ -249,9 +269,9 @@ test("an agent whose rules file lacks the xhana rule can get it from its permiss
   const rule = { key: "agents.permissionMode", kind: "perAgent", default: {} };
   const agents = [{ key: "antigravity", name: "Antigravity", modes: [], xhanaMissing: true }, { key: "codex", name: "Codex", modes: [], xhanaMissing: false }];
   const items = buildSettingsDialog(settings({ rules: [rule], agents, allowXhana: (agent) => allowed.push(agent) }))
-    .sections.find((s) => s.id === "agents").items;
-  assert.deepEqual(items.map((i) => i.id), ["agents.permissionMode.antigravity", "xhana:antigravity", "agents.permissionMode.codex"]);
-  items[1].run();
+    .sections.find((s) => s.id === "agents").groups.find((g) => g.id === "permissions").items;
+  assert.deepEqual(items.map((i) => i.id), ["agents.permissionMode.antigravity", "xhana-actions:antigravity", "agents.permissionMode.codex"]);
+  items[1].buttons[0].run();
   assert.deepEqual(allowed, ["antigravity"]);
 });
 
@@ -273,27 +293,6 @@ test("the xhana rule offer shows the file and the rule, and says why it could no
   assert.equal(buildXhanaRuleDialog(ctx("FORMAT")).sections[0].items.at(-1).tone, "danger");
 });
 
-test("where each agent runs is picked from the runtimes this computer offers, as the registry says each runs", () => {
-  const saved = [];
-  const rule = { key: "agents.runtime", kind: "perAgent", choices: ["native", "wsl"], default: {} };
-  const agents = [{ key: "claude", name: "Claude", runtime: "native" }, { key: "codex", name: "Codex", runtime: "wsl" }];
-  const section = (over) => buildSettingsDialog(settings({
-    rules: [rule], runtimes: { agents, offered: ["wsl", "native"] }, values: {},
-    save: (key, value) => saved.push([key, value]), ...over,
-  })).sections.find((s) => s.id === "runtimes");
-  const [claude, codex] = section().items;
-  assert.equal(claude.kind, "choice");
-  assert.deepEqual(claude.options.map((o) => o.label), ["WSL", "이 컴퓨터"], "the offered order, whatever it is");
-  assert.equal(claude.value, "native");
-  assert.equal(codex.value, "wsl");
-  claude.pick("wsl");
-  codex.pick("native");
-  assert.deepEqual(saved, [["agents.runtime", { claude: "wsl" }], ["agents.runtime", { codex: "native" }]], "the key picked, as picked");
-  // One runtime here, or no rules yet: nothing to pick.
-  assert.equal(section({ runtimes: { agents, offered: ["native"] } }), undefined);
-  assert.equal(section({ rules: [] }), undefined);
-});
-
 test("each agent that takes more accounts picks the one new sessions use, and adds, signs in to or removes them", () => {
   const saved = [];
   const ran = [];
@@ -307,54 +306,53 @@ test("each agent that takes more accounts picks the one new sessions use, and ad
     arm: (key) => ran.push(["arm", key]), remove: (key) => ran.push(["remove", key]),
     pickRelay: (agent) => relayPicks.push(agent),
   };
-  const section = (over) => buildSettingsDialog(settings({
+  const groups = (over) => buildSettingsDialog(settings({
     rules: [rule, limitRule], accounts, values: { "agents.account": { claude: "1" }, "agents.relay": true }, save: (key, value) => saved.push([key, value]), ...over,
-  })).sections.find((s) => s.id === "accounts");
-  const items = section().items;
-  assert.deepEqual(items.map((i) => i.id), [
-    "agents.account.claude", "agents.relayTarget.claude", "account-login:claude", "account-login:claude:1", "account-arm:claude:1", "account-add:claude",
-    "agents.account.codex", "agents.relayTarget.codex", "account-login:codex", "account-add:codex",
-  ], "any agent's account is somewhere to go on at the limit, another provider's too");
-  const [claude] = items;
+  })).sections.find((s) => s.id === "agents")?.groups;
+  const [claudeCard, codexCard] = groups();
+  assert.equal(claudeCard.id, "account:claude");
+  assert.equal(codexCard.id, "account:codex");
+  const [claude, limit, claudeActions] = claudeCard.items;
   assert.deepEqual(claude.options.map((o) => [o.value, o.label]), [["0", "Claude"], ["1", "Claude:1"]]);
   assert.equal(claude.value, "1");
   claude.pick("0");
   assert.deepEqual(saved, [["agents.account", { claude: "" }]], "the agent's own is the empty word");
-  const limit = items[1];
-  assert.equal(limit.kind, "button", "picked in the model picker, the account under it");
-  assert.equal(limit.label, "Claude 릴레이 · 끔", "off until picked");
-  limit.run();
+  assert.equal(limit.kind, "note", "relay target shows current target with a change button");
+  assert.equal(limit.text, "끔", "off until picked");
+  limit.action.run();
   assert.deepEqual(relayPicks, ["claude"]);
-  const set = section({ values: { "agents.account": {}, "agents.relay": true, "agents.relayTarget": { claude: "codex:1/gpt-5[1m]/high", codex: "claude" } } }).items;
-  assert.equal(set.find((i) => i.id === "agents.relayTarget.claude").label, "Claude 릴레이 · Codex:1 · gpt-5[1m]/high");
-  assert.equal(set.find((i) => i.id === "agents.relayTarget.codex").label, "Codex 릴레이 · Claude");
-  assert.equal(items[6].value, "0");
-  for (const i of [2, 3, 4, 5]) items[i].run();
+  const set = groups({ values: { "agents.account": {}, "agents.relay": true, "agents.relayTarget": { claude: "codex:1/gpt-5[1m]/high", codex: "claude" } } });
+  assert.equal(set[0].items.find((i) => i.id === "agents.relayTarget-row.claude").text, "Codex:1 · gpt-5[1m]/high");
+  assert.equal(set[1].items.find((i) => i.id === "agents.relayTarget-row.codex").text, "Claude");
+  assert.equal(codexCard.items[0].value, "0");
+  assert.deepEqual(claudeActions.buttons.map((b) => b.id), ["account-login:claude", "account-login:claude:1", "account-arm:claude:1", "account-add:claude"]);
+  for (const b of claudeActions.buttons) b.run();
   assert.deepEqual(ran, [["login", "claude"], ["login", "claude:1"], ["arm", "claude:1"], ["add", "claude"]], "the first press only asks again");
   // Asked again: a warning, then the press that removes it or keeps it.
-  const armed = section({ accounts: { ...accounts, arming: "claude:1" } }).items;
-  assert.deepEqual(armed.slice(3, 7).map((i) => [i.id, i.kind]), [
-    ["account-login:claude:1", "button"], ["account-warn:claude:1", "note"], ["account-remove:claude:1", "button"], ["account-keep:claude:1", "button"],
+  const armed = groups({ accounts: { ...accounts, arming: "claude:1" } })[0].items;
+  assert.deepEqual(armed.slice(3).map((i) => [i.id, i.kind]), [
+    ["account-warn:claude:1", "note"], ["account-confirm:claude:1", "actions"],
   ]);
-  armed[5].run();
-  armed[6].run();
+  armed[4].buttons[0].run();
+  armed[4].buttons[1].run();
   assert.deepEqual(ran.slice(4), [["remove", "claude:1"], ["arm", null]]);
   // Relay off: no account to relay to, and where it goes on is not asked.
   const relayRules = [rule, limitRule,
     { key: "agents.relay", kind: "toggle", default: false },
     { key: "agents.relaySession", kind: "choice", choices: ["same", "new"], default: "same" },
     { key: "agents.relayTurns", kind: "count", min: 1, max: 100, default: 5 }];
-  const off = section({ rules: relayRules, values: { "agents.account": {}, "agents.relay": false, "agents.relaySession": "same", "agents.relayTurns": 5 } }).items;
-  assert.ok(!off.some((i) => i.id.startsWith("agents.relayTarget") || i.id === "agents.relaySession" || i.id === "agents.relayTurns"));
-  assert.equal(off.at(-1).id, "agents.relay");
-  // On: after the agents, only while some agent has another account to relay to.
-  const on = section({ rules: relayRules, values: { "agents.account": {}, "agents.relay": true, "agents.relaySession": "same", "agents.relayTurns": 5 } }).items;
-  assert.deepEqual(on.slice(-3).map((i) => i.id), ["agents.relay", "agents.relaySession", "agents.relayTurns"]);
-  assert.deepEqual(on.at(-2).options.map((o) => o.label), ["같은 창", "새 창"]);
-  assert.equal(on.at(-1).value, 5);
-  const alone = section({ rules: relayRules, accounts: { ...accounts, agents: [{ key: "codex", name: "Codex", accounts: [0] }] } }).items;
-  assert.ok(!alone.some((i) => i.id === "agents.relay"));
-  assert.equal(section({ rules: [] }), undefined);
+  const offGroups = groups({ rules: relayRules, values: { "agents.account": {}, "agents.relay": false, "agents.relaySession": "same", "agents.relayTurns": 5 } });
+  const offItems = offGroups.flatMap((g) => g.items);
+  assert.ok(!offItems.some((i) => i.id.startsWith("agents.relayTarget") || i.id === "agents.relaySession" || i.id === "agents.relayTurns"));
+  assert.deepEqual(offGroups.find((g) => g.id === "relay").items.map((i) => i.id), ["agents.relay"]);
+  // On: relay card follows account cards, only while some agent has another account to relay to.
+  const onRelay = groups({ rules: relayRules, values: { "agents.account": {}, "agents.relay": true, "agents.relaySession": "same", "agents.relayTurns": 5 } }).find((g) => g.id === "relay").items;
+  assert.deepEqual(onRelay.map((i) => i.id), ["agents.relay", "agents.relaySession", "agents.relayTurns"]);
+  assert.deepEqual(onRelay[1].options.map((o) => o.label), ["같은 창", "새 창"]);
+  assert.equal(onRelay[2].value, 5);
+  const alone = groups({ rules: relayRules, accounts: { ...accounts, agents: [{ key: "codex", name: "Codex", accounts: [0] }] } });
+  assert.equal(alone.find((g) => g.id === "relay"), undefined);
+  assert.equal(groups({ rules: [] }), undefined);
 });
 
 test("usage poll interval rows collapse when usage.autoPoll is off", () => {
@@ -370,7 +368,7 @@ test("usage poll interval rows collapse when usage.autoPoll is off", () => {
       rules,
       values: { "usage.showUsed": false, "usage.autoPoll": autoPoll, "usage.activePollMinutes": 2, "usage.idlePollMinutes": 20 },
       save: (key, value) => saved.push([key, value]),
-    })).sections.find((s) => s.id === "usage").items;
+    })).sections.find((s) => s.id === "agents").groups.find((g) => g.id === "usage").items;
   assert.deepEqual(usageItems(true).map((i) => i.id), ["usage.showUsed", "usage.autoPoll", "usage.activePollMinutes", "usage.idlePollMinutes"]);
   const offItems = usageItems(false);
   assert.deepEqual(offItems.map((i) => i.id), ["usage.showUsed", "usage.autoPoll"]);
@@ -470,22 +468,22 @@ test("the install offer asks the browser, or lists the steps where it cannot", (
   assert.deepEqual(ran, ["install", "later"]);
   // After "later": where to install from any time, and only a way out.
   const after = buildInstallDialog(ctx({ kind: "prompt" }, true));
-  assert.match(after.sections[0].items[0].text, /설정 → 모바일/);
+  assert.match(after.sections[0].items[0].text, /설정 → 기기/);
   assert.deepEqual(after.footer.map((i) => i.label), ["확인"]);
   const steps = buildInstallDialog(ctx({ kind: "steps", steps: ["a", "b"] }));
   assert.deepEqual(steps.footer.map((i) => i.label), ["확인"]);
   assert.deepEqual(steps.sections[0].items.slice(1, 3).map((i) => i.text), ["1. a", "2. b"]);
-  assert.match(steps.sections[0].items.at(-1).text, /설정 → 모바일/);
+  assert.match(steps.sections[0].items.at(-1).text, /설정 → 기기/);
 });
 
-test("the settings window's mobile section installs the app, or says it is installed", () => {
+test("the settings window's device section installs the app, or says it is installed", () => {
   const ran = [];
-  const section = (app) => buildSettingsDialog(settings({ app })).sections.find((s) => s.id === "mobile");
-  assert.equal(section(null), undefined);
-  assert.equal(section({ way: "installed", steps: [], install() {} }).items[0].text, "홈 화면 앱으로 열려 있어요.");
-  section({ way: "prompt", steps: [], install: () => ran.push("install") }).items[0].run();
+  const group = (app) => buildSettingsDialog(settings({ app })).sections.find((s) => s.id === "devices")?.groups.find((g) => g.id === "app");
+  assert.equal(group(null), undefined);
+  assert.equal(group({ way: "installed", steps: [], install() {} }).items[0].text, "홈 화면 앱으로 열려 있어요.");
+  group({ way: "prompt", steps: [], install: () => ran.push("install") }).items[0].buttons[0].run();
   assert.deepEqual(ran, ["install"]);
-  assert.deepEqual(section({ way: "steps", steps: ["a"], install() {} }).items.map((i) => i.id), ["app", "app-step-0"]);
+  assert.deepEqual(group({ way: "steps", steps: ["a"], install() {} }).items.map((i) => i.id), ["app", "app-step-0"]);
 });
 
 test("a plugin's first run recommends the review, and running once a review was asked for", () => {

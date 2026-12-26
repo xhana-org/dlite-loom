@@ -153,7 +153,7 @@ impl<S: QuotaSource> Meter<S> {
     }
 
     fn read(&self, account: Account<&str>, slot: &mut Slot) {
-        let windows = self.source.fetch(account, loom_policy::store().runtime(account.agent)).map(|windows| windows.into_iter().map(|w| Window {
+        let windows = self.source.fetch(account).map(|windows| windows.into_iter().map(|w| Window {
             label: w.label.as_ref().to_owned(),
             scope: w.scope.as_ref().map(|scope| scope.as_ref().to_owned()),
             used_pct: w.used_pct,
@@ -263,7 +263,7 @@ mod tests {
         }
         type Label = &'static str;
         type Windows = Vec<QuotaWindow<&'static str>>;
-        fn fetch(&self, account: Account<&str>, _: loom_contract::Runtime) -> Result<Self::Windows, QuotaError> {
+        fn fetch(&self, account: Account<&str>) -> Result<Self::Windows, QuotaError> {
             self.0.fetch_add(1, Ordering::SeqCst);
             if account.n == 1 {
                 return Ok(vec![QuotaWindow { label: "five_hour", scope: None, used_pct: 10.0, resets_at: None }]);
@@ -423,7 +423,7 @@ mod tests {
         impl QuotaSource for Spent {
             type Label = &'static str;
             type Windows = Vec<QuotaWindow<&'static str>>;
-            fn fetch(&self, account: Account<&str>, _: loom_contract::Runtime) -> Result<Self::Windows, QuotaError> {
+            fn fetch(&self, account: Account<&str>) -> Result<Self::Windows, QuotaError> {
                 let at = self.0;
                 Ok(match account.agent {
                     "codex" => vec![

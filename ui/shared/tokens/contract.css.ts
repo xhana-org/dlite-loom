@@ -47,7 +47,7 @@ export const vars = createThemeContract({
     danger: null,
   },
   /** Categorical hues for data only (syntax highlighting, git file kinds, graph node kinds); never a UI state. */
-  palette: { mint: null, gold: null, violet: null },
+  palette: { mint: null, gold: null, violet: null, sky: null },
   /** Line changes wherever a diff shows: added/removed are text (+/− counts, signs, change letters,
    * diff syntax), addedBg/removedBg fill the changed lines. */
   git: { added: null, removed: null, addedBg: null, removedBg: null },

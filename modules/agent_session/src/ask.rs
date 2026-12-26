@@ -24,7 +24,7 @@ const LABEL: usize = 120;
 const ANSWER: usize = 4000;
 
 /// One step as `xhana askuser` writes it.
-#[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum AskStep {
     Question(AskQuestion),
@@ -32,7 +32,7 @@ pub enum AskStep {
 }
 
 /// A `--question` and the flags after it.
-#[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AskQuestion {
     pub question: String,
@@ -42,7 +42,7 @@ pub struct AskQuestion {
 }
 
 /// `--model <role>`: the role a seat is to open as, by its path.
-#[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AskModel {
     pub model: String,
@@ -135,15 +135,12 @@ where
 {
     /// Puts a questionnaire from `tab`'s agent to the user. Seats only; answers its id. The
     /// first one waiting is heard as [`SessionFact::WaitingOnUser`].
-    pub fn ask_user(&self, tab: &str, asked: Vec<AskStep>) -> Result<String, Refusal> {
+    pub fn ask_user(&self, tab: &str, binding: u64, asked: Vec<AskStep>) -> Result<String, Refusal> {
         let shared = self.get(tab).ok_or("NO_SEAT")?;
-        let steps = read(asked, |role| {
-            let (preset, _) = self.may_open(tab, role)?;
-            Ok(crate::talk::wiring(&self.groups, &preset).and_then(|mut w| w.models.remove(role)).unwrap_or_default())
-        })?;
+        let steps = self.question_steps(tab, binding, asked)?;
         let (id, first) = {
             let mut inner = shared.lock();
-            if inner.meta.seat.is_none() {
+            if inner.closed || inner.meta.binding != Some(binding) || inner.caller.is_none() {
                 return Err("NO_SEAT".into());
             }
             if inner.meta.questions.len() >= MAX_WAITING {
@@ -163,11 +160,18 @@ where
         Ok(id)
     }
 
+    pub(super) fn prepare_questions(&self, tab: &str, asked: Vec<AskStep>) -> Result<Vec<Step>, Refusal> {
+        read(asked, |role| {
+            let (preset, _) = self.may_open(tab, role)?;
+            Ok(crate::talk::wiring(&self.groups, &preset).and_then(|mut w| w.models.remove(role)).unwrap_or_default())
+        })
+    }
+
     /// The user answers the questionnaire `question` in `tab`, one answer per step in order, or
     /// cancels it (`None`). An answer goes to the agent as the user's own prompt, after what
     /// waits in its queue; cancelling drops the questionnaire without messaging the agent.
     /// `NO_QUESTION` when there is no such questionnaire, `ARGS` when the answers do not match its steps.
-    pub fn answer_questions(&self, tab: &str, question: &str, answers: Option<Vec<String>>) -> Result<(), &'static str> {
+    pub(super) fn answer_questions_local(&self, tab: &str, question: &str, answers: Option<Vec<String>>) -> Result<(), &'static str> {
         let Some(answers) = answers else {
             let shared = self.get(tab).ok_or("NO_SESSION")?;
             {

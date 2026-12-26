@@ -28,7 +28,7 @@ import {
 import { ActivityGroup, Message, type FoldControls, type AnsweredStamp, type CopyItemState, type TurnCopyActions } from "./Message";
 import { PermissionDialog } from "./PermissionDialog";
 import { QuestionReopen } from "./QuestionSheet";
-import { groupEntries, type DisplayItem, type ToolFoldPrefs } from "./toolFormat";
+import { groupEntries, type DisplayItem, type ToolDisplayMode, type ToolFoldPrefs } from "./toolFormat";
 import { SessionHeading } from "../SessionHeading";
 import * as css from "./ChatView.css";
 
@@ -242,18 +242,18 @@ export function ChatView() {
     const raw = el?.closest<HTMLElement>("[data-fold-keys]")?.dataset.foldKeys;
     if (!raw) return;
     const keys = raw.split(",").filter(Boolean) as ChatFoldSettingKey[];
-    const folded: Record<ChatFoldSettingKey, boolean> = {
-      "chat.foldThought": setting("chat.foldThought"),
-      "chat.foldRead": setting("chat.foldRead"),
-      "chat.foldSearch": setting("chat.foldSearch"),
-      "chat.foldEdit": setting("chat.foldEdit"),
-      "chat.foldExecute": setting("chat.foldExecute"),
-      "chat.foldOther": setting("chat.foldOther"),
+    const modes: Record<ChatFoldSettingKey, ToolDisplayMode> = {
+      "chat.foldThought": setting("chat.foldThought") as ToolDisplayMode,
+      "chat.foldRead": setting("chat.foldRead") as ToolDisplayMode,
+      "chat.foldSearch": setting("chat.foldSearch") as ToolDisplayMode,
+      "chat.foldEdit": setting("chat.foldEdit") as ToolDisplayMode,
+      "chat.foldExecute": setting("chat.foldExecute") as ToolDisplayMode,
+      "chat.foldOther": setting("chat.foldOther") as ToolDisplayMode,
     };
     if (openMenu(e.clientX, e.clientY, buildChatFoldMenu({
       keys,
-      folded,
-      toggle: (key, nextFolded) => { void changeSetting(key, nextFolded); },
+      modes,
+      set: (key, next) => { void changeSetting(key, next); },
     }))) {
       e.preventDefault();
     }
@@ -297,11 +297,12 @@ export function ChatView() {
   };
   const problem = createMemo(() => problemText(status()?.error, agentName()), { name: "ChatView.problem" });
   const toolFold = createMemo<ToolFoldPrefs>(() => ({
-    read: setting("chat.foldRead"),
-    search: setting("chat.foldSearch"),
-    edit: setting("chat.foldEdit"),
-    execute: setting("chat.foldExecute"),
-    other: setting("chat.foldOther"),
+    thought: setting("chat.foldThought") as ToolDisplayMode,
+    read: setting("chat.foldRead") as ToolDisplayMode,
+    search: setting("chat.foldSearch") as ToolDisplayMode,
+    edit: setting("chat.foldEdit") as ToolDisplayMode,
+    execute: setting("chat.foldExecute") as ToolDisplayMode,
+    other: setting("chat.foldOther") as ToolDisplayMode,
   }), { name: "ChatView.toolFold" });
   // Group, thought and tool identities survive virtualization. A new default resets overrides.
   const choices = createMemo(() => {

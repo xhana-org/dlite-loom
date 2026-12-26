@@ -19,7 +19,9 @@ fn main() -> ExitCode {
     let Some(args) = parse(verb, &words[1..], &mut std::io::stdin()) else { return refuse("ARGS", &[]) };
     let Ok(session) = std::env::var(XHANA_SESSION) else { return refuse("NO_SEAT", &[]) };
     let host = std::env::var(XHANA_HOST).unwrap_or_else(|_| format!("127.0.0.1:{HOST_PORT}"));
-    let more = Duration::from_secs(args.get("wait").and_then(Value::as_u64).unwrap_or(0));
+    let wait = args.get("wait").and_then(Value::as_u64).unwrap_or(0);
+    let Some(seconds) = loom_contract::xhana_group_timeout_secs(wait) else { return refuse("ARGS", &[]) };
+    let more = Duration::from_secs(seconds);
     let mut answer = web_host::client::call(&host, &session, verb.command, args.clone(), more);
     // The host says nothing came yet; whoever receives goes on waiting.
     while verb.command == RECEIVE && matches!(answer, Ok(Ok(Value::Null))) {
@@ -35,6 +37,7 @@ fn main() -> ExitCode {
             let named = |key| refusal.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
             refuse(code, &[("{peer}", named("peer")), ("{root}", named("root")), ("{detail}", named("detail"))])
         }
+        Err(web_host::client::Unanswered::Unconfirmed) => refuse("UNCONFIRMED", &[]),
         Err(web_host::client::Unanswered::Unreachable) => refuse("UNREACHABLE", &[]),
         Err(web_host::client::Unanswered::Outdated) => refuse("OUTDATED", &[]),
         Err(web_host::client::Unanswered::Rejected) => refuse("NO_SEAT", &[]),

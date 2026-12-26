@@ -9,7 +9,7 @@ import { XHANA_RULE_DIALOG_SPECS, type XhanaRuleDialogContext, type XhanaRuleDia
 import type { DialogSpecs } from "./shared.ts";
 
 export { parseCount } from "./shared.ts";
-export type { AgentAccounts, AgentModes, AgentRuntimes, AppInstallContext, DevicesContext, SettingsDialogContext } from "./settings.ts";
+export type { AgentAccounts, AgentModes, AppInstallContext, DevicesContext, SettingsDialogContext } from "./settings.ts";
 export type { QuotaDialogContext } from "./quota.ts";
 export type { RemoteDialogContext } from "./remote.ts";
 export type { InstallDialogContext } from "./install.ts";
@@ -39,12 +39,12 @@ export interface DialogBlueprint<Item extends string, Section extends string> {
 
 // ── 다이얼로그 목록 ────────────────────────────────────────────────────────────
 
-/** 설정 창(타이틀바 톱니). 분류 섹션(settingsCatalog GROUPS: 키마다 칸)과 에이전트 실행 위치(실행 위치가 둘 이상인 컴퓨터에서만, 에이전트마다)·에이전트 권한(설치된 에이전트마다 세션 시작 모드)·모바일(홈 화면 앱 설치, 데스크톱 창 제외)·알림(이 기기 구독·시험 전송 + 알림 분류). 조건부: problem(settings.json을 못 쓸 때만). */
+/** 설정 창(타이틀바 톱니). 5개 탭(일반·채팅·에이전트·알림·기기)으로 묶고 각 탭 내부를 하위 섹션 카드로 분리한다. 조건부: problem(settings.json을 못 쓸 때만). */
 // prettier-ignore
 const SETTINGS_DIALOG: DialogBlueprint<SettingsDialogItemId, SettingsDialogSectionId> = {
   title: "설정", icon: "settings", size: "wide", nav: true,
   header: ["close"], banner: ["problem"],
-  sections: ["general", "appearance", "chat", "usage", "terminal", "runtimes", "agents", "accounts", "mobile", "notify", "devices"], footer: [],
+  sections: ["general", "chat", "agents", "notify", "devices"], footer: [],
 };
 
 /** 에이전트 사용량(하단바를 누르면). 섹션은 보이는 에이전트마다 하나. */
@@ -95,7 +95,7 @@ export function assemble<Item extends string, Section extends string, Ctx>(
     ids.map((id) => specs.items[id](ctx)).filter((item): item is DialogItem => item !== null);
   const sections: DialogSection[] = blueprint.sections
     .flatMap((id) => specs.sections[id](ctx) ?? [])
-    .filter((section) => section.items.length > 0 || section.empty !== undefined);
+    .filter((section) => section.items.length > 0 || (section.groups?.length ?? 0) > 0 || section.empty !== undefined);
   return {
     title: blueprint.title, icon: blueprint.icon, size: blueprint.size, nav: blueprint.nav, empty: blueprint.empty,
     status: specs.status?.(ctx),

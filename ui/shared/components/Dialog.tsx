@@ -22,7 +22,7 @@ import { ProviderIcon } from "./ProviderIcon";
 import { SlideToggle } from "./SlideToggle";
 import { WheelPicker } from "./WheelPicker";
 import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack, type Accessor, type Component } from "solid-js";
-import { closeDialog, openedDialog, type ChoiceField, type CountField, type DialogButton, type DialogIcon, type DialogItem, type DialogSection, type MeterField, type NoteField, type OpenDialog, type PictureField, type SelectField, type TextField, type TimeField } from "../interactions/dialog";
+import { closeDialog, openedDialog, type ActionRowField, type ChoiceField, type CountField, type DialogButton, type DialogIcon, type DialogItem, type DialogSection, type MeterField, type NoteField, type OpenDialog, type PictureField, type SelectField, type TextField, type TimeField } from "../interactions/dialog";
 import { parseCount } from "../interactions/dialogs";
 import { dragSource, dropZone } from "../interactions/drag";
 import { attachSheetPull, type SheetPullHandle } from "../interactions/sheetPull";
@@ -110,7 +110,9 @@ function Panel(props:{open:OpenDialog}) {
   // A memo: the view is rebuilt on every change it reads, and only new labels need measuring again.
   const meterLabels = createMemo(() =>
     visible()
-      .flatMap(s => s.items.filter((i): i is MeterField => i.kind === "meter").map(i => `${i.label}\u0001${i.aside ?? ""}`))
+      .flatMap(s => [...s.items, ...(s.groups?.flatMap(g => g.items) ?? [])]
+        .filter((i): i is MeterField => i.kind === "meter")
+        .map(i => `${i.label}\u0001${i.aside ?? ""}`))
       .join("\0"));
   createEffect(meterLabels, () => {
     const container = list;
@@ -203,9 +205,25 @@ function Section(props:{
         <Show when={props.section().aside}>{aside=><span class={css.muted}>{aside()}</span>}</Show>
         <Items items={props.section().actions ?? []}/>
       </div>
-      <Show when={props.section().items.length}
-        fallback={<Show when={props.section().empty}>{empty=><p class={css.muted}>{empty()}</p>}</Show>}>
-        <div class={css.card}><Items items={props.section().items}/></div>
+      <Show when={props.section().groups?.length} fallback={
+        <Show when={props.section().items.length}
+          fallback={<Show when={props.section().empty}>{empty=><p class={css.muted}>{empty()}</p>}</Show>}>
+          <div class={css.card}><Items items={props.section().items}/></div>
+        </Show>
+      }>
+        <div class={css.groupList}>
+          <For each={props.section().groups} keyed={g => g.id}>{group => (
+            <div class={css.group}>
+              <Show when={group().title || group().hint}>
+                <div class={css.groupHead}>
+                  <Show when={group().title}>{t => <h4>{t()}</h4>}</Show>
+                  <Show when={group().hint}>{h => <span class={css.groupHint}>{h()}</span>}</Show>
+                </div>
+              </Show>
+              <div class={css.card}><Items items={group().items}/></div>
+            </div>
+          )}</For>
+        </div>
       </Show>
     </section>
   );
@@ -221,6 +239,7 @@ function Item(props:{item:Accessor<DialogItem>}) {
   const as = <T extends DialogItem>() => props.item as Accessor<T>;
   switch(kind){
     case "button": return <Button item={as<DialogButton>()}/>;
+    case "actions": return <ActionRow item={as<ActionRowField>()}/>;
     case "choice": return <Choice item={as<ChoiceField>()}/>;
     case "select": return <Select item={as<SelectField>()}/>;
     case "count": return <Count item={as<CountField>()}/>;
@@ -233,8 +252,9 @@ function Item(props:{item:Accessor<DialogItem>}) {
 }
 
 function Button(props:{item:Accessor<DialogButton>}) {
+  const cls = () => props.item().primary ? css.primary : props.item().danger ? css.dangerBtn : undefined;
   return <Show when={props.item().icon} keyed fallback={
-    <button class={props.item().primary?css.primary:undefined} disabled={props.item().disabled} data-tip={props.item().title}
+    <button class={cls()} disabled={props.item().disabled} data-tip={props.item().title}
       aria-pressed={props.item().pressed===undefined?undefined:props.item().pressed?"true":"false"}
       onClick={()=>props.item().run()}>{props.item().label}</button>
   }>{icon=>{
@@ -247,6 +267,14 @@ function Button(props:{item:Accessor<DialogButton>}) {
         data-tip={props.item().title ?? props.item().label} onClick={()=>props.item().run()}><Icon aria-hidden="true"/></button>
     );
   }}</Show>;
+}
+
+function ActionRow(props:{item:Accessor<ActionRowField>}) {
+  return (
+    <div class={css.actionRow}>
+      <For each={props.item().buttons} keyed={b=>b.id}>{button=><Button item={button}/>}</For>
+    </div>
+  );
 }
 
 /** 이름·설명이 왼쪽, 고르는 것이 오른쪽에 서는 한 줄. */
@@ -414,7 +442,12 @@ function Note(props:{item:Accessor<NoteField>}) {
       )}</Show>
     }>{label=>(
       <Labeled id={props.item().id} label={label()} hint={props.item().hint}>
-        <span class={tone()}>{badge()}{props.item().text}</span>
+        <Show when={props.item().action} fallback={<span class={tone()}>{badge()}{props.item().text}</span>}>{action=>(
+          <div class={css.noteValueAction}>
+            <span class={tone()}>{badge()}{props.item().text}</span>
+            <Button item={action}/>
+          </div>
+        )}</Show>
       </Labeled>
     )}</Show>
   );

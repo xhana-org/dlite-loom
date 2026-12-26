@@ -28,7 +28,7 @@
 
 | 명령 | 권한 | 인자 → 결과 | 설명 |
 | --- | --- | --- | --- |
-| `agent_registry` | View | — → `{agents, options, rules, runtimes, last_used}` | 시작 가능한 에이전트(계약 `Provider` 그대로: `key·name·custom·install·updates·updated·on·runtime·installed·login·quota·accounts`, `on`은 켜져 있는지(설정 `agents.shown`, 없으면 어댑터 표의 기본), `updated`는 앱에서 마지막으로 업데이트한 때(설정 `agents.updated`), `accounts`는 계정 번호들(자기 것 0이 맨 앞), `login`은 계정에 로그인하는 명령(계정을 여럿 못 받으면 null), `quota`는 사용량을 읽을 수 있는지, `runtime`은 설정의 실행 위치 키, `installed`는 그 실행 위치 기준), 앱이 xhana 규칙을 넣을 수 있는 에이전트별 `rules` `{present, file, rule}`, 에이전트별 마지막 설정 옵션(직접 입력 값 포함. effort는 옵션이 아니라 모델마다 `efforts`로: 에이전트가 그 모델일 때 알린 것, 없으면 `[]`, 아직 모르면 생략), 이 컴퓨터가 띄울 수 있는 실행 위치 키, 사용자가 마지막으로 쓴 것 `last_used` `{models: [model_keys의 답과 같은 모양, 최신 먼저], role}`(`role`은 마지막으로 시작한 역할, 단독 세션은 `standalone`, 시작한 적 없으면 null) |
+| `agent_registry` | View | — → `{agents, options, rules, last_used}` | 시작 가능한 에이전트(계약 `Provider` 그대로: `key·name·custom·install·updates·updated·on·installed·login·quota·accounts`, `on`은 켜져 있는지(설정 `agents.shown`, 없으면 어댑터 표의 기본), `updated`는 앱에서 마지막으로 업데이트한 때(설정 `agents.updated`), `accounts`는 계정 번호들(자기 것 0이 맨 앞), `login`은 계정에 로그인하는 명령(계정을 여럿 못 받으면 null), `quota`는 사용량을 읽을 수 있는지, `installed`는 해당 호스트 기준), 앱이 xhana 규칙을 넣을 수 있는 에이전트별 `rules` `{present, file, rule}`, 에이전트별 마지막 설정 옵션(직접 입력 값 포함. effort는 옵션이 아니라 모델마다 `efforts`로: 에이전트가 그 모델일 때 알린 것, 없으면 `[]`, 아직 모르면 생략), 사용자가 마지막으로 쓴 것 `last_used` `{models: [model_keys의 답과 같은 모양, 최신 먼저], role}`(`role`은 마지막으로 시작한 역할, 단독 세션은 `standalone`, 시작한 적 없으면 null) |
 | `model_keys` | View | `{keys}` → `[{key, agent?, model?, effort?, offered}]` | 모델 키를 `xhana create`과 같은 규칙으로 나눈 결과(앱이 모르는 에이전트거나 모델이 비면 나눈 값 없음)와, 그 에이전트가 마지막으로 알린 목록에 모델이 있고 그 모델이 그 강도를 받는지(아직 알리지 않았으면 있음). 모델 창·모델 노드·새 대화가 키를 직접 나누지 않고 이걸 읽는다 |
 | `model_pick` | View | `{keys}` → `model_keys`의 답 하나 또는 null | `keys`를 모델 노드에 가진 역할(비면 노드 없는 역할)을 어느 모델에서 시작할지: `keys` 중 가장 최근에 쓴 것, 없으면 `keys`의 첫 모델, `keys`가 비면 가장 최근에 쓴 것. 앱이 모르는 에이전트의 키는 뺀다 |
 | `account_add` | Manage | `{agent}` → 계정 키 | 계정을 여럿 받는 에이전트(Claude·Codex)의 계정을 하나 더: 앱 데이터 `accounts/<agent>-<n>` 폴더. 아니면 `NO_ACCOUNT`. 로그인은 `terminal_start {account}`에서 `login` 명령으로 |
@@ -98,7 +98,7 @@
 | 명령 | 권한 | 설명 |
 | --- | --- | --- |
 | `quota_snapshot` · `quota_refresh {account}` · `quota_refresh_all` | View · Manage · Manage | 설치됐고 켜진 에이전트(꺼졌어도 세션이 열려 있으면 포함)의 계정별 잔여 사용량 창 조회·재조회·전체 재조회. 보고마다 `account`(키). `quota_refresh`는 어느 계정이든 |
-| `settings` · `save_settings {changes}` | View · Manage | 사용자 설정 조회·변경(`settings-changed`). 키: `language`(기본 파이프라인 파일을 고르고 플러그인 보안 검토 요청의 응답 언어로 전달, `ko`·`en`), `appearance.*`, `chat.historyLines`, `usage.showUsed`, `terminal.rows·fontSize·lineHeight`, `agents.permissionMode`(에이전트별, 바꿀 에이전트만 `{agent: mode}`로 전송), `agents.runtime`(에이전트별 실행 위치, 같은 방식), `agents.xhanaRule`(에이전트별, xhana 규칙 제안에 `declined`), `agents.account`(에이전트별, 새 세션의 계정 번호), `agents.shown`(켠 에이전트와 모델: 에이전트 키나 `에이전트/모델`에 `on`·`off`. 끈 건 모델 선택창에 안 보이고, 끈 에이전트의 사용량은 상태바와 `xhana quota`에서도 빠진다(세션이 열려 있는 동안은 나옴). 프리셋과 돌던 세션은 그대로), `agents.updated`(에이전트별, 앱에서 설치 명령을 끝까지 돌린 때, Unix 밀리초. 톱니의 "업데이트" 옆에 "2일 전"처럼 보이고 없으면 안 보임. 셸이 실패를 알렸거나 끝나기 전에 탭이 닫혔으면 안 적음), `agents.relay`(릴레이 켬/끔, 기본 끔), `agents.relayTarget`(에이전트별, 새 세션이 사용량 한도에 걸리면 넘어갈 곳: 어느 에이전트든 계정 키, 고른 모델이 있으면 그 뒤에 `codex:1/gpt-5/high`, 빈 값은 끔. 설정 창에선 모델 선택창 아래 칸의 계정 드롭다운으로 고름), `agents.relaySession`(릴레이로 이어 가는 곳: `same` 같은 창, `new` 새 창, 기본 `same`), `agents.relayTurns`(넘겨줄 마지막 턴 수, 1~100, 기본 5). 실행 위치나 표시가 바뀌면 `agent-registry-changed`도 보낸다(설치 여부가 실행 위치를 따름) |
+| `settings` · `save_settings {changes}` | View · Manage | 사용자 설정 조회·변경(`settings-changed`). 키: `language`(기본 파이프라인 파일을 고르고 플러그인 보안 검토 요청의 응답 언어로 전달, `ko`·`en`), `appearance.*`, `chat.historyLines`, `usage.showUsed`, `terminal.rows·fontSize·lineHeight`, `agents.permissionMode`(에이전트별, 바꿀 에이전트만 `{agent: mode}`로 전송), `agents.xhanaRule`(에이전트별, xhana 규칙 제안에 `declined`), `agents.account`(에이전트별, 새 세션의 계정 번호), `agents.shown`(켠 에이전트와 모델: 에이전트 키나 `에이전트/모델`에 `on`·`off`. 끈 건 모델 선택창에 안 보이고, 끈 에이전트의 사용량은 상태바와 `xhana quota`에서도 빠진다(세션이 열려 있는 동안은 나옴). 프리셋과 돌던 세션은 그대로), `agents.updated`(에이전트별, 앱에서 설치 명령을 끝까지 돌린 때, Unix 밀리초. 톱니의 "업데이트" 옆에 "2일 전"처럼 보이고 없으면 안 보임. 셸이 실패를 알렸거나 끝나기 전에 탭이 닫혔으면 안 적음), `agents.relay`(릴레이 켬/끔, 기본 끔), `agents.relayTarget`(에이전트별, 새 세션이 사용량 한도에 걸리면 넘어갈 곳: 어느 에이전트든 계정 키, 고른 모델이 있으면 그 뒤에 `codex:1/gpt-5/high`, 빈 값은 끔. 설정 창에선 모델 선택창 아래 칸의 계정 드롭다운으로 고름), `agents.relaySession`(릴레이로 이어 가는 곳: `same` 같은 창, `new` 새 창, 기본 `same`), `agents.relayTurns`(넘겨줄 마지막 턴 수, 1~100, 기본 5). 표시나 업데이트 시각이 바뀌면 `agent-registry-changed`도 보낸다 |
 
 ### 3.7 원격 접근·푸시
 
@@ -149,7 +149,7 @@
 | `workspaces-changed` · `layouts-changed` · `presets-changed` | 리비전 | View | 저장된 배치·레이아웃·프리셋 변경 |
 | `settings-changed` | 설정 뷰 | View | 설정 변경 |
 | `push-resets-changed` | 리셋 알림 시각 목록 | View | 받기로 한 리셋 알림이 추가·삭제되거나 보내짐 |
-| `agent-registry-changed` | — | View | 에이전트 목록이 바뀜(시작 시 옵션 확인, 사용자 어댑터, 설정의 실행 위치) |
+| `agent-registry-changed` | — | View | 에이전트 목록이 바뀜(시작 시 옵션 확인, 사용자 어댑터, 표시 설정과 업데이트 시각) |
 | `remote-changed` | — | Local | 원격 접근 상태 변경 |
 
 ## 5. 네이티브 IPC (데스크톱만, `app/src/lib.rs`)
@@ -158,7 +158,7 @@
 
 ## 6. 앱 데이터 (`core/storage_io` `Record`)
 
-`workspaces.json`, `settings.json`, `agent-options.json`(에이전트별 마지막 옵션·모델마다의 effort·직접 입력 값), `agent-adapters.json`(사용자 추가 프로바이더), `agent-recent.json`(마지막으로 쓴 모델들과 역할), `known-plugins.json`(사용자가 확인한 플러그인의 이름), `bundled-plugins.json`(한 번 설치한 기본 플러그인), `layouts.json`, `git-view.json`, `window.json`, `remote.json`, `push.json`(구독·받기로 한 리셋 알림 시각), `usage.json`(계정별 사용량의 마지막 답, 사용자 플러그인용으로 쓰기만 함). 서명 키(Easy Connect `easy-key`, VAPID `vapid`)는 json에 없고 운영체제 키 저장소에, 저장소가 없는 Linux 등에서만 `keys/<이름>`(나만 읽는 파일)에 둔다. 에이전트 세션은 `sessions/<탭>/`의 `meta.json`·`turns.jsonl`·`pending.json`. 참고 문서마다 에이전트가 남긴 기록은 `docs/<id>.md`. `shims/xhana`는 `wsl` 어댑터용으로 앱이 쓰는 파일.
+`workspaces.json`, `settings.json`, `agent-options.json`(에이전트별 마지막 옵션·모델마다의 effort·직접 입력 값), `agent-adapters.json`(사용자 추가 프로바이더), `agent-recent.json`(마지막으로 쓴 모델들과 역할), `known-plugins.json`(사용자가 확인한 플러그인의 이름), `bundled-plugins.json`(한 번 설치한 기본 플러그인), `layouts.json`, `git-view.json`, `window.json`, `remote.json`, `push.json`(구독·받기로 한 리셋 알림 시각), `usage.json`(계정별 사용량의 마지막 답, 사용자 플러그인용으로 쓰기만 함). 서명 키(Easy Connect `easy-key`, VAPID `vapid`)는 json에 없고 운영체제 키 저장소에, 저장소가 없는 Linux 등에서만 `keys/<이름>`(나만 읽는 파일)에 둔다. 에이전트 세션은 `sessions/<탭>/`의 `meta.json`·`turns.jsonl`·`pending.json`. 참고 문서마다 에이전트가 남긴 기록은 `docs/<id>.md`.
 
 ## 7. 에이전트에 보내는 것 (컨텍스트 주입 여부)
 
@@ -171,4 +171,4 @@
 | 오래 쉰 루트의 워커 현황 | 그룹 루트 좌석이 1시간 이상 답이 없다가(사이드바 LED 빨강과 같은 기준) 사용자가 그 좌석에 입력하면, 그 요청 앞에 `Over an hour since your last answer; xhana peers now:`와 `xhana peers`의 동료 줄들(대화 기록에는 남지 않음). 동료가 없으면 없음. 설정 `chat.peersAfterIdle`(기본 켬) | 그 사용자 요청이 보내질 때 1회 |
 | 다른 좌석의 편지 | 본문 앞 한 줄 `[xhana request] Reply to: <주소>`(또는 `[xhana response] From: <주소>`) (대화 기록에는 출처만 구조로 남음) | 편지가 차례가 되어 보내질 때 |
 | 질문 답변 | 본문 앞 한 줄 `[xhana answer] Question: <id>`, 본문은 단계마다 `N. 질문 → 답` 한 줄(답하지 않으면 `declined`) | 사용자가 보내면 그 좌석 큐로(멈춰 있으면 되살림) |
-| 어댑터 프로세스 환경 | 좌석 세션만: `XHANA_SESSION`(연결마다 새 자격 정보)·`XHANA_HOST`·`XHANA_BIN`, `PATH` 맨 앞 사이드카 폴더. `wsl` 어댑터는 `WSLENV`에 그 셋, `PATH` 맨 앞에 `shims/` | 에이전트 연결 시 |
+| 어댑터 프로세스 환경 | 좌석 세션만: `XHANA_SESSION`(연결마다 새 자격 정보)·`XHANA_HOST`·`XHANA_BIN`, `PATH` 맨 앞 사이드카 폴더 | 에이전트 연결 시 |

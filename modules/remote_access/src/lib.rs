@@ -306,6 +306,8 @@ struct LiveCode {
 #[derive(Default)]
 struct State {
     saved: Saved,
+    /// One current expiry per paired device with active execution links, bounded by MAX_DEVICES.
+    execution: std::collections::HashMap<String, tokio::sync::watch::Sender<u64>>,
     code: Option<LiveCode>,
     claims: Vec<u64>,
     requests: Vec<Pending>,
@@ -314,6 +316,26 @@ struct State {
     refusals: Vec<u64>,
     host: Option<String>,
     problem: Option<(&'static str, Option<String>)>,
+}
+
+/// A device's existing Easy Connect approval. No secret or new credential is issued.
+pub struct RuntimeAccess(tokio::sync::watch::Receiver<u64>);
+
+impl RuntimeAccess {
+    pub async fn ended(mut self, now: impl Fn() -> u64) {
+        loop {
+            let remaining = (*self.0.borrow_and_update()).saturating_sub(now());
+            if remaining == 0 { return; }
+            let delay = std::time::Duration::from_millis(remaining);
+            if !matches!(tokio::time::timeout(delay, self.0.changed()).await, Ok(Ok(()))) { return; }
+        }
+    }
+}
+
+impl Device {
+    fn runtime_expiry(&self) -> Option<u64> {
+        (self.scope == Scope::Manage && self.peer.is_some()).then(|| self.last_seen_ms.saturating_add(IDLE_EXPIRY_MS))
+    }
 }
 
 pub struct Remote<E> {
@@ -393,6 +415,12 @@ impl<E: RemoteExposure> Remote<E> {
 
     fn commit(state: &mut State, next: Saved, save: impl FnOnce(&Saved) -> Result<()>) -> Result<()> {
         save(&next)?;
+        state.execution.retain(|id, expiry| {
+            if !next.easy || expiry.receiver_count() == 0 { return false; }
+            let Some(until) = next.paired.iter().find(|d| d.id == *id).and_then(Device::runtime_expiry) else { return false };
+            if *expiry.borrow() != until { expiry.send_replace(until); }
+            true
+        });
         state.saved = next;
         Ok(())
     }
@@ -763,6 +791,7 @@ impl<E: RemoteExposure> Remote<E> {
         let next = Saved { easy: false, ..state.saved.clone() };
         let saved = Self::commit(&mut state, next, save);
         state.saved.easy = false;
+        state.execution.clear();
         state.ticket = None;
         if !Self::on(&state) {
             state.code = None;
@@ -828,6 +857,16 @@ impl<E: RemoteExposure> Remote<E> {
             last_seen_ms: device.last_seen_ms,
             way: device.way,
         }
+    }
+
+    /// The initiating page proves the device once. The pairing owns subsequent authorization.
+    pub fn runtime_access(&self, id: &str, peer: &str, now: u64) -> Result<RuntimeAccess> {
+        let mut state = self.lock();
+        if !state.saved.easy { return Err("REMOTE_OFF"); }
+        let until = state.saved.paired.iter().find(|d| d.id == id && d.peer.as_deref() == Some(peer))
+            .and_then(Device::runtime_expiry).filter(|&deadline| deadline > now).ok_or("DENIED")?;
+        let expiry = state.execution.entry(id.to_owned()).or_insert_with(|| tokio::sync::watch::channel(until).0);
+        Ok(RuntimeAccess(expiry.subscribe()))
     }
 
     pub fn devices(&self, now: u64) -> Vec<DeviceView> {

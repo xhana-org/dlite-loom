@@ -1,10 +1,93 @@
 import { createRoot, createSignal, onSettled } from "solid-js";
-import { otherHosts, type Host } from "../../services/host";
+import { activeHost, otherHosts, type Host } from "../../services/host";
+import { runtimeIdentity, runtimeTargets, connectRuntime } from "../../services/host/runtime";
+import type { RuntimeIdentity } from "../../services/agents";
 import { loadLayout, type Layout } from "../../services/workspaces";
 import type { Activity } from "../../services/agents";
 import { createSessionIndex } from "./sessionIndex";
 
 const backgroundHosts = otherHosts();
+const leases = new Map<Host, number>();
+function retain(host:Host) {
+  leases.set(host, (leases.get(host) ?? 0) + 1);
+  host.startHost();
+  return () => {
+    const left = leases.get(host)! - 1;
+    if (left) leases.set(host, left);
+    else { leases.delete(host); host.stopHost(); }
+  };
+}
+
+/** Only a device chosen here may carry a saved runtime's offers. */
+export function rememberRuntime(runtime:string, host:Host) {
+  localStorage.setItem("loom.runtime." + runtime, host.id);
+}
+
+/** Borrow the authenticated connection for signaling only. The two runtimes own the channel. */
+function bootstrapExecution(host:Host, id:string, accepted:()=>void) {
+  let disposed = false, busy = false;
+  let retry: number | undefined;
+  function schedule() {
+    if (disposed) return;
+    clearTimeout(retry);
+    retry = window.setTimeout(connect, 5000);
+  }
+  async function connect() {
+    if (disposed || busy || !host.can("manage") || host.currentStatus().link !== "open" || activeHost.currentStatus().link !== "open") return;
+    clearTimeout(retry);
+    busy = true;
+    try {
+      const identity = await runtimeIdentity(host);
+      if (disposed || identity.id !== id) return;
+      await connectRuntime(host, identity);
+      if (!disposed) accepted();
+    } catch {
+      schedule();
+    } finally { busy = false; }
+  }
+  const stop = host.watchStatus(() => void connect());
+  const reset = activeHost.watchStatus(() => void connect());
+  const release = retain(host);
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    clearTimeout(retry);
+    stop();
+    reset();
+    release();
+  };
+}
+
+export function followExecutions() {
+  if (!activeHost.local || !hasOtherHosts) return;
+  const pending = new Map<string, () => void>();
+  let revision = 0;
+  let retry: number | undefined;
+  function release(id:string) {
+    pending.get(id)?.();
+    pending.delete(id);
+  }
+  async function refresh() {
+    const stamp = ++revision;
+    const targets = await runtimeTargets().catch(() => null);
+    if (!targets || stamp !== revision) return;
+    for (const id of pending.keys()) {
+      if (!targets.includes(id)) release(id);
+    }
+    for (const id of targets) {
+      if (pending.has(id)) continue;
+      const key = localStorage.getItem("loom.runtime." + id);
+      const host = backgroundHosts.find(h => h.viaEasy && h.id === key);
+      if (host) pending.set(id, bootstrapExecution(host, id, () => release(id)));
+    }
+  }
+  activeHost.watchRecord("agent-identity-changed", refresh);
+  void activeHost.listen("presets-changed", refresh);
+  void activeHost.listen<string>("runtime-link-ended", id => {
+    if (!localStorage.getItem("loom.runtime." + id) || retry !== undefined) return;
+    retry = window.setTimeout(() => { retry = undefined; void refresh(); }, 5000);
+  });
+}
 export const hasOtherHosts = backgroundHosts.length > 0;
 const IDLE_MS = 60_000;
 const [directory, setDirectory] = createSignal<ReturnType<typeof observeHost>[]>([]);
@@ -37,6 +120,7 @@ export function observeDirectory() {
 }
 
 function observeHost(host:Host) {
+  const [runtime, setRuntime] = createSignal<RuntimeIdentity|null>(null);
   const [layout, setLayout] = createSignal<Layout|null>(null);
   const activity = new Map<string, ReturnType<typeof createSignal<Activity | undefined>>>();
   const index = createSessionIndex(host, (tab, now) => activity.get(tab)?.[1](() => now));
@@ -62,17 +146,23 @@ function observeHost(host:Host) {
     }
     const stop = host.watchRecord("workspaces-changed", refresh);
     const off = host.watchStatus(s => {
+      setRuntime(null);
+      if (s.link === "open" && host.viaEasy && host.can("manage")) {
+        void runtimeIdentity(host).then(id => {
+          if (live && host.currentStatus() === s) setRuntime(() => id);
+        }).catch(() => {});
+      }
       if (s.link === "revoked" || s.link === "pairing") {
         setLayout(() => null);
         index.sync([]);
         activity.clear();
       }
     });
-    host.startHost();
-    return () => { live = false; stop(); off(); host.stopHost(); };
+    const release = retain(host);
+    return () => { live = false; stop(); off(); release(); };
   });
   return {
-    host, layout,
+    host, layout, runtime,
     identity: (id:string) => index.identities().get(id),
     activity: (id:string) => activity.get(id)?.[0](),
   };

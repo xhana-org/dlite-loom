@@ -403,6 +403,34 @@ fn only_a_ticket_or_a_paired_key_is_let_in() {
     assert_eq!(remote.admit("phone", Some(&ticket.ticket), 2 + REQUEST_TTL_MS), Err("DENIED"));
 }
 
+#[tokio::test]
+async fn execution_access_tracks_the_bound_device_and_does_not_revive_after_downgrade() {
+    let remote = easy();
+    let ticket = remote.ticket(0).unwrap();
+    let phone = claim_and_collect(&remote, &ticket.ticket, Scope::Manage, 1);
+    let id = &phone.device;
+    assert!(remote.runtime_access(id, "a", 2).is_err());
+    signs_in(&remote, &phone, Some("a"), 3, ok).unwrap();
+    assert!(remote.runtime_access(id, "b", 4).is_err());
+    let access = || remote.runtime_access(id, "a", 4).unwrap();
+    let ended = |a: RuntimeAccess| tokio::time::timeout(std::time::Duration::from_millis(100), a.ended(|| 4));
+    let first = access();
+    assert!(remote.set_scope(id, Scope::View, |_| Err("WRITE")).is_err());
+    assert!(first.0.has_changed().is_ok());
+    remote.set_scope(id, Scope::View, ok).unwrap();
+    assert!(remote.runtime_access(id, "a", 4).is_err());
+    remote.set_scope(id, Scope::Manage, ok).unwrap();
+    ended(first).await.unwrap();
+    access().ended(|| 3 + IDLE_EXPIRY_MS).await;
+    let second = access();
+    assert!(remote.easy_disable(|_| Err("WRITE")).is_err());
+    ended(second).await.unwrap();
+    remote.easy_enable(ok).unwrap();
+    let third = access();
+    remote.revoke(id, ok).unwrap();
+    ended(third).await.unwrap();
+}
+
 #[test]
 fn a_key_binding_that_cannot_be_saved_signs_nobody_in() {
     let remote = easy();

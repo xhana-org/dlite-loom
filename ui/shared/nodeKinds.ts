@@ -8,7 +8,7 @@ import Split from "@lucide/solid/icons/split";
 import type { Kind } from "../services/bake";
 
 /** A kind's color, as a theme token name. */
-export type KindTone = "accent" | "gold" | "violet" | "mint";
+export type KindTone = "accent" | "gold" | "violet" | "mint" | "sky";
 
 /** How each node kind looks — its name, icon and tone. Every screen that draws a kind reads this one table. */
 export const NODE_KINDS: Record<Kind, { label: string; icon: typeof Cpu; tone: KindTone }> = {
@@ -19,7 +19,7 @@ export const NODE_KINDS: Record<Kind, { label: string; icon: typeof Cpu; tone: K
   CommandDoc: { label: "명령 문서", icon: Terminal, tone: "violet" },
   Docs: { label: "Docs", icon: BookOpenText, tone: "mint" },
   Model: { label: "Model", icon: Cpu, tone: "violet" },
-  PluginDoc: { label: "플러그인", icon: Puzzle, tone: "gold" },
+  PluginDoc: { label: "플러그인", icon: Puzzle, tone: "sky" },
 };
 
 export const kindLabel = (kind: Kind) => NODE_KINDS[kind].label;

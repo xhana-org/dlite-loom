@@ -8,3 +8,4 @@ loom_contract = { path = "../../core/contract", features = ["serde"] }
 loom_storage_io = { path = "../../core/storage_io" }
 serde_json.workspace = true
 fastrand = "2"
+getrandom = "0.3"

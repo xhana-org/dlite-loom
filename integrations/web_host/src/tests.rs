@@ -355,6 +355,24 @@ async fn a_peer_link_runs_the_same_session_with_its_key() {
 
 /// An agent's `xhana` on this computer: no origin, its session's credential, one call.
 #[cfg(feature = "client")]
+#[test]
+fn a_lost_reply_after_sign_in_is_not_a_connection_refusal() {
+    use crate::client::{Unanswered, call};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let server = std::thread::spawn(move || {
+        let mut socket = tungstenite::accept(listener.accept().unwrap().0).unwrap();
+        socket.read().unwrap();
+        socket.send(tungstenite::Message::text(r#"{"t":"welcome"}"#)).unwrap();
+        let message = socket.read().unwrap();
+        assert_eq!(serde_json::from_str::<Value>(message.to_text().unwrap()).unwrap()["t"], "call");
+    });
+    let result = call(&address, "agent", "talk", json!({}), Duration::ZERO);
+    server.join().unwrap();
+    assert_eq!(result, Err(Unanswered::Unconfirmed));
+}
+
+#[cfg(feature = "client")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_program_here_makes_one_call_as_its_agent() {
     use crate::client::{Unanswered, call};

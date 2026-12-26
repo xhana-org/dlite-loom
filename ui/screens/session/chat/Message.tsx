@@ -181,13 +181,13 @@ export function Message(props: {
     <Match when={props.entry.kind === "message" && props.entry}>{entry =>
       <Reply text={entry().text} live={props.live} copyItemIndex={props.copyItemIndex} copyItem={props.copyItem} />}
     </Match>
-    <Match when={props.entry.kind === "thought" && props.entry}>{entry =>
+    <Match when={props.entry.kind === "thought" && setting("chat.foldThought") !== "hide" && props.entry}>{entry =>
       <Fold
         folds={props.folds}
         identity={entry()}
         kind="thought"
         foldKeys="chat.foldThought"
-        open={!setting("chat.foldThought")}
+        open={setting("chat.foldThought") === "show"}
         copyItemIndex={props.copyItemIndex}
         copyItem={props.copyItem}
         summary={<span class={css.toolTitle}>생각</span>}

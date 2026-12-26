@@ -34,11 +34,18 @@ pub(crate) struct Meta {
     pub settings: Vec<Setting>,
     /// Reattach only to the same execution generation on restore.
     pub binding: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub membership: Option<loom_contract::Membership<String>>,
+    #[serde(default)]
+    pub owner_device: Option<String>,
     #[serde(skip)]
     pub seat: Option<Seat>,
     /// The agent's current session received the seat's brief.
     #[serde(default)]
     pub briefed: bool,
+    /// Seat-visible baked documents at the last brief or update notice.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub documents: super::DocumentVersions,
     /// Reapply a setup brief on load. A brief in conversation history stays there.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub system_brief: bool,

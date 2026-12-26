@@ -13,7 +13,7 @@ const ROLES: &[(&str, &str)] = &[
 pub(crate) fn roles() -> Served {
     let mut served = Served { texts: Default::default(), reads: HashMap::new(), entries: HashMap::new(), wiring: PresetWiring::default() };
     for (role, text) in ROLES {
-        served.texts.insert(role.to_string(), text.to_string());
+        served.texts.insert(role.to_string(), text.to_string().into());
         served.reads.insert(role.to_string(), vec![role.to_string()]);
         served.entries.insert(role.to_string(), role.to_string());
     }
@@ -25,7 +25,7 @@ pub(crate) fn roles() -> Served {
 fn every_shipped_role_has_its_document_and_reaches_no_seat() {
     let served = roles();
     for (role, _) in ROLES {
-        assert!(served.texts.get(*role).is_some_and(|text| !text.trim().is_empty()), "{role}");
+        assert!(served.texts.get(*role).is_some_and(|text| !text.text.trim().is_empty()), "{role}");
     }
     assert!(served.wiring.peers.is_empty() && served.wiring.seats.is_empty());
 }

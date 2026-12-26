@@ -1,9 +1,7 @@
-import Puzzle from "@lucide/solid/icons/puzzle";
 import { createSignal, For, Show } from "solid-js";
 import { dynamic } from "@solidjs/web";
-import { at, cardItems, idOf, isOwn, kindLabel } from "../state/graph";
+import { at, idOf, isOwn, kindLabel } from "../state/graph";
 import { NODE_KINDS } from "../../../shared/nodeKinds";
-import { pluginsOf } from "../../../shared/state/pins";
 import { isSystemNode } from "../../../shared/state/systemNodes";
 import { work as w } from "../state/workspaceStore";
 import { checkId, commitId } from "../state/idInput";
@@ -14,6 +12,8 @@ import * as css from "./Card.css";
 export const dockHeight = 34;
 export const dockIndent = 10;
 export type Placement = { key: string; id: string; host?: string; parentKey?: string; root?: string; depth?: number; x: number; y: number; height: number };
+
+const ownLabel = (kind?: Kind) => kind === "Command" ? "commands" : kind === "Model" ? "models" : "";
 
 /** The kind's icon, its top left corner at (x, y). */
 function KindIcon(props: { kind: Kind; x: number; y: number; size: number }) {
@@ -29,10 +29,10 @@ function KindIcon(props: { kind: Kind; x: number; y: number; size: number }) {
 
 /** A count in a pill whose right edge is `right`, centred on `y`. */
 function Chip(props: { value: number; right: number; y: number }) {
-  const w = () => 12 + 6 * String(props.value).length;
+  const w = () => 16 + 6 * String(props.value).length;
   return <g class={css.chip}>
-    <rect x={props.right - w()} y={props.y - 8} width={w()} height={16} rx={8} />
-    <text x={props.right - w() / 2} y={props.y + 3.5} text-anchor="middle">{props.value}</text>
+    <rect x={props.right - w()} y={props.y - 9} width={w()} height={18} rx={9} />
+    <text x={props.right - w() / 2} y={props.y + 4} text-anchor="middle">{props.value}</text>
   </g>;
 }
 
@@ -64,17 +64,18 @@ export function Card(props: {
     return n && "list" in n ? Object.keys(n.list).length : 0;
   };
   const stacked = () => props.card.host !== undefined || (props.ghost && props.card.height === dockHeight);
+  const cardWidth = () => stacked() ? width - dockIndent * (props.card.depth ?? 1) : width;
   const title = (x:number,y:number,length:number) => (
     <Show when={!shared()}>
     <Show when={editing() && w.node?.path === props.card.id} fallback={
       <text x={x} y={y} class={stacked() ? css.feature : css.name}
         onPointerDown={e => {
-          if (e.button || e.pointerType === "touch" || props.ghost || w.node?.path !== props.card.id || isSystemNode(props.card.id) || w.state.session.selected.length !== 1) return;
+          if (e.button || e.pointerType === "touch" || props.ghost || w.node?.path !== props.card.id || isSystemNode(props.card.id) || node()?.kind === "PluginDoc" || w.state.session.selected.length !== 1) return;
           e.stopPropagation();
           edit(true);
         }}>{idOf(props.card.id).slice(0,length)}</text>
     }>
-      <foreignObject x={x} y={y-19} width={width-x-10} height={30}
+      <foreignObject x={x} y={y-19} width={Math.max(40, cardWidth()-x-10)} height={30}
         onPointerDown={e => e.stopPropagation()} onDblClick={e => e.stopPropagation()}>
         <input aria-label="노드 이름" value={idOf(props.card.id)} ref={el => requestAnimationFrame(() => { el.focus(); el.select(); })}
           onInput={e => checkId(e.currentTarget, props.card.id)}
@@ -107,32 +108,31 @@ export function Card(props: {
           when={!stacked()}
           fallback={
             <>
-              <rect width={width - dockIndent * (props.card.depth ?? 1)} height={dockHeight} rx="7" />
-              <KindIcon kind={node()!.kind} x={8} y={dockHeight / 2 - 6} size={12} />
-              <text x="26" y={dockHeight / 2 + 4} class={css.kind}>{kind()}</text>
-              {title(76,dockHeight/2+4,12)}
-              <Show when={shared()}>
-                <Chip value={picks()} right={width - dockIndent * (props.card.depth ?? 1) - 8} y={dockHeight / 2} />
+              <rect class={css.frame} width={cardWidth()} height={dockHeight} rx="8" />
+              <KindIcon kind={node()!.kind} x={10} y={dockHeight / 2 - 7} size={14} />
+              <Show when={!shared()} fallback={
+                <>
+                  <text x="30" y={dockHeight / 2 + 4.5} class={css.feature}>{ownLabel(node()?.kind)}</text>
+                  <Chip value={picks()} right={cardWidth() - 10} y={dockHeight / 2} />
+                </>
+              }>
+                {title(30, dockHeight / 2 + 4.5, Math.max(10, 16 - (props.card.depth ?? 1)))}
               </Show>
             </>
           }
         >
-          <rect width={width} height={props.card.height} rx="9" />
-          <KindIcon kind={node()!.kind} x={10} y={12} size={13} />
-          <text x="28" y="24" class={css.kind}>{kind()}</text>
-          {title(12,49,16)}
-          <Show when={node()?.kind === "Role" && pluginsOf(props.card.id).length}>{count =>
-            <g class={css.kind}>
-              <Puzzle class={css.icon} x={width - 38} y={12} size={13} aria-hidden="true" />
-              <Chip value={count()} right={width - 8} y={19} />
-            </g>}
+          <rect class={css.frame} width={width} height={props.card.height} rx="10" />
+          <rect class={css.accentBar} x={3} y={12} width={3} height={props.card.height - 24} rx={1.5} />
+          <KindIcon kind={node()!.kind} x={14} y={13} size={13} />
+          <text x="32" y="23.5" class={css.kind}>{kind()}</text>
+          <Show when={!shared()} fallback={
+            <>
+              <text x="14" y="49" class={css.name}>{ownLabel(node()?.kind)}</text>
+              <Chip value={picks()} right={width - 12} y={44.5} />
+            </>
+          }>
+            {title(14, 49, 16)}
           </Show>
-          <Show when={shared()}>
-            <Chip value={picks()} right={width - 10} y={20} />
-          </Show>
-          <For each={cardItems(w.state.preset, props.card.id)} keyed={false}>
-            {(rule, i) => <text x="12" y={76 + i * 22} class={css.feature}>─ Rule · {rule().slice(0, 9)}</text>}
-          </For>
           <Show when={!props.ghost && props.onConnect}>
             <g class={css.halo} onPointerDown={(e) => { e.stopPropagation(); props.onConnect?.(e); }}>
               <path d={halo()} fill-rule="evenodd" />

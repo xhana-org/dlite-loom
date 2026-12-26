@@ -1,5 +1,6 @@
 import { style, globalStyle } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
+import { mix, tint } from "../../../shared/tokens/color";
 import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, motion, palette, size } = vars;
@@ -17,28 +18,64 @@ export const card = recipe({
       gold: { color: palette.gold },
       violet: { color: palette.violet },
       mint: { color: palette.mint },
+      sky: { color: palette.sky },
     },
   },
 });
-// The card's own frame only: an icon or a chip draws its own shapes.
-globalStyle(`${base} > rect`, {
+// The card's own frame only: an icon, accent bar, or chip draws its own shapes.
+export const frame = style({
   fill: color.surface,
   stroke: color.border,
-  strokeWidth: 0.85,
+  strokeWidth: 1,
+  transition: `fill ${motion.duration.fast} ${motion.ease.standard}, stroke ${motion.duration.fast} ${motion.ease.standard}, stroke-width ${motion.duration.fast} ${motion.ease.standard}`,
 });
-globalStyle(`${base}:is(:hover,[data-active=true]) > rect`, {
+globalStyle(`${base}:hover > ${frame}`, {
   stroke: "currentColor",
-  fill: color.selected,
+  fill: mix("currentColor", 8, color.surface),
+});
+globalStyle(`${base}[data-active=true] > ${frame}`, {
+  stroke: "currentColor",
+  strokeWidth: 1.75,
+  fill: tint("currentColor", 16),
 });
 // A system node.
-globalStyle(`${base}[data-system] > rect`, { strokeDasharray: "4 3" });
-export const kind = style({ fontSize: font.size.xs, fontWeight: font.weight.semibold });
+globalStyle(`${base}[data-system] > ${frame}`, { strokeDasharray: "4 3" });
+export const accentBar = style({
+  fill: "currentColor",
+  stroke: "none",
+  pointerEvents: "none",
+});
+export const kind = style({
+  fontSize: "0.75em",
+  fontWeight: font.weight.semibold,
+  letterSpacing: "0.06em",
+  textTransform: "uppercase",
+});
 export const icon = style({ fill: "none", stroke: "currentColor", pointerEvents: "none" });
 export const chip = style({ pointerEvents: "none" });
-globalStyle(`${chip} rect`, { fill: "currentColor", fillOpacity: 0.18, stroke: "none" });
-globalStyle(`${chip} text`, { fill: "currentColor", fontSize: font.size.xs, fontWeight: font.weight.semibold });
-export const name = style({ fill: color.text, fontWeight: font.weight.semibold });
-export const feature = style({ fill: color.textMuted, fontSize: font.size.xs });
+globalStyle(`${chip} rect`, {
+  fill: "currentColor",
+  fillOpacity: 0.16,
+  stroke: "currentColor",
+  strokeOpacity: 0.55,
+  strokeWidth: 1,
+});
+globalStyle(`${chip} text`, {
+  fill: color.text,
+  fontSize: "0.78em",
+  fontWeight: font.weight.semibold,
+  fontVariantNumeric: "tabular-nums",
+});
+export const name = style({
+  fill: color.text,
+  fontSize: font.size.sm,
+  fontWeight: font.weight.semibold,
+});
+export const feature = style({
+  fill: color.text,
+  fontSize: font.size.xs,
+  fontWeight: font.weight.medium,
+});
 
 export const ghost = style({ pointerEvents: "none", opacity: 0.7 });
 // Invisible ring around a card; its ports appear only while the pointer is inside it.
@@ -61,9 +98,10 @@ globalStyle(`${halo} circle:is(:hover,[data-active=true])`, {
   stroke: color.accent,
 });
 
-globalStyle(base + "[data-receiving=true] > rect", {
+globalStyle(`${base}[data-receiving=true] > ${frame}`, {
   stroke: color.accent,
-  fill: color.selected,
+  strokeWidth: 1.5,
+  fill: tint(color.accent, 16),
 });
 globalStyle(
   base + "[data-connecting=true] " + halo + " circle[data-active=false]",

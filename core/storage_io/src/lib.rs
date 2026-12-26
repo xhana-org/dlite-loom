@@ -11,6 +11,7 @@ pub enum Record {
     /// The models and the role the user last used.
     AgentRecent,
     GroupSeats,
+    RuntimeId,
     GitView,
     Workspaces,
     Bookmarks,
@@ -49,6 +50,7 @@ impl AppData {
             Record::AgentOptions => "agent-options.json",
             Record::AgentAdapters => "agent-adapters.json",
             Record::GroupSeats => "group-seats.json",
+            Record::RuntimeId => "runtime-id",
             Record::AgentRecent => "agent-recent.json",
             Record::GitView => "git-view.json",
             Record::Workspaces => "workspaces.json",
@@ -105,11 +107,6 @@ impl AppData {
     /// The folder of signing-key files, used only when the system has no key store of its own.
     pub fn keys(&self) -> PathBuf {
         self.0.join("keys")
-    }
-
-    /// The folder of programs the app writes for its agents' runtimes (the WSL shim of `xhana`).
-    pub fn shims(&self) -> PathBuf {
-        self.0.join("shims")
     }
 
     /// The folder a sidebar tab's agent session keeps its history in.

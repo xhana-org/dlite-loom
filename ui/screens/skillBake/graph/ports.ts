@@ -1,7 +1,7 @@
 import type { Point } from "../state/session.ts";
 
 export const width = 164;
-export const height = (items: number) => 68 + 22 * items;
+export const height = 68;
 export type Box = Point & { height: number };
 type Port = Point & { nx: number; ny: number };
 

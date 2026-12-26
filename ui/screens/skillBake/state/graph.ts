@@ -67,12 +67,6 @@ export function children(preset: Preset, path: string): string[] {
   return stack.map((item) => (isOwnWord(item) ? `${path}.${item}` : item));
 }
 
-/** The rules a standing card lists under its name. */
-export function cardItems(preset: Preset, path: string): string[] {
-  const found = at(preset, path);
-  return found && "node" in found ? found.node.settings?.rules ?? [] : [];
-}
-
 /** Every path a stack names. */
 const stacked = (preset: Preset) =>
   new Set([...Object.keys(preset.roles).map((id) => `roles.${id}`), ...Object.keys(preset.skills).map((id) => `skills.${id}`)]
@@ -308,8 +302,8 @@ export function choose(s: State, id: string) {
   transition(s.session, { type: "edge", id: edgeKey(edge), source: edge.from });
 }
 
-/** The entry is the pipeline's one starting point and the system nodes are the app's, so they are never deleted. */
-export const deletable = (path: string) => path !== "entry" && !isSystemNode(path);
+/** The entry is the pipeline's one starting point and the system/plugin nodes are not preset deletions. */
+export const deletable = (path: string) => path !== "entry" && !isSystemNode(path) && !path.startsWith(PLUGINS + ".");
 
 /** Takes a role's own list off it, or a loose one off the island, leaving no word for it in the stack. */
 function dropList(preset: Preset, path: string) {

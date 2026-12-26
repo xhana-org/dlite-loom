@@ -86,6 +86,7 @@ export const tile = recipe({
       gold: { selectors: { [`${grid} > &`]: { color: palette.gold } } },
       violet: { selectors: { [`${grid} > &`]: { color: palette.violet } } },
       mint: { selectors: { [`${grid} > &`]: { color: palette.mint } } },
+      sky: { selectors: { [`${grid} > &`]: { color: palette.sky } } },
     },
   },
 });

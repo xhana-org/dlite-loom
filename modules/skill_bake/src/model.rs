@@ -180,8 +180,6 @@ pub(crate) struct EntrySettings {
     pub(crate) message_directory: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) thinking: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) rules: Vec<String>,
 }
 
 /// A role: a document its seats read, and the key they are opened by.
@@ -211,6 +209,8 @@ pub(crate) struct Role {
 #[derive(Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(crate) struct RoleSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) execution: Option<loom_contract::ExecutionTarget<String>>,
     /// The language it writes in to every other agent.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) message_lang: String,
@@ -225,8 +225,6 @@ pub(crate) struct RoleSettings {
     /// Turnarounds two worker seats of this role get (`ROUND_TRIPS` when unset).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) peer_round_trips: Option<u8>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) rules: Vec<String>,
 }
 
 /// A skill, a command document, a docs node or a plugin: words, blocks, and for a skill what is stacked on it.
@@ -250,8 +248,6 @@ pub(crate) struct Doc {
 pub(crate) struct DocSettings {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) thinking: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) rules: Vec<String>,
 }
 
 /// A list off any role: exactly one of them, where the user left it.
@@ -348,13 +344,13 @@ impl<'a> Node<'a> {
         }
     }
 
-    /// The language it thinks in, and the rules it keeps.
-    pub(crate) fn instructions(&self) -> (&'a str, &'a [String]) {
+    /// The language it thinks in.
+    pub(crate) fn thinking(&self) -> &'a str {
         match self.of {
-            Of::Entry(e) => (&e.settings.thinking, &e.settings.rules),
-            Of::Role(r) => (&r.settings.thinking, &r.settings.rules),
-            Of::Doc(d) => (&d.settings.thinking, &d.settings.rules),
-            _ => ("", &[]),
+            Of::Entry(e) => &e.settings.thinking,
+            Of::Role(r) => &r.settings.thinking,
+            Of::Doc(d) => &d.settings.thinking,
+            _ => "",
         }
     }
 

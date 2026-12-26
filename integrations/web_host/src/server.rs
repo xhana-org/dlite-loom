@@ -114,6 +114,7 @@ pub trait Service: Send + Sync + 'static {
     fn signaling_origins(&self) -> &'static [&'static str] { &[] }
     /// State owned by one authenticated connection, released on disconnect.
     type Session: Default + Send + Sync + 'static;
+    fn session(&self, _reach: &Reach<String>) -> Self::Session { Self::Session::default() }
     type Id: Clone + PartialEq + Serialize + Send + Sync + 'static;
     /// Who holds `credential`, given the `challenge` this connection opened with and how the
     /// client reached the host.
@@ -468,7 +469,7 @@ async fn connection<S: Service, L: Link>(inner: Arc<Inner<S>>, mut link: L, reac
     let (tx, mut rx) = mpsc::channel::<Arc<String>>(SEND_QUEUE);
     let kill = Arc::new(Kill::default());
     let id = inner.next.fetch_add(1, Ordering::Relaxed);
-    let session = Arc::new(S::Session::default());
+    let session = Arc::new(inner.service.session(&reach));
     let conn = || Conn { id, session: session.clone(), reach: reach.clone(), principal: principal.clone(), tx: tx.clone(), kill: kill.clone() };
     lock(&inner.conns).push(conn());
     let in_flight = Arc::new(tokio::sync::Semaphore::new(CALLS_IN_FLIGHT));

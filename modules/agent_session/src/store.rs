@@ -7,22 +7,31 @@ use crate::entry::{AgentEntry, Origin, Turn};
 use loom_contract::{AgentCapabilities, AgentError, ChatCursor, ChatHistory, ChatTextCursor, ChatTextKind, ChatUpdate, ChatWindow, PermissionKind, TurnUsage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
 /// Active chat tabs on one connection. A reader may follow a draft before a session exists.
 #[derive(Default)]
-pub struct ChatReaders(std::sync::Mutex<HashSet<String>>);
+pub struct ChatReaders(std::sync::Mutex<HashMap<String, Option<Subscription>>>);
+
+struct Subscription(Box<dyn Fn() + Send + Sync>);
+impl Drop for Subscription {
+    fn drop(&mut self) { (self.0)(); }
+}
 
 impl ChatReaders {
     const LIMIT: usize = 32;
 
     pub fn follow(&self, tab: String) -> Result<(), &'static str> {
+        self.subscribe(tab, || None)
+    }
+
+    pub(super) fn subscribe(&self, tab: String, start: impl FnOnce() -> Option<Box<dyn Fn() + Send + Sync>>) -> Result<(), &'static str> {
         if tab.is_empty() || tab.len() > 256 { return Err("SIZE"); }
         let mut tabs = crate::lock(&self.0);
-        if tabs.len() >= Self::LIMIT && !tabs.contains(&tab) { return Err("SIZE"); }
-        tabs.insert(tab);
+        if tabs.len() >= Self::LIMIT && !tabs.contains_key(&tab) { return Err("SIZE"); }
+        tabs.entry(tab).or_insert_with(|| start().map(Subscription));
         Ok(())
     }
 
@@ -31,7 +40,7 @@ impl ChatReaders {
     }
 
     pub fn follows(&self, tab: &str) -> bool {
-        crate::lock(&self.0).contains(tab)
+        crate::lock(&self.0).contains_key(tab)
     }
 }
 
@@ -49,7 +58,7 @@ pub struct Reading {
     pub status: Option<Arc<Status>>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
     /// Starting the agent and opening its session; prompts sent now wait in the queue.
@@ -114,7 +123,7 @@ pub struct CommandInfo {
 }
 
 /// A tool waiting for the user's answer.
-#[derive(Clone, PartialEq, Debug, Serialize)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct PermissionAsk {
     pub request: u64,
     /// The protocol's tool call, as the agent sent it.
@@ -122,7 +131,7 @@ pub struct PermissionAsk {
     pub choices: Vec<PermissionChoiceInfo>,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct PermissionChoiceInfo {
     pub id: String,
     pub name: String,
@@ -141,7 +150,7 @@ pub struct SeatAsks {
 
 /// What the sidebar shows of a session without reading it: whether it works, whether it (or a
 /// worker seat of its group) waits on the user, and when its last answer ended.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub struct Activity {
     pub busy: bool,
     pub waiting: bool,

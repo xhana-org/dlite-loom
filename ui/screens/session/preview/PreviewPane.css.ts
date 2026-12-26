@@ -8,8 +8,6 @@ const ease = `${motion.duration.fast} ${motion.ease.standard}`;
 const compact = responsive.compact;
 /** The shown tab and the toolbar under it share this, so the tab reads as part of the page. */
 const page = mix(color.surface, 45, color.bg);
-/** The strip behind the tabs: a step darker than the page, lighter than the session beside it. */
-const strip = mix(color.surface, 22, color.bg);
 
 /** The preview's own ground, so the header card floats on the content rather than on a band. */
 export const pane = style({
@@ -31,8 +29,8 @@ export const chrome = style({
   margin: space[2],
   padding: space[1.5],
   borderRadius: radius["3xl"],
-  border: "none",
-  background: strip,
+  border: `${stroke[1]} solid ${color.border}`,
+  background: color.surface,
   boxShadow: shadow.float,
   "@media": {
     [compact]: {
@@ -211,6 +209,7 @@ export const addressBar = style({
   border: `${stroke[1]} solid transparent`,
   borderRadius: radius.full,
   background: color.bg,
+  boxShadow: `inset 0 1px 2px rgb(0 0 0 / .22), inset 0 -1px 0 ${tint(color.text, 3)}`,
   transition: `border-color ${ease}`,
   selectors: {
     "&[data-invalid]": { borderColor: color.danger },

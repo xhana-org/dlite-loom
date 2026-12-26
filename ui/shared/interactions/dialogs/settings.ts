@@ -2,7 +2,7 @@ import type { Scope } from "../../../services/host";
 import type { RemoteWay } from "../../../services/remote";
 import type { SettingRule } from "../../../services/settings";
 import { GROUPS, SPECS, type GroupId, type SettingKey, type SettingValues, type Spec } from "../../settingsCatalog.ts";
-import type { DialogItem, DialogSection } from "../dialog";
+import type { DialogButton, DialogGroup, DialogIcon, DialogItem, DialogSection } from "../dialog";
 import { SCOPES, WAYS } from "./remote.ts";
 import { accountKey, relayName } from "../../accounts.ts";
 import { closeButton, type DialogSpecs } from "./shared.ts";
@@ -23,8 +23,6 @@ export interface SettingsDialogContext {
   agents: AgentModes[];
   /** 에이전트 규칙 파일에 xhana 허용 규칙을 넣는다(허용 안 함이라고 답했어도). */
   allowXhana: (agent: string) => void;
-  /** 실행 위치를 고를 에이전트들(전부)과 이 컴퓨터가 띄울 수 있는 실행 위치 키. */
-  runtimes: AgentRuntimes;
   /** 계정을 여럿 둘 수 있는 에이전트들과 계정 동작. */
   accounts: AgentAccounts;
   notify: NotifyContext;
@@ -34,7 +32,7 @@ export interface SettingsDialogContext {
   close: () => void;
 }
 
-/** 모바일 섹션의 앱 설치 칸 문맥. installed = 홈 화면 앱으로 열림, prompt = 브라우저 설치 창, steps = 따라 할 순서. */
+/** 기기 탭의 앱 설치 카드 문맥. installed = 홈 화면 앱으로 열림, prompt = 브라우저 설치 창, steps = 따라 할 순서. */
 export interface AppInstallContext {
   way: "installed" | "prompt" | "steps";
   steps: readonly string[];
@@ -47,19 +45,25 @@ function appItems(app: AppInstallContext): DialogItem[] {
       {
         kind: "note",
         id: "app",
-        label: "앱",
+        label: "앱 상태",
         text: "홈 화면 앱으로 열려 있어요.",
       },
     ];
   if (app.way === "prompt")
     return [
       {
-        kind: "button",
-        id: "app",
-        label: "홈 화면에 추가",
-        primary: true,
-        run: app.install,
-        title: "이 기기에 DliteLoom 앱을 설치해요.",
+        kind: "actions",
+        id: "app-actions",
+        buttons: [
+          {
+            kind: "button",
+            id: "app",
+            label: "홈 화면에 추가",
+            primary: true,
+            run: app.install,
+            title: "이 기기에 DliteLoom 앱을 설치해요.",
+          },
+        ],
       },
     ];
   return [
@@ -79,7 +83,7 @@ function appItems(app: AppInstallContext): DialogItem[] {
   ];
 }
 export type SettingsDialogItemId = "close" | "problem";
-export type SettingsDialogSectionId = GroupId | "runtimes" | "agents" | "mobile" | "devices";
+export type SettingsDialogSectionId = "general" | "chat" | "agents" | "notify" | "devices";
 
 /** 연결된 기기 칸 문맥. 등록된 기기를 관리하는 곳은 여기 하나다: 데스크톱 창은 모두를 보고 권한을 바꾸며, 기기는 자기 자신만 본다. */
 export interface DevicesContext {
@@ -98,62 +102,48 @@ const day = (ms: number) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-/** 기기마다 이름 한 줄과 해제 버튼: 데스크톱은 처음 연결·마지막 접속(로그인) 날짜와 권한을 함께, 기기는 연결 해제만. */
-function deviceItems(d: DevicesContext): DialogItem[] {
-  return d.list.flatMap((device): DialogItem[] => [
-    {
-      kind: "note",
-      id: `device:${device.id}`,
-      label: device.name || "이름 없는 기기",
-      text: d.desktop ? `처음 연결 ${day(device.created_ms)} · 마지막 접속 ${day(device.last_seen_ms)}` : "이 기기",
-      hint: d.desktop ? "30일 동안 쓰지 않으면 해제돼요." : undefined,
-      badge: d.desktop && device.way ? WAYS[device.way] : undefined,
-    },
-    ...(d.desktop
-      ? [
-          {
-            kind: "select" as const,
-            id: `scope:${device.id}`,
-            label: `${device.name || "이름 없는 기기"} 권한`,
-            options: SCOPES,
-            value: device.scope,
-            pick: (value: string) => d.setScope(device.id, value as Scope),
-          },
-        ]
-      : []),
-    {
-      kind: "button",
-      id: `release:${device.id}`,
-      label: d.desktop ? "해제" : "연결 해제",
-      run: () => d.release(device.id),
-      title: d.desktop
-        ? "이 기기의 등록을 해제해요. 다시 쓰려면 새로 등록해야 해요."
-        : "이 기기의 등록을 해제하고 등록 화면으로 돌아가요.",
-    },
-  ]);
-}
-
-/** 에이전트들(각자 지금 실행 위치)과, 이 컴퓨터가 에이전트를 띄울 수 있는 실행 위치(계약의 키, 하나뿐이면 고를 것이 없다). */
-export interface AgentRuntimes {
-  agents: readonly { key: string; name: string; runtime: string }[];
-  offered: readonly string[];
-}
-
-const RUNTIME = "agents.runtime" satisfies SettingKey;
-/** 실행 위치 키의 이름. 모르는 키는 키 그대로. */
-const RUNTIME_LABELS: Record<string, string> = { native: "이 컴퓨터", wsl: "WSL" };
-
-/** 에이전트마다 어댑터가 실행될 곳. 선택지는 이 컴퓨터가 띄울 수 있는 것만. */
-function runtimeItems(ctx: SettingsDialogContext): DialogItem[] {
-  if (ctx.runtimes.offered.length < 2 || !ctx.rules.some((r) => r.key === RUNTIME)) return [];
-  return ctx.runtimes.agents.map((agent): DialogItem => ({
-    kind: "choice",
-    id: `${RUNTIME}.${agent.key}`,
-    label: agent.name,
-    options: ctx.runtimes.offered.map((value) => ({ value, label: RUNTIME_LABELS[value] ?? value })),
-    value: agent.runtime,
-    pick: (next) => ctx.save(RUNTIME, { [agent.key]: next }),
-  }));
+/** 기기마다 독립 카드: 데스크톱은 처음 연결·마지막 접속(로그인) 날짜와 권한·해제 버튼을, 기기는 이 기기 정보와 연결 해제를. */
+function deviceGroups(d: DevicesContext): DialogGroup[] {
+  return d.list.map((device): DialogGroup => {
+    const name = device.name || "이름 없는 기기";
+    const items: DialogItem[] = [
+      {
+        kind: "note",
+        id: `device:${device.id}`,
+        label: d.desktop ? "연결 기록" : "기기",
+        text: d.desktop ? `처음 연결 ${day(device.created_ms)} · 마지막 접속 ${day(device.last_seen_ms)}` : "이 기기",
+        hint: d.desktop ? "30일 동안 쓰지 않으면 해제돼요." : undefined,
+        badge: d.desktop && device.way ? WAYS[device.way] : undefined,
+      },
+    ];
+    if (d.desktop) {
+      items.push({
+        kind: "select",
+        id: `scope:${device.id}`,
+        label: "권한",
+        options: SCOPES,
+        value: device.scope,
+        pick: (value: string) => d.setScope(device.id, value as Scope),
+      });
+    }
+    items.push({
+      kind: "actions",
+      id: `device-actions:${device.id}`,
+      buttons: [
+        {
+          kind: "button",
+          id: `release:${device.id}`,
+          label: d.desktop ? "해제" : "연결 해제",
+          danger: true,
+          run: () => d.release(device.id),
+          title: d.desktop
+            ? "이 기기의 등록을 해제해요. 다시 쓰려면 새로 등록해야 해요."
+            : "이 기기의 등록을 해제하고 등록 화면으로 돌아가요.",
+        },
+      ],
+    });
+    return { id: `device:${device.id}`, title: name, items };
+  });
 }
 
 /** 한 에이전트와, 그 세션이 마지막으로 알려 준 `mode` 옵션의 선택지(아직 모르면 빈 목록). */
@@ -189,11 +179,17 @@ function agentModeItems(ctx: SettingsDialogContext): DialogItem[] {
       pick: (next) => ctx.save(PERMISSION_MODE, { [agent.key]: next }),
     };
     const allow: DialogItem = {
-      kind: "button",
-      id: `xhana:${agent.key}`,
-      label: "xhana 실행 허용",
-      run: () => ctx.allowXhana(agent.key),
-      title: "에이전트 설정 파일에 규칙을 넣어, xhana 명령 하나짜리 줄은 묻지 않고 실행해요.",
+      kind: "actions",
+      id: `xhana-actions:${agent.key}`,
+      buttons: [
+        {
+          kind: "button",
+          id: `xhana:${agent.key}`,
+          label: "xhana 실행 허용",
+          run: () => ctx.allowXhana(agent.key),
+          title: "에이전트 설정 파일에 규칙을 넣어, xhana 명령 하나짜리 줄은 묻지 않고 실행해요.",
+        },
+      ],
     };
     return agent.xhanaMissing ? [select, allow] : [select];
   });
@@ -221,76 +217,97 @@ const ACCOUNT = "agents.account" satisfies SettingKey;
 const RELAY = "agents.relay" satisfies SettingKey;
 const RELAY_TARGET = "agents.relayTarget" satisfies SettingKey;
 
-/** 에이전트마다 새 세션이 쓸 계정과, 계정 추가·로그인·삭제. 계정 이름은 에이전트 이름에 번호(`Claude:1`). */
-function accountItems(ctx: SettingsDialogContext): DialogItem[] {
+/** 에이전트마다 독립 계정 카드: 기본 계정 선택, 릴레이 대상, 로그인·추가·삭제 동작을 한 카드에 묶는다. */
+function accountGroups(ctx: SettingsDialogContext): DialogGroup[] {
   if (!ctx.rules.some((r) => r.key === ACCOUNT)) return [];
   const picked = ctx.values[ACCOUNT] ?? {};
   const relayTo = ctx.values[RELAY_TARGET] ?? {};
   // 넘어갈 곳은 어느 에이전트의 계정이든 된다: 계정이 모두 합쳐 둘 이상일 때만 고를 게 있다.
   const targets = ctx.accounts.agents.reduce((sum, a) => sum + a.accounts.length, 0);
-  return ctx.accounts.agents.flatMap((agent): DialogItem[] => {
+  return ctx.accounts.agents.map((agent): DialogGroup => {
     const name = (n: number) => ctx.accounts.label(accountKey(agent.key, n));
     const value = picked[agent.key] || "0";
     const options = agent.accounts.map((n) => ({ value: String(n), label: name(n), hint: n ? undefined : "에이전트가 원래 로그인한 계정" }));
     // 지금 값이 목록에 없으면(지워진 계정) 그대로 보인다.
     if (!options.some((o) => o.value === value)) options.push({ value, label: name(Number(value)), hint: undefined });
-    const select: DialogItem = {
-      kind: "select",
-      id: `${ACCOUNT}.${agent.key}`,
-      label: agent.name,
-      hint: "새 세션이 이 계정으로 로그인해요. 열린 세션은 채팅의 계정 칸에서 바꿔요.",
-      options,
-      value,
-      pick: (next) => ctx.save(ACCOUNT, { [agent.key]: next === "0" ? "" : next }),
-    };
+    const items: DialogItem[] = [
+      {
+        kind: "select",
+        id: `${ACCOUNT}.${agent.key}`,
+        label: "기본 계정",
+        hint: "새 세션이 이 계정으로 로그인해요. 열린 세션은 채팅의 계정 칸에서 바꿔요.",
+        options,
+        value,
+        pick: (next) => ctx.save(ACCOUNT, { [agent.key]: next === "0" ? "" : next }),
+      },
+    ];
     // 릴레이가 켜져 있을 때만. 빈 값은 끔. 고르기는 모델 선택창이다(계정이 프로바이더를 정한다).
-    const limit: DialogItem[] = ctx.rules.some((r) => r.key === RELAY_TARGET) && ctx.values[RELAY] && targets > 1
-      ? [{
+    if (ctx.rules.some((r) => r.key === RELAY_TARGET) && ctx.values[RELAY] && targets > 1) {
+      items.push({
+        kind: "note",
+        id: `${RELAY_TARGET}-row.${agent.key}`,
+        label: "릴레이 대상",
+        text: relayName(relayTo[agent.key] ?? "", ctx.accounts.label) ?? "끔",
+        hint: "사용량 한도에 걸리면 이어 갈 계정과 모델",
+        action: {
           kind: "button",
           id: `${RELAY_TARGET}.${agent.key}`,
-          label: `${agent.name} 릴레이 · ${relayName(relayTo[agent.key] ?? "", ctx.accounts.label) ?? "끔"}`,
+          label: "변경",
           title: "새 세션의 계정이 사용량 한도에 걸리면 고른 계정의 새 세션으로 넘어가 마지막 대화를 받아 이어 가요. 다른 프로바이더면 고른 모델, 안 골랐으면 역할 모델 노드의 그 프로바이더 첫 모델로.",
           run: () => ctx.accounts.pickRelay(agent.key),
-        }]
-      : [];
-    const add: DialogItem = {
-      kind: "button",
-      id: `account-add:${agent.key}`,
-      label: `${agent.name} 계정 추가`,
-      run: () => ctx.accounts.add(agent.key),
-      title: "계정을 하나 더 만들고, 새 터미널에서 그 계정으로 로그인해요.",
-    };
-    const login = (key: string): DialogItem => ({
+        },
+      });
+    }
+    const loginBtn = (key: string): DialogButton => ({
       kind: "button",
       id: `account-login:${key}`,
       label: `${ctx.accounts.label(key)} 로그인`,
       run: () => ctx.accounts.login(key),
       title: "새 터미널에서 이 계정으로 다시 로그인해요.",
     });
-    const each = agent.accounts.filter(Boolean).map((n) => accountKey(agent.key, n)).flatMap((key): DialogItem[] => [
-      login(key),
-      ...(ctx.accounts.arming === key
-        ? [
-            {
-              kind: "note" as const,
-              id: `account-warn:${key}`,
-              tone: "danger" as const,
-              text: `${ctx.accounts.label(key)}의 로그인과, 이 계정으로 ${agent.name}가 남긴 대화 기록이 지워져요. 되돌릴 수 없어요.`,
-            },
-            { kind: "button" as const, id: `account-remove:${key}`, label: `${ctx.accounts.label(key)} 삭제 확정`, run: () => ctx.accounts.remove(key) },
-            { kind: "button" as const, id: `account-keep:${key}`, label: "취소", run: () => ctx.accounts.arm(null) },
-          ]
-        : [
-            {
-              kind: "button" as const,
-              id: `account-arm:${key}`,
-              label: `${ctx.accounts.label(key)} 삭제`,
-              run: () => ctx.accounts.arm(key),
-              title: "이 계정과 거기 둔 로그인·대화 기록을 지워요. 이 계정을 쓰는 세션이 있거나 새 세션의 계정이면 지울 수 없어요.",
-            },
-          ]),
-    ]);
-    return [select, ...limit, login(agent.key), ...each, add];
+    const addBtn: DialogButton = {
+      kind: "button",
+      id: `account-add:${agent.key}`,
+      label: "계정 추가",
+      run: () => ctx.accounts.add(agent.key),
+      title: "계정을 하나 더 만들고, 새 터미널에서 그 계정으로 로그인해요.",
+    };
+    const buttons: DialogButton[] = [loginBtn(agent.key)];
+    const warnings: DialogItem[] = [];
+    for (const n of agent.accounts.filter(Boolean)) {
+      const key = accountKey(agent.key, n);
+      buttons.push(loginBtn(key));
+      if (ctx.accounts.arming === key) {
+        warnings.push(
+          {
+            kind: "note",
+            id: `account-warn:${key}`,
+            tone: "danger",
+            text: `${ctx.accounts.label(key)}의 로그인과, 이 계정으로 ${agent.name}가 남긴 대화 기록이 지워져요. 되돌릴 수 없어요.`,
+          },
+          {
+            kind: "actions",
+            id: `account-confirm:${key}`,
+            buttons: [
+              { kind: "button", id: `account-remove:${key}`, label: `${ctx.accounts.label(key)} 삭제 확정`, danger: true, run: () => ctx.accounts.remove(key) },
+              { kind: "button", id: `account-keep:${key}`, label: "취소", run: () => ctx.accounts.arm(null) },
+            ],
+          },
+        );
+      } else {
+        buttons.push({
+          kind: "button",
+          id: `account-arm:${key}`,
+          label: `${ctx.accounts.label(key)} 삭제`,
+          danger: true,
+          run: () => ctx.accounts.arm(key),
+          title: "이 계정과 거기 둔 로그인·대화 기록을 지워요. 이 계정을 쓰는 세션이 있거나 새 세션의 계정이면 지울 수 없어요.",
+        });
+      }
+    }
+    buttons.push(addBtn);
+    items.push({ kind: "actions", id: `account-actions:${agent.key}`, buttons }, ...warnings);
+    return { id: `account:${agent.key}`, title: `${agent.name} 계정`, items };
   });
 }
 
@@ -336,14 +353,20 @@ function notifyItems(n: NotifyContext): DialogItem[] {
           : "이 브라우저에서는 알림을 받을 수 없어요. iPhone·iPad는 홈 화면에 추가한 앱으로 열어 주세요.",
     });
   items.push({
-    kind: "button",
-    id: "notify-test",
-    label: n.busy ? "보내는 중…" : "테스트 알림 전송",
-    disabled: n.busy,
-    run: n.test,
-    title: n.desktop
-      ? "알림을 켠 모든 기기로 시험 알림을 보내요."
-      : "이 기기로 시험 알림을 보내요.",
+    kind: "actions",
+    id: "notify-actions",
+    buttons: [
+      {
+        kind: "button",
+        id: "notify-test",
+        label: n.busy ? "보내는 중…" : "테스트 알림 전송",
+        disabled: n.busy,
+        run: n.test,
+        title: n.desktop
+          ? "알림을 켠 모든 기기로 시험 알림을 보내요."
+          : "이 기기로 시험 알림을 보내요.",
+      },
+    ],
   });
   if (n.result)
     items.push({ kind: "note", id: "notify-result", text: n.result });
@@ -380,7 +403,7 @@ function settingItem(key: SettingKey, ctx: SettingsDialogContext): DialogItem | 
   }
   if (rule.kind === "choice" && spec.kind === "choice")
     return {
-      ...head, kind: "choice",
+      ...head, kind: spec.dropdown ? "select" : "choice",
       options: rule.choices.map((choice, i) => ({ value: choice, label: spec.choices[i] ?? choice })),
       value: String(value),
       pick: (next) => ctx.save(key, next),
@@ -397,11 +420,19 @@ function settingItem(key: SettingKey, ctx: SettingsDialogContext): DialogItem | 
   return null;
 }
 
-/** 분류 하나의 섹션: 그 키들의 칸을 순서대로. */
-function groupSection(id: GroupId, ctx: SettingsDialogContext, lead: DialogItem[] = []): DialogSection {
+/** 분류 하나의 하위 카드: 비어 있으면 null. */
+function groupCard(id: GroupId, ctx: SettingsDialogContext): DialogGroup | null {
   const group = GROUPS[id];
   const items = group.keys.map((key) => settingItem(key, ctx)).filter((item): item is DialogItem => item !== null);
-  return { id, title: group.title, icon: group.icon, items: [...lead, ...items] };
+  return items.length ? { id, title: group.title, items } : null;
+}
+
+function card(id: string, title: string, items: DialogItem[]): DialogGroup | null {
+  return items.length ? { id, title, items } : null;
+}
+
+function tabSection(id: SettingsDialogSectionId, title: string, icon: DialogIcon, groups: (DialogGroup | null)[], empty?: string): DialogSection {
+  return { id, title, icon, items: [], groups: groups.filter((g): g is DialogGroup => g !== null), empty };
 }
 
 export const SETTINGS_DIALOG_SPECS: DialogSpecs<
@@ -422,30 +453,36 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
         : null,
   },
   sections: {
-    general: (ctx) => groupSection("general", ctx),
-    appearance: (ctx) => groupSection("appearance", ctx),
-    chat: (ctx) => groupSection("chat", ctx),
-    usage: (ctx) => groupSection("usage", ctx),
-    terminal: (ctx) => groupSection("terminal", ctx),
-    runtimes: (ctx) => ({ id: "runtimes", title: SPECS[RUNTIME].label, icon: "agent", items: runtimeItems(ctx) }),
-    agents: (ctx) => ({ id: "agents", title: SPECS[PERMISSION_MODE].label, icon: "agent", items: agentModeItems(ctx) }),
-    accounts: (ctx) => {
-      const lead = accountItems(ctx);
-      const section = groupSection("accounts", ctx, lead);
-      return ctx.accounts.agents.some((a) => a.accounts.length > 1) ? section : { ...section, items: lead };
-    },
-    mobile: (ctx) =>
-      ctx.app
-        ? { id: "mobile", title: "모바일", icon: "mobile", items: appItems(ctx.app) }
-        : null,
-    notify: (ctx) => groupSection("notify", ctx, notifyItems(ctx.notify)),
-    devices: (ctx) => ({
-      id: "devices",
-      title: ctx.devices.desktop ? "연결된 기기" : "이 기기",
-      icon: "mobile",
-      items: deviceItems(ctx.devices),
-      empty: ctx.devices.desktop ? "아직 등록된 기기가 없어요." : undefined,
-    }),
+    general: (ctx) => tabSection("general", "일반", "settings", [
+      groupCard("appearance", ctx),
+      groupCard("terminal", ctx),
+    ]),
+    chat: (ctx) => tabSection("chat", "채팅", "chat", [
+      groupCard("chatGeneral", ctx),
+      groupCard("chatMeta", ctx),
+      groupCard("chatFold", ctx),
+    ]),
+    agents: (ctx) => tabSection("agents", "에이전트", "agent", [
+      card("permissions", "권한", agentModeItems(ctx)),
+      ...accountGroups(ctx),
+      ctx.accounts.agents.some((a) => a.accounts.length > 1) ? groupCard("relay", ctx) : null,
+      groupCard("usage", ctx),
+    ]),
+    notify: (ctx) => tabSection("notify", "알림", "notify", [
+      card("notify-device", "이 기기", notifyItems(ctx.notify)),
+      groupCard("notifyKinds", ctx),
+      groupCard("notifyQuiet", ctx),
+    ]),
+    devices: (ctx) => tabSection(
+      "devices",
+      "기기",
+      "mobile",
+      [
+        ctx.app ? card("app", "홈 화면 앱", appItems(ctx.app)) : null,
+        ...deviceGroups(ctx.devices),
+      ],
+      ctx.devices.desktop ? "아직 등록된 기기가 없어요." : undefined,
+    ),
   },
   status: (ctx) => ctx.failure || undefined,
 };

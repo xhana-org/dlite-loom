@@ -176,13 +176,16 @@ globalStyle(`${root} ${header} > button${back}:hover`, { background: color.hover
 
 export const body = style({ display: "flex", flex: 1, minHeight: 0 });
 export const nav = style({
+  position: "relative",
+  zIndex: vars.zIndex.raised,
   display: "flex",
   flexDirection: "column",
-  gap: space[0.5],
+  gap: space[1],
   width: layout.dialogNav,
   flex: `0 0 ${layout.dialogNav}`,
-  padding: space[2],
-  borderRight: divide,
+  padding: space[2.5],
+  background: mix(color.surface, 35, color.bg),
+  boxShadow: "1px 0 0 rgb(0 0 0 / .14), 4px 0 12px rgb(0 0 0 / .16)",
   overflowY: "auto",
 });
 globalStyle(`${root} ${nav} button`, {
@@ -190,19 +193,19 @@ globalStyle(`${root} ${nav} button`, {
   alignItems: "center",
   gap: space[2],
   minHeight: size[10],
-  padding: `0 ${space[2]} 0 ${space[1]}`,
+  padding: `0 ${space[2.5]} 0 ${space[1.5]}`,
   background: "transparent",
   border: "none",
-  borderRadius: radius.lg,
+  borderRadius: radius.xl,
   textAlign: "left",
   color: color.textMuted,
   fontSize: font.size.xs,
   fontWeight: font.weight.medium,
   transition: `background ${ease}, color ${ease}`,
 });
-globalStyle(`${root} ${nav} button:hover`, { background: color.hover, color: color.text });
+globalStyle(`${root} ${nav} button:hover`, { background: tint(color.text, 5), color: color.text });
 globalStyle(`${root} ${nav} button[aria-current=true]`, {
-  background: color.selected,
+  background: tint(color.selected, 55),
   color: color.text,
   fontWeight: font.weight.semibold,
 });
@@ -226,7 +229,8 @@ globalStyle(`${wide} ${nav}`, {
       width: "auto",
       flex: "1 1 auto",
       padding: `${space[2]} ${space[3]} ${space[3]}`,
-      borderRight: "none",
+      background: "transparent",
+      boxShadow: "none",
     },
   },
 });
@@ -378,16 +382,48 @@ globalStyle(`${wide}[data-paged] ${sectionHead}:has(button)`, {
   "@media": { [compact]: { display: "flex" } },
 });
 
+/** 섹션 안의 하위 카드 묶음 — 각 그룹이 소제목 + 독립 카드로 나뉜다. */
+export const groupList = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: space[4],
+});
+export const group = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: space[1.5],
+});
+export const groupHead = style({
+  display: "flex",
+  alignItems: "baseline",
+  gap: space[2],
+  paddingInline: space[1],
+});
+globalStyle(`${groupHead} > h4`, {
+  margin: 0,
+  fontSize: font.size.xs,
+  fontWeight: font.weight.semibold,
+  color: color.textMuted,
+});
+export const groupHint = style({
+  fontSize: font.size.xs,
+  color: color.textMuted,
+  opacity: 0.75,
+});
+
 /** 섹션의 칸들을 묶는 카드 — 줄 사이는 가는 선. */
+const subtleDivide = `${stroke[1]} solid ${tint(color.border, 55)}`;
 export const card = style({
   display: "flex",
   flexDirection: "column",
   padding: `${space[0.5]} ${space[4]}`,
   borderRadius: radius.xl,
+  border: subtleDivide,
   background: color.surfaceLight,
+  boxShadow: "0 1px 2px rgb(0 0 0 / .14)",
   "@media": { [compact]: { paddingInline: space[3.5] } },
 });
-globalStyle(`${card} > * + *`, { borderTop: divide });
+globalStyle(`${card} > * + *`, { borderTop: subtleDivide });
 // 카드 안의 홀로 선 버튼(테스트 알림 전송 등)은 줄 하나를 차지하고 왼쪽에 선다.
 globalStyle(`${root} ${card} > button`, {
   alignSelf: "flex-start",
@@ -399,6 +435,51 @@ globalStyle(`${root} ${card} > button`, {
 globalStyle(`${root} ${card} > button:hover:enabled`, { background: color.hover });
 globalStyle(`${card} > button + *, ${card} > * + button`, { borderTop: "none" });
 globalStyle(`${card} > p`, { paddingBlock: space[3] });
+
+/** 카드 안의 가로 동작 버튼 묶음. */
+export const actionRow = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: space[2],
+  paddingBlock: space[2.5],
+});
+globalStyle(`${root} ${actionRow} > button`, {
+  background: color.raised,
+  border: `${stroke[1]} solid ${color.border}`,
+  color: color.text,
+  borderRadius: radius.lg,
+  padding: `${space[1.5]} ${space[3]}`,
+  fontSize: font.size.xs,
+  transition: `background ${ease}, border-color ${ease}, color ${ease}`,
+});
+globalStyle(`${root} ${actionRow} > button:hover:enabled`, {
+  background: color.hover,
+  borderColor: color.textMuted,
+});
+
+export const noteValueAction = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: space[2.5],
+  flex: "0 1 auto",
+  minWidth: 0,
+  "@media": { [compact]: { justifyContent: "space-between", width: "100%" } },
+});
+globalStyle(`${root} ${noteValueAction} > button`, {
+  flex: "0 0 auto",
+  background: color.raised,
+  border: `${stroke[1]} solid ${color.border}`,
+  color: color.text,
+  borderRadius: radius.lg,
+  padding: `${space[1]} ${space[3]}`,
+  fontSize: font.size.xs,
+  transition: `background ${ease}, border-color ${ease}`,
+});
+globalStyle(`${root} ${noteValueAction} > button:hover:enabled`, {
+  background: color.hover,
+  borderColor: color.textMuted,
+});
 
 export const noteRow = style({
   display: "flex",
@@ -434,8 +515,27 @@ globalStyle(`button.${primary}:enabled`, {
   borderColor: color.accent,
 });
 globalStyle(`button.${primary}:enabled:hover`, { background: mix(color.text, 14, color.accent) });
-globalStyle(`${root} ${card} > button${primary}:enabled`, { background: color.accent, color: color.onAccent });
-globalStyle(`${root} ${card} > button${primary}:enabled:hover`, { background: mix(color.text, 14, color.accent) });
+globalStyle(`${root} ${card} > button${primary}:enabled, ${root} ${actionRow} > button${primary}:enabled`, {
+  background: color.accent,
+  color: color.onAccent,
+  borderColor: color.accent,
+});
+globalStyle(`${root} ${card} > button${primary}:enabled:hover, ${root} ${actionRow} > button${primary}:enabled:hover`, {
+  background: mix(color.text, 14, color.accent),
+  borderColor: mix(color.text, 14, color.accent),
+});
+
+export const dangerBtn = style({});
+globalStyle(`${root} button.${dangerBtn}:enabled`, {
+  background: tint(color.danger, 12),
+  border: `${stroke[1]} solid ${tint(color.danger, 35)}`,
+  color: color.danger,
+});
+globalStyle(`${root} button.${dangerBtn}:enabled:hover`, {
+  background: tint(color.danger, 20),
+  borderColor: tint(color.danger, 55),
+  color: color.danger,
+});
 
 // ── 칸 ────────────────────────────────────────────────────────────────────────
 

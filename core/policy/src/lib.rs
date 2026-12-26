@@ -6,7 +6,7 @@
 //! (`SPECS` and a place in `GROUPS`, `ui/shared/settingsCatalog.ts`). A per-agent setting
 //! ([`Kind::PerAgent`]) is not in `Settings`: modules ask the store for it by agent.
 
-use loom_contract::{AppearanceSettings, Runtime, ChatSettings, LinkSettings, NotificationSettings, Settings, TerminalSettings, UsageSettings};
+use loom_contract::{AppearanceSettings, ChatSettings, LinkSettings, NotificationSettings, Settings, TerminalSettings, UsageSettings};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::sync::Mutex;
@@ -59,8 +59,6 @@ pub const USAGE_IDLE_POLL_MINUTES: &str = "usage.idlePollMinutes";
 /// The mode each agent's sessions open in, by agent key: a value of the agent's own `mode`
 /// option (its permission mode). Missing or empty: the mode the agent starts in by itself.
 pub const AGENTS_PERMISSION_MODE: &str = "agents.permissionMode";
-/// Where each agent's adapter runs, by agent key: a [`Runtime`] key. Missing or empty: native.
-pub const AGENTS_RUNTIME: &str = "agents.runtime";
 /// The user's answer, by agent key, to adding the rule that lets `xhana` run without asking to the
 /// agent's own rules file: `declined` stops the offer. Missing or empty: it may be offered.
 pub const AGENTS_XHANA_RULE: &str = "agents.xhanaRule";
@@ -146,6 +144,16 @@ pub const NOTIFICATIONS_QUIET_HOURS: &str = "notifications.quietHours";
 pub const NOTIFICATIONS_QUIET_START: &str = "notifications.quietStart";
 pub const NOTIFICATIONS_QUIET_END: &str = "notifications.quietEnd";
 
+const FOLD_CHOICES: &[&str] = &["show", "fold", "hide"];
+const CHAT_FOLD_KEYS: &[&str] = &[
+    CHAT_FOLD_THOUGHT,
+    CHAT_FOLD_READ,
+    CHAT_FOLD_SEARCH,
+    CHAT_FOLD_EDIT,
+    CHAT_FOLD_EXECUTE,
+    CHAT_FOLD_OTHER,
+];
+
 pub const KEYS: &[Key] = &[
     Key { key: LANGUAGE, kind: Kind::Choice { choices: &["ko", "en"], default: "ko" } },
     Key { key: TEXT_SIZE, kind: Kind::Count { min: 0, max: 3, default: 1 } },
@@ -156,12 +164,12 @@ pub const KEYS: &[Key] = &[
     Key { key: CHAT_SHOW_OUTPUT_TOKENS, kind: Kind::Toggle { default: true } },
     Key { key: CHAT_SHOW_CACHE_HIT, kind: Kind::Toggle { default: true } },
     Key { key: CHAT_SHOW_TIMESTAMP, kind: Kind::Toggle { default: false } },
-    Key { key: CHAT_FOLD_THOUGHT, kind: Kind::Toggle { default: true } },
-    Key { key: CHAT_FOLD_READ, kind: Kind::Toggle { default: true } },
-    Key { key: CHAT_FOLD_SEARCH, kind: Kind::Toggle { default: true } },
-    Key { key: CHAT_FOLD_EDIT, kind: Kind::Toggle { default: true } },
-    Key { key: CHAT_FOLD_EXECUTE, kind: Kind::Toggle { default: true } },
-    Key { key: CHAT_FOLD_OTHER, kind: Kind::Toggle { default: true } },
+    Key { key: CHAT_FOLD_THOUGHT, kind: Kind::Choice { choices: FOLD_CHOICES, default: "fold" } },
+    Key { key: CHAT_FOLD_READ, kind: Kind::Choice { choices: FOLD_CHOICES, default: "fold" } },
+    Key { key: CHAT_FOLD_SEARCH, kind: Kind::Choice { choices: FOLD_CHOICES, default: "fold" } },
+    Key { key: CHAT_FOLD_EDIT, kind: Kind::Choice { choices: FOLD_CHOICES, default: "fold" } },
+    Key { key: CHAT_FOLD_EXECUTE, kind: Kind::Choice { choices: FOLD_CHOICES, default: "fold" } },
+    Key { key: CHAT_FOLD_OTHER, kind: Kind::Choice { choices: FOLD_CHOICES, default: "fold" } },
     Key { key: CHAT_PEERS_AFTER_IDLE, kind: Kind::Toggle { default: true } },
     Key { key: LINKS_WEB_IN_BROWSER, kind: Kind::Toggle { default: false } },
     Key { key: USAGE_SHOW_USED, kind: Kind::Toggle { default: false } },
@@ -170,7 +178,6 @@ pub const KEYS: &[Key] = &[
     Key { key: USAGE_IDLE_POLL_MINUTES, kind: Kind::Count { min: 2, max: 240, default: 20 } },
     // Antigravity opens in `default`, which asks before every edit outside its trusted folders.
     Key { key: AGENTS_PERMISSION_MODE, kind: Kind::PerAgent { choices: &[], default: &[("antigravity", "auto")] } },
-    Key { key: AGENTS_RUNTIME, kind: Kind::PerAgent { choices: Runtime::KEYS, default: &[] } },
     Key { key: AGENTS_XHANA_RULE, kind: Kind::PerAgent { choices: &["declined"], default: &[] } },
     Key { key: AGENTS_ACCOUNT, kind: Kind::PerAgent { choices: &[], default: &[] } },
     Key { key: AGENTS_SHOWN, kind: Kind::PerAgent { choices: &["on", "off"], default: &[] } },
@@ -277,6 +284,12 @@ fn migrate(document: &mut Value) {
     if version < VERSION {
         document["version"] = VERSION.into();
     }
+    // Legacy boolean chat.fold* values upgrade to `"fold"` (true) or `"show"` (false).
+    for key in CHAT_FOLD_KEYS {
+        if let Some(folded) = document.pointer(&pointer(key)).and_then(Value::as_bool) {
+            place(document, key, Value::from(if folded { "fold" } else { "show" }));
+        }
+    }
 }
 
 /// Every known key's checked value; a missing or mistyped one is its default.
@@ -314,12 +327,12 @@ fn typed(values: &Map<String, Value>) -> Settings {
             show_output_tokens: toggle(values, CHAT_SHOW_OUTPUT_TOKENS),
             show_cache_hit: toggle(values, CHAT_SHOW_CACHE_HIT),
             show_timestamp: toggle(values, CHAT_SHOW_TIMESTAMP),
-            fold_thought: toggle(values, CHAT_FOLD_THOUGHT),
-            fold_read: toggle(values, CHAT_FOLD_READ),
-            fold_search: toggle(values, CHAT_FOLD_SEARCH),
-            fold_edit: toggle(values, CHAT_FOLD_EDIT),
-            fold_execute: toggle(values, CHAT_FOLD_EXECUTE),
-            fold_other: toggle(values, CHAT_FOLD_OTHER),
+            fold_thought: choice(values, CHAT_FOLD_THOUGHT),
+            fold_read: choice(values, CHAT_FOLD_READ),
+            fold_search: choice(values, CHAT_FOLD_SEARCH),
+            fold_edit: choice(values, CHAT_FOLD_EDIT),
+            fold_execute: choice(values, CHAT_FOLD_EXECUTE),
+            fold_other: choice(values, CHAT_FOLD_OTHER),
             peers_after_idle: toggle(values, CHAT_PEERS_AFTER_IDLE),
         },
         usage: UsageSettings {
@@ -428,11 +441,6 @@ impl Store {
     /// The mode `agent`'s sessions open in ([`AGENTS_PERMISSION_MODE`]); None: the agent's own.
     pub fn permission_mode(&self, agent: &str) -> Option<String> {
         self.word(AGENTS_PERMISSION_MODE, agent)
-    }
-
-    /// Where `agent`'s adapter runs ([`AGENTS_RUNTIME`]).
-    pub fn runtime(&self, agent: &str) -> Runtime {
-        self.word(AGENTS_RUNTIME, agent).and_then(|w| Runtime::from_key(&w)).unwrap_or_default()
     }
 
     /// The account number `agent`'s new sessions sign in with: the settings' `agents.account`.
@@ -655,15 +663,20 @@ mod tests {
     }
 
     #[test]
-    fn a_runtime_is_one_of_the_contracts_and_native_unless_set() {
+    fn legacy_boolean_fold_settings_migrate_to_choices() {
         let store = Store::default();
-        assert_eq!(store.runtime("claude"), Runtime::Native);
-        let ok = |_: &Value| Ok::<_, &str>(());
-        store.edit(changes(json!({AGENTS_RUNTIME: {"claude": "wsl"}})), ok).unwrap();
-        assert_eq!(store.runtime("claude"), Runtime::Wsl);
-        assert_eq!(store.edit(changes(json!({AGENTS_RUNTIME: {"codex": "docker"}})), ok).unwrap_err(), "VALUE");
-        store.edit(changes(json!({AGENTS_RUNTIME: {"claude": ""}})), ok).unwrap();
-        assert_eq!(store.runtime("claude"), Runtime::Native);
+        store.load(Ok(json!({
+            "version": 1,
+            "chat": { "foldThought": false, "foldRead": true, "foldEdit": "hide" }
+        })));
+        let chat = store.current().chat;
+        assert_eq!(chat.fold_thought, "show");
+        assert_eq!(chat.fold_read, "fold");
+        assert_eq!(chat.fold_edit, "hide");
+        assert_eq!(chat.fold_search, "fold");
+        store.edit(changes(json!({CHAT_FOLD_THOUGHT: "hide"})), |_| Ok::<_, &str>(())).unwrap();
+        assert_eq!(store.current().chat.fold_thought, "hide");
+        assert_eq!(store.edit(changes(json!({CHAT_FOLD_THOUGHT: true})), |_| Ok::<_, &str>(())).unwrap_err(), "VALUE");
     }
 
     #[test]

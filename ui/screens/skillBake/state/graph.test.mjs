@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addNode, at, canConnect, cardItems, canDock, choose, children, deletable, detach, dock, idOf, isNodeId, places, removeSelected, renameId, rewire, roots, idProblem, showSystem, withoutSystem } from "./graph.ts";
+import { addNode, at, canConnect, canDock, choose, children, deletable, detach, dock, idOf, isNodeId, places, removeSelected, renameId, rewire, roots, idProblem, showSystem, withoutSystem } from "./graph.ts";
 import { transition } from "./session.ts";
 import { readFileSync as read } from "node:fs";
 import { createMemo, createRoot, deep, flush } from "solid-js";
@@ -395,12 +395,11 @@ test("the graph reads the preset through the store, so it sees the preset a load
 test("a role's command list and model preferences are their lists, not the role", () => {
   const preset = { ...empty(),
     roles: { lead: { position: [40, 60], stack: ["skills.s", "commands", "modelPreferences"], commands: ["open"],
-      modelPreferences: ["claude/opus"], settings: { rules: ["짧게"] } } },
+      modelPreferences: ["claude/opus"] } },
     skills: { s: {} }, commands: { open: {} },
     island: [{ position: [300, 20], commands: ["open"] }] };
   for (const path of ["roles.lead.commands", "roles.lead.modelPreferences", "island.0"]) {
     assert.deepEqual(children(preset, path), [], `${path} stacks nothing`);
-    assert.deepEqual(cardItems(preset, path), [], `${path} lists no rules`);
   }
   assert.deepEqual(at(preset, "roles.lead.commands").list, ["open"]);
   assert.deepEqual(places(preset).get("roles.lead.commands"), { x: 0, y: 0 }, "a role's list stands nowhere of its own");

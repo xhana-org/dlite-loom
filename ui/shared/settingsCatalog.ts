@@ -18,14 +18,14 @@ export type Spec = Words & (
   | { kind: "toggle"; choices?: readonly [string, string] }
   /** unit: 숫자 뒤 단위. steps: 숫자 대신 이름 단계(min부터 하나씩). time: 자정부터 분(HH:MM). */
   | { kind: "count"; unit?: string; steps?: readonly string[]; time?: boolean }
-  /** choices: 백엔드 선택지 순서대로 하나씩의 이름. */
-  | { kind: "choice"; choices: readonly string[] }
+  /** choices: 백엔드 선택지 순서대로 하나씩의 이름. dropdown: true면 슬라이드 토글 대신 드롭다운. */
+  | { kind: "choice"; choices: readonly string[]; dropdown?: boolean }
   /** 에이전트별 낱말. 설정 창이 에이전트마다 칸을 펼친다(label은 그 섹션 제목). */
   | { kind: "perAgent" }
 );
 
 const OFF_ON = ["끔", "켬"] as const;
-const FOLD = ["펼치기", "접기"] as const;
+const FOLD = ["펼치기", "접기", "숨기기"] as const;
 
 export const SPECS = {
   "language": { kind: "choice", label: "언어", choices: ["한국어", "English"], hint: "새 파이프라인의 기본 구성과 플러그인 보안 검토의 응답 언어" },
@@ -37,12 +37,12 @@ export const SPECS = {
   "chat.showOutputTokens": { kind: "toggle", label: "출력 토큰 표시", choices: OFF_ON, hint: "각 응답 아래에 출력 토큰 수 표시" },
   "chat.showCacheHit": { kind: "toggle", label: "캐시 적중률 표시", choices: OFF_ON, hint: "각 응답 아래에 KV캐시 적중률 표시" },
   "chat.showTimestamp": { kind: "toggle", label: "응답 시간 표시", choices: OFF_ON, hint: "각 응답 아래에 응답 시각 표시" },
-  "chat.foldThought": { kind: "toggle", label: "생각 표시", choices: FOLD, hint: "에이전트의 생각 과정을 접어서 표시하거나 바로 펼침" },
-  "chat.foldRead": { kind: "toggle", label: "읽기 도구 표시", choices: FOLD, hint: "파일·스킬 읽기 도구 호출의 펼침 설정" },
-  "chat.foldSearch": { kind: "toggle", label: "검색 도구 표시", choices: FOLD, hint: "파일·내용 검색 도구 호출의 펼침 설정" },
-  "chat.foldEdit": { kind: "toggle", label: "수정 도구 표시", choices: FOLD, hint: "파일 수정·diff 도구 호출의 펼침 설정" },
-  "chat.foldExecute": { kind: "toggle", label: "실행 도구 표시", choices: FOLD, hint: "명령 실행 도구 호출의 펼침 설정" },
-  "chat.foldOther": { kind: "toggle", label: "기타 도구 표시", choices: FOLD, hint: "기타 도구 호출의 펼침 설정" },
+  "chat.foldThought": { kind: "choice", dropdown: true, label: "생각 표시", choices: FOLD, hint: "에이전트의 생각 과정을 펼치거나 접기, 또는 숨김" },
+  "chat.foldRead": { kind: "choice", dropdown: true, label: "읽기 도구 표시", choices: FOLD, hint: "파일·스킬 읽기 도구 호출 표시 방식" },
+  "chat.foldSearch": { kind: "choice", dropdown: true, label: "검색 도구 표시", choices: FOLD, hint: "파일·내용 검색 도구 호출 표시 방식" },
+  "chat.foldEdit": { kind: "choice", dropdown: true, label: "수정 도구 표시", choices: FOLD, hint: "파일 수정·diff 도구 호출 표시 방식" },
+  "chat.foldExecute": { kind: "choice", dropdown: true, label: "실행 도구 표시", choices: FOLD, hint: "명령 실행 도구 호출 표시 방식" },
+  "chat.foldOther": { kind: "choice", dropdown: true, label: "기타 도구 표시", choices: FOLD, hint: "기타 도구 호출 표시 방식" },
   "chat.peersAfterIdle": { kind: "toggle", label: "오래 쉰 뒤 워커 현황 전달", choices: OFF_ON, hint: "그룹 루트 세션 1시간 이상 idle시 세션 현황을 첫입력에 함께 보냄" },
   "links.webInBrowser": { kind: "toggle", label: "웹 링크 열기", choices: ["인앱 프리뷰", "기본 브라우저"], hint: "웹주소 클릭시 브라우저 열리는 설정, Ctrl+클릭은 반대" },
   "usage.showUsed": { kind: "toggle", label: "표시 방식", choices: ["남음", "사용됨"], hint: "사용량 표시 설정" },
@@ -50,7 +50,6 @@ export const SPECS = {
   "usage.activePollMinutes": { kind: "count", label: "활성 시 조회 주기", unit: "분", hint: "활동 중일 때 사용량 조회 간격", when: "usage.autoPoll" },
   "usage.idlePollMinutes": { kind: "count", label: "비활성 시 조회 주기", unit: "분", hint: "활동이 없을 때 사용량 조회 간격", when: "usage.autoPoll" },
   "agents.permissionMode": { kind: "perAgent", label: "에이전트 권한", hint: "세션이 열릴 때 이 모드로 시작" },
-  "agents.runtime": { kind: "perAgent", label: "에이전트 실행 위치", hint: "에이전트 어댑터가 실행될 곳" },
   "agents.xhanaRule": { kind: "perAgent", label: "xhana 허용", hint: "에이전트 설정에 xhana 허용 규칙을 넣을지 물어본 답" },
   "agents.account": { kind: "perAgent", label: "에이전트 계정", hint: "새 세션이 로그인할 계정" },
   "agents.shown": { kind: "perAgent", label: "프로바이더와 모델 켬", hint: "켠 것만 모델 선택창에 보이고, 켠 프로바이더의 사용량만 상태바에 나와요. 선택창의 톱니에서 바꿔요" },
@@ -78,26 +77,22 @@ export type SettingValues = { [K in SettingKey]: ValueOf<(typeof SPECS)[K]["kind
 
 export type Group = { title: string; icon: DialogIcon; keys: readonly SettingKey[] };
 
-/** 설정 창의 분류. 순서는 키가 서는 순서다. 분류끼리의 순서와 분류가 아닌 섹션(실행 위치·권한·
- * 모바일)은 설정 창 설계도(interactions/dialogs/index.ts)가 정한다. 에이전트별 키는 분류에 없다. */
+/** 설정 창의 하위 섹션 분류. 순서는 키가 서는 순서다. 어떤 탭에 어느 하위 섹션이 묶이는지는
+ * 설정 창 설계도(interactions/dialogs/settings.ts)가 정한다. 에이전트별 키는 분류에 없다. */
 export const GROUPS = {
-  general: { title: "일반", icon: "settings", keys: ["language"] },
-  appearance: { title: "화면 및 접근성", icon: "text-size", keys: ["appearance.textSize", "appearance.highContrast", "appearance.reduceMotion"] },
-  chat: {
-    title: "채팅", icon: "chat",
-    keys: ["chat.historyLines", "chat.showInputTokens", "chat.showOutputTokens", "chat.showCacheHit", "chat.showTimestamp",
-      "chat.foldThought", "chat.foldRead", "chat.foldSearch", "chat.foldEdit", "chat.foldExecute", "chat.foldOther", "chat.peersAfterIdle", "links.webInBrowser"],
+  appearance: { title: "언어 및 화면", icon: "settings", keys: ["language", "appearance.textSize", "appearance.highContrast", "appearance.reduceMotion"] },
+  terminal: { title: "터미널", icon: "terminal", keys: ["terminal.rows", "terminal.fontSize", "terminal.lineHeight"] },
+  chatGeneral: { title: "기본 및 링크", icon: "chat", keys: ["chat.historyLines", "chat.peersAfterIdle", "links.webInBrowser"] },
+  chatMeta: { title: "응답 정보 표시", icon: "chat", keys: ["chat.showInputTokens", "chat.showOutputTokens", "chat.showCacheHit", "chat.showTimestamp"] },
+  chatFold: {
+    title: "도구 표시 기본값", icon: "chat",
+    keys: ["chat.foldThought", "chat.foldRead", "chat.foldSearch", "chat.foldEdit", "chat.foldExecute", "chat.foldOther"],
   },
   usage: { title: "사용량", icon: "usage", keys: ["usage.showUsed", "usage.autoPoll", "usage.activePollMinutes", "usage.idlePollMinutes"] },
-  terminal: { title: "터미널", icon: "terminal", keys: ["terminal.rows", "terminal.fontSize", "terminal.lineHeight"] },
-  /** 에이전트마다의 계정 칸 뒤에, 계정을 더 둔 에이전트가 있을 때만 선다. */
-  accounts: { title: "에이전트 계정", icon: "agent", keys: ["agents.relay", "agents.relaySession", "agents.relayTurns"] },
-  /** 이 기기 구독·시험 전송 칸 뒤에 선다. */
-  notify: {
-    title: "알림", icon: "notify",
-    keys: ["notifications.quotaReset", "notifications.taskComplete", "notifications.waitingOnUser",
-      "notifications.quietHours", "notifications.quietStart", "notifications.quietEnd"],
-  },
+  /** 계정을 여럿 둔 에이전트가 있을 때만 선다. */
+  relay: { title: "릴레이", icon: "agent", keys: ["agents.relay", "agents.relaySession", "agents.relayTurns"] },
+  notifyKinds: { title: "알림 종류", icon: "notify", keys: ["notifications.quotaReset", "notifications.taskComplete", "notifications.waitingOnUser"] },
+  notifyQuiet: { title: "방해 금지 시간", icon: "notify", keys: ["notifications.quietHours", "notifications.quietStart", "notifications.quietEnd"] },
 } as const satisfies Record<string, Group>;
 
 export type GroupId = keyof typeof GROUPS;

@@ -21,14 +21,16 @@ const surface = {
 };
 
 export const sidebar = style({
+  position: "relative",
+  zIndex: zIndex.raised,
   display: "flex",
   flexDirection: "column",
   minHeight: 0,
   overflow: "hidden",
   width: `calc(${layout.sidebar} * ${scale})`,
   flex: `0 0 calc(${layout.sidebar} * ${scale})`,
-  borderRight: `${stroke[1]} solid ${color.border}`,
   background: surface.sidebar,
+  boxShadow: "1px 0 0 rgb(0 0 0 / .16), 4px 0 12px rgb(0 0 0 / .24)",
   fontSize: font.size.xs,
   userSelect: "none",
   "@media": {

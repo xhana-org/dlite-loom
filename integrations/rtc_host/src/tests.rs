@@ -1,5 +1,25 @@
 use super::*;
 
+#[tokio::test(flavor = "multi_thread")]
+async fn runtimes_exchange_framed_messages_in_both_directions() {
+    let a = Negotiations::new(vec![]);
+    let b = Negotiations::new(vec![]);
+    let offer = a.offer("b", "1").await.unwrap();
+    let answer = b.answer("a", "1", &offer).await.unwrap();
+    assert_eq!(a.finish("b", "stale", answer.sdp.clone()).await.err(), Some("EXPIRED"));
+    let opening = a.finish("b", "1", answer.sdp.clone()).await.unwrap();
+    assert_eq!(a.finish("b", "1", answer.sdp).await.err(), Some("EXPIRED"));
+    let (left, right) = tokio::join!(opening.opened(), answer.opening.opened());
+    let (mut left, mut right) = (left.unwrap(), right.unwrap());
+    let text = "역할".repeat(8000);
+    assert!(left.send(&text).await);
+    assert_eq!(right.recv().await.unwrap(), text);
+    assert!(right.send("reply").await);
+    assert_eq!(left.recv().await.unwrap(), "reply");
+    drop(b);
+    assert_eq!(tokio::time::timeout(Duration::from_secs(5), right.recv()).await.unwrap(), None);
+}
+
 struct Device {
     gathered: Arc<Notify>,
 }

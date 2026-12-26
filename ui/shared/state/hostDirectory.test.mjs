@@ -4,7 +4,10 @@ import { registerHooks } from "node:module";
 import { flush } from "solid-js";
 
 const mocks = {
-  "../../services/host": "export const otherHosts = () => [globalThis.host]",
+  "../../services/host": "export const activeHost = globalThis.local, otherHosts = () => [globalThis.host]",
+  "../../services/host/runtime": `export const runtimeIdentity = async () => globalThis.identity,
+    runtimeTargets = async () => globalThis.targets,
+    connectRuntime = async (_, id) => globalThis.connected.push(id.id)`,
   "../../services/workspaces": "export const loadLayout = async () => [1,{ workspaces:[] }]",
   "./sessionIndex": "export const createSessionIndex = () => ({ sync() {} })",
 };
@@ -19,6 +22,7 @@ registerHooks({
 test("host metadata is acquired once, retained through brief gaps and released after the last reader", async t => {
   t.mock.timers.enable({ apis:["setTimeout"] });
   globalThis.window = globalThis;
+  globalThis.local = { local:true };
   const log = [];
   globalThis.host = {
     watchRecord() { return () => log.push("unsubscribe"); },
@@ -45,4 +49,57 @@ test("host metadata is acquired once, retained through brief gaps and released a
   flush();
   assert.equal(directory().length, 0);
   assert.deepEqual(log, ["start","unsubscribe","stop"]);
+});
+
+test("a worker connects only to its chosen, manageable host and shares the directory connection", async t => {
+  t.mock.timers.enable({ apis:["setTimeout"] });
+  const { followExecutions, observeDirectory } = await import("./hostDirectory.ts");
+  const open = { link:"open" };
+  const watchers = new Set();
+  let refresh, ended, manages = false, stopped = 0;
+  const watchStatus = fn => { watchers.add(fn); fn(open); return () => watchers.delete(fn); };
+  Object.assign(globalThis.local, {
+    currentStatus: () => open, watchStatus, watchRecord(_, fn) { refresh = fn; },
+    async listen(event, fn) { if (event === "runtime-link-ended") ended = fn; return () => {}; },
+  });
+  Object.assign(globalThis.host, {
+    id:"mac1", viaEasy:true, currentStatus: () => open, watchStatus,
+    can: () => manages, startHost() {}, stopHost() { stopped++; },
+  });
+  globalThis.localStorage = { getItem: key => key === "loom.runtime.one" ? "mac1" : null };
+  globalThis.targets = ["one", "two"];
+  globalThis.identity = { id:"two", platform:"macos" };
+  globalThis.connected = [];
+  followExecutions();
+  await refresh();
+  manages = true;
+  for (const wake of watchers) wake(open);
+  await Promise.resolve();
+  assert.deepEqual(globalThis.connected, []);
+  globalThis.identity.id = "one";
+  for (const wake of watchers) wake(open);
+  await Promise.resolve();
+  assert.deepEqual(globalThis.connected, ["one"]);
+  await Promise.resolve();
+  assert.equal(stopped, 1, "release the page connection after signaling");
+  assert.equal(watchers.size, 0);
+  globalThis.targets = [];
+  await refresh();
+  ended("two");
+  t.mock.timers.tick(5000);
+  assert.equal(globalThis.connected.length, 1);
+  globalThis.targets = ["one"];
+  const release = observeDirectory();
+  flush();
+  ended("one");
+  t.mock.timers.tick(5000);
+  for (let i = 0; i < 5; ++i) await Promise.resolve();
+  assert.deepEqual(globalThis.connected, ["one","one"]);
+  globalThis.targets = [];
+  await refresh();
+  assert.equal(stopped, 1, "the directory is still subscribed");
+  release();
+  t.mock.timers.tick(60000);
+  flush();
+  assert.equal(stopped, 2);
 });

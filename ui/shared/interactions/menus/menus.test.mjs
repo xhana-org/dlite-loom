@@ -158,32 +158,32 @@ test("preset menu opens new pipelines and offers .toml copies on the desktop", (
 });
 
 test("chat fold menu shows only target fold settings and toggles them", () => {
-  const folded = {
-    "chat.foldThought": false,
-    "chat.foldRead": true,
-    "chat.foldSearch": true,
-    "chat.foldEdit": false,
-    "chat.foldExecute": true,
-    "chat.foldOther": true,
+  const modes = {
+    "chat.foldThought": "show",
+    "chat.foldRead": "fold",
+    "chat.foldSearch": "fold",
+    "chat.foldEdit": "show",
+    "chat.foldExecute": "fold",
+    "chat.foldOther": "fold",
   };
-  const toggled = [];
-  const toggle = (key, next) => toggled.push([key, next]);
+  const updated = [];
+  const set = (key, next) => updated.push([key, next]);
 
-  const thought = buildChatFoldMenu({ keys: ["chat.foldThought"], folded, toggle });
+  const thought = buildChatFoldMenu({ keys: ["chat.foldThought"], modes, set });
   assert.deepEqual(ids(thought), ["chat.foldThought"]);
   assert.equal(thought[0].label, "생각 기본 접기");
   thought[0].run();
-  assert.deepEqual(toggled, [["chat.foldThought", true]]);
+  assert.deepEqual(updated, [["chat.foldThought", "fold"]]);
 
-  toggled.length = 0;
-  const group = buildChatFoldMenu({ keys: ["chat.foldSearch", "chat.foldRead"], folded, toggle });
+  updated.length = 0;
+  const group = buildChatFoldMenu({ keys: ["chat.foldSearch", "chat.foldRead"], modes, set });
   assert.deepEqual(ids(group), ["chat.foldRead", "chat.foldSearch"]);
   assert.equal(group[0].label, "읽기 도구 기본 펼치기");
   assert.equal(group[1].label, "검색 도구 기본 펼치기");
   group.forEach((e) => e.run());
-  assert.deepEqual(toggled, [
-    ["chat.foldRead", false],
-    ["chat.foldSearch", false],
+  assert.deepEqual(updated, [
+    ["chat.foldRead", "show"],
+    ["chat.foldSearch", "show"],
   ]);
 });
 

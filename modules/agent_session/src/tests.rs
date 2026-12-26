@@ -12,7 +12,11 @@ use std::sync::atomic::AtomicU64;
 /// runs until cancelled, `die` ends the process; anything else replies, calls a tool and reports use.
 #[derive(Default)]
 struct Script {
+    replies: Mutex<HashMap<String, (loom_contract::LetterRoute<String>, talk::Reply)>>,
+    exchanges: Mutex<HashMap<(String, [String; 2]), (String, u8)>>,
+    ticket: AtomicU64,
     seats: Mutex<BTreeMap<String, Seat>>,
+    documents: Mutex<DocumentVersions>,
     log: Mutex<Vec<String>>,
     load: bool,
     no_delete: bool,
@@ -85,7 +89,7 @@ impl AgentRuntime for Fake {
     type Text = String;
     type Directory = Path;
     type Handle = FakeHandle;
-    fn connect<K: AgentSink>(&self, key: &str, _: loom_contract::Runtime, caller: Option<&str>, home: Option<&Path>, sink: K) -> impl Future<Output = Result<(FakeHandle, AgentCapabilities), Problem>> + Send {
+    fn connect<K: AgentSink>(&self, key: &str, caller: Option<&str>, home: Option<&Path>, sink: K) -> impl Future<Output = Result<(FakeHandle, AgentCapabilities), Problem>> + Send {
         let script = self.0.clone();
         // An account's folder by its last part (`claude-1`), so the log reads the same anywhere.
         let key = match home.and_then(|h| h.file_name()) {
@@ -111,16 +115,13 @@ impl AgentRuntime for Fake {
         key != "unknown"
     }
 
-    fn providers<N: Default>(&self, runtime: impl Fn(&str) -> loom_contract::Runtime) -> impl Iterator<Item = loom_contract::Provider<String, N>> {
+    fn providers<N: Default>(&self) -> impl Iterator<Item = loom_contract::Provider<String, N>> {
         ["claude", "codex", "extra"].into_iter().map(move |key| loom_contract::Provider {
             key: key.into(), name: key.into(), custom: false, install: None, updates: false, updated: None, on: key != "extra",
-            runtime: runtime(key), installed: true, login: (key == "claude").then(|| "login".into()), quota: key != "extra", accounts: N::default(),
+            installed: true, login: (key == "claude").then(|| "login".into()), quota: key != "extra", accounts: N::default(),
         })
     }
-    fn offers(&self, runtime: loom_contract::Runtime) -> bool {
-        runtime == loom_contract::Runtime::Native
-    }
-    fn account_env<F: FnMut(&str, &str)>(&self, key: &str, _: loom_contract::Runtime, home: &Path, mut each: F) -> bool {
+    fn account_env<F: FnMut(&str, &str)>(&self, key: &str, home: &Path, mut each: F) -> bool {
         let takes = key == "claude";
         if takes {
             each("ACCOUNT_HOME", &home.display().to_string());
@@ -311,10 +312,47 @@ fn folder(name: &str) -> PathBuf {
 
 const ADDRESSES: [&str; 6] = ["red", "blue", "green", "gold", "pink", "gray"];
 
-struct TestGroups(Arc<Script>, Option<talk::Wired>);
+struct TestGroups(Arc<Script>, Option<talk::Wired>, loom_contract::RuntimeIdentity<String>);
 
 impl GroupSeats for TestGroups {
     type Text = String;
+    type Reply = talk::Reply;
+
+    fn expect(&self, route: &loom_contract::LetterRoute<String>, reply: Self::Reply) -> Result<String, &'static str> {
+        let ticket = self.0.ticket.fetch_add(1, Ordering::Relaxed).to_string();
+        lock(&self.0.replies).insert(ticket.clone(), (route.clone(), reply));
+        Ok(ticket)
+    }
+
+    fn answer(&self, ticket: &str, route: &loom_contract::LetterRoute<String>, said: Said) -> bool {
+        let mut waiting = lock(&self.0.replies);
+        if waiting.get(ticket).is_none_or(|(ask, _)| ask.from != route.to || ask.to != route.from) { return false; }
+        waiting.remove(ticket).unwrap().1.try_send(said).is_ok()
+    }
+
+    fn cancel_wait(&self, ticket: &str) { lock(&self.0.replies).remove(ticket); }
+    fn cancel_waits_for(&self, tab: &str, binding: u64) {
+        let gone = loom_contract::Correspondent::Seat { tab: tab.into(), binding };
+        lock(&self.0.replies).retain(|_, (r, _)| r.from != gone && r.to != gone);
+    }
+
+    fn begin_turn(&self, limit: &loom_contract::TurnLimit<String>) -> Result<u64, &'static str> {
+        let mut pair = limit.pair.clone();
+        pair.sort();
+        let exchanges = lock(&self.0.exchanges);
+        let turns = exchanges.get(&(limit.group.clone(), pair))
+            .map_or(0, |(last, n)| n + u8::from(limit.each || *last != limit.pair[0]));
+        if turns > limit.limit { return Err(if limit.each { "TOO_MANY" } else { "LIMIT" }); }
+        Ok(turns.into())
+    }
+
+    fn end_turn(&self, limit: &loom_contract::TurnLimit<String>, turns: u64, sent: bool) {
+        let mut pair = limit.pair.clone();
+        pair.sort();
+        if sent { lock(&self.0.exchanges).insert((limit.group.clone(), pair), (limit.pair[0].clone(), turns as u8)); }
+    }
+
+    fn reset_turns(&self, group: &str) { lock(&self.0.exchanges).retain(|(g, _), _| g != group); }
     type Members = Vec<(String, Seat)>;
     type Links = BTreeMap<String, u8>;
 
@@ -322,9 +360,12 @@ impl GroupSeats for TestGroups {
         self.1.as_ref().and_then(|w| w.peers.get(role)).cloned().unwrap_or_default()
     }
     type Docs = Vec<String>;
+    type Versions = DocumentVersions;
     type Wiring = talk::Wired;
 
-    fn assign(&self, tab: &str, seating: Option<Seating>) -> Result<Option<Seat>, &'static str> {
+    fn identity(&self) -> &loom_contract::RuntimeIdentity<String> { &self.2 }
+
+    fn place(&self, tab: &str, seating: Option<Seating>, execution: Option<loom_contract::SessionRef<String>>) -> Result<Option<Seat>, &'static str> {
         let mut seats = lock(&self.0.seats);
         let Some(s) = seating else { seats.remove(tab); return Ok(None) };
         if s.role == "unready" { return Err("UNAVAILABLE"); }
@@ -332,12 +373,17 @@ impl GroupSeats for TestGroups {
             ADDRESSES.iter().find(|a| !seats.values().any(|other| other.group == s.group && other.address == **a))
                 .map(|a| a.to_string())
         }).ok_or("FULL")?;
-        let seat = Seat { preset: s.preset, role: s.role, group: s.group, address, binding: 1 };
+        let execution = execution.unwrap_or_else(|| loom_contract::SessionRef { runtime: self.2.clone(), tab: tab.into() });
+        let seat = Seat { preset: s.preset, role: s.role, group: s.group, address, binding: 1, execution };
         seats.insert(tab.into(), seat.clone());
         Ok(Some(seat))
     }
 
     fn seat(&self, tab: &str) -> Option<Seat> { lock(&self.0.seats).get(tab).cloned() }
+
+    fn remote_seats(&self) -> Self::Members {
+        lock(&self.0.seats).iter().filter(|(_, s)| s.execution.runtime.id != self.2.id).map(|(t, s)| (t.clone(), s.clone())).collect()
+    }
 
     fn members(&self, group: &str) -> Self::Members {
         lock(&self.0.seats).iter().filter(|(_, s)| s.group == group).map(|(t, s)| (t.clone(), s.clone())).collect()
@@ -352,14 +398,25 @@ impl GroupSeats for TestGroups {
     fn read(&self, tab: &str, _binding: u64, ids: &[String]) -> Result<String, (&'static str, Option<String>)> {
         let listed = self.list(tab).map_err(|e| (e, None))?;
         if ids.is_empty() { return Err(("ARGS", None)); }
-        ids.iter().map(|id| listed.contains(id).then(|| format!("# {id}\n")).ok_or(("UNKNOWN_ID", Some(id.clone()))))
+        let versions = lock(&self.0.documents);
+        ids.iter().map(|id| listed.contains(id).then(|| match versions.get(id) {
+            Some(v) => format!("# {id} v{v}\n"),
+            None => format!("# {id}\n"),
+        }).ok_or(("UNKNOWN_ID", Some(id.clone()))))
             .collect::<Result<Vec<_>, _>>().map(|texts| texts.join("\n"))
     }
 
-    fn brief(&self, tab: &str, _: u64) -> Option<String> {
+    fn brief(&self, tab: &str, _: u64) -> Option<(String, DocumentVersions)> {
         let s = self.seat(tab)?;
-        Some(if s.is_builtin() { "# entry\n\n\n".into() } else { entry_line(&s.role, &s.address) })
+        let brief = if s.is_builtin() { "# entry\n\n\n".into() } else { entry_line(&s.role, &s.address) };
+        let docs = lock(&self.0.documents);
+        let versions = self.list(tab).ok()?.into_iter().map(|id| {
+            let version = docs.get(&id).copied().unwrap_or_default();
+            (id, version)
+        }).collect();
+        Some((brief, versions))
     }
+
 
     fn wiring(&self, _: &str) -> Option<talk::Wired> { self.1.clone() }
 }
@@ -371,7 +428,10 @@ fn sessions(script: &Arc<Script>, data: &Path) -> Sessions<Fake> {
 fn wired_sessions(script: &Arc<Script>, data: &Path, wiring: Option<talk::Wired>) -> Sessions<Fake> {
     let heard = script.clone();
     let s = Sessions::new(Fake(script.clone()), AppData(data.to_path_buf()), |_, _: Change| {}, move |tab, fact| lock(&heard.facts).push((tab.to_owned(), fact)));
-    s.set_groups(TestGroups(script.clone(), wiring));
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    std::hash::Hash::hash(data, &mut hash);
+    let id = format!("{:016x}", std::hash::Hasher::finish(&hash));
+    s.set_groups(TestGroups(script.clone(), wiring, loom_contract::RuntimeIdentity { id, platform: "macos".into() }));
     s
 }
 
@@ -518,7 +578,7 @@ async fn a_permission_waits_for_the_users_answer() {
     assert_eq!(status.permissions[0].request, 7);
     assert_eq!(status.permissions[0].tool["title"], "Write b.rs");
     assert_eq!(status.permissions[0].choices[1].kind, PermissionKind::RejectOnce);
-    s.answer("tab", 7, Some("allow"));
+    s.answer("tab", 7, Some("allow")).unwrap();
     idle_with(&s, 1).await;
     assert!(script.log().contains(&"answer 7 allow".to_owned()));
     assert_eq!(turns(&s)[0].entries[1], AgentEntry::Message { text: "answered allow".into() });
@@ -538,7 +598,7 @@ async fn cancel_stops_the_turn_and_hands_back_what_was_queued() {
     let queued = s.status("tab").unwrap().queued.clone();
     assert_eq!(texts(&queued), ["next", "last"]);
     assert!(queued.iter().all(|p| p.origin == origin));
-    s.cancel("tab");
+    s.cancel("tab").unwrap();
     idle_with(&s, 1).await;
     let turn = &turns(&s)[0];
     assert_eq!(end_of(turn), Some(StopReason::Cancelled));
@@ -550,7 +610,7 @@ async fn cancel_stops_the_turn_and_hands_back_what_was_queued() {
     // Cancelling while a permission waits ends that turn too.
     s.prompt("tab", Prompt { text: "ask".into(), files: vec![], origin: Origin::User }).unwrap();
     until("permission", || state(&s) == State::AwaitingPermission).await;
-    s.cancel("tab");
+    s.cancel("tab").unwrap();
     idle_with(&s, 2).await;
     assert_eq!(end_of(&turns(&s)[1]), Some(StopReason::Cancelled));
     assert!(s.status("tab").unwrap().permissions.is_empty());
@@ -954,8 +1014,8 @@ async fn seats_take_addresses_free_in_their_group() {
     assert_eq!(address(&s, "solo"), None);
     let identities = s.session_identities(&["a".into(), "solo".into(), "draft".into()]);
     assert_eq!(identities["a"].seat.as_ref().unwrap().address, a);
-    assert_eq!(identities["a"].agent, "claude");
-    assert_eq!(identities["solo"].agent, "claude");
+    assert_eq!(identities["a"].agent.as_deref(), Some("claude"));
+    assert_eq!(identities["solo"].agent.as_deref(), Some("claude"));
     assert_eq!(identities["solo"].seat, None);
     assert!(!identities.contains_key("draft"));
     // Starting over in the same tab keeps its address; a closed tab's address is free again.
@@ -1037,7 +1097,7 @@ async fn a_resumed_agent_session_is_not_briefed_again() {
     let s = sessions(&script, &data);
     let identities = s.session_identities(&["tab".into()]);
     assert_eq!(identities["tab"].title.as_deref(), Some("Review changes"));
-    assert_eq!(identities["tab"].agent, "claude");
+    assert_eq!(identities["tab"].agent.as_deref(), Some("claude"));
     assert_eq!(identities["tab"].seat.as_ref().unwrap().address, name);
     assert!(s.status("tab").is_none());
     assert!(s.restore("tab"));
@@ -1050,7 +1110,12 @@ async fn a_resumed_agent_session_is_not_briefed_again() {
 /// A group: the root `g` (orchestrator) and workers `w1`, `w2`; a `stray` seat of an unwired role;
 /// `other` the root of another group. Worker pairs get two turnarounds.
 async fn team(data: &Path) -> (Arc<Script>, Sessions<Fake>) {
+    team_with_target(data, None).await
+}
+
+async fn team_with_target(data: &Path, target: Option<loom_contract::ExecutionTarget<String>>) -> (Arc<Script>, Sessions<Fake>) {
     let wiring = Wiring {
+        executions: target.into_iter().map(|t| ("worker".to_owned(), t)).collect(),
         peers: peers(&[("orchestrator", &[("orchestrator", 5), ("worker", 5)]), ("worker", &[("worker", 2), ("orchestrator", 5)]), ("stray", &[("stray", 5)])]),
         notify: ["worker".to_owned()].into(),
         models: [("worker".to_owned(), words(&["claude/smart/high", "claude/quick", "codex/fast/low"]))].into(),
@@ -1133,7 +1198,7 @@ async fn the_apps_own_role_may_only_read() {
     for (done, text) in [(4, "ask read"), (5, "ask told")] {
         s.prompt("tab", Prompt { text: text.into(), files: vec![], origin: Origin::User }).unwrap();
         until("the user is asked", || state(&s) == State::AwaitingPermission).await;
-        s.answer("tab", 7, Some("allow"));
+        s.answer("tab", 7, Some("allow")).unwrap();
         idle_with(&s, done).await;
     }
 }
@@ -1147,13 +1212,20 @@ async fn a_seat_that_read_a_changed_document_is_told_once_in_its_next_prompt() {
     say("w1", "a");
     idle_with_tab(&s, "w1", 1).await;
     // w1 reads `worker`; g, briefed later anyway, and w2, which read nothing yet, are not told.
-    s.reread("default", &["worker".to_owned(), "elsewhere".to_owned()]);
+    lock(&script.documents).extend([("worker".into(), 1), ("elsewhere".into(), 1)]);
+    s.reread("default");
     say("w1", "b");
     idle_with_tab(&s, "w1", 2).await;
+    // Reverting a save before the next prompt leaves nothing to read again.
+    lock(&script.documents).insert("worker".into(), 2);
+    s.reread("default");
+    lock(&script.documents).insert("worker".into(), 1);
+    s.reread("default");
     say("w1", "c");
     idle_with_tab(&s, "w1", 3).await;
     // What is read on its tab alone changed.
-    s.reread_by("w1", &["guide".to_owned()]);
+    lock(&script.documents).insert("guide".into(), 1);
+    s.reread_by("w1");
     say("w1", "e");
     idle_with_tab(&s, "w1", 4).await;
     say("w2", "d");
@@ -1231,6 +1303,307 @@ impl loom_contract::PluginDesk for Letters {
     }
 }
 
+pub(super) struct TestLink(pub(super) tokio::sync::mpsc::Sender<String>, pub(super) tokio::sync::mpsc::Receiver<String>, pub(super) Option<usize>);
+impl loom_contract::Link for TestLink {
+    type Text = String;
+    async fn recv(&mut self) -> Option<String> { self.1.recv().await }
+    async fn send(&mut self, text: &str) -> bool {
+        if let Some(n) = &mut self.2 && text.starts_with(r#"{"Reply":"#) {
+            *n -= 1;
+            if *n == 0 { return false; }
+        }
+        self.0.send(text.into()).await.is_ok()
+    }
+    async fn close(&mut self, _: u16, _: &'static str) { self.1.close(); }
+}
+
+async fn pair(owner: &Arc<Sessions<Fake>>, execution: &Arc<Sessions<Fake>>) {
+    pair_with(owner, execution, "approved", None).await;
+}
+
+async fn pair_with(owner: &Arc<Sessions<Fake>>, execution: &Arc<Sessions<Fake>>, device: &str, drop_reply: Option<usize>) {
+    let (a, b) = tokio::sync::mpsc::channel(32);
+    let (c, d) = tokio::sync::mpsc::channel(32);
+    let host = execution.identity().unwrap();
+    tokio::spawn(owner.clone().serve_runtime(TestLink(a,d,None), host.clone(), None, std::future::pending()));
+    tokio::spawn(execution.clone().serve_runtime(TestLink(c,b,drop_reply), owner.identity().unwrap(), Some(device.into()), std::future::pending()));
+    until("linked", || owner.connected(&host.id)).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn execution_links_end_on_authorization_loss_or_when_the_last_group_closes() {
+    let execution = Arc::new(sessions(&script(false), &folder("lifetime-execution")));
+    let host = execution.identity().unwrap();
+    let target = loom_contract::ExecutionTarget { runtime: host.id.clone(), workspace: "project".into() };
+    let (_, owner) = team_with_target(&folder("lifetime-owner"), Some(target)).await;
+    let owner = Arc::new(owner);
+    let missing = || owner.missing_executions().unwrap().contains(&host.id);
+    assert!(missing());
+    let (a, b) = tokio::sync::mpsc::channel(32);
+    let (c, d) = tokio::sync::mpsc::channel(32);
+    let (revoke, revoked) = tokio::sync::oneshot::channel();
+    tokio::spawn(owner.clone().serve_runtime(TestLink(a, d, None), host.clone(), None, std::future::pending()));
+    tokio::spawn(execution.clone().serve_runtime(TestLink(c, b, None), owner.identity().unwrap(), Some("device".into()), async move {
+        let _ = revoked.await;
+    }));
+    until("active links need no signaling page", || !missing()).await;
+    revoke.send(()).unwrap();
+    until("approval lost", missing).await;
+    pair(&owner, &execution).await;
+    for tab in ["w1", "w2", "stray", "g"] { owner.close(tab).unwrap(); }
+    assert!(owner.connected(&host.id), "another group still uses the same executor");
+    owner.close("other").unwrap();
+    until("no group needs the executor", || !owner.connected(&host.id)).await;
+    assert!(!missing());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_group_sees_and_answers_its_assigned_workers_without_following_their_chat() {
+    let remote = script(false);
+    let data = folder("worker-execution");
+    std::fs::create_dir_all(&data).unwrap();
+    let execution = Arc::new(sessions(&remote, &data));
+    execution.set_places(Places { folder: Some(data), ..Places::default() });
+    let runtime = execution.identity().unwrap().id;
+    let target = loom_contract::ExecutionTarget { runtime: runtime.clone(), workspace: "project".into() };
+    let (lead, owner) = team_with_target(&folder("worker-owner"), Some(target)).await;
+    let owner = Arc::new(owner);
+    owner.set_places(Places::default());
+    pair(&owner, &execution).await;
+    let peer = owner.open_seat("g", OpenSeat { role: "worker".into(), model: "claude/smart".into(), branch: None }).unwrap();
+    let logical = "t1";
+    let seat = owner.groups().unwrap().seat(logical).unwrap();
+    let physical = &seat.execution.tab;
+    until("started", || execution.status(physical).is_some_and(|s| s.state == State::Idle)).await;
+    let workers = || owner.status("g").unwrap().workers.clone();
+    let ask = |role: &str| execution.ask_user(physical, seat.binding, vec![AskStep::Model(AskModel { model: role.into() })]);
+    assert_eq!(ask("stray"), Err(refused("UNWIRED")));
+    assert_eq!(execution.ask_user(physical, seat.binding + 1, vec![step("Go?")]), Err(refused("NO_SEAT")));
+    let first = ask("worker").unwrap();
+    until("owner sees the question", || workers().len() == 1).await;
+    let shown = &workers()[0];
+    assert_eq!((&shown.address, shown.tab.as_str(), shown.role.as_str()), (&peer, logical, "worker"));
+    assert!(serde_json::to_string(&shown.questions).unwrap().contains("claude/smart/high"));
+    let second = execution.ask_user(physical, seat.binding, vec![step("Go?")]).unwrap();
+    until("still waiting, new question", || workers().first().is_some_and(|w| w.questions.len() == 2)).await;
+    lock(&owner.executors)[&runtime].stop();
+    until("offline", || !owner.connected(&runtime) && workers().is_empty()).await;
+    assert_eq!(owner.answer_questions(logical, &first, None), Err("UNAVAILABLE"));
+    pair(&owner, &execution).await;
+    until("restored waits", || workers().first().is_some_and(|w| w.questions.len() == 2)).await;
+    owner.answer_questions(logical, &first, None).unwrap();
+    owner.answer_questions(logical, &second, Some(vec!["yes".into()])).unwrap();
+    idle_with_tab(&execution, physical, 1).await;
+    until("no questions", || workers().is_empty()).await;
+    owner.prompt(logical, Prompt { text: "ask".into(), files: vec![], origin: Origin::User }).unwrap();
+    until("permission", || workers().first().is_some_and(|w| !w.permissions.is_empty())).await;
+    owner.answer(logical, workers()[0].permissions[0].request, Some("allow")).unwrap();
+    idle_with_tab(&execution, physical, 2).await;
+    until("no permissions", || workers().is_empty()).await;
+    assert!(remote.log().contains(&"answer 7 allow".to_owned()));
+    assert!(!execution.get(physical).unwrap().lock().assignment.as_ref().unwrap().following);
+
+    owner.request(&seat_at("g"), &peer, "die".into(), vec![], None).unwrap();
+    until("notice", || !logged(&lead, &format!("{peer} stopped")).is_empty()).await;
+    until("ended", || owner.peers("g").unwrap().peers.iter().any(|p| p.address == peer && p.state == "ended")).await;
+    owner.request(&seat_at("g"), &peer, "again".into(), vec![], None).unwrap();
+    until("restarted", || remote.log().iter().any(|l| l.ends_with("\nagain"))).await;
+    ask("worker").unwrap();
+    until("waiting again", || !workers().is_empty()).await;
+    owner.close(logical).unwrap();
+    until("seat removed", || workers().is_empty()).await;
+    assert!(execution.status(physical).is_some());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn lost_start_reply_recovers_the_same_session_only_for_the_original_device() {
+    let data = folder("lost-execution");
+    std::fs::create_dir_all(&data).unwrap();
+    let remote = script(false);
+    let execution = Arc::new(sessions(&remote, &data));
+    execution.set_places(Places { folder: Some(data), ..Places::default() });
+    let runtime = execution.identity().unwrap().id;
+    let target = loom_contract::ExecutionTarget { runtime: runtime.clone(), workspace: "project".into() };
+    let (lead, owner) = team_with_target(&folder("lost-owner"), Some(target)).await;
+    let owner = Arc::new(owner);
+    owner.set_places(Places::default());
+    pair_with(&owner, &execution, "approved", Some(1)).await;
+    let result = owner.open_seat("g", OpenSeat { role: "worker".into(), model: "claude/smart".into(), branch: None });
+    let error = result.unwrap_err();
+    assert_eq!(error.code, "START_UNCONFIRMED");
+    let seat = owner.groups().unwrap().seat("t1").unwrap();
+    assert_eq!(error.peer, Some(seat.address.clone()));
+    let shared = execution.get(&seat.execution.tab).unwrap();
+    until("offline", || !owner.connected(&runtime)).await;
+    pair_with(&owner, &execution, "another", None).await;
+    let grant = owner.grant("t1", &seat).unwrap();
+    let peer = lock(&owner.executors)[&runtime].clone();
+    let key = runtime_link::Key { tab: seat.execution.tab.clone(), binding: seat.binding };
+    assert_eq!(peer.call::<serde_json::Value>(key, runtime_link::Request::Resume(grant)).unwrap_err().code, "NO_SEAT");
+    peer.stop();
+    until("unlinked", || !owner.connected(&runtime)).await;
+    pair_with(&owner, &execution, "approved", Some(2)).await;
+    until("same worker", || owner.session_identities(&["t1".into()])["t1"].agent.is_some()).await;
+    assert!(Arc::ptr_eq(&shared, &execution.get(&seat.execution.tab).unwrap()));
+    assert_eq!(owner.groups().unwrap().remote_seats().len(), 1);
+
+    // Resume succeeded. Lose the receipt after the next letter has entered the worker queue.
+    let send = |wait| owner.request(&seat_at("g"), &seat.address, "once".into(), vec![], Some(wait));
+    assert_eq!(send(u64::MAX), Err(refused("ARGS")));
+    assert_eq!(send(5), Err(refused("UNCONFIRMED")));
+    assert!(lock(&lead.replies).is_empty());
+    until("offline after delivery", || !owner.connected(&runtime) && lock(&owner.destinations).is_empty()).await;
+    assert_eq!(send(5), Err(refused("UNAVAILABLE")));
+    pair(&owner, &execution).await;
+    until("resumed after delivery", || owner.session_identities(&["t1".into()])["t1"].agent.is_some()).await;
+    idle_with_tab(&execution, &seat.execution.tab, 1).await;
+    assert_eq!(remote.log().iter().filter(|l| l.ends_with("\nonce")).count(), 1);
+
+    // Once delivery is confirmed, disconnecting only cancels the reply wait.
+    let pending = {
+        let owner = owner.clone();
+        let to = seat.address.clone();
+        tokio::task::spawn_blocking(move || owner.request(&seat_at("g"), &to, "next".into(), vec![], Some(10)))
+    };
+    idle_with_tab(&execution, &seat.execution.tab, 2).await;
+    lock(&owner.executors)[&runtime].stop();
+    assert_eq!(pending.await.unwrap(), Err(refused("WAIT_INTERRUPTED")));
+    assert!(lock(&lead.replies).is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn group_and_execution_use_different_tabs_and_return_letters_to_the_owner() {
+    let remote = script(true);
+    let data = folder("execution-runtime");
+    std::fs::create_dir_all(&data).unwrap();
+    let execution = Arc::new(sessions(&remote, &data));
+    let target = loom_contract::ExecutionTarget { runtime: execution.identity().unwrap().id, workspace: "project".into() };
+    let (lead, owner) = team_with_target(&folder("owner-runtime"), Some(target)).await;
+    let owner = Arc::new(owner);
+    owner.set_places(Places::default());
+    let removed = Arc::default();
+    execution.set_places(Places { folder: Some(data.clone()), removed: Arc::clone(&removed), ..Places::default() });
+    pair(&owner, &execution).await;
+    let runtime = execution.identity().unwrap().id;
+    let worker = || OpenSeat { role: "worker".into(), model: "claude/smart".into(), branch: None };
+    let missing = loom_contract::ExecutionTarget { runtime: runtime.clone(), workspace: "missing".into() };
+    assert_eq!(owner.open_worker_on("default".into(), "g".into(), worker(), missing), Err(refused("FULL")));
+    assert!(owner.execution_targets().unwrap().contains(&runtime));
+    let address_on_owner = owner.open_seat("g", worker()).unwrap();
+    assert_eq!(address_on_owner, owner.groups().unwrap().seat("t2").unwrap().address);
+    let reference = owner.session_ref("t2").unwrap();
+    assert_eq!(reference.tab, "r-t2");
+    assert_eq!(reference.runtime.id, execution.groups().unwrap().identity().id);
+    let logical = "t2";
+    let seat = owner.groups().unwrap().seat(logical).unwrap();
+    let peer = seat.address.clone();
+    let binding = seat.binding;
+    until("started", || execution.status("r-t2").is_some_and(|s| s.state == State::Idle)).await;
+    assert!(owner.get(logical).is_none());
+    let following = || execution.get("r-t2").unwrap().lock().assignment.as_ref().unwrap().following;
+    assert!(!following());
+    let first = ChatReaders::default();
+    let second = ChatReaders::default();
+    owner.follow(&first, logical.into()).unwrap();
+    owner.follow(&second, logical.into()).unwrap();
+    until("subscribed to output", following).await;
+    drop(first);
+    assert!(following());
+    second.release(logical);
+    until("released output", || !following()).await;
+    assert!(execution.groups().unwrap().seat("r-t2").is_none());
+    let identities = execution.session_identities(&["r-t2".into()]);
+    let membership = identities["r-t2"].membership.as_ref().unwrap();
+    assert_eq!(membership.owner.id, owner.groups().unwrap().identity().id);
+    assert_eq!(membership.seat, logical);
+    assert_eq!(owner.session_ref(logical), Some(reference.clone()));
+    assert_eq!(owner.session_identities(&[logical.into()])[logical].execution, reference);
+    let roster = owner.peers("g").unwrap().text();
+    assert!(roster.contains(&reference.runtime.id[..8]) && roster.contains(&membership.owner.id[..8]));
+    let caller = lock(&remote.callers)[0].clone();
+    assert_eq!(execution.caller(&caller), Some(("r-t2".into(), binding)));
+    let call = |command| execution.group_command("r-t2", binding, command);
+    assert_eq!(call(GroupCommand::Read(vec!["guide".into()])).unwrap(), "# guide\n");
+    assert_eq!(call(GroupCommand::Read(vec!["orchestrator".into()])).unwrap_err().code, "UNKNOWN_ID");
+    assert!(call(GroupCommand::Peers).unwrap().as_str().unwrap().contains(&address(&owner, "g").unwrap()));
+    let asked = {
+        let owner = owner.clone();
+        let to = peer.clone();
+        tokio::task::spawn_blocking(move || owner.request(&seat_at("g"), &to, "check".into(), vec![], Some(10)))
+    };
+    idle_with_tab(&execution, "r-t2", 1).await;
+    assert!(remote.log().iter().any(|l| l.contains(&entry_line("worker", &peer)) && l.ends_with("\ncheck")));
+    let turns = execution.read("r-t2", ChatCursor::default()).unwrap().chat.history.turns.clone();
+    let AgentEntry::User { origin, .. } = &turns[0].entries[0] else { panic!("no request") };
+    let to = origin.reply_to().unwrap();
+    assert_eq!(call(GroupCommand::Respond { to, text: "tested".into(), files: vec![] }).unwrap(), "sent");
+    assert_eq!(asked.await.unwrap().unwrap(), "tested");
+    let root = address(&owner, "g").unwrap();
+    call(GroupCommand::Request { to: root, text: "follow up".into(), files: vec![], wait: None }).unwrap();
+    until("owner got the follow up", || lead.log().iter().any(|l| l.ends_with("\nfollow up"))).await;
+    assert_eq!(owner.request(&seat_at("g"), &peer, "file".into(), vec!["local.txt".into()], None), Err(refused("UNAVAILABLE")));
+    idle_with_tab(&execution, "r-t2", 1).await;
+    assert!(owner.seated().iter().any(|(tab, _, _)| tab == logical));
+    let remote_chat = owner.chat(logical, ChatCursor::default(), None).unwrap();
+    assert!(owner.peek("g", &peer, None).unwrap().contains("check"));
+    assert!(owner.restore(logical));
+    assert_eq!(serde_json::to_string(&remote_chat).unwrap(), serde_json::to_string(&execution.read("r-t2", ChatCursor::default()).unwrap()).unwrap());
+    lock(&lead.documents).extend([("guide".into(), 1), ("private".into(), 1)]);
+    owner.reread(&seat.preset);
+    until("refresh", || execution.get("r-t2").unwrap().lock().pending_documents.is_some()).await;
+    lock(&owner.executors)[&runtime].stop();
+    until("disconnected", || !owner.connected(&runtime) && lock(&owner.destinations).is_empty()).await;
+    let offline = owner.session_identities(&[logical.into()]);
+    assert_eq!(offline[logical].execution, reference);
+    assert!(offline[logical].agent.is_none());
+    assert!(owner.read(logical, ChatCursor::default()).is_none());
+    assert!(execution.read("r-t2", ChatCursor::default()).is_some());
+    assert_eq!(call(GroupCommand::Read(vec!["guide".into()])).unwrap_err().code, "UNAVAILABLE");
+    assert_eq!(owner.request(&seat_at("g"), &peer, "offline".into(), vec![], None), Err(refused("UNAVAILABLE")));
+    assert!(owner.chat(logical, ChatCursor::default(), None).is_err());
+    assert_eq!(owner.open_seat("g", worker()), Err(refused("UNAVAILABLE")));
+    assert!(owner.get("t3").is_none());
+    // Only the owner sees the save. A second save supersedes the undelivered live update.
+    lock(&lead.documents).insert("worker".into(), 2);
+    owner.reread(&seat.preset);
+    // Hold Resume in the link while the owner publishes another save.
+    let (a, b) = tokio::sync::mpsc::channel(32);
+    let (c, d) = tokio::sync::mpsc::channel(32);
+    tokio::spawn(owner.clone().serve_runtime(TestLink(a, d, None), execution.identity().unwrap(), None, std::future::pending()));
+    until("resume in transit", || !b.is_empty()).await;
+    lock(&lead.documents).insert("guide".into(), 3);
+    owner.reread(&seat.preset);
+    tokio::spawn(execution.clone().serve_runtime(TestLink(c, b, None), owner.identity().unwrap(), Some("approved".into()), std::future::pending()));
+    until("latest grant", || execution.get("r-t2").unwrap().lock().assignment.as_ref().unwrap().versions["guide"] == 3).await;
+    until("subscribed", || owner.session_identities(&[logical.into()])[logical].agent.is_some()).await;
+    assert_eq!(call(GroupCommand::Read(vec!["guide".into()])).unwrap(), "# guide v3\n");
+    owner.prompt(logical, Prompt { text: "from owner".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with_tab(&execution, "r-t2", 2).await;
+    assert!(remote.log().contains(&"prompt Updated, read again: `xhana read guide`, `xhana read worker`\n\nfrom owner".into()), "{:?}", remote.log());
+    owner.reread(&seat.preset);
+    owner.cancel(logical).unwrap();
+    lock(&owner.executors)[&runtime].stop();
+    until("disconnected", || !owner.connected(&runtime) && lock(&owner.destinations).is_empty()).await;
+    execution.close_all();
+    assert!(owner.groups().unwrap().seat(logical).is_some());
+    assert!(!execution.restore("r-t2"));
+    lock(&lead.documents).insert("guide".into(), 4);
+    pair(&owner, &execution).await;
+    until("subscribed", || owner.session_identities(&[logical.into()])[logical].agent.is_some()).await;
+    until("reconnected", || execution.status("r-t2").is_some_and(|s| s.state == State::Idle)).await;
+    for (index, text) in ["restored", "again"].into_iter().enumerate() {
+        owner.prompt(logical, Prompt { text: text.into(), files: vec![], origin: Origin::User }).unwrap();
+        idle_with_tab(&execution, "r-t2", 3 + index).await;
+    }
+    assert!(remote.log().contains(&"prompt Updated, read again: `xhana read guide`\n\nrestored".into()), "{:?}", remote.log());
+    assert!(remote.log().contains(&"prompt again".into()));
+    owner.close(logical).unwrap();
+    assert!(call(GroupCommand::Read(vec!["guide".into()])).is_err());
+    assert!(execution.status("r-t2").is_some());
+    execution.close("r-t2").unwrap();
+    assert!(owner.groups().unwrap().seat(logical).is_none());
+}
+
 #[tokio::test]
 async fn one_who_waits_gets_the_answer_itself_and_a_late_one_comes_as_a_letter() {
     let data = folder("talk-wait");
@@ -1269,7 +1642,7 @@ async fn one_who_waits_gets_the_answer_itself_and_a_late_one_comes_as_a_letter()
     settled(&s).await;
     // Who did not wait answers to the address alone.
     s.respond(&seat_at("w2"), &w1, Ok("plain".into()), vec![]).unwrap();
-    assert!(lock(&s.waiting.open).is_empty());
+    assert!(lock(&script.replies).is_empty());
 }
 
 #[tokio::test]
@@ -1321,7 +1694,7 @@ async fn seats_and_a_plugin_write_to_each_other() {
     s.respond(&seat_at("w1"), "plugins.echo", Ok("thanks".into()), vec![]).unwrap();
     assert_eq!(lock(&letters.0).pop().unwrap(), ("echo".to_owned(), None, "thanks".to_owned()));
     // Not without end, until the user writes there.
-    lock(&s.exchanges).values_mut().flat_map(|pairs| pairs.values_mut()).for_each(|e| e.turns = loom_contract::MAX_ROUND_TRIPS);
+    lock(&script.exchanges).values_mut().for_each(|(_, n)| *n = loom_contract::MAX_ROUND_TRIPS);
     assert_eq!(s.request(&script_of("echo"), "", "x".into(), vec![], None), Err(Refusal { peer: Some(w1.clone()), root: address(&s, "g"), ..refused("TOO_MANY") }));
     s.prompt("w1", Prompt { text: "go on".into(), files: vec![], origin: Origin::User }).unwrap();
     s.request(&script_of("echo"), "", "x".into(), vec![], None).unwrap();
@@ -1464,7 +1837,7 @@ async fn a_worker_whose_agent_ends_is_reported_and_woken_by_the_next_letter() {
     // The user cancelling, the root failing, a closed tab: no notice.
     s.prompt("w1", Prompt { text: "slow".into(), files: vec![], origin: Origin::User }).unwrap();
     until("running", || s.status("w1").is_some_and(|st| st.state == State::Running)).await;
-    s.cancel("w1");
+    s.cancel("w1").unwrap();
     s.prompt("g", Prompt { text: "die".into(), files: vec![], origin: Origin::User }).unwrap();
     until("root ended", || s.status("g").is_some_and(|st| st.state == State::Ended)).await;
     s.close("w2").unwrap();
@@ -1537,6 +1910,10 @@ impl loom_contract::TabPlaces for Places {
     }
     fn new_tab(&self, tab: &str) -> std::result::Result<String, &'static str> {
         Ok(format!("{tab}-next"))
+    }
+    fn execution(&self, workspace: &str, tab: &str) -> Result<loom_contract::SeatPlace<String, PathBuf>, &'static str> {
+        if workspace != "project" { return Err("FULL"); }
+        Ok(loom_contract::SeatPlace { tab: tab.into(), folder: self.folder.clone() })
     }
     fn remove(&self, tab: &str) {
         lock(&self.removed).push(tab.to_owned());
@@ -1677,7 +2054,7 @@ async fn a_finished_turn_and_a_wait_on_the_user_are_heard() {
     s.prompt("tab", Prompt { text: "ask".into(), files: vec![], origin: Origin::User }).unwrap();
     until("waits", || !heard(&script, "tab").is_empty()).await;
     assert_eq!(heard(&script, "tab"), [SessionFact::WaitingOnUser]);
-    s.cancel("tab");
+    s.cancel("tab").unwrap();
     until("idle", || state(&s) == State::Idle).await;
     assert_eq!(heard(&script, "tab"), [SessionFact::WaitingOnUser]);
 }
@@ -1693,7 +2070,7 @@ async fn a_worker_seats_waits_show_with_its_groups_root() {
     assert!(workers("g").is_empty() && !waiting("g"));
 
     // A worker's wait shows on its root, under the worker's address and role.
-    s.ask_user("w1", vec![step("Go?")]).unwrap();
+    s.ask_user("w1", binding(&s, "w1"), vec![step("Go?")]).unwrap();
     until("on the root", || workers("g").len() == 1).await;
     let shown = &workers("g")[0];
     assert_eq!((shown.tab.as_str(), shown.role.as_str()), ("w1", "worker"));
@@ -1705,7 +2082,7 @@ async fn a_worker_seats_waits_show_with_its_groups_root() {
     assert!(["w1", "w2", "other", "solo"].iter().all(|tab| workers(tab).is_empty()));
 
     // A second worker joins the list; an answered one leaves it.
-    s.ask_user("w2", vec![step("Go?")]).unwrap();
+    s.ask_user("w2", binding(&s, "w2"), vec![step("Go?")]).unwrap();
     until("both", || workers("g").len() == 2).await;
     s.answer_questions("w1", "q1", None).unwrap();
     until("w1 answered", || workers("g").iter().map(|w| w.tab.as_str()).collect::<Vec<_>>() == ["w2"]).await;
@@ -1714,6 +2091,10 @@ async fn a_worker_seats_waits_show_with_its_groups_root() {
     s.close("w2").unwrap();
     until("w2 gone", || workers("g").is_empty()).await;
     assert!(!waiting("g"));
+}
+
+fn binding(s: &Sessions<Fake>, tab: &str) -> u64 {
+    s.groups().unwrap().seat(tab).map_or(0, |seat| seat.binding)
 }
 
 /// A question as `xhana askuser --question <text>` writes it, with nothing after it.
@@ -1736,18 +2117,18 @@ async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
     let branch = AskStep::Question(AskQuestion { why: Some("not main this week".into()), suggest: words(&["release/1.2", " main "]), ..asking("Which branch?") });
     let asked = vec![branch, step("Write the migration note too?")];
     // Seats only, and only within the limits.
-    assert_eq!(s.ask_user("solo", asked.clone()), Err(refused("NO_SEAT")));
-    assert_eq!(s.ask_user("w1", vec![]), Err(refused("ARGS")));
-    assert_eq!(s.ask_user("w1", vec![step("  ")]), Err(refused("ARGS")));
-    assert_eq!(s.ask_user("w1", vec![step("q"); crate::ask::MAX_STEPS + 1]), Err(refused("ARGS")));
-    assert_eq!(s.ask_user("w1", vec![AskStep::Question(AskQuestion { suggest: words(&["a"; 9]), ..asking("q") })]), Err(refused("ARGS")));
+    assert_eq!(s.ask_user("solo", binding(&s, "solo"), asked.clone()), Err(refused("NO_SEAT")));
+    assert_eq!(s.ask_user("w1", binding(&s, "w1"), vec![]), Err(refused("ARGS")));
+    assert_eq!(s.ask_user("w1", binding(&s, "w1"), vec![step("  ")]), Err(refused("ARGS")));
+    assert_eq!(s.ask_user("w1", binding(&s, "w1"), vec![step("q"); crate::ask::MAX_STEPS + 1]), Err(refused("ARGS")));
+    assert_eq!(s.ask_user("w1", binding(&s, "w1"), vec![AskStep::Question(AskQuestion { suggest: words(&["a"; 9]), ..asking("q") })]), Err(refused("ARGS")));
     // A model question says its role and nothing else.
     for more in ["why", "suggest", "question"] {
         assert!(serde_json::from_value::<AskStep>(serde_json::json!({"model": "worker", more: "x"})).is_err(), "{more}");
     }
 
-    assert_eq!(s.ask_user("w1", asked), Ok("q1".to_owned()));
-    assert_eq!(s.ask_user("w1", vec![step("And this?")]), Ok("q2".to_owned()));
+    assert_eq!(s.ask_user("w1", binding(&s, "w1"), asked), Ok("q1".to_owned()));
+    assert_eq!(s.ask_user("w1", binding(&s, "w1"), vec![step("And this?")]), Ok("q2".to_owned()));
     // The wait starts once, with the first questionnaire.
     assert_eq!(heard(&script, "w1"), [SessionFact::WaitingOnUser]);
     until("shown", || s.status("w1").is_some_and(|st| st.questions.len() == 2)).await;
@@ -1776,7 +2157,7 @@ async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
     assert_eq!(script.log().len(), logged_before, "cancelling a questionnaire sends no prompt to the agent");
     assert!(!script.log().iter().any(|l| l.contains("Question: q2") || l.contains("declined")));
     // Ids go on from where they were.
-    assert_eq!(s.ask_user("w1", vec![step("Next?")]), Ok("q3".to_owned()));
+    assert_eq!(s.ask_user("w1", binding(&s, "w1"), vec![step("Next?")]), Ok("q3".to_owned()));
 }
 
 #[tokio::test]
@@ -1784,9 +2165,9 @@ async fn a_model_question_offers_the_models_of_the_role_it_names() {
     let data = folder("ask-model");
     let (script, s) = team(&data).await;
     let ask = |role: &str| AskStep::Model(AskModel { model: role.into() });
-    assert_eq!(s.ask_user("g", vec![ask("stray")]), Err(refused("UNWIRED")), "only a role it can open");
+    assert_eq!(s.ask_user("g", binding(&s, "g"), vec![ask("stray")]), Err(refused("UNWIRED")), "only a role it can open");
     // A role with no model node is asked about all the same.
-    assert_eq!(s.ask_user("g", vec![ask(" worker "), ask("orchestrator")]), Ok("q1".to_owned()));
+    assert_eq!(s.ask_user("g", binding(&s, "g"), vec![ask(" worker "), ask("orchestrator")]), Ok("q1".to_owned()));
     until("shown", || s.status("g").is_some_and(|st| st.questions.len() == 1)).await;
     assert_eq!(s.status("g").unwrap().questions[0].steps, [
         Step::Model { role: "worker".into(), models: words(&["claude/smart/high", "claude/quick", "codex/fast/low"]) },
@@ -1835,8 +2216,9 @@ async fn a_new_chat_offers_the_seats_of_the_preset_that_passed() {
     let script = script(false);
     assert_eq!(sessions(&script, &folder("chat-roles-none")).chat_roles("default"), [], "a preset with no save that passed offers no role");
     let wiring = Wiring {
+        executions: Default::default(),
         peers: BTreeMap::new(),
-        notify: BTreeSet::new(),
+        notify: Default::default(),
         models: [("worker".to_owned(), words(&["claude/smart/high"]))].into(),
         seats: vec!["orchestrator".into(), "worker".into()],
         messages: None,
@@ -1883,7 +2265,7 @@ async fn a_switched_account_goes_on_in_a_new_agent_session_there_with_the_conver
     until("running", || state(&s) == State::Running).await;
     assert_eq!(s.switch_account("tab", 0), Err("RUNNING"));
     assert_eq!(s.status("tab").unwrap().account, 1);
-    s.cancel("tab");
+    s.cancel("tab").unwrap();
     until("stopped", || state(&s) == State::Idle).await;
     s.switch_account("tab", 0).unwrap();
     until("back on its own", || state(&s) == State::Idle && s.status("tab").unwrap().account == 0).await;

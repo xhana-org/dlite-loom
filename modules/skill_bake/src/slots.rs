@@ -138,12 +138,9 @@ pub(crate) fn collect(p: &Preset, node: &Node, out: &mut Output) -> Slots {
             Kind::Entry | Kind::Role | Kind::Model => {}
         }
     }
-    let (thinking, rules) = node.instructions();
+    let thinking = node.thinking();
     if !thinking.trim().is_empty() {
         slots.instructions.push(Listed::bare(Entry::Instruction(fill(&phrases().thinking, &[("lang", thinking.trim())])), Some("Thinking")));
-    }
-    for rule in rules.iter().filter(|r| !r.trim().is_empty()) {
-        slots.instructions.push(Listed::bare(Entry::Instruction(rule.clone()), Some("Rule")));
     }
     slots
 }

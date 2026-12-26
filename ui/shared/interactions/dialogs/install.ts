@@ -13,7 +13,7 @@ export interface InstallDialogContext {
   postpone: () => void;
   close: () => void;
 }
-const LATER_HINT = "설정 → 모바일에서 언제든지 앱으로 설치할 수 있어요.";
+const LATER_HINT = "설정 → 기기에서 언제든지 앱으로 설치할 수 있어요.";
 export type InstallDialogItemId = "close" | "later" | "install";
 export type InstallDialogSectionId = "why";
 

@@ -6,7 +6,7 @@ import { splashBackground, startupBackground } from "../shared/tokens/startup";
 import { themeClass } from "../shared/tokens/theme.css";
 import { currentStatus, hostStatus, retryNow, startHost, viaEasy, watchStatus, type Status } from "../services/host";
 import { followPageVersion } from "../shared/state/hostNavigation";
-import { hasOtherHosts } from "../shared/state/hostDirectory";
+import { followExecutions, hasOtherHosts } from "../shared/state/hostDirectory";
 import { HostDialog, HostPicker } from "./sidebar/HostPicker";
 import { Pairing } from "../screens/devicePairing/Pairing";
 import { startSettings } from "../shared/state/settings";
@@ -51,6 +51,7 @@ watchStatus((next) => {
   }
 });
 startHost();
+followExecutions();
 // The theme sits on the root element, so the page behind the app (an overscroll, a portal) has its colors too.
 document.documentElement.classList.add(themeClass);
 

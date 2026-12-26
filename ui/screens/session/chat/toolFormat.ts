@@ -7,20 +7,24 @@ export type DisplayItem =
   | { kind: "entry"; entry: AgentEntry }
   | { kind: "group"; entries: ToolEntry[] };
 
+export type ToolDisplayMode = "show" | "fold" | "hide";
+
 export interface ToolFoldPrefs {
-  read: boolean;
-  search: boolean;
-  edit: boolean;
-  execute: boolean;
-  other: boolean;
+  thought: ToolDisplayMode;
+  read: ToolDisplayMode;
+  search: ToolDisplayMode;
+  edit: ToolDisplayMode;
+  execute: ToolDisplayMode;
+  other: ToolDisplayMode;
 }
 
 export const DEFAULT_TOOL_FOLD: ToolFoldPrefs = {
-  read: true,
-  search: true,
-  edit: true,
-  execute: true,
-  other: true,
+  thought: "fold",
+  read: "fold",
+  search: "fold",
+  edit: "fold",
+  execute: "fold",
+  other: "fold",
 };
 
 export interface FormattedTool {
@@ -75,8 +79,8 @@ export function foldSettingKeysForGroup(entries: readonly ToolEntry[]): ChatFold
   return keys;
 }
 
-/** Whether a tool call of `kind` should be grouped and folded according to user settings. */
-export function isToolFolded(kind: string | undefined, prefs: ToolFoldPrefs = DEFAULT_TOOL_FOLD): boolean {
+/** Display mode for a tool call of `kind` according to user settings. */
+export function toolDisplayMode(kind: string | undefined, prefs: ToolFoldPrefs = DEFAULT_TOOL_FOLD): ToolDisplayMode {
   switch (kind?.toLowerCase()) {
     case "read": return prefs.read;
     case "search": return prefs.search;
@@ -84,6 +88,11 @@ export function isToolFolded(kind: string | undefined, prefs: ToolFoldPrefs = DE
     case "execute": return prefs.execute;
     default: return prefs.other;
   }
+}
+
+/** Whether a tool call of `kind` should be grouped and folded according to user settings. */
+export function isToolFolded(kind: string | undefined, prefs: ToolFoldPrefs = DEFAULT_TOOL_FOLD): boolean {
+  return toolDisplayMode(kind, prefs) === "fold";
 }
 
 function targetText(target: ToolTarget): { label: string; docLabels: string[]; isDoc: boolean } {
@@ -113,7 +122,7 @@ export function formatToolEntry(call: ToolCall, target?: ToolTarget): FormattedT
 
 /**
  * Bundles runs of 2+ consecutive foldable tool calls into one group.
- * Thoughts and tool kinds marked as unfolded exceptions always stay outside groups.
+ * Hidden thoughts and hidden tools are omitted; visible thoughts and unfolded tools stay outside groups.
  */
 export function groupEntries(entries: readonly AgentEntry[], prefs: ToolFoldPrefs = DEFAULT_TOOL_FOLD): DisplayItem[] {
   const out: DisplayItem[] = [];
@@ -130,8 +139,19 @@ export function groupEntries(entries: readonly AgentEntry[], prefs: ToolFoldPref
   };
 
   for (const entry of entries) {
-    if (entry.kind === "tool" && isToolFolded(entry.call.kind, prefs)) {
-      run.push(entry);
+    if (entry.kind === "thought") {
+      if (prefs.thought === "hide") continue;
+      flush();
+      out.push({ kind: "entry", entry });
+    } else if (entry.kind === "tool") {
+      const mode = toolDisplayMode(entry.call.kind, prefs);
+      if (mode === "hide") continue;
+      if (mode === "fold") {
+        run.push(entry);
+      } else {
+        flush();
+        out.push({ kind: "entry", entry });
+      }
     } else {
       flush();
       out.push({ kind: "entry", entry });

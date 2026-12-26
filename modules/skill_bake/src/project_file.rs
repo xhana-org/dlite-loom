@@ -96,6 +96,11 @@ impl Preset {
                 if r.settings.peer_round_trips.is_some_and(|turns| !round_trips(turns)) {
                     return Err(invalid("FORMAT", at()));
                 }
+                if let Some(target) = &r.settings.execution
+                    && (target.runtime.len() != 32 || !target.runtime.bytes().all(|b| b.is_ascii_hexdigit())
+                        || target.workspace.trim().is_empty()) {
+                    return Err(invalid("FORMAT", at()));
+                }
                 OWN.iter().filter_map(|(_, kind)| r.own(*kind)).try_for_each(|of| list(self, &at(), of))?;
             }
         }

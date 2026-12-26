@@ -183,6 +183,10 @@ impl Layout {
     /// Adds agent tab `id` to the workspace tab `near` is in, as the sidebar's + does: last.
     pub fn add_agent_tab(&mut self, near: &str, id: &str) -> Option<()> {
         let w = self.workspaces.iter_mut().find(|w| w.tabs.iter().any(|t| t.id == near))?;
+        Self::append_agent(w, id)
+    }
+
+    fn append_agent(w: &mut Workspace, id: &str) -> Option<()> {
         if w.tabs.len() >= MAX_TABS || !plain_id(id) {
             return None;
         }
@@ -304,6 +308,18 @@ where
         (self.change)(&mut |layout| {
             folder = layout.folder_of(group);
             layout.add_worker(group, &tab).is_some()
+        })?;
+        Ok(SeatPlace { tab, folder })
+    }
+
+    fn execution(&self, workspace: &str, tab: &str) -> Result<SeatPlace<String, PathBuf>, &'static str> {
+        let tab = tab.to_owned();
+        let mut folder = None;
+        (self.change)(&mut |layout| {
+            if layout.workspaces.iter().any(|w| w.tabs.iter().any(|t| t.id == tab)) { return false; }
+            let Some(w) = layout.workspaces.iter_mut().find(|w| w.id == workspace) else { return false };
+            folder = w.folder.clone();
+            Layout::append_agent(w, &tab).is_some()
         })?;
         Ok(SeatPlace { tab, folder })
     }
@@ -538,5 +554,11 @@ mod tests {
         assert_eq!(saved.lock().unwrap().workspaces[0].tabs.last().map(|t| t.id.clone()), Some(next.clone()));
         assert_eq!(parent(&next), Some(None));
         assert_eq!(seats.new_tab("nowhere"), Err("FULL"));
+        let workspace = saved.lock().unwrap().workspaces[0].id.clone();
+        let execution = seats.execution(&workspace, "r-test").unwrap();
+        assert_eq!(seats.execution(&workspace, "r-test"), Err("FULL"));
+        assert_eq!(execution.folder, Some(std::env::temp_dir()));
+        assert_eq!(parent(&execution.tab), Some(None));
+        assert_eq!(seats.execution("missing", "r-new"), Err("FULL"));
     }
 }

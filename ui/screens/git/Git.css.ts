@@ -3,7 +3,7 @@ import { tint } from "../../shared/tokens/color";
 import { responsive } from "../../shared/tokens/responsive";
 import { vars } from "../../shared/tokens/theme.css";
 
-const { color, font, icon, radius, size, space, stroke } = vars;
+const { color, font, icon, radius, shadow, size, space, stroke } = vars;
 const { compact, touch } = responsive;
 
 export const screen = style({
@@ -57,6 +57,7 @@ export const bar = style({
   border: `${stroke[1]} solid ${color.border}`,
   borderRadius: radius.full,
   background: color.surface,
+  boxShadow: shadow.float,
   fontSize: font.size.sm,
   // A phone puts the commit capsule on its own line under the project and branch.
   "@media": { [compact]: {
@@ -68,26 +69,6 @@ export const bar = style({
 });
 globalStyle(`${bar} svg.lucide`, { width: icon.lg, height: icon.lg, flex: "none" });
 
-export const project = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: space[1.5],
-  minWidth: 0,
-  flex: "0 1 auto",
-  fontWeight: font.weight.medium,
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-});
-globalStyle(`${project} svg`, { color: color.textMuted });
-
-export const divider = style({
-  width: stroke[1],
-  height: size[4.5],
-  marginInline: space[2],
-  background: color.border,
-  flex: "none",
-});
 // The branch picker reads as the bar's text: same size, no field box.
 export const branch = style({});
 globalStyle(`${bar} :is(select, button)${branch}[data-dropdown]`, {
@@ -118,11 +99,12 @@ export const commit = style({
   alignSelf: "stretch",
   marginInline: space[2],
   padding: `${space[0.5]} ${space[0.5]} ${space[0.5]} ${space[3]}`,
-  border: `${stroke[1]} solid ${color.border}`,
+  border: `${stroke[1]} solid transparent`,
   borderRadius: radius.full,
   background: color.bg,
+  boxShadow: `inset 0 1px 2px rgb(0 0 0 / .22), inset 0 -1px 0 ${tint(color.text, 3)}`,
   transition: `border-color ${vars.motion.duration.fast} ${vars.motion.ease.standard}`,
-  selectors: { "&:focus-within": { borderColor: color.textMuted } },
+  selectors: { "&:focus-within": { borderColor: color.border } },
   // On a phone the capsule's own line spans the bar, under the drawer button too.
   "@media": { [compact]: {
     order: 1, flexBasis: "100%", minHeight: size[10],
@@ -205,6 +187,8 @@ globalStyle(`button.${tool}${tool}:hover:enabled`, { background: tint(color.text
 globalStyle(`button.${tool}${tool}[aria-pressed=true]`, { color: color.accent });
 globalStyle(`button.${tool}${tool}:disabled`, { opacity: 0.35, cursor: "default" });
 globalStyle(`${tool} svg.lucide`, { width: icon.lg, height: icon.lg });
+export const refreshTool = style({});
+globalStyle(`button.${tool}.${refreshTool}`, { "@media": { [compact]: { display: "none" } } });
 
 const spin = keyframes({ to: { transform: "rotate(360deg)" } });
 export const spinning = style({
@@ -222,6 +206,7 @@ export const create = style({
   border: `${stroke[1]} solid ${color.border}`,
   borderRadius: radius.full,
   background: color.surface,
+  boxShadow: shadow.float,
   fontSize: font.size.sm,
   "@media": { [compact]: { flexWrap: "wrap", borderRadius: radius["2xl"] } },
 });

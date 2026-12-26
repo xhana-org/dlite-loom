@@ -8,8 +8,8 @@ loom_contract = { path = "../../core/contract", features = ["serde"] }
 loom_policy = { path = "../../core/policy" }
 loom_storage_io = { path = "../../core/storage_io" }
 serde = { workspace = true, features = ["rc"] }
-serde_json.workspace = true
-tokio = { version = "1", features = ["rt", "sync", "time"] }
+serde_json = { workspace = true, features = ["raw_value"] }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
 getrandom = "0.3"
 
 [dev-dependencies]

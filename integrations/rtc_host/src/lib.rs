@@ -1,5 +1,5 @@
-//! Easy Connect's peer links: answers a device's WebRTC offer (an offer that was already
-//! admitted) and hands over its data channel as a [`Link`].
+//! Easy Connect peer links. Either side can originate a WebRTC offer. Both deliver the
+//! same ordered [`Link`] once the admitted connection opens.
 //!
 //! - No trickle: the answer goes out once candidates are gathered (or [`GATHER_WAIT`] passed),
 //!   so one signaling round trip is usually enough. Candidates found after the answer went out
@@ -55,7 +55,7 @@ struct Entry {
     closing: Arc<Notify>,
 }
 
-/// Answers offers; keeps track of the connections it made.
+/// Tracks inbound and outbound connections.
 pub struct Rtc {
     stun: Vec<String>,
     peers: Arc<Mutex<Vec<Entry>>>,
@@ -93,19 +93,89 @@ impl Late {
 
 /// A channel on its way to opening.
 pub struct Opening {
-    opened: oneshot::Receiver<Channel>,
+    opened: Option<oneshot::Receiver<Channel>>,
     closing: Arc<Notify>,
+}
+
+impl Drop for Opening {
+    fn drop(&mut self) {
+        if self.opened.is_some() { self.closing.notify_one(); }
+    }
+}
+
+pub struct Offer {
+    pub sdp: String,
+    pub late: Late,
+    pub pending: Pending,
+}
+
+pub struct Pending {
+    peer: Peer,
+    opening: Opening,
+}
+
+/// Runtime-owned peer connections. Signaling pages only carry the offer and answer.
+pub struct Negotiations {
+    rtc: Rtc,
+    pending: Arc<Mutex<std::collections::HashMap<String, (String, Pending)>>>,
+}
+
+impl Negotiations {
+    pub fn new(stun: Vec<String>) -> Self {
+        Self { rtc: Rtc::new(stun), pending: Arc::default() }
+    }
+
+    pub async fn offer(&self, key: &str, nonce: &str) -> Result<String, &'static str> {
+        let offer = self.rtc.offer(&format!("out:{key}"), nonce).await?;
+        {
+            let mut pending = self.pending.lock().unwrap();
+            pending.retain(|_, (id, _)| id != key);
+            if pending.len() >= MAX_PEERS { return Err("BUSY"); }
+            pending.insert(nonce.into(), (key.into(), offer.pending));
+        }
+        let (pending, nonce) = (Arc::downgrade(&self.pending), nonce.to_owned());
+        tokio::spawn(async move {
+            tokio::time::sleep(OPEN_WAIT).await;
+            if let Some(pending) = pending.upgrade() { pending.lock().unwrap().remove(&nonce); }
+        });
+        Ok(offer.sdp)
+    }
+
+    pub async fn finish(&self, key: &str, nonce: &str, sdp: String) -> Result<Opening, &'static str> {
+        let (expected, pending) = self.pending.lock().unwrap().remove(nonce).ok_or("EXPIRED")?;
+        if expected != key { return Err("DENIED"); }
+        pending.accept(sdp).await
+    }
+
+    pub async fn answer(&self, key: &str, nonce: &str, sdp: &str) -> Result<Answer, &'static str> {
+        self.rtc.answer(&format!("in:{key}"), nonce, sdp).await
+    }
+
+    pub fn shutdown(&self) {
+        self.pending.lock().unwrap().clear();
+        self.rtc.close_all();
+    }
+}
+
+impl Drop for Negotiations {
+    fn drop(&mut self) { self.shutdown(); }
+}
+
+impl Pending {
+    pub async fn accept(self, sdp: String) -> Result<Opening, &'static str> {
+        let answer = RTCSessionDescription::answer(sdp).map_err(|_| "ANSWER")?;
+        self.peer.set_remote_description(answer).await.map_err(|_| "ANSWER")?;
+        Ok(self.opening)
+    }
 }
 
 impl Opening {
     /// The device's channel once open; `None` if it did not open in time (the connection is
     /// then closed).
-    pub async fn opened(self) -> Option<Channel> {
-        let channel = tokio::time::timeout(OPEN_WAIT, self.opened).await.ok()?.ok();
-        if channel.is_none() {
-            self.closing.notify_one();
-        }
-        channel
+    pub async fn opened(mut self) -> Option<Channel> {
+        let channel = tokio::time::timeout(OPEN_WAIT, self.opened.as_mut()?).await.ok()?.ok()?;
+        self.opened.take();
+        Some(channel)
     }
 }
 
@@ -175,7 +245,7 @@ impl PeerConnectionEventHandler for Handler {
 
     async fn on_ice_candidate(&self, event: RTCPeerConnectionIceEvent) {
         let mut found = self.found.lock().unwrap_or_else(|p| p.into_inner());
-        if found.answered && let Ok(init) = event.candidate.to_json() {
+        if found.answered && found.late.len() < MAX_CANDIDATES && let Ok(init) = event.candidate.to_json() {
             found.late.push(init.candidate);
         }
     }
@@ -250,16 +320,30 @@ impl Rtc {
     /// to come. Errors are codes the device is told: `BUSY` (too many connections), `OFFER`
     /// (an offer this side cannot take), `FAILED`.
     pub async fn answer(&self, key: &str, session: &str, sdp: &str) -> Result<Answer, &'static str> {
+        let offer = RTCSessionDescription::offer(sdp.to_owned()).map_err(|_| "OFFER")?;
+        let (peer, handler, opening) = self.prepare(key, session).await?;
+        peer.set_remote_description(offer).await.map_err(|_| "OFFER")?;
+        let answer = peer.create_answer(None).await.map_err(|_| "OFFER")?;
+        let (sdp, late) = publish(&peer, &handler, answer).await?;
+        Ok(Answer { sdp, opening, late })
+    }
+
+    pub async fn offer(&self, key: &str, session: &str) -> Result<Offer, &'static str> {
+        let (peer, handler, opening) = self.prepare(key, session).await?;
+        let channel = peer.create_data_channel(CHANNEL, None).await.map_err(|_| "FAILED")?;
+        handler.on_data_channel(channel).await;
+        let offer = peer.create_offer(None).await.map_err(|_| "FAILED")?;
+        let (sdp, late) = publish(&peer, &handler, offer).await?;
+        Ok(Offer { sdp, late, pending: Pending { peer, opening } })
+    }
+
+    async fn prepare(&self, key: &str, session: &str) -> Result<(Peer, Arc<Handler>, Opening), &'static str> {
         {
             let peers = self.peers();
-            for entry in peers.iter().filter(|e| e.key == key) {
-                entry.closing.notify_one();
-            }
             if peers.iter().filter(|e| e.key != key).count() >= MAX_PEERS {
                 return Err("BUSY");
             }
         }
-        let offer = RTCSessionDescription::offer(sdp.to_owned()).map_err(|_| "OFFER")?;
         let closing = Arc::new(Notify::new());
         let (opened_tx, opened) = oneshot::channel();
         let gathered = Arc::new(Notify::new());
@@ -276,14 +360,27 @@ impl Rtc {
         let peer: Peer = Arc::new(
             PeerConnectionBuilder::new()
                 .with_configuration(RTCConfigurationBuilder::new().with_ice_servers(servers).build())
-                .with_handler(handler)
+                .with_handler(handler.clone())
                 .with_udp_addrs(vec!["0.0.0.0:0", "[::]:0"])
                 .build()
                 .await
                 .map_err(|_| "FAILED")?,
         );
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        self.peers().push(Entry { id, key: key.to_owned(), session: session.to_owned(), peer: peer.clone(), closing: closing.clone() });
+        let admitted = {
+            let mut peers = self.peers();
+            if peers.iter().filter(|e| e.key != key).count() >= MAX_PEERS {
+                false
+            } else {
+                for entry in peers.iter().filter(|e| e.key == key) { entry.closing.notify_one(); }
+                peers.push(Entry { id, key: key.into(), session: session.into(), peer: peer.clone(), closing: closing.clone() });
+                true
+            }
+        };
+        if !admitted {
+            let _ = peer.close().await;
+            return Err("BUSY");
+        }
         // Closes the connection once anything asks to (failed, channel closed or dropped, not
         // opened in time, replaced), and forgets it.
         let peers = self.peers.clone();
@@ -294,13 +391,7 @@ impl Rtc {
             let _ = watched.close().await;
             peers.lock().unwrap_or_else(|p| p.into_inner()).retain(|e| e.id != id);
         });
-        match answer(&peer, offer, &gathered, &found).await {
-            Ok(sdp) => Ok(Answer { sdp, opening: Opening { opened, closing }, late: Late { found, gathered: late_gathered } }),
-            Err(code) => {
-                closing.notify_one();
-                Err(code)
-            }
-        }
+        Ok((peer, handler, Opening { opened: Some(opened), closing }))
     }
 
     /// Adds the device's late candidates to its connection for `session`; ignored when there is
@@ -327,15 +418,14 @@ impl Rtc {
     }
 }
 
-async fn answer(peer: &Peer, offer: RTCSessionDescription, gathered: &Notify, found: &Mutex<Found>) -> Result<String, &'static str> {
-    peer.set_remote_description(offer).await.map_err(|_| "OFFER")?;
-    let answer = peer.create_answer(None).await.map_err(|_| "OFFER")?;
-    peer.set_local_description(answer).await.map_err(|_| "FAILED")?;
+async fn publish(peer: &Peer, handler: &Handler, description: RTCSessionDescription) -> Result<(String, Late), &'static str> {
+    peer.set_local_description(description).await.map_err(|_| "FAILED")?;
     // The local description carries the candidates gathered by then; any found from here on are
     // late (one found in between may be in both, which is harmless).
-    let _ = tokio::time::timeout(GATHER_WAIT, gathered.notified()).await;
-    found.lock().unwrap_or_else(|p| p.into_inner()).answered = true;
-    peer.local_description().await.map(|d| d.sdp).ok_or("FAILED")
+    let _ = tokio::time::timeout(GATHER_WAIT, handler.gathered.notified()).await;
+    handler.found.lock().unwrap_or_else(|p| p.into_inner()).answered = true;
+    let late = Late { found: handler.found.clone(), gathered: handler.late_gathered.clone() };
+    peer.local_description().await.map(|d| (d.sdp, late)).ok_or("FAILED")
 }
 
 #[cfg(test)]

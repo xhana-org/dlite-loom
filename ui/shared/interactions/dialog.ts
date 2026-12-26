@@ -14,6 +14,8 @@ export interface DialogButton {
   pressed?: boolean;
   /** 아래 줄의 주 동작(만들기 등). */
   primary?: boolean;
+  /** 삭제·해제 등 주의가 필요한 동작. */
+  danger?: boolean;
   /** 있으면 글 대신 그림만 그린 둥근 버튼 — label은 읽어 주는 이름이 된다. */
   icon?: DialogIcon;
   /** 아이콘 버튼의 강조 색조(예: 한도 15% 미만 알림 아이콘). */
@@ -121,10 +123,25 @@ export interface PictureField {
   alt: string;
 }
 
-export type DialogItem = DialogButton | ChoiceField | SelectField | CountField | TimeField | TextField | NoteField | MeterField | PictureField;
+/** 여러 동작 버튼을 가로 한 줄에 묶어 그린다. */
+export interface ActionRowField {
+  kind: "actions";
+  id: string;
+  buttons: DialogButton[];
+}
+
+export type DialogItem = DialogButton | ActionRowField | ChoiceField | SelectField | CountField | TimeField | TextField | NoteField | MeterField | PictureField;
 
 /** 섹션 머리·목차에 서는 그림 이름 — 그림 자체는 껍데기(dialog/Dialog.tsx)가 고른다. */
 export type DialogIcon = "settings" | "close" | "refresh" | "chart" | "text-size" | "chat" | "usage" | "terminal" | "mobile" | "notify" | "agent" | "tailnet" | "direct";
+
+/** 섹션 안의 하위 카드 묶음 — 소제목과 독립 카드로 나뉜다. */
+export interface DialogGroup {
+  id: string;
+  title?: string;
+  hint?: string;
+  items: DialogItem[];
+}
 
 export interface DialogSection {
   id: string;
@@ -136,6 +153,8 @@ export interface DialogSection {
   aside?: string;
   actions?: DialogButton[];
   items: DialogItem[];
+  /** 하위 카드로 나누어 그릴 때 사용한다(설정 탭 등). */
+  groups?: DialogGroup[];
   /** 항목이 없을 때 보일 글. 없으면 빈 섹션은 조립에서 빠진다. */
   empty?: string;
 }
