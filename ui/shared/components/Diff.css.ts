@@ -1,12 +1,10 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { tint } from "../tokens/color";
 import { syntaxColors } from "../tokens/syntax";
 import { vars } from "../tokens/theme.css";
 
 const { color, font, git, icon, motion, radius, space, stroke } = vars;
 
 export const diff = style({
-  margin: `${space[0.5]} ${space[3]} ${space[2]}`,
   border: `${stroke[1]} solid ${color.border}`,
   borderRadius: radius.md,
   background: color.bg,
@@ -57,30 +55,13 @@ export const section = style({
   color: color.text,
 });
 
-const lineTone = {
-  '&[data-kind="added"]': { background: git.addedBg },
-  '&[data-kind="removed"]': { background: git.removedBg },
-  '&[data-kind="blank"]': { background: tint(color.text, 3) },
-};
-
-/** Unified: old number, new number, sign, code. */
+/** Unified vertical row: old number, new number, sign, code. */
 export const row = style({
   display: "grid",
   gridTemplateColumns: "3.25em 3.25em 1.25em minmax(0,1fr)",
-  selectors: lineTone,
-});
-/** Side by side: the old and the new side, each a number, sign and code. */
-export const pair = style({
-  display: "grid",
-  gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)",
-});
-export const side = style({
-  display: "grid",
-  gridTemplateColumns: "3.25em 1.25em minmax(0,1fr)",
-  minWidth: 0,
   selectors: {
-    ...lineTone,
-    "&:first-child": { borderRight: `${stroke[1]} solid ${color.border}` },
+    '&[data-kind="added"]': { background: git.addedBg },
+    '&[data-kind="removed"]': { background: git.removedBg },
   },
 });
 export const number = style({

@@ -133,7 +133,7 @@ export function DiffTimeline(props: {timeline: Timeline}) {
               <span>{CHANGE[row.change][1]}</span>
             </header>
             <Show when={row.patch} fallback={<p class={css.note}>파일이 크거나 텍스트를 비교할 수 없어요.</p>}>
-              {patch => <Diff patch={patch()} path={row.path} split={false}/>}
+              {patch => <Diff patch={patch()} path={row.path} />}
             </Show>
           </article>}
         </For>

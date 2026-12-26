@@ -80,6 +80,7 @@ export function MainShell(props: { splash: JSX.Element }) {
   const drawer = createSidebarDrawer(mobile);
   const { dismiss } = drawer;
   let sessionBack: (() => boolean) | undefined;
+  let gitBack: (() => boolean) | undefined;
   // What a plugin opens by name; the names are told in the plugin guide.
   setAppWindows({
     session: () => { setScreen(() => "session"); },
@@ -95,6 +96,7 @@ export function MainShell(props: { splash: JSX.Element }) {
     return watchMobileBack(() => {
       if (openedMenu()) closeMenu();
       else if (drawer.open()) dismiss();
+      else if (screen() === "git" && gitBack?.()) return true;
       else if (screen() !== "session") setScreen(() => "session");
       else return sessionBack?.() ?? false;
       return true;
@@ -413,8 +415,8 @@ export function MainShell(props: { splash: JSX.Element }) {
       onTouchStart={drawer.begin} onTouchMove={drawer.move} onTouchEnd={drawer.end} onTouchCancel={drawer.end}>
       <div ref={drawer.shadeRef} class={css.shade} onClick={dismiss} />
       <Show when={layout()}>{current =>
-        <Firewall label="워크스페이스"><Sidebar layout={current()} change={change} openTab={openTab}
-          nav={<ScreenNav screen={screen()} select={value => { dismiss(); setScreen(() => value); }} />}
+        <Firewall label="워크스페이스"><Sidebar screen={screen()} mobile={mobile()} layout={current()} change={change} openTab={openTab}
+          nav={<ScreenNav screen={screen()} select={value => { setScreen(() => value); }} />}
           footer={<>
             <Show when={currentStatus().principal.kind === "local"}>
               <button type="button" aria-label="원격 접근" data-tip="원격 접근" onClick={() => { dismiss(); openRemote(); }}><Smartphone /></button>
@@ -461,7 +463,8 @@ export function MainShell(props: { splash: JSX.Element }) {
           </SessionStage>
         </div>
         <div hidden={screen() !== "git"} class={css.sessionPane} data-drawer-surface="">
-          <Firewall label="Git"><Git active={screen() === "git"} folder={picked()?.workspace.folder ?? null} /></Firewall>
+          <Firewall label="Git"><Git active={screen() === "git"} folder={picked()?.workspace.folder ?? null}
+            compact={mobile()} bindBack={back => { gitBack = back; }} /></Firewall>
         </div>
         <Show when={editing()}>
           <Firewall label="스킬" loading={props.splash}><SkillBake /></Firewall>

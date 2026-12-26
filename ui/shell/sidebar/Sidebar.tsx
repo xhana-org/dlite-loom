@@ -1,4 +1,11 @@
 import { HostPicker } from "./HostPicker";
+import { WorkspaceDeck } from "./WorkspaceDeck";
+import { GitGraph } from "./GitGraph";
+import { NodeCarousel } from "./NodeCarousel";
+import type { Screen } from "../nav/ScreenNav";
+import { gitOverview } from "../../services/git";
+import { gitOverviews, hasGitOverview, publishGitOverview } from "../../shared/state/gitState";
+import { presetEntry, presetName, presetOf } from "../../shared/state/presets";
 import { useAgentTabs } from "../../shared/state/agentTabs";
 import { registry } from "../../shared/state/agentRegistry";
 import { ProviderIcon } from "../../shared/components/ProviderIcon";
@@ -8,7 +15,7 @@ import { desktop, nativeWindowControls } from "../../services/native";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { pickWorkspaceFolder } from "../../shared/components/FolderPicker";
-import type { Layout, Tab, TabKind } from "../../services/workspaces";
+import type { Layout, Tab, TabKind, WorkspaceEntry } from "../../services/workspaces";
 import { createRolePreview } from "./rolePreview";
 import { animation } from "../../shared/tokens/theme.css";
 import { responsive } from "../../shared/tokens/responsive";
@@ -23,6 +30,8 @@ import * as css from "./Sidebar.css";
 import Box from "@lucide/solid/icons/box";
 import FolderPlus from "@lucide/solid/icons/folder-plus";
 import Chevron from "@lucide/solid/icons/chevron-right";
+import GitBranch from "@lucide/solid/icons/git-branch";
+import Layers from "@lucide/solid/icons/layers";
 import Plus from "@lucide/solid/icons/plus";
 import SquareTerminal from "@lucide/solid/icons/square-terminal";
 import Bot from "@lucide/solid/icons/bot";
@@ -61,6 +70,8 @@ function Dot(props:{state:ops.TabActivity|undefined}) {
 
 /** Workspaces (a working folder each) with their agent tabs (and the workers under them) and terminal tabs. */
 export function Sidebar(props:{
+  screen:Screen;
+  mobile:boolean;
   layout:Layout;
   change:(op:(layout:Layout)=>Layout, options?:{ deleteSessions?:boolean })=>void;
   /** Shows a tab (switches to the session screen). */
@@ -100,7 +111,7 @@ export function Sidebar(props:{
       if(withFolder && !folder)return;
       const tab = newId();
       props.change(l => ops.addWorkspace(l, newId(), tab, folder && { path:folder[0], name:folder[1] }));
-      props.openTab(tab);
+      if (props.screen === "session") props.openTab(tab);
     },
     closeWorkspace:workspace => props.change(l => ops.closeWorkspace(l, workspace)),
     closeTab:tab => props.change(l => ops.closeTab(l, tab)),
@@ -246,6 +257,85 @@ export function Sidebar(props:{
   const nav = createMemo(() => props.nav);
   const footer = createMemo(() => props.footer);
 
+  // ── Git / Node 화면용 사이드바 데이터 (브랜치·그래프·프리셋) ─────────
+  const [gitEnteredAt, setGitEnteredAt] = createSignal(0);
+  const [gitLoading, setGitLoading] = createSignal(false);
+  let gitRequestId = 0;
+
+  const activeWorkspace = createMemo(() =>
+    props.layout.workspaces.find(w => w.id === props.layout.active) ?? props.layout.workspaces[0] ?? null,
+    { name: "Sidebar.activeWorkspace" },
+  );
+
+  createEffect(() => props.screen, screen => {
+    if (screen === "git") setGitEnteredAt(n => n + 1);
+  });
+
+  // Track screen, permission, active folder, and all workspace folders in compute so apply never reads signals untracked (UI 4-6).
+  createEffect(
+    () => ({
+      screen: props.screen,
+      canView: can("view"),
+      activeFolder: activeWorkspace()?.folder ?? null,
+      folders: props.layout.workspaces.map(w => w.folder).filter((f): f is string => !!f),
+    }),
+    ({ screen, canView, activeFolder, folders }) => {
+      if (screen !== "git" || !canView) return;
+      const ticket = ++gitRequestId;
+      if (activeFolder) {
+        setGitLoading(() => !hasGitOverview(activeFolder));
+        void gitOverview(activeFolder)
+          .then(ov => {
+            if (ticket !== gitRequestId) return;
+            publishGitOverview(activeFolder, ov);
+          })
+          .catch(() => {
+            if (ticket !== gitRequestId) return;
+            if (!hasGitOverview(activeFolder)) publishGitOverview(activeFolder, null);
+          })
+          .finally(() => {
+            if (ticket === gitRequestId) setGitLoading(() => false);
+          });
+      } else {
+        setGitLoading(() => false);
+      }
+      const others = new Set(folders.filter(f => f !== activeFolder && !hasGitOverview(f)));
+      for (const folder of others) {
+        void gitOverview(folder)
+          .then(ov => publishGitOverview(folder, ov))
+          .catch(() => { if (!hasGitOverview(folder)) publishGitOverview(folder, null); });
+      }
+    },
+  );
+
+  const activeGitOverview = createMemo(() => {
+    const folder = activeWorkspace()?.folder;
+    return folder ? (gitOverviews()[folder] ?? null) : null;
+  }, { name: "Sidebar.activeGitOverview" });
+
+  function branchLabel(ws: WorkspaceEntry): string {
+    if (!ws.folder) return "폴더 없음";
+    const map = gitOverviews();
+    if (!(ws.folder in map)) return "불러오는 중…";
+    const ov = map[ws.folder];
+    if (!ov) return "Git 없음";
+    return ov.head.branch ?? ov.head.oid?.slice(0, 7) ?? "HEAD";
+  }
+
+  function presetLabel(ws: WorkspaceEntry): string {
+    const key = presetOf(ws.id);
+    const entry = presetEntry(key);
+    return entry ? presetName(entry) : key;
+  }
+
+  function selectWorkspaceOnly(id: string) {
+    props.change(l => ops.selectWorkspace(l, id));
+  }
+
+  function moveWorkspaceOnly(id: string, toIndex: number) {
+    props.change(l => ops.moveWorkspace(l, id, toIndex));
+  }
+
   return <>
     <aside ref={el => { aside = el; el.style.setProperty("--sidebar-scale", String(currentScale)); }}
       id="workspace-list" class={css.sidebar} data-appearance="" aria-label="워크스페이스" onContextMenu={emptyMenu}>
@@ -261,6 +351,7 @@ export function Sidebar(props:{
         disabled={!can("manage") || props.layout.workspaces.length >= ops.MAX_WORKSPACES}
         onClick={() => void handlers.addWorkspace(true)}><FolderPlus/></button>
     </header>
+    <Show when={props.screen === "session"}>
     <ul class={css.list} ref={el => dropZone(el, "workspaceList", {
       onDrop: (item, at) => props.change(l => ops.moveWorkspace(l, item.id, at)),
     })}>
@@ -399,6 +490,40 @@ export function Sidebar(props:{
         </li>}
       </For>
     </ul>
+    </Show>
+    <Show when={props.screen === "git"}>
+      <WorkspaceDeck
+        workspaces={props.layout.workspaces}
+        activeId={props.layout.active}
+        mobile={props.mobile}
+        subtitle={branchLabel}
+        subtitleIcon={() => <GitBranch />}
+        onSelect={selectWorkspaceOnly}
+        onMove={moveWorkspaceOnly}
+        onHold={(x, y, id) => rowMenu(x, y, "workspace", id)}
+        onContextMenu={(e, id) => contextMenu(e, "workspace", id)}
+      />
+      <GitGraph
+        overview={activeGitOverview()}
+        loading={gitLoading()}
+        folder={activeWorkspace()?.folder ?? null}
+        enteredAt={gitEnteredAt()}
+      />
+    </Show>
+    <Show when={props.screen === "bake"}>
+      <WorkspaceDeck
+        workspaces={props.layout.workspaces}
+        activeId={props.layout.active}
+        mobile={props.mobile}
+        subtitle={presetLabel}
+        subtitleIcon={() => <Layers />}
+        onSelect={selectWorkspaceOnly}
+        onMove={moveWorkspaceOnly}
+        onHold={(x, y, id) => rowMenu(x, y, "workspace", id)}
+        onContextMenu={(e, id) => contextMenu(e, "workspace", id)}
+      />
+      <NodeCarousel />
+    </Show>
     <Show when={footer()}>
       {content => <footer class={css.footer}>{content()}</footer>}
     </Show>

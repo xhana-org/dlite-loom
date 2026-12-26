@@ -1,25 +1,79 @@
-import { globalStyle, style, styleVariants } from "@vanilla-extract/css";
+import { createGlobalVar, globalStyle, style, styleVariants } from "@vanilla-extract/css";
 import { tint } from "../../shared/tokens/color";
 import { responsive } from "../../shared/tokens/responsive";
 import { vars } from "../../shared/tokens/theme.css";
 
-const { color, font, git, palette, radius, space, stroke } = vars;
+const { color, font, git, icon, motion, palette, radius, size, space, stroke, zIndex } = vars;
+const { compact } = responsive;
 
-const border = stroke[1] + " solid " + color.border;
-export const stack = style({
+const border = `${stroke[1]} solid ${color.border}`;
+const slide = `transform ${motion.duration.base} ${motion.ease.out}`;
+
+/** Live horizontal drag offset on mobile list <-> diff drawer, set imperatively in px. */
+export const pageShift = createGlobalVar("git-page-shift", { syntax: "<length>", inherits: false, initialValue: "0px" });
+
+export const stage = style({
+  position: "relative",
+  flex: "1 1 0",
+  minHeight: 0,
+  display: "grid",
+  gridTemplateColumns: "minmax(260px, 38%) minmax(0, 1fr)",
+  gap: space[3],
+  overflow: "hidden",
+  paddingBottom: space[4],
+  "@media": {
+    [compact]: {
+      display: "block",
+      overflow: "clip",
+      paddingBottom: 0,
+    },
+  },
+});
+
+// ── 좌측: 변경 세트 / 파일 목록 ────────────────────────────────────
+
+export const listPane = style({
   display: "flex",
   flexDirection: "column",
   gap: space[1.5],
+  minWidth: 0,
+  minHeight: 0,
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+  paddingRight: space[0.5],
+  "@media": {
+    [compact]: {
+      position: "absolute",
+      inset: 0,
+      paddingRight: 0,
+      paddingBottom: space[5],
+      scrollbarWidth: "none",
+      transition: slide,
+      selectors: {
+        [`${stage}[data-diff-open] > &`]: { transform: "translateX(-100%)" },
+        [`${stage} > &[data-sliding=horizontal]`]: {
+          transform: `translateX(${pageShift})`,
+          transition: "none",
+          willChange: "transform",
+        },
+      },
+    },
+    [responsive.reducedMotion]: { transition: "none" },
+  },
+});
+globalStyle(`${listPane}::-webkit-scrollbar`, {
+  "@media": { [compact]: { display: "none" } },
 });
 
 export const card = style({
+  flex: "none",
   border,
   borderRadius: radius.xl,
   background: color.surface,
   minWidth: 0,
   overflow: "clip",
 });
-/** The head: its toggle (kind and title), the move-all button beside the title, then counts and chevron. */
+
 export const headRow = style({
   display: "flex",
   alignItems: "center",
@@ -29,6 +83,7 @@ export const headRow = style({
   cursor: "pointer",
   selectors: { "&:hover": { background: color.hover } },
 });
+
 export const head = style({});
 globalStyle(`button.${head}${head}`, {
   flex: "0 1 auto",
@@ -36,7 +91,7 @@ globalStyle(`button.${head}${head}`, {
   gap: space[2.5],
   alignItems: "center",
   minWidth: 0,
-  minHeight: vars.size[12],
+  minHeight: size[12],
   padding: `${space[2]} 0 ${space[2]} ${space[2]}`,
   textAlign: "left",
   background: "transparent",
@@ -47,21 +102,21 @@ globalStyle(`button.${head}${head}`, {
   cursor: "pointer",
 });
 
-/** The change set's kind, as a tinted round icon. */
 export const mark = style({
   display: "grid",
   placeItems: "center",
-  width: vars.size[8],
-  height: vars.size[8],
+  width: size[8],
+  height: size[8],
   borderRadius: radius.full,
   flex: "none",
 });
-globalStyle(`${mark} svg.lucide`, { width: vars.icon.lg, height: vars.icon.lg });
+globalStyle(`${mark} svg.lucide`, { width: icon.lg, height: icon.lg });
 export const markTone = styleVariants({
   staged: { color: color.accent, background: tint(color.accent, 14) },
   unstaged: { color: palette.gold, background: tint(palette.gold, 14) },
   commit: { color: palette.violet, background: tint(palette.violet, 12) },
 });
+
 export const heading = style({
   flex: 1,
   minWidth: 0,
@@ -101,9 +156,8 @@ export const stat = style({
   gap: space[2],
   flex: "none",
 });
-/** How many files the change set holds. */
 export const count = style({
-  minWidth: vars.size[6.5],
+  minWidth: size[6.5],
   padding: `0 ${space[2]}`,
   borderRadius: radius.full,
   background: tint(color.text, 7),
@@ -112,15 +166,15 @@ export const count = style({
   fontWeight: font.weight.semibold,
   fontVariantNumeric: "tabular-nums",
   textAlign: "center",
-  lineHeight: vars.size[5.5],
+  lineHeight: size[5.5],
 });
 export const chevron = style({
-  width: vars.icon.md,
-  height: vars.icon.md,
+  width: icon.md,
+  height: icon.md,
   flex: "none",
   color: color.textMuted,
   transform: "rotate(-90deg)",
-  transition: `transform ${vars.motion.duration.fast} ${vars.motion.ease.standard}`,
+  transition: `transform ${motion.duration.fast} ${motion.ease.standard}`,
   selectors: { [`${headRow}[data-open=yes] &`]: { transform: "none" } },
   "@media": { [responsive.reducedMotion]: { transition: "none" } },
 });
@@ -133,28 +187,25 @@ export const meta = style({
 export const plus = style({ color: git.added });
 export const minus = style({ color: git.removed });
 export const problem = style({ color: color.danger });
+
 export const files = style({ borderTop: border, padding: `${space[1]} 0` });
-/** A file row and its open patch: the row sticks under the bar while its patch scrolls by. */
-export const fileBlock = style({ position: "relative" });
-/** A file's row: the button that opens its patch, then its stage/unstage button. */
 export const fileRow = style({
   display: "flex",
   alignItems: "center",
   minWidth: 0,
   paddingRight: space[1.5],
+  borderLeft: `${stroke[2]} solid transparent`,
+  transition: `background ${motion.duration.fast} ${motion.ease.standard}, border-color ${motion.duration.fast} ${motion.ease.standard}`,
   selectors: {
     "&:hover": { background: color.hover },
-    // An open file's row stays under the repository bar, so its patch folds from anywhere in it.
-    "&[data-open=yes]": {
-      position: "sticky",
-      top: "var(--git-sticky, 0px)",
-      zIndex: vars.zIndex.raised,
-      background: color.surface,
-      borderBottom: border,
+    "&[data-selected=yes]": {
+      background: tint(color.accent, 10),
+      borderLeftColor: color.accent,
     },
-    "&[data-open=yes]:hover": { background: color.hover },
+    "&[data-selected=yes]:hover": { background: tint(color.accent, 14) },
   },
 });
+
 export const file = style({});
 globalStyle(`button.${file}${file}`, {
   flex: 1,
@@ -162,22 +213,21 @@ globalStyle(`button.${file}${file}`, {
   gap: space[2],
   alignItems: "center",
   minWidth: 0,
-  minHeight: vars.size[8],
+  minHeight: size[8],
   textAlign: "left",
   background: "transparent",
   border: "none",
   borderRadius: 0,
   color: color.text,
-  padding: `${space[1]} ${space[1.5]} ${space[1]} ${space[3]}`,
+  padding: `${space[1]} ${space[1.5]} ${space[1]} ${space[2.5]}`,
   cursor: "pointer",
   fontSize: font.size.xs,
   fontWeight: font.weight.normal,
 });
 
-/** Stage/unstage: a small text capsule, named for what it does. */
 const moveButton = {
   flex: "none",
-  height: vars.size[6.5],
+  height: size[6.5],
   padding: `0 ${space[2.5]}`,
   border: `${stroke[1]} solid ${color.border}`,
   borderRadius: radius.full,
@@ -194,16 +244,16 @@ export const fileMove = style({});
 globalStyle(`button.${fileMove}${fileMove}`, {
   ...moveButton,
   "@media": {
-    // With a mouse the file's button shows only on its row; a finger always sees it.
     [responsive.finePointer]: { opacity: 0 },
   },
 });
-globalStyle(`${fileRow}:hover button.${fileMove}${fileMove}, button.${fileMove}${fileMove}:focus-visible`, { opacity: 1 });
+globalStyle(`${fileRow}:hover button.${fileMove}${fileMove}, ${fileRow}[data-selected=yes] button.${fileMove}${fileMove}, button.${fileMove}${fileMove}:focus-visible`, { opacity: 1 });
 globalStyle(`button.${move}${move}:hover, button.${fileMove}${fileMove}:hover`, {
   background: color.hover,
   borderColor: color.border,
   color: color.text,
 });
+
 export const letter = style({
   fontFamily: font.family.mono,
   width: "1.2em",
@@ -230,11 +280,10 @@ export const filePath = style({
 });
 export const note = style({
   color: color.textMuted,
-  padding: `${space[1]} ${space[3]}`,
+  padding: `${space[2]} ${space[3]}`,
   fontSize: font.size.xs,
 });
-export const base = style({});
-/** The ground the floors stand on: the base branch, picked in place. */
+export const base = style({ flex: "none" });
 export const baseCard = style({
   display: "flex",
   alignItems: "center",
@@ -249,7 +298,122 @@ export const baseCard = style({
 });
 globalStyle(`${baseCard} :is(select, button)[data-dropdown]`, {
   color: color.textMuted,
-  minHeight: vars.size[7],
+  minHeight: size[7],
   fontSize: font.size.xs,
 });
 export const empty = style({ color: color.textMuted, padding: space[3] });
+
+// ── 우측(데스크탑) / 슬라이드 드로어(모바일): 단일 세로 Diff 뷰 ───────
+
+export const diffPane = style({
+  display: "flex",
+  flexDirection: "column",
+  minWidth: 0,
+  minHeight: 0,
+  overflow: "hidden",
+  border,
+  borderRadius: radius.xl,
+  background: color.surface,
+  "@media": {
+    [compact]: {
+      position: "absolute",
+      inset: 0,
+      zIndex: zIndex.raised,
+      border: "none",
+      borderRadius: 0,
+      background: color.bg,
+      visibility: "hidden",
+      transform: "translateX(100%)",
+      transition: `${slide}, visibility ${motion.duration.base}`,
+      selectors: {
+        [`${stage}[data-diff-open] > &`]: {
+          transform: "none",
+          visibility: "visible",
+        },
+        [`${stage} > &[data-sliding=horizontal]`]: {
+          visibility: "visible",
+          transform: `translateX(calc(100% + ${pageShift}))`,
+          transition: "none",
+          willChange: "transform",
+        },
+      },
+    },
+    [responsive.reducedMotion]: { transition: "none" },
+  },
+});
+
+export const diffHead = style({
+  flex: "none",
+  display: "flex",
+  alignItems: "center",
+  gap: space[2],
+  minWidth: 0,
+  minHeight: size[10],
+  padding: `${space[1.5]} ${space[3]}`,
+  borderBottom: border,
+  background: color.surface,
+  "@media": {
+    [compact]: {
+      padding: `${space[1.5]} ${space[2]}`,
+      borderRadius: radius.lg,
+      border,
+      marginBottom: space[2],
+    },
+  },
+});
+
+export const backBtn = style({});
+globalStyle(`button.${backBtn}${backBtn}`, {
+  display: "grid",
+  placeItems: "center",
+  width: size[8],
+  height: size[8],
+  padding: 0,
+  border: "none",
+  borderRadius: radius.full,
+  background: "transparent",
+  color: color.textMuted,
+  cursor: "pointer",
+  flex: "none",
+});
+globalStyle(`button.${backBtn}${backBtn}:hover`, { background: color.hover, color: color.text });
+globalStyle(`button.${backBtn}${backBtn} > svg.lucide`, { width: icon.lg, height: icon.lg });
+
+export const diffTitle = style({
+  flex: 1,
+  minWidth: 0,
+  fontFamily: font.family.mono,
+  fontSize: font.size.xs,
+  color: color.text,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+});
+
+export const diffBody = style({
+  flex: "1 1 0",
+  minHeight: 0,
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+  padding: space[2.5],
+  "@media": {
+    [compact]: {
+      padding: `0 0 ${space[5]}`,
+      scrollbarWidth: "none",
+    },
+  },
+});
+globalStyle(`${diffBody}::-webkit-scrollbar`, {
+  "@media": { [compact]: { display: "none" } },
+});
+
+export const diffEmpty = style({
+  flex: 1,
+  display: "grid",
+  placeItems: "center",
+  padding: space[5],
+  textAlign: "center",
+  color: color.textMuted,
+  fontSize: font.size.xs,
+  lineHeight: 1.6,
+});

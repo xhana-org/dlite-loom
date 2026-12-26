@@ -13,6 +13,7 @@ import {
   commitStaged, createBranch, gitOverview, removeWorktree, setGitBase, stageFiles, switchBranch, unstageFiles,
   type GitOverview,
 } from "../../services/git";
+import { publishGitOverview } from "../../shared/state/gitState";
 import { gitNotices } from "./notices";
 import { Stack } from "./Stack";
 import { Worktrees } from "./Worktrees";
@@ -27,7 +28,7 @@ const EMPTY:GitOverview = {
 
 /** Local git of the workspace picked in the sidebar: the user switches or creates the working
  * branch and picks the base the stack is measured against. */
-export function Git(props:{active:boolean; folder:string|null}) {
+export function Git(props:{active:boolean; folder:string|null; compact:boolean; bindBack:(back:()=>boolean)=>void}) {
   // Every read brings the whole overview; `held` takes it in field by field, so a poll that read the same
   // repository state notifies nothing and a change redraws only what changed.
   const [read,setOverview] = createSignal<GitOverview|null>(null);
@@ -44,12 +45,6 @@ export function Git(props:{active:boolean; folder:string|null}) {
   // A refresh asked for while another request runs (say, the workspace changed): run it after.
   let again = false;
   let nameInput:HTMLInputElement|undefined;
-  let body:HTMLDivElement|undefined;
-  // The bar sticks on top; an open file's row sticks right under it, at its measured height.
-  const sticky = new ResizeObserver(([entry])=>{
-    body?.style.setProperty("--git-sticky", (entry?.borderBoxSize[0]?.blockSize ?? 0) + "px");
-  });
-  onSettled(()=>()=>sticky.disconnect());
 
   const locals = createMemo(()=>overview()?.branches.filter(b=>!b.remote) ?? [],{name:"Git.locals"});
   const remotes = createMemo(()=>overview()?.branches.filter(b=>b.remote) ?? [],{name:"Git.remotes"});
@@ -66,18 +61,19 @@ export function Git(props:{active:boolean; folder:string|null}) {
   const root = () => overview()?.root ?? "";
   const manage = () => can("manage");
 
-  function show(next:GitOverview|null) {
+  function show(next:GitOverview|null, targetFolder:string|null) {
     setOverview(()=>next);
+    publishGitOverview(targetFolder, next);
     setRevision(n=>n+1);
   }
   /** Runs one git request at a time; a refusal shows git's message and keeps the last stack. */
-  async function act(request:()=>Promise<GitOverview|null>, quiet=false): Promise<"ok"|"err"|"busy"> {
+  async function act(request:()=>Promise<GitOverview|null>, quiet=false, targetFolder=props.folder): Promise<"ok"|"err"|"busy"> {
     if(working)return "busy";
     working = true;
     if(!quiet)setBusy(()=>true);
     let outcome:"ok"|"err" = "ok";
     try {
-      show(await request());
+      show(await request(), targetFolder);
       clearNotice("git", undefined, "git");
     } catch(error) {
       outcome = "err";
@@ -87,12 +83,12 @@ export function Git(props:{active:boolean; folder:string|null}) {
     }
     working = false;
     setBusy(()=>false);
-    if(again){ again = false; void refresh(true); }
+    if(again){ again = false; void refresh(true, targetFolder); }
     return outcome;
   }
-  async function refresh(quiet=false, folder=props.folder) {
-    if(!folder){ show(null); clearNotice("git", undefined, "git"); return; }
-    if(await act(()=>gitOverview(folder),quiet) === "busy")again = true;
+  async function refresh(quiet=false, targetFolder=props.folder) {
+    if(!targetFolder){ show(null, null); clearNotice("git", undefined, "git"); return; }
+    if(await act(()=>gitOverview(targetFolder),quiet,targetFolder) === "busy")again = true;
   }
 
   onSettled(()=>{
@@ -148,10 +144,10 @@ export function Git(props:{active:boolean; folder:string|null}) {
 
   return <div class={css.screen}>
     <Show when={can("view")} fallback={<p class={css.empty}>이 기기에는 Git 화면을 볼 권한이 없어요.</p>}>
-     <div ref={el=>{ body = el; }} class={css.body}>
+     <div class={css.body}>
       <Show when={overview()} fallback={
         <p class={css.empty}>{props.folder ? busy() ? "" : "Git 저장소가 아니에요" : "사이드바에서 워크스페이스를 고르세요"}</p>}>
-        <header ref={el=>{ sticky.disconnect(); sticky.observe(el); }} class={css.header}>
+        <header class={css.header}>
           <div class={css.bar}>
             <CompactDropdown variant="quiet" class={css.branch} label="작업 브랜치"
               icon={<GitBranch aria-hidden="true"/>}
@@ -206,9 +202,10 @@ export function Git(props:{active:boolean; folder:string|null}) {
       </Show>
       <NoticeSlot slot="git" />
       <Show when={overview()}>
-        {/* Not keyed: a refresh keeps the open floors and files. */}
-        {_=><Stack overview={overview() ?? EMPTY} revision={revision()} canChooseBase={manage() && !busy()} chooseBase={chooseBase}
-          move={manage() ? move : undefined}/>}
+        {/* Not keyed: a refresh keeps the open floors and selected diff. */}
+        {_ => <Stack overview={overview() ?? EMPTY} revision={revision()} compact={props.compact} active={props.active}
+          bindBack={props.bindBack} canChooseBase={manage() && !busy()} chooseBase={chooseBase}
+          move={manage() ? move : undefined} />}
       </Show>
      </div>
     </Show>

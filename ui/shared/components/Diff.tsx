@@ -7,8 +7,6 @@ import * as css from "./Diff.css";
 type Tokens = ThemedToken[] | null;
 /** One line as drawn: the git line and its syntax tokens. */
 type Drawn = { line:GitLine; tokens:Tokens };
-/** A side-by-side row: the old side on the left, the new side on the right; either may be blank. */
-type Pair = { left:Drawn|null; right:Drawn|null };
 
 const SIGN = { context:"", added:"+", removed:"−", "no-newline":"" } as const;
 
@@ -44,23 +42,6 @@ function useTokens(patch:()=>GitPatch, path:()=>string) {
   });
 }
 
-/** Removed lines face the added lines that replace them; context lines face themselves. */
-function pairs(lines:Drawn[]): Pair[] {
-  const rows:Pair[] = [];
-  let removed:Drawn[] = [], added:Drawn[] = [];
-  const flush = () => {
-    for(let i=0;i<Math.max(removed.length,added.length);i++)rows.push({ left:removed[i] ?? null, right:added[i] ?? null });
-    removed = []; added = [];
-  };
-  for(const d of lines){
-    if(d.line.kind==="removed"){ if(added.length)flush(); removed.push(d); }
-    else if(d.line.kind==="added")added.push(d);
-    else { flush(); rows.push(d.line.kind==="context" ? { left:d, right:d } : { left:null, right:d }); }
-  }
-  flush();
-  return rows;
-}
-
 function Code(props:{drawn:Drawn}) {
   return <span class={css.text}>
     {props.drawn.line.kind==="no-newline" ? <span class={css.muted}>파일 끝에 줄바꿈 없음</span> :
@@ -70,13 +51,13 @@ function Code(props:{drawn:Drawn}) {
   </span>;
 }
 
-/** A file's patch: unified on narrow screens, side by side when `split`; each hunk folds on its header. */
-export function Diff(props:{patch:GitPatch; path:string; split:boolean}) {
+/** A file's unified vertical patch; each hunk folds on its header. */
+export function Diff(props:{patch:GitPatch; path:string}) {
   const drawn = useTokens(()=>props.patch, ()=>props.path);
   const [folded,setFolded] = createSignal<number[]>([]);
   const fold = (i:number) => setFolded(list=>list.includes(i) ? list.filter(x=>x!==i) : [...list,i]);
 
-  return <div class={css.diff} data-split={props.split ? "yes" : undefined}>
+  return <div class={css.diff}>
     <For each={props.patch.hunks} keyed={false} fallback={<div class={css.note}>보여줄 줄이 없어요.</div>}>{(h,i)=>{
       const open = () => !folded().includes(i);
       const lines = () => drawn()[i] ?? [];
@@ -87,32 +68,18 @@ export function Diff(props:{patch:GitPatch; path:string; split:boolean}) {
           <span class={css.section}>{h().section}</span>
         </button>
         <Show when={open()}>
-          <Show when={props.split} fallback={
-            <For each={lines()} keyed={false}>{d=>
-              <div class={css.row} data-kind={d().line.kind}>
-                <span class={css.number}>{d().line.old ?? ""}</span>
-                <span class={css.number}>{d().line.new ?? ""}</span>
-                <span class={css.sign}>{SIGN[d().line.kind]}</span>
-                <Code drawn={d()}/>
-              </div>}
-            </For>}>
-            <For each={pairs(lines())} keyed={false}>{p=><div class={css.pair}>
-              <Side drawn={p().left} number={p().left?.line.old ?? null}/>
-              <Side drawn={p().right} number={p().right?.line.new ?? null}/>
-            </div>}</For>
-          </Show>
+          <For each={lines()} keyed={false}>{d=>
+            <div class={css.row} data-kind={d().line.kind}>
+              <span class={css.number}>{d().line.old ?? ""}</span>
+              <span class={css.number}>{d().line.new ?? ""}</span>
+              <span class={css.sign}>{SIGN[d().line.kind]}</span>
+              <Code drawn={d()}/>
+            </div>}
+          </For>
         </Show>
       </>;
     }}</For>
     <Show when={props.patch.truncated}><div class={css.note}>너무 길어서 앞부분만 보여요.</div></Show>
-  </div>;
-}
-
-function Side(props:{drawn:Drawn|null; number:number|null}) {
-  return <div class={css.side} data-kind={props.drawn?.line.kind ?? "blank"}>
-    <span class={css.number}>{props.number ?? ""}</span>
-    <span class={css.sign}>{props.drawn ? SIGN[props.drawn.line.kind] : ""}</span>
-    <Show when={props.drawn} fallback={<span class={css.text}/>}>{d=><Code drawn={d()}/>}</Show>
   </div>;
 }
 

@@ -14,35 +14,27 @@ export const screen = style({
   background: color.bg,
 });
 
-/** One scrolling column for the bar, the notice and the floors, so they share both edges. */
+/** Non-scrolling frame holding the top bar above the independently scrolling list and diff panes. */
 export const body = style({
   flex: 1,
   minHeight: 0,
-  overflow: "auto",
-  // The scrollbar's room is kept on both edges, so the left and right margins stay equal.
-  scrollbarGutter: "stable both-edges",
+  overflow: "hidden",
   display: "flex",
   flexDirection: "column",
-  gap: space[1.5],
-  padding: `0 4% ${space[5]}`,
-  // A phone scrolls by touch and shows no scrollbar room at all: the margins are equal and the bar
-  // still meets the drawer button, which sits at a fixed place in the pane.
-  "@media": { [compact]: { padding: `0 ${space[3]} ${space[5]}`, scrollbarGutter: "auto", scrollbarWidth: "none" } },
+  gap: space[2],
+  padding: `0 3%`,
+  "@media": { [compact]: { padding: `0 ${space[3]}` } },
 });
 
-/** The bar and the new-branch row stay on top while the floors scroll under them. */
+/** The bar and the new-branch row pinned above the split list/diff stage. */
 export const header = style({
-  position: "sticky",
-  top: 0,
+  flex: "none",
   zIndex: vars.zIndex.raised,
   display: "grid",
   gap: space[2],
   paddingTop: space[3],
-  // With the column's own gap under it, about half the space it had: the floors sit close to the bar.
-  paddingBottom: space[1],
+  paddingBottom: space[0.5],
   background: color.bg,
-  // A phone's drawer button floats at the pane's top left (MainShell drawerTrigger): the bar sits
-  // level with it and holds it at its left end.
   "@media": { [compact]: { paddingTop: space[2.5] } },
 });
 
