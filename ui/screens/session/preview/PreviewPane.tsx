@@ -6,10 +6,14 @@ import FolderIcon from "@lucide/solid/icons/folder";
 import Plus from "@lucide/solid/icons/plus";
 import RotateCw from "@lucide/solid/icons/rotate-cw";
 import Search from "@lucide/solid/icons/search";
+import Undo2 from "@lucide/solid/icons/undo-2";
 import Star from "@lucide/solid/icons/star";
 import X from "@lucide/solid/icons/x";
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { openMenu as openContextMenu } from "../../../shared/interactions/contextMenu";
+import { followHorizontalDrag, framePull, settlesOpen } from "../../../shared/interactions/horizontalPull";
+import { shouldReduceMotion } from "../../../shared/state/settings";
+import { animation as timing } from "../../../shared/tokens/theme.css";
 import { buildViewMenu } from "../../../shared/interactions/menus";
 import { isBookmarked } from "../state/bookmarks";
 import { addressOf, titleOf, webGuess, type PreviewView } from "../state/previewView";
@@ -57,8 +61,10 @@ export function PreviewPane(props: {
   /** Compact: the list of tabs is up. */
   const [listing, setListing] = createSignal(false);
   function back() {
-    if (listing()) setListing(() => false);
-    else if (menu()) setMenu(() => null);
+    if (listing()) {
+      setListing(() => false);
+      if (!previews.tabs().length) previews.hide();
+    } else if (menu()) setMenu(() => null);
     else previews.hide();
   }
   props.bindBack(back);
@@ -67,13 +73,10 @@ export function PreviewPane(props: {
   });
 
   // The address bar edits a draft of the shown tab's address; Enter opens it in that tab.
-  const address = () => { const tab = active(); return tab ? addressOf(tab.view) : ""; };
-  const [draft, setDraft] = createSignal("");
-  const [invalid, setInvalid] = createSignal(false);
-  createEffect(address, value => {
-    setDraft(() => value);
-    setInvalid(() => false);
-  });
+  // Another address, of this tab or the next one shown, starts the draft over; the same one leaves what is typed.
+  const address = createMemo(() => { const tab = active(); return tab ? addressOf(tab.view) : ""; }, { name: "PreviewPane.address" });
+  const [draft, setDraft] = createSignal(() => address());
+  const [invalid, setInvalid] = createSignal<boolean>(() => { address(); return false; });
   async function submit(e: SubmitEvent) {
     e.preventDefault();
     const target = draft().trim();
@@ -104,8 +107,41 @@ export function PreviewPane(props: {
   }
   function dragTab(e: PointerEvent, id: string) {
     if (e.isPrimary) dragSource(e, { kind: "view", id }, {
+      lift: () => { swipe = undefined; },
       hold: (x, y) => tabMenu(id, x, y),
     });
+  }
+  /** Compact: a card pulled out to the left closes its tab. */
+  const slide = framePull();
+  onSettled(() => () => slide.cancel());
+  let swipe: ReturnType<typeof followHorizontalDrag> | undefined;
+  function beginSwipe(e: TouchEvent, id: string, card: HTMLElement) {
+    swipe = undefined;
+    if (e.touches.length !== 1 || card.dataset.leaving !== undefined) return;
+    let offset = 0;
+    swipe = followHorizontalDrag(e, -1, {
+      move(at) {
+        offset = Math.min(0, at);
+        slide.schedule(() => {
+          card.dataset.swiping = "";
+          card.style.setProperty("--swipe", `${offset}px`);
+        });
+      },
+      release(speed) {
+        slide.cancel();
+        delete card.dataset.swiping;
+        card.style.removeProperty("--swipe");
+        if (!settlesOpen(-offset / card.offsetWidth, -speed)) return;
+        if (shouldReduceMotion()) return previews.drop(id);
+        card.dataset.leaving = "";
+        const leaving = card.animate([{ translate: `${offset}px` }, { translate: "-110%", opacity: 0 }], { ...timing.expand, fill: "forwards" });
+        leaving.onfinish = () => previews.drop(id);
+      },
+    });
+  }
+  function endSwipe(e: TouchEvent) {
+    swipe?.end(e);
+    swipe = undefined;
   }
   function tabMenu(id: string, x: number, y: number) {
     const tab = viewOf(id);
@@ -216,6 +252,11 @@ export function PreviewPane(props: {
       <section class={css.switcher} data-gesture="" aria-label="열린 탭">
         <header class={css.switcherBar}>
           <strong>탭 {previews.tabs().length}개</strong>
+          <Show when={previews.undoable()}>{count =>
+            <button type="button" class={css.undo} aria-label={`닫은 탭 되돌리기, ${count()}번 가능`} onClick={previews.undrop}>
+              <Undo2 aria-hidden="true" />실행 취소 {count()}
+            </button>}
+          </Show>
           <button type="button" class={css.tool} aria-label="새 탭" onClick={openBlank}><Plus aria-hidden="true" /></button>
           <button type="button" class={`${css.back} ${css.strong}`} aria-label="돌아가기" onClick={back}>
             <ArrowLeft aria-hidden="true" />
@@ -224,7 +265,9 @@ export function PreviewPane(props: {
         <ul ref={el => tabZone(el, "y")} class={css.cards}>
           <For each={ids()}>{id => {
             const view = () => viewOf(id)?.view ?? BLANK;
-            return <li class={css.card} data-drag-id={id} data-active={id === previews.active()?.id ? "yes" : undefined}>
+            return <li class={css.card} data-drag-id={id} data-active={id === previews.active()?.id ? "yes" : undefined}
+              onTouchStart={e => beginSwipe(e, id, e.currentTarget)} onTouchMove={e => swipe?.move(e)}
+              onTouchEnd={endSwipe} onTouchCancel={endSwipe}>
               <Show when={operable(view())}>{name => <PluginButton name={name()} />}</Show>
               <button type="button" class={css.cardOpen} onPointerDown={e => dragTab(e, id)} onClick={() => pick(id)}>
                 <Show when={!operable(view())}><ViewIcon view={view()} /></Show>
@@ -233,7 +276,7 @@ export function PreviewPane(props: {
                   <small>{addressOf(view()) || (view().kind === "folder" ? "내 PC" : "주소 없음")}</small>
                 </span>
               </button>
-              <button type="button" class={css.tool} aria-label={titleOf(view()) + " 닫기"} onClick={() => close(id)}>
+              <button type="button" class={css.tool} aria-label={titleOf(view()) + " 닫기"} onClick={() => previews.drop(id)}>
                 <X aria-hidden="true" />
               </button>
             </li>;

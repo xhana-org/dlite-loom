@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { detectLinkTarget, renderMarkdown } from "./markdown.ts";
 
+import { beside, linkPart, linkPath, slug, withFrontMatter } from "../preview/markdownFile.ts";
+
 test("detectLinkTarget recognizes local paths and URLs while rejecting non-paths", () => {
   assert.deepEqual(detectLinkTarget("https://example.com/docs"), { kind: "url", target: "https://example.com/docs" });
   assert.deepEqual(detectLinkTarget("ui/screens/session/chat/Message.tsx"), { kind: "path", target: "ui/screens/session/chat/Message.tsx" });
@@ -55,4 +57,14 @@ test("renderMarkdown handles pathological slash-heavy input without stalling", (
   const elapsed = performance.now() - start;
   assert.match(html, /data-link="ui\/app\.ts"/);
   assert.ok(elapsed < 500, `took too long: ${elapsed}ms`);
+});
+
+test("a Markdown file's front matter is code, and its links go by where it lies", () => {
+  assert.equal(withFrontMatter("---\nname: a\n---\n# T"), "~~~yaml\nname: a\n~~~\n\n# T");
+  assert.equal(withFrontMatter("# T\n---\nx\n---\n"), "# T\n---\nx\n---\n");
+  assert.equal(beside("E:\\p\\docs\\a.md", "../ui/./b.ts"), "E:\\p\\ui\\b.ts");
+  assert.equal(beside("/p/docs/a.md", "img/x.png"), "/p/docs/img/x.png");
+  assert.equal(beside("/p/a.md", "C:/x.md"), "C:/x.md");
+  assert.equal(linkPath("%EA%B0%80.md#part"), "가.md");
+  assert.equal(linkPart("#%EA%B0%80-b"), slug("가 B!"));
 });

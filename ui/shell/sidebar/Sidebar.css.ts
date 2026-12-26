@@ -105,7 +105,7 @@ export const title = style({
   gap: space[2],
   flex: "0 0 auto",
   marginInline: space[3],
-  padding: `${space[3]} 0 ${space[0.5]}`,
+  padding: `${space[3]} 0 ${space[2]}`,
   selectors: {
     "&::after": {
       content: '""',
@@ -181,7 +181,7 @@ export const workspace = style({
   position: "relative",
   margin: `0 ${space[2]} 0`,
   padding: space[1],
-  borderRadius: radius.xl,
+  borderRadius: 0,
   selectors: {
     [`&[data-active]:has(> ${children})`]: {
       background: `linear-gradient(160deg, ${tint(color.accent, 5)} 0%, transparent 55%, ${tint(vars.markdown.strong, 4)} 100%)`,
@@ -190,7 +190,7 @@ export const workspace = style({
       content: '""',
       position: "absolute",
       inset: 0,
-      borderRadius: radius.xl,
+      borderRadius: 0,
       border: `2px solid ${tint(color.accent, 40)}`,
       pointerEvents: "none",
       ...cornerMask,
@@ -201,7 +201,7 @@ export const workspace = style({
       content: '""',
       position: "absolute",
       inset: 0,
-      borderRadius: radius.xl,
+      borderRadius: 0,
       border: `2px solid ${tint(vars.markdown.strong, 40)}`,
       pointerEvents: "none",
       ...cornerMask,
@@ -225,7 +225,7 @@ export const row = style({
   gap: space[0.5],
   minHeight: rowHeight,
   padding: `0 ${space[1.5]}`,
-  borderRadius: radius.lg,
+  borderRadius: 0,
   color: color.textMuted,
   cursor: "pointer",
   touchAction: "pan-y pinch-zoom",
@@ -264,7 +264,6 @@ export const row = style({
       width: `calc(${size[5.5]} / 2 - ${space[0.5]})`,
       borderLeft: `${stroke[1]} solid ${color.border}`,
       borderBottom: `${stroke[1]} solid ${color.border}`,
-      borderBottomLeftRadius: radius.md,
     },
     "&[data-kind=worker]:has(+ [data-kind=worker])::after": {
       content: '""',
@@ -412,7 +411,7 @@ buttonRule(`${icon}:focus-visible`, { boxShadow: `inset 0 0 0 ${stroke[2]} ${col
 buttonRule(`${title} ${icon}`, {
   order: 1,
   background: tint(color.text, 6),
-  borderRadius: radius.lg,
+  borderRadius: radius.xs,
   color: color.accent,
 });
 buttonRule(`${title} ${icon}:hover:enabled`, { background: color.selected });
@@ -551,7 +550,7 @@ buttonRule(close, {
   flexShrink: 0,
   height: size[8],
   paddingInline: space[2.5],
-  borderRadius: radius.lg,
+  borderRadius: 0,
   color: color.text,
   background: tint(color.text, 10),
 });
@@ -562,7 +561,7 @@ buttonRule(remove, {
   flexShrink: 0,
   height: size[8],
   paddingInline: space[2.5],
-  borderRadius: radius.lg,
+  borderRadius: 0,
   color: color.danger,
   background: tint(color.danger, 15),
 });

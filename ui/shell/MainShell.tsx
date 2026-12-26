@@ -35,6 +35,7 @@ import { clearNotice, postNotice } from "../shared/interactions/notices";
 import { installed } from "../shared/platform/install";
 import { watchMobileBack } from "./nav/mobileBack";
 import { registerPullRefresh } from "../shared/interactions/pullRefresh";
+import { watchTextSelection } from "../shared/interactions/textSelection";
 import { shellNotices } from "./notices";
 import { createSidebarDrawer } from "./sidebar/sidebarDrawer";
 import { setting } from "../shared/state/settings";
@@ -348,6 +349,7 @@ export function MainShell(props: { splash: JSX.Element }) {
   startFileSession();
   onSettled(() => subscribe(() => watchQuit(() => void fileSession.exitWindow()), () => fileSession.fail("IPC")));
   onSettled(() => startUserActivity());
+  onSettled(watchTextSelection);
   onSettled(() => offerInstall());
   offerXhanaRule();
 

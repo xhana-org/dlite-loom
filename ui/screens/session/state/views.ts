@@ -10,13 +10,15 @@ import { homeOf, keepHomes, keepPins } from "../../../shared/state/pins";
 import { meetPlugins, showPlugin, usedByAgents } from "./pluginScripts";
 import { previewAddress } from "./previewAddress";
 import { addressOf, isWeb, type PreviewView } from "./previewView";
-import { add, change, closeRoom, EMPTY, pinChanges, pinned as pinnedIn, prune, record, remove, roomOf, setRoom, SIDES, tabsOf, toPin, toTab, turnOff, type OpenView, type Place, type Room, type Views } from "./viewList";
+import { add, change, closeRoom, EMPTY, pinChanges, pinned as pinnedIn, prune, putBack, record, remove, roomOf, setRoom, SIDES, tabsOf, toPin, toTab, turnOff, type OpenView, type Place, type Room, type Views } from "./viewList";
 import { closeWeb, watchOverlays, webMoved } from "./webViews";
 
 // Every open view of the app in one list: the sessions' preview tabs and the views pinned around
 // the chat. A view keeps its id wherever it moves, so its native webview and its plugin's
 // view live exactly as long as the list has it.
 
+/** Tabs closed from the list of tabs that can come back. */
+const UNDO = 3;
 /** Views a tab remembers each way. */
 const HISTORY = 50;
 
@@ -252,6 +254,7 @@ export function sessionPreviews(session: string, options: {
 }) {
   const place = { session };
   const set = (room: Partial<Room>) => commit(setRoom(latest, session, room));
+  const [dropped, setDropped] = createSignal<readonly Parameters<typeof putBack>[1][]>([]);
 
   /** An already open file takes the new position in its own tab. */
   function open(view: PreviewView) {
@@ -298,6 +301,23 @@ export function sessionPreviews(session: string, options: {
     async openPicked(path: string) {
       try { await go(path, { picked: true }); }
       catch (e) { open({ kind: "none", path, reason: String(e) }); }
+    },
+    /** Closes a tab from the list of tabs, which stays up with the pane even after the last one. */
+    drop(id: string) {
+      const tabs = tabsOf(latest, session), at = tabs.findIndex(t => t.id === id);
+      if (at < 0) return;
+      const gone = { view: tabs[at]!, at, active: roomOf(latest, session).active === id };
+      setDropped(list => [...list, gone].slice(-UNDO));
+      commit(setRoom(remove(latest, id), session, { visible: true }));
+    },
+    /** How many of the tabs dropped last can come back. */
+    undoable: () => dropped().length,
+    /** The tab dropped last comes back. */
+    undrop() {
+      const last = dropped().at(-1);
+      if (!last) return;
+      setDropped(list => list.slice(0, -1));
+      commit(putBack(latest, last));
     },
     /** The session is gone, and its tabs with it. */
     end: () => commit(closeRoom(latest, session)),

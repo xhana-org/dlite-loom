@@ -285,6 +285,7 @@
 | `shared/interactions/arrows.ts` | 방향키 포커스 이동(`stepFocus`): 우클릭 메뉴·질문지·모델 창이 같이 쓴다 |
 | `shared/interactions/contextMenu.ts` · `shared/components/ContextMenu.tsx` | 단일 우클릭 메뉴 창구, 화면 안쪽 보정·바깥 클릭/Esc 닫기·화살표 이동·하위 메뉴 |
 | `shared/interactions/press.ts` | 누르기 제스처 하나: 마우스는 조금 움직이면, 터치는 길게 누른 뒤 진동과 함께 잡힘, 잡고 그냥 떼면 길게 누르기(메뉴), Esc·두 번째 손가락·취소 이벤트로 거둠. 대기·임계값·진동 상수 한 곳 |
+| `shared/interactions/textSelection.ts` | 터치로 글 선택하기(`data-text-region` 스크롤 영역: 대화 피드·파일 보기·변경 내역). 브라우저는 핸들을 끄는 손가락 밑의 요소로 선택 끝을 옮기고 보이게 스크롤하므로, 선택 중(`:root[data-selecting]`)에는 그 영역 밖이 잡히지 않게 한다. 페이지가 받는 첫 터치에서 풀린다. 선택이 걸린 턴은 `turnWindow.ts`가 남겨 둔다 |
 | `shared/interactions/drag/` (`index.ts` · `specs.ts` · `list.ts` · `drag.css.ts`) | 끌어 놓기: 끌리는 `{ kind, id }`와 받는 자리 표(`DROP_ZONES`, 자리마다 받는 kind). 한 요소에 kind가 다른 자리 여럿을 달 수 있고, 여러 줄을 한 덩어리로 끌 때는 자리가 `blocks`로 묶음을 준다. 포인터 아래 그 kind를 받는 가장 안쪽 자리가 받고 `onDrop(item, at, ids)`만 부른다(지우거나 옮기지 않음). 더 좁힐 판정은 자리의 `accept`. 출처 목록 안에서는 이웃이 비켜서고 다른 자리 위에서는 테두리만. 떠오른 항목·비켜서기·받는 자리 테두리 모양 한 벌 |
 | `shared/interactions/menus/index.ts` · `items.ts` | 전체 우클릭 메뉴 블루프린트(그래프·터미널·사이드바·워크스페이스·탭 칩, `|` 구분선)와 단일 조립기 `assemble`, 항목 사전(`null` 생략) 및 `GRAPH_KEYS` |
 | `shared/interactions/dialog.ts` · `shared/components/Dialog.tsx` | 단일 모달 다이얼로그 창구·타입, Esc 닫기·넓은 창 좌측 목차·섹션 헤더·동일 ID 칸 제자리 갱신(입력 포커스 유지) |
@@ -299,12 +300,12 @@
 | `state/views.ts` · `viewList.ts` · `previewView.ts` | 열린 뷰 전부의 목록 하나(세션 탭과 고정 패널)와 이동 규칙(순수 함수). 네이티브 웹뷰와 플러그인 화면의 수명은 이 목록에서 나온다. 고정 패널은 보일 범위(모든 화면·워크스페이스·세션)를 갖고, 하나만 들어가는 자리에서는 범위가 가장 좁은 것이 보인다. 가려진 것은 남아 다른 화면에서 보인다. 없어진 워크스페이스와 세션의 것은 함께 닫힌다. 기기에 저장된다(`loom.pins`) |
 | `state/composerSlot.ts` · `chat/ComposerSlot.tsx` | 입력창 위 상태 표시 왼쪽의 빈자리. 화면의 대화가 좌표를 알리고 배치가 고정 패널을 그 위에 놓는다. 대화 DOM에는 들어가지 않는다 |
 | `state/dockSizes.ts` · `stageInsets.ts` · `pinFocus.ts` | 패널 크기(기기별 `loom.dockSizes`), 대화 위가 차지하는 높이, 사용자가 들어가 있는 고정 패널과 상단바 |
-| `preview/PreviewPane.tsx` · `PinPane.tsx` · `PinHandle.tsx` · `ViewBody.tsx` | 주소창과 탭을 단 세션 미리보기, 제목 없는 고정 패널, 포커스된 패널 왼쪽 가장자리 가운데에 붙는 손잡이 하나(끌면 옮기고 누르면 상단바), 둘이 함께 쓰는 뷰 본문 |
+| `preview/PreviewPane.tsx` · `PinPane.tsx` · `PinHandle.tsx` · `ViewBody.tsx` | 주소창과 탭을 단 세션 미리보기, 제목 없는 고정 패널, 포커스된 패널 왼쪽 가장자리 가운데에 붙는 손잡이 하나(끌면 옮기고 누르면 상단바), 둘이 함께 쓰는 뷰 본문. 컴팩트 탭 목록은 카드를 왼쪽으로 밀어 닫고 최근 3개까지 되돌린다(`drop`·`undrop`) |
 | `AgentSession.tsx` | 에이전트 탭 조립 셸(`AgentContext` 제공, 드롭존 → 첨부, 모바일 서랍 끌기) |
-| `Session.tsx` · `imeInput.ts` · `SourcePreview.tsx` · `labels.ts` | 터미널 탭 조립 셸(`TerminalContext`, 헤더·드롭존 → 인용 경로 붙여넣기), 공용 IME 조합 종료 키 보정, 소스 미리보기, 오류 문구 |
+| `Session.tsx` · `imeInput.ts` · `SourcePreview.tsx` · `labels.ts` | 터미널 탭 조립 셸(`TerminalContext`, 헤더·드롭존 → 인용 경로 붙여넣기), 공용 IME 조합 종료 키 보정, 소스 미리보기(마크다운은 `preview/MarkdownView.tsx`로 렌더링해 열고 우하단 버튼으로 원문과 오간다. 줄을 가리켜 열면 원문. 링크와 그림은 파일 위치 기준), 오류 문구 |
 | `state/useAgentChat.ts` · `agentContext.ts` · `chatHistory.ts` · `newChat.ts` | 에이전트 탭 세션(`chatSubscription.ts`가 활성 탭의 구독 등록 후 첫 조회, `agent-chat-changed` 깨우기 + 커서 읽기, 시작·프롬프트·취소·권한·설정·첨부·링크, 시작 선택은 종류별, 모델은 열 때 한 번 마지막에 쓴 모델로 서고 그 뒤로는 사용자만 바꾸며(역할을 골라도 그대로), 역할이 없으면 시작하지 않고 알림으로 고르게 한다), 확정 턴 병합 `keep`, 새 대화 역할(`chat_roles`로 프리셋이 출판한 배선에서 받고 `presets-changed`마다 다시 읽음, 단독 세션 키만 뺌) |
 | `state/useTerminalSession.ts` · `terminalContext.ts` · `inputQueue.ts` | 터미널 탭 셸 수명주기·리비전 델타 폴링·휴면(`rest`/`wake`)·첫 명령 1회 실행과 끝남 알림(`shared/state/terminalRun.ts`로 온 계정 로그인·프로바이더 설치; 프롬프트가 돌아오거나 셸이 끝나면 끝), 입력 직렬화 큐 |
-| `chat/ChatView.tsx` · `turnWindow.ts` · `turnRange.ts` · `Message.tsx` · `PermissionDialog.tsx` · `QuestionSheet.tsx` · `Composer.tsx` · `StartPanel.tsx` · `markdown.ts` · `diff.ts` · `attachments.ts` | 대화 피드(활성 탭의 확정 턴 가상 스크롤·탭별 읽기 위치·진행 중 턴·대기·미전송·오류 안내·상태 표시줄), ACP 항목 렌더러, 권한 요청·질문지 시트(같은 `Sheet`, 권한 먼저 하나씩, 내려 두면 배너 하나, 모델 단계는 역할의 모델·최근 모델과 모델 창), 입력창·설정 드롭다운·중단(시작 모델 창에 고른 역할의 키 표시), 시작 패널(설치 안 된 에이전트면 모델 창 열기), 마크다운·diff 순수 함수 |
+| `chat/ChatView.tsx` · `turnWindow.ts` · `turnRange.ts` · `Message.tsx` · `PermissionDialog.tsx` · `QuestionSheet.tsx` · `Composer.tsx` · `StartPanel.tsx` · `Prose.tsx` · `markdown.ts` · `diff.ts` · `attachments.ts` | 대화 피드(활성 탭의 확정 턴 가상 스크롤·탭별 읽기 위치·진행 중 턴·대기·미전송·오류 안내·상태 표시줄), ACP 항목 렌더러, 권한 요청·질문지 시트(같은 `Sheet`, 권한 먼저 하나씩, 내려 두면 배너 하나, 모델 단계는 역할의 모델·최근 모델과 모델 창), 입력창·설정 드롭다운·중단(시작 모델 창에 고른 역할의 키 표시), 시작 패널(설치 안 된 에이전트면 모델 창 열기), 마크다운·diff 순수 함수 |
 | `terminal/TerminalSurface.tsx` | 터미널 탭 고정폭 화면, 커서·preedit, 클릭·휠 전달 |
 | `terminal/CommandBar.tsx` · `CommandList.tsx` · `KeyPanel.tsx` | 터미널 하단 입력창(필드 = 셸의 입력 줄, 양방향; 내용이 있으면 목록 버튼이 실행 버튼으로), 최근 명령어 제안(위·아래 키로 고르기, 누르면 필드에 채움, 왼쪽 스와이프로 편집·삭제), 터미널 키 창 |
 | `state/commandLine.ts` · `commandHistory.ts` | 보낸 입력을 바로 반영하는 입력 줄 모델과 줄 차이 → `Edit`, 제안 순서(앞이 같은 것 먼저, 최신순) / 히스토리 구독. 입력 후 250ms가 지난 화면의 `command_line`이 최종값이고, 셸 자신의 프롬프트에서 실행한 줄만 기억한다 |

@@ -1,7 +1,7 @@
 import ArrowUp from "@lucide/solid/icons/arrow-up";
 import ChevronLeft from "@lucide/solid/icons/chevron-left";
 import ChevronRight from "@lucide/solid/icons/chevron-right";
-import { createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { deleteEntry, pasteEntry, renameEntry } from "../../../services/files";
 import { FolderEntries, type FolderPageState } from "../../../shared/components/FolderEntries";
 import { openMenu } from "../../../shared/interactions/contextMenu";
@@ -63,7 +63,7 @@ export function FolderView(props: {
 }) {
   const folder = props.folder;
   const currentPath = () => (props.path === null ? null : folder.path() ?? props.path);
-  const crumbs = () => crumbsOf(currentPath());
+  const crumbs = createMemo(() => crumbsOf(currentPath()), { name: "FolderView.crumbs" });
   const [renaming, setRenaming] = createSignal<string | null>(null);
   const refresh = () => void folder.browse(currentPath(), folder.offset());
 
@@ -123,7 +123,7 @@ export function FolderView(props: {
   return <div class={css.frame}>
     <div class={css.bar}>
       <nav class={css.crumbs} aria-label="현재 경로">
-        <For each={crumbs()}>{(crumb, index) => {
+        <For each={crumbs()} keyed={crumb => crumb.path}>{(crumb, index) => {
           const isLast = () => index() === crumbs().length - 1;
           return <>
             <Show when={index() > 0}>
@@ -131,8 +131,8 @@ export function FolderView(props: {
             </Show>
             <button type="button" class={css.crumb} data-current={isLast() ? "yes" : undefined}
               disabled={folder.busy() || isLast()}
-              onClick={() => props.onNavigate(crumb.path)}>
-              {crumb.label}
+              onClick={() => props.onNavigate(crumb().path)}>
+              {crumb().label}
             </button>
           </>;
         }}</For>

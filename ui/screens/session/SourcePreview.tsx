@@ -1,6 +1,10 @@
-import { createSignal, For, Match, onSettled, Switch } from "solid-js";
+import Code from "@lucide/solid/icons/code";
+import Eye from "@lucide/solid/icons/eye";
+import { createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import type { SourcePreview } from "../../services/terminal";
 import { CodePreview } from "./preview/CodePreview";
+import { isMarkdown } from "./preview/markdownFile";
+import { MarkdownView } from "./preview/MarkdownView";
 import { ModelViewport } from "./preview/ModelViewport";
 import * as css from "./SourcePreview.css";
 
@@ -13,14 +17,24 @@ function base64ToBlobUrl(b64: string, mime: string): string {
   return URL.createObjectURL(new Blob([bytes], { type: mime }));
 }
 
+const MARKDOWN_KEY = "loom.markdownSource";
+/** This device last read Markdown files as their source. */
+function markdownSource() {
+  try { return localStorage.getItem(MARKDOWN_KEY) !== null; } catch { return false; }
+}
+function keepMarkdownSource(on: boolean) {
+  try { if (on) localStorage.setItem(MARKDOWN_KEY, ""); else localStorage.removeItem(MARKDOWN_KEY); } catch { /* as shown until the file is opened again */ }
+}
+
 /** Lines text adds at an edge when scrolled near it. */
 const STEP = 150;
 /** How near an edge (px) the scroll gets before more lines come in. */
 const EDGE = 240;
 
 /** A file drawn by its kind. Text starts with 200 lines around the asked line, wrapped, and grows
- * toward whichever end is scrolled near. */
-export function SourceView(props: { source: SourcePreview }) {
+ * toward whichever end is scrolled near. Markdown shows as it reads, with a button over it to its source and back;
+ * one opened at a line starts at its source, where the line is. */
+export function SourceView(props: { source: SourcePreview; onOpen: (target: string) => void }) {
   let body: HTMLDivElement | undefined;
   const file = props.source;
   const kind = file.kind ?? "text";
@@ -30,7 +44,14 @@ export function SourceView(props: { source: SourcePreview }) {
   const start = Math.min(lines.length, file.line);
   const [range, setRange] = createSignal([Math.max(0, start - 101), Math.min(lines.length, start + 100)] as const);
   const [pdfUrl, setPdfUrl] = createSignal<string | null>(null);
-
+  const markdown = isText && isMarkdown(file.path);
+  const [reading, setReading] = createSignal(markdown && file.line <= 1 && !markdownSource());
+  function toggleReading() {
+    const next = !reading();
+    setReading(() => next);
+    keepMarkdownSource(!next);
+    if (!next) requestAnimationFrame(center);
+  }
 
   function center() {
     if (!body) return;
@@ -97,6 +118,9 @@ export function SourceView(props: { source: SourcePreview }) {
         <Match when={kind === "pdf" && pdfUrl()}>{url =>
           <iframe class={css.pdfFrame} src={url()} title={fileName(file.path)} />}
         </Match>
+        <Match when={reading()}>
+          <MarkdownView path={file.path} text={file.text} onOpen={target => props.onOpen(target)} />
+        </Match>
         <Match when={isText}>
           <CodePreview
             path={file.path}
@@ -112,7 +136,12 @@ export function SourceView(props: { source: SourcePreview }) {
           />
         </Match>
       </Switch>
-
+      <Show when={markdown}>
+        <button type="button" class={css.reading} aria-label={reading() ? "원문 보기" : "렌더링해서 보기"}
+          data-tip={reading() ? "원문 보기" : "렌더링해서 보기"} onClick={toggleReading}>
+          <Show when={reading()} fallback={<Eye aria-hidden="true" />}><Code aria-hidden="true" /></Show>
+        </button>
+      </Show>
     </div>
   );
 }

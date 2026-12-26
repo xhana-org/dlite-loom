@@ -11,6 +11,13 @@ export function turnOffsets(turns: readonly Turn[], heights: WeakMap<Turn, numbe
 
 type Range = { start: number; end: number; before: number; after: number };
 
+/** `range` with turns `from` to `to` in it as well. */
+export function keepTurns(offsets: readonly number[], range: Range, from: number, to: number): Range {
+  const start = Math.min(range.start, from), end = Math.max(range.end, to + 1);
+  if (start === range.start && end === range.end) return range;
+  return { start, end, before: offsets[start]!, after: offsets[offsets.length - 1]! - offsets[end]! };
+}
+
 /** Refill three screens at once. A fling can skip the entire previous window. */
 export function turnRange(offsets: readonly number[], top: number | null, height: number, previous?: Range): Range {
   const count = offsets.length - 1;

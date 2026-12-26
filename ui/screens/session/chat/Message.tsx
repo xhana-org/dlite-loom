@@ -10,10 +10,10 @@ import { createEffect, createMemo, createSignal, flush, For, Match, onCleanup, o
 import type { AgentEntry, ToolCall, ToolContent, ToolTarget, TurnUsage } from "../../../services/agents";
 import { tip, type TooltipContent } from "../../../shared/components/Tooltip";
 import { setting } from "../../../shared/state/settings";
-import { highlightMarkdownCodeBlocks } from "../../../shared/codeHighlight";
 import { originLabel } from "../labels";
 import { CodePreview } from "../preview/CodePreview";
 import { lineDiff } from "./diff";
+import { Prose } from "./Prose";
 import { renderMarkdown } from "./markdown";
 import {
   foldSettingKeyForToolKind,
@@ -192,7 +192,7 @@ export function Message(props: {
         copyItem={props.copyItem}
         summary={<span class={css.toolTitle}>생각</span>}
       >
-        <div class={css.markdown} innerHTML={renderMarkdown(entry().text)} />
+        <Prose html={renderMarkdown(entry().text)} plain />
       </Fold>}
     </Match>
     <Match when={props.entry.kind === "tool" && props.entry}>{entry =>
@@ -307,16 +307,7 @@ export function Message(props: {
 
 /** The agent's reply as Markdown. */
 function Reply(props: { text: string; live: boolean; copyItemIndex?: number; copyItem?: CopyItemState | null }) {
-  let bodyEl: HTMLDivElement | undefined;
   const html = createMemo(() => renderMarkdown(props.text), { name: "Message.reply" });
-  // Highlight code blocks once streaming finishes so we never re-tokenize on every chunk.
-  createEffect(() => (props.live ? null : html()), rendered => {
-    const el = bodyEl;
-    if (!rendered || !el) return;
-    let cancelled = false;
-    void highlightMarkdownCodeBlocks(el, () => cancelled);
-    return () => { cancelled = true; };
-  });
   return <article
     class={css.message}
     data-kind="message"
@@ -324,7 +315,8 @@ function Reply(props: { text: string; live: boolean; copyItemIndex?: number; cop
     data-copy-block={props.copyItem ? String(props.copyItem.blockId) : undefined}
     data-copy-selected={props.copyItem ? (props.copyItem.selected ? "yes" : "no") : undefined}
   >
-    <div ref={bodyEl} class={css.markdown} innerHTML={html()} />
+    {/* Code blocks are colored once streaming finishes, so no chunk tokenizes them again. */}
+    <Prose html={html()} plain={props.live} />
   </article>;
 }
 

@@ -1,11 +1,13 @@
 import FileX from "@lucide/solid/icons/file-x";
 import { createEffect, createMemo, Show } from "solid-js";
 import { createFolderPage } from "../../../shared/components/FolderEntries";
-import { titleOf } from "../state/previewView";
+import { localDesktop } from "../../../services/host";
+import { isWeb, titleOf } from "../state/previewView";
 import { navigate, shownSessionId, shownWorkspaceId, viewOf, type SessionPreviews } from "../state/views";
 import { SourceView } from "../SourcePreview";
 import { DiffTimeline, type Timeline } from "./DiffTimeline";
 import { FolderView } from "./FolderView";
+import { beside, isAbsolute } from "./markdownFile";
 import { PluginView } from "./PluginView";
 import { WebView } from "./WebView";
 import * as css from "./ViewBody.css";
@@ -40,6 +42,18 @@ export function ViewBody(props: {
   const web = () => { const v = view(); return v?.kind === "web" ? v : null; };
   const none = () => { const v = view(); return v?.kind === "none" ? v : null; };
   const kind = () => view()?.kind ?? "blank";
+  /** A link in a file: a path as it lies by the file, else as the project has it. */
+  async function follow(from: string, target: string) {
+    const { previews } = props;
+    if (!previews) return;
+    if (isWeb(target)) { await previews.go(target, { picked: true, browser: !localDesktop }).catch(console.error); return; }
+    const path = beside(from, target);
+    try { await previews.go(path, { picked: true }); }
+    catch {
+      if (!isAbsolute(target) && await previews.go(target, { picked: true }).catch(() => false)) return;
+      await previews.openPicked(path);
+    }
+  }
   createEffect(() => ({ count: loads(), diff: kind() === "diff" }), ({ count, diff }, previous) => {
     if (diff && count && count !== previous?.count) props.timeline.refresh();
   });
@@ -50,7 +64,7 @@ export function ViewBody(props: {
         onOpen={name => navigate(props.id, { kind: "plugin", name })} />}
     </Show>
     <Show when={kind() === "diff"}><DiffTimeline timeline={props.timeline} /></Show>
-    <Show when={file()} keyed>{source => <SourceView source={source} />}</Show>
+    <Show when={file()} keyed>{source => <SourceView source={source} onOpen={target => void follow(source.path, target)} />}</Show>
     <Show when={kind() === "folder"}>
       <Folder id={props.id} loads={loads()} previews={props.previews} onAddWorkspace={props.onAddWorkspace} />
     </Show>

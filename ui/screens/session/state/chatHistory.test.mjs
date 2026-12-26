@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { turnOffsets, turnRange } from "../chat/turnRange.ts";
+import { keepTurns, turnOffsets, turnRange } from "../chat/turnRange.ts";
 import { EMPTY, keep, mergeLive, prepend, textCursor, trimHistory } from "./chatHistory.ts";
 import { lineDiff } from "../chat/diff.ts";
 import { inputQueue } from "./inputQueue.ts";
@@ -205,6 +205,9 @@ test("a scroll refills at the guard band, including jumps past the whole window"
   assert.ok(turnRange(offsets, 4999, 500, initial).start < initial.start);
   assert.ok(turnRange(offsets, 7200, 500, initial).end > initial.end);
   const jumped = turnRange(offsets, 40000, 500, initial);
+  const kept = keepTurns(offsets, jumped, initial.start, initial.start);
+  assert.deepEqual([kept.start, kept.end, kept.before, kept.after], [initial.start, jumped.end, offsets[initial.start], jumped.after], "a selection's turns stay");
+  assert.equal(keepTurns(offsets, jumped, jumped.start, jumped.end - 1), jumped);
   assert.deepEqual(jumped, turnRange(offsets, 40000, 500));
   assert.equal(turnRange(offsets, 0, 500, jumped).start, 0);
   assert.equal(turnRange(offsets, null, 500, initial).end, 500);

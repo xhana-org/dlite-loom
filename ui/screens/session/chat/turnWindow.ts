@@ -2,7 +2,8 @@ import { createEffect, createSignal, onSettled } from "solid-js";
 import type { Turn } from "../../../services/agents";
 import { CHAT_PAGE } from "../state/chatHistory";
 import type { AgentChat } from "../state/useAgentChat";
-import { estimatedTurnHeight, turnOffsets, turnRange } from "./turnRange";
+import { selectingText } from "../../../shared/interactions/textSelection";
+import { estimatedTurnHeight, keepTurns, turnOffsets, turnRange } from "./turnRange";
 
 /** Keep the reading position and measured heights with the tab, while only its visible history has DOM. */
 export function createTurnWindow(
@@ -18,8 +19,23 @@ export function createTurnWindow(
   const [visible, setVisible] = createSignal<Turn[]>([]);
   let range = turnRange(offsets, null, height);
 
+  /** The turns the selection starts and ends in: one taken out of the page would take its end of the selection along. */
+  function selected() {
+    const selection = document.getSelection();
+    if (!selection || selection.isCollapsed) return [];
+    return [selection.anchorNode, selection.focusNode].flatMap(node => {
+      const row = feed.contains(node) ? (node instanceof Element ? node : node!.parentElement)?.closest("[data-turn-key]") : null;
+      const turn = row && rows.get(row), at = turn ? turns.indexOf(turn) : -1;
+      return at < 0 ? [] : [at];
+    });
+  }
+  let holds = false;
+
   function update(reset = false) {
-    const next = turnRange(offsets, pinned ? null : top, height, reset ? undefined : range);
+    let next = turnRange(offsets, pinned ? null : top, height, reset ? undefined : range);
+    const held = selected();
+    holds = held.length > 0;
+    if (holds) next = keepTurns(offsets, next, Math.min(...held), Math.max(...held));
     if (range.before !== next.before) before.style.height = next.before + "px";
     if (range.after !== next.after) after.style.height = next.after + "px";
     if (reset || restore || range.start !== next.start || range.end !== next.end) {
@@ -121,7 +137,8 @@ export function createTurnWindow(
     }
     if (changed) offsets = turnOffsets(turns, heights);
     const folding = consumeFold();
-    if (pinned && !folding) followEnd();
+    // New text does not move the page under a finger that selects.
+    if (pinned && !folding && !(selectingText() && selected().length)) followEnd();
     else if (restore || shift) {
       top += shift;
       feed.scrollTop = top;
@@ -138,7 +155,11 @@ export function createTurnWindow(
     resize.observe(content);
     feed.addEventListener("scroll", scroll, { passive: true });
     feed.addEventListener("scrollend", trimPast);
+    // The turns kept for a selection go once it does.
+    const released = () => { if (holds && feed.clientHeight && !selected().length) update(true); };
+    document.addEventListener("selectionchange", released);
     return () => {
+      document.removeEventListener("selectionchange", released);
       feed.removeEventListener("scroll", scroll);
       feed.removeEventListener("scrollend", trimPast);
       resize.unobserve(feed);

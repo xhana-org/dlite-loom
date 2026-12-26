@@ -1,17 +1,38 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { tint } from "../../shared/tokens/color";
+import { glassSurface } from "../../shared/tokens/glass";
 import { vars } from "../../shared/tokens/theme.css";
 
-const { color, font, radius, shadow, space, stroke } = vars;
+const { color, font, icon, radius, shadow, size, space, stroke, zIndex } = vars;
 
 /** A file preview's column in its tab. */
 export const frame = style({
+  position: "relative",
   flex: 1,
   minHeight: 0,
   minWidth: 0,
   display: "flex",
   flexDirection: "column",
 });
+
+/** Over a Markdown file: to its source and back. */
+export const reading = style({});
+globalStyle(`button.${reading}${reading}`, {
+  position: "absolute",
+  right: space[4],
+  bottom: space[4],
+  zIndex: zIndex.raised,
+  display: "grid",
+  placeItems: "center",
+  width: size[10],
+  height: size[10],
+  padding: 0,
+  borderRadius: radius.full,
+  color: color.text,
+  cursor: "pointer",
+  ...glassSurface({ blur: vars.glass.blur.md }),
+});
+globalStyle(`button.${reading}${reading}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md });
 
 export const imageStage = style({
   flex: 1,

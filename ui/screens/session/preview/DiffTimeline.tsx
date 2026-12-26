@@ -118,7 +118,7 @@ export function DiffTimeline(props: {timeline: Timeline}) {
         </button>
       </Show>
     </div>
-    <div ref={viewport} class={css.viewport} onScroll={scroll} tabindex={0}>
+    <div ref={viewport} class={css.viewport} data-text-region="" onScroll={scroll} tabindex={0}>
       <div ref={content}>
         <Show when={feed.initial()}>
           <p class={css.note}>시작 전 변경 파일 {feed.initial()}개는 Git 화면에서 볼 수 있어요.</p>

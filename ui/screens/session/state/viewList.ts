@@ -109,6 +109,14 @@ export function remove(views: Views, id: string): Views {
   });
 }
 
+/** Puts a tab taken out back where it was, `at` among its session's, shown again if it was. The pane stays up. */
+export function putBack(views: Views, { view, at, active }: { view: OpenView; at: number; active: boolean }): Views {
+  if (!("session" in view.place) || views.list.some(v => v.id === view.id)) return views;
+  const { session } = view.place;
+  const next = add(views, view, tabsOf(views, session)[at]?.id);
+  return setRoom(next, session, { active: active ? view.id : roomOf(views, session).active ?? view.id });
+}
+
 /** Moves a view to `session`'s tabs, at `at` among them, and shows it if it was not one of them. */
 export function toTab(views: Views, id: string, session: string, at = Infinity): Views {
   const view = views.list.find(v => v.id === id);

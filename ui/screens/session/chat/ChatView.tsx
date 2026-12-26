@@ -496,7 +496,7 @@ export function ChatView() {
         <span data-tip={status()!.directory}>{chat.label()}</span>
       </SessionHeading>
     </Show>
-    <div class={css.feed} data-chat-feed="" ref={el => { feed = el; history.feed(el); }}
+    <div class={css.feed} data-chat-feed="" data-text-region="" ref={el => { feed = el; history.feed(el); }}
       hidden={chat.centered()} data-native-context-menu="" onContextMenu={foldMenu}><div ref={history.content}>
       <div ref={history.before} aria-hidden="true" />
       <For each={history.visible()}>{turn =>

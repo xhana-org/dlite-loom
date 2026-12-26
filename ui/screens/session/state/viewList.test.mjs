@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { add, closeRoom, EMPTY, pinChanges, pinned, prune, remove, roomOf, setRoom, SIDES, record, tabsOf, toPin, toTab, turnOff } from "./viewList.ts";
+import { add, closeRoom, EMPTY, pinChanges, pinned, prune, putBack, remove, roomOf, setRoom, SIDES, record, tabsOf, toPin, toTab, turnOff } from "./viewList.ts";
 
 const view = (id, place) => ({ id, place, view: { kind: "folder", path: id }, back: [], forward: [], loads: 0, weight: 1 });
 const S = { session: "s" }, T = { session: "t" };
@@ -30,6 +30,19 @@ test("removing the shown tab shows its neighbour, and the last one folds the pan
   views = remove(remove(views, "c"), "a");
   assert.deepEqual(roomOf(views, "s"), { active: null, visible: false });
   assert.equal(ids(views, T), "x");
+});
+
+test("a tab taken out goes back where it was, shown if it was", () => {
+  const all = setRoom(open(["a", S], ["x", T], ["b", S], ["c", S]), "s", { active: "b", visible: true });
+  const taken = { view: all.list.find(v => v.id === "b"), at: 1, active: true };
+  const back = putBack(remove(all, "b"), taken);
+  assert.equal(ids(back, S), "abc");
+  assert.deepEqual(roomOf(back, "s"), { active: "b", visible: true });
+  assert.equal(putBack(back, taken), back, "once");
+  const quiet = putBack(remove(all, "a"), { view: all.list[0], at: 0, active: false });
+  assert.deepEqual([ids(quiet, S), roomOf(quiet, "s").active], ["abc", "b"]);
+  const only = open(["a", S]);
+  assert.equal(roomOf(putBack(remove(only, "a"), { view: only.list[0], at: 0, active: false }), "s").active, "a", "with none left it shows");
 });
 
 test("tabs reorder among their own, without touching what shows", () => {

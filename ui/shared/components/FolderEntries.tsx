@@ -174,25 +174,25 @@ export function FolderEntries(props: {
     onContextMenu={e => { if (props.onEmptyContext) props.onEmptyContext(e); }}>
     <div class={css.cardWrap}>
       <div class={css.card} ref={list} onScroll={handleScroll}>
-        <For each={dirs()}>{entry =>
-          <Show when={props.renamingPath === entry[0]} fallback={
+        <For each={dirs()} keyed={entry => entry[0]}>{entry =>
+          <Show when={props.renamingPath === entry()[0]} fallback={
             <button type="button" class={css.item} disabled={props.folder.busy()}
-              data-cut={props.cutPath === entry[0] ? "yes" : undefined}
-              onClick={() => props.onFolder(entry[0])}
+              data-cut={props.cutPath === entry()[0] ? "yes" : undefined}
+              onClick={() => props.onFolder(entry()[0])}
               onContextMenu={e => {
                 if (!props.onFolderContext) return;
                 e.stopPropagation();
-                props.onFolderContext(e, entry[0], entry[1]);
+                props.onFolderContext(e, entry()[0], entry()[1]);
               }}>
               <FolderIcon class={css.folderIcon} aria-hidden="true" />
-              <span class={css.itemLabel}>{entry[1]}</span>
+              <span class={css.itemLabel}>{entry()[1]}</span>
               <ChevronRight class={css.chevron} aria-hidden="true" />
             </button>
           }>
             <div class={css.renameRow}>
               <FolderIcon class={css.folderIcon} aria-hidden="true" />
-              <RenameInput initial={entry[1]} isDir
-                onCommit={next => props.onRenameCommit?.(entry[0], next)}
+              <RenameInput initial={entry()[1]} isDir
+                onCommit={next => props.onRenameCommit?.(entry()[0], next)}
                 onCancel={() => props.onRenameCancel?.()} />
             </div>
           </Show>}
@@ -200,34 +200,34 @@ export function FolderEntries(props: {
         <Show when={dirs().length > 0 && files().length > 0}>
           <div class={css.divider} role="separator" />
         </Show>
-        <For each={files()}>{file =>
-          <Show when={props.renamingPath === file[0]} fallback={
+        <For each={files()} keyed={file => file[0]}>{file =>
+          <Show when={props.renamingPath === file()[0]} fallback={
             <Show
               when={props.onFile}
               fallback={
                 <div class={css.fileRow}>
                   <FileText class={css.fileIcon} aria-hidden="true" />
-                  <span class={css.itemLabel}>{file[1]}</span>
+                  <span class={css.itemLabel}>{file()[1]}</span>
                 </div>
               }
             >
               <button type="button" class={css.item} disabled={props.folder.busy()}
-                data-cut={props.cutPath === file[0] ? "yes" : undefined}
-                onClick={() => props.onFile?.(file[0])}
+                data-cut={props.cutPath === file()[0] ? "yes" : undefined}
+                onClick={() => props.onFile?.(file()[0])}
                 onContextMenu={e => {
                   if (!props.onFileContext) return;
                   e.stopPropagation();
-                  props.onFileContext(e, file[0], file[1]);
+                  props.onFileContext(e, file()[0], file()[1]);
                 }}>
                 <FileText class={css.fileIcon} aria-hidden="true" />
-                <span class={css.itemLabel}>{file[1]}</span>
+                <span class={css.itemLabel}>{file()[1]}</span>
               </button>
             </Show>
           }>
             <div class={css.renameRow}>
               <FileText class={css.fileIcon} aria-hidden="true" />
-              <RenameInput initial={file[1]} isDir={false}
-                onCommit={next => props.onRenameCommit?.(file[0], next)}
+              <RenameInput initial={file()[1]} isDir={false}
+                onCommit={next => props.onRenameCommit?.(file()[0], next)}
                 onCancel={() => props.onRenameCancel?.()} />
             </div>
           </Show>}

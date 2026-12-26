@@ -300,10 +300,30 @@ export const switcherBar = style({
 });
 globalStyle(`${switcherBar} > strong`, { flex: 1, fontSize: font.size.sm, color: color.text });
 
+/** Brings back the tab closed last; the number is how many more times it can. */
+export const undo = style({});
+globalStyle(`button.${undo}${undo}`, {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: space[1.5],
+  flexShrink: 0,
+  height: size[8],
+  padding: `0 ${space[3]}`,
+  border: "none",
+  borderRadius: radius.full,
+  background: tint(color.text, 8),
+  color: color.text,
+  fontSize: font.size.xs,
+  fontWeight: font.weight.medium,
+  fontVariantNumeric: "tabular-nums",
+});
+globalStyle(`button.${undo}${undo}[aria-label] > svg.lucide`, { width: icon.sm, height: icon.sm });
+
 export const cards = style({
   flex: 1,
   minHeight: 0,
   overflowY: "auto",
+  overflowX: "clip",
   margin: 0,
   padding: space[3],
   listStyle: "none",
@@ -320,7 +340,14 @@ export const card = style({
   borderRadius: radius.xl,
   border: `${stroke[1]} solid ${color.border}`,
   background: color.bg,
-  selectors: { "&[data-active]": { borderColor: color.accent } },
+  // A sideways finger is the card's own: it slides out to the left (PreviewPane.tsx).
+  touchAction: "pan-y",
+  translate: "var(--swipe, 0px)",
+  transition: `translate ${ease}`,
+  selectors: {
+    "&[data-active]": { borderColor: color.accent },
+    "&[data-swiping]": { transition: "none", willChange: "translate" },
+  },
 });
 
 export const cardOpen = style({});

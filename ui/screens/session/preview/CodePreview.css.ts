@@ -88,7 +88,9 @@ globalStyle(`${code}[data-wrap=no] .${row}`, {
   width: "max-content",
 });
 
+/** The line number or the change sign (`data-mark`), drawn and not text: a selection dragged over it stays on the line. */
 export const gutter = style({
+  "::before": { content: "attr(data-mark)" },
   paddingRight: space[3],
   textAlign: "right",
   color: color.textMuted,

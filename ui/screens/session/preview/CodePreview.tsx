@@ -90,6 +90,7 @@ export function CodePreview(props: {
       class={css.code}
       data-wrap={wrap() ? "yes" : "no"}
       data-compact={props.compact ? "yes" : undefined}
+      data-text-region={props.compact ? undefined : ""}
       tabindex={props.compact ? undefined : 0}
     >
       <Show
@@ -105,7 +106,7 @@ export function CodePreview(props: {
             const col = () => Math.min(chars().length, (props.currentColumn ?? 1) - 1);
             return (
               <div class={css.row} data-current={isCurrent() ? "yes" : "no"}>
-                <span class={css.gutter} aria-hidden="true">{n}</span>
+                <span class={css.gutter} data-mark={n} aria-hidden="true" />
                 <span class={css.lineText}>
                   <Show
                     when={isCurrent() && props.currentColumn}
@@ -129,7 +130,7 @@ export function CodePreview(props: {
           const lineTokens = () => tokens()?.[i] ?? null;
           return (
             <div class={css.row} data-diff="yes" data-change={line().kind}>
-              <span class={css.gutter} data-change={line().kind} aria-hidden="true">{line().kind}</span>
+              <span class={css.gutter} data-mark={line().kind} data-change={line().kind} aria-hidden="true" />
               <span class={css.lineText}>
                 <Show when={lineTokens()} fallback={line().text || " "}>{toks =>
                   <For each={toks()} keyed={false}>{t =>
