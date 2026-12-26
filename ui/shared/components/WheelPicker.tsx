@@ -146,19 +146,20 @@ export function WheelPicker(props: {
     <Sheet ref={el => { sheet = el; }} title={props.title} icon={props.icon}
       confirm={{ label: "완료", disabled: props.disabled, run: apply }}>
       <div class={css.track}>
+        {/* By place: the caller may build its columns anew at any time, and an open wheel must keep its element and position. */}
         <div class={css.columns} data-dual={props.columns.length > 1 ? "yes" : undefined}>
-          <For each={props.columns}>{(col, colIdx) => <>
-            <Show when={colIdx() > 0 && props.separator}>
+          <For each={props.columns} keyed={false}>{(col, colIdx) => <>
+            <Show when={colIdx > 0 && props.separator}>
               <span class={css.sep} aria-hidden="true">{props.separator}</span>
             </Show>
-            <div ref={el => { wheels[colIdx()] = el; }} class={css.wheel} tabindex={0} role="listbox"
-              aria-label={col.label}
-              onKeyDown={e => navigate(colIdx(), e)}
-              onScroll={e => handleScroll(colIdx(), col, e.currentTarget)}>
-              <For each={repeated(col.options)} keyed={item => item.key}>{item =>
+            <div ref={el => { wheels[colIdx] = el; }} class={css.wheel} tabindex={0} role="listbox"
+              aria-label={col().label}
+              onKeyDown={e => navigate(colIdx, e)}
+              onScroll={e => handleScroll(colIdx, col(), e.currentTarget)}>
+              <For each={repeated(col().options)} keyed={item => item.key}>{item =>
                 <div role="option" class={css.row}
-                  aria-selected={(drafts()[colIdx()] ?? col.value) === item().option.value ? "true" : "false"}
-                  onClick={() => center(colIdx(), item().logical)}>
+                  aria-selected={(drafts()[colIdx] ?? col().value) === item().option.value ? "true" : "false"}
+                  onClick={() => center(colIdx, item().logical)}>
                   {item().option.label}
                 </div>}
               </For>

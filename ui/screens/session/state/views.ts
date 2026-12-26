@@ -11,7 +11,7 @@ import { meetPlugins, showPlugin, usedByAgents } from "./pluginScripts";
 import { previewAddress } from "./previewAddress";
 import { addressOf, isWeb, type PreviewView } from "./previewView";
 import { add, change, closeRoom, EMPTY, pinChanges, pinned as pinnedIn, prune, record, remove, roomOf, setRoom, SIDES, tabsOf, toPin, toTab, turnOff, type OpenView, type Place, type Room, type Views } from "./viewList";
-import { closeWeb, webMoved } from "./webViews";
+import { closeWeb, watchOverlays, webMoved } from "./webViews";
 
 // Every open view of the app in one list: the sessions' preview tabs and the views pinned around
 // the chat. A view keeps its id wherever it moves, so its native webview and its plugin's
@@ -228,7 +228,9 @@ let started = false;
 export function startViews() {
   if (started) return;
   started = true;
-  if (localDesktop) void onWebMoved(({ id, url, title }) => {
+  if (!localDesktop) return;
+  watchOverlays();
+  void onWebMoved(({ id, url, title }) => {
     if (url) webMoved(id, url);
     commit(change(latest, id, v => v.view.kind !== "web" ? v
       : { ...v, view: { kind: "web", url: url ?? v.view.url, title: title ?? (url ? "" : v.view.title) } }));

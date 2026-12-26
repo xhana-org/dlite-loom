@@ -202,6 +202,7 @@ pub fn run() {
                 WebviewUrl::External(running.url().parse()?)
             };
             app.manage(Host { running, quitting: AtomicBool::new(false) });
+            app.manage(browser::Webs::default());
             app.add_capability(window_capability(host_port))?;
 
             let size = app_data(app.handle())
@@ -213,7 +214,12 @@ pub fn run() {
                 .decorations(cfg!(target_os = "macos"))
                 .inner_size(width as f64, height as f64)
                 .min_inner_size(360.0, 480.0)
-                .on_navigation(move |url| own_page(url, host_port));
+                .on_navigation(move |url| own_page(url, host_port))
+                .on_page_load(|window, page| {
+                    if matches!(page.event(), tauri::webview::PageLoadEvent::Started) {
+                        browser::page_started(window.app_handle());
+                    }
+                });
             if let Some(name) = device_name() {
                 window = window.initialization_script(format!("window.__DLITE_DEVICE_NAME__ = {name:?};"));
             }

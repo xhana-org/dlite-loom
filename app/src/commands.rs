@@ -12,11 +12,8 @@ macro_rules! app_commands {
             import_documents,
             terminal_drop_text,
             workspace_pick_folder,
-            browser::web_open,
-            browser::web_bounds,
-            browser::web_show,
-            browser::web_step,
-            browser::web_close
+            browser::web_sync,
+            browser::web_step
         ]
     };
 }

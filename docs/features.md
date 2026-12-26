@@ -30,7 +30,7 @@
 | --- | --- | --- | --- |
 | `agent_registry` | View | — → `{agents, options, rules, last_used}` | 시작 가능한 에이전트(계약 `Provider` 그대로: `key·name·custom·install·updates·updated·on·installed·login·quota·accounts`, `on`은 켜져 있는지(설정 `agents.shown`, 없으면 어댑터 표의 기본), `updated`는 앱에서 마지막으로 업데이트한 때(설정 `agents.updated`), `accounts`는 계정 번호들(자기 것 0이 맨 앞), `login`은 계정에 로그인하는 명령(계정을 여럿 못 받으면 null), `quota`는 사용량을 읽을 수 있는지, `installed`는 해당 호스트 기준), 앱이 xhana 규칙을 넣을 수 있는 에이전트별 `rules` `{present, file, rule}`, 에이전트별 마지막 설정 옵션(직접 입력 값 포함. effort는 옵션이 아니라 모델마다 `efforts`로: 에이전트가 그 모델일 때 알린 것, 없으면 `[]`, 아직 모르면 생략), 사용자가 마지막으로 쓴 것 `last_used` `{models: [model_keys의 답과 같은 모양, 최신 먼저], role}`(`role`은 마지막으로 시작한 역할, 단독 세션은 `standalone`, 시작한 적 없으면 null) |
 | `model_keys` | View | `{keys}` → `[{key, agent?, model?, effort?, offered}]` | 모델 키를 `xhana create`과 같은 규칙으로 나눈 결과(앱이 모르는 에이전트거나 모델이 비면 나눈 값 없음)와, 그 에이전트가 마지막으로 알린 목록에 모델이 있고 그 모델이 그 강도를 받는지(아직 알리지 않았으면 있음). 모델 창·모델 노드·새 대화가 키를 직접 나누지 않고 이걸 읽는다 |
-| `model_pick` | View | `{keys}` → `model_keys`의 답 하나 또는 null | `keys`를 모델 노드에 가진 역할(비면 노드 없는 역할)을 어느 모델에서 시작할지: `keys` 중 가장 최근에 쓴 것, 없으면 `keys`의 첫 모델, `keys`가 비면 가장 최근에 쓴 것. 앱이 모르는 에이전트의 키는 뺀다 |
+| `model_pick` | View | `{keys}` → `model_keys`의 답 하나 또는 null | `keys`를 모델 노드에 가진 역할(비면 노드 없는 역할)의 모델 질문이 어느 모델에서 시작할지: `keys` 중 가장 최근에 쓴 것, 없으면 `keys`의 첫 모델, `keys`가 비면 가장 최근에 쓴 것. 앱이 모르는 에이전트의 키는 뺀다 |
 | `account_add` | Manage | `{agent}` → 계정 키 | 계정을 여럿 받는 에이전트(Claude·Codex)의 계정을 하나 더: 앱 데이터 `accounts/<agent>-<n>` 폴더. 아니면 `NO_ACCOUNT`. 로그인은 `terminal_start {account}`에서 `login` 명령으로 |
 | `account_remove` | Manage | `{account}` → registry | 계정과 그 폴더(로그인·에이전트 세션 기록 포함)를 지움. 에이전트 자기 계정은 `NO_ACCOUNT`, 새 세션의 계정(`agents.account`)이면 `DEFAULT`, 열린 세션이든 저장된 세션이든 쓰고 있으면 `IN_USE`. 화면은 두 번 눌러야 지운다 |
 | `agent_switch_account` | Manage | `{tab, account}` → — | 그 탭 세션이 같은 에이전트의 계정 `account`(번호, 0은 자기 것)로 이어짐: 그 계정의 새 에이전트 세션, 대화 기록과 설정은 그대로, 새 세션의 첫 요청 앞에 마지막 턴들(설정 `agents.relayTurns`, 기본 5, 합쳐 8000줄 안의 온전한 턴만)(입력·답·생각 전체, 도구는 접힌 한 줄(제목·상태)만, 파일 변경은 diff로 전체, 고정 머리말 `head::HANDOFF`(다른 세션에서 하던 일이고 보통 사용량 한도로 멈췄다, 맥락을 따라가고 모자라면 프로젝트 성격을 파악해 끝까지 완수하라) 다음 `Last N of M turns:`. 화면에는 머리말도 붙여 넣은 기록도 안 나오고 대화 기록 자체가 그대로 보인다, 그 요청이 답을 받을 때까지), 한도로 멈췄던 세션이면 `Continue where you left off.`로 이어 감. 턴 사이에만(턴이 도는 중이면 `RUNNING`, 화면 드롭다운도 잠김). 마지막 턴 하나가 8000줄을 넘으면 `TOO_LONG`(아무것도 안 바뀜). 없는 계정 `NO_ACCOUNT` |
@@ -154,7 +154,7 @@
 
 ## 5. 네이티브 IPC (데스크톱만, `app/src/lib.rs`)
 
-`local_session`(호스트 주소·시크릿), `quit_app`·`quit_cancelled`, `import_project`·`export_project`(프리셋 파일 `.toml` 사본 가져오기·내보내기), `import_documents`, `terminal_drop_text`(드롭 경로를 셸 규칙으로 인용), `workspace_pick_folder`, 웹 탭 자식 웹뷰 `web_open {id,url,bounds}`·`web_bounds`·`web_show {visible}`·`web_step {back|forward|reload}`·`web_close`(이벤트 `web-moved {id,url,title}`).
+`local_session`(호스트 주소·시크릿), `quit_app`·`quit_cancelled`, `import_project`·`export_project`(프리셋 파일 `.toml` 사본 가져오기·내보내기), `import_documents`, `terminal_drop_text`(드롭 경로를 셸 규칙으로 인용), `workspace_pick_folder`, 웹 탭 자식 웹뷰 `web_sync {page,revision,tabs:[{id,url,visit,bounds,visible}]}`(있어야 할 웹뷰 전체. 빠진 탭은 닫고, 늦게 온 `revision`과 다시 불러오기 전 `page`의 말은 버린다)·`web_step {id, step: back|forward|reload}`(이벤트 `web-moved {id,url,title}`).
 
 ## 6. 앱 데이터 (`core/storage_io` `Record`)
 

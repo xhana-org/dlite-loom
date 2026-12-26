@@ -5,7 +5,6 @@ import {
   answerQuestions,
   attachFile,
   cancelTurn,
-  modelPick,
   readAgent,
   resumeAgent,
   scheduleRetry,
@@ -94,8 +93,8 @@ export function useAgentChat(options: AgentChatOptions) {
   const role = () => tabs.role(options.tab());
   const roles = () => tabs.roles(options.tab());
   const [picks, setPicks] = createSignal<Record<string, OptionValue>>({});
-  /** The user picked the model here: nothing else changes it until they pick another role. */
-  let ownModel = false;
+  /** The start panel's model is set: by the user, or once as it opened. Nothing else changes it. */
+  let modelSet = false;
 
   let openModels = () => {};
   const [focusSeq, setFocusSeq] = createSignal(0);
@@ -261,12 +260,11 @@ export function useAgentChat(options: AgentChatOptions) {
   }
 
   function choose(agent: string, model: string, effort: string) {
-    ownModel = true;
+    modelSet = true;
     open(agent, model, effort);
   }
 
   function pickRole(key: string) {
-    ownModel = false;
     clearNotice("global", undefined, "agent-role");
     tabs.pick(options.tab(), key);
   }
@@ -274,17 +272,11 @@ export function useAgentChat(options: AgentChatOptions) {
   /** The models the picked role's model node holds. */
   const roleModels = () => roles().find(r => r.key === role())?.models ?? [];
 
-  // The start panel stands at the model the host picks for the role, until the user picks one here.
-  createEffect(() => {
-    const last = registry()?.last_used.models.map(k => k.key);
-    return preparing() && last ? JSON.stringify({ role: role(), models: roleModels(), last }) : "";
-  }, asked => {
-    if (!asked || ownModel) return;
-    let live = true;
-    void modelPick((JSON.parse(asked) as { models: string[] }).models).then(k => {
-      if (live && !ownModel && k?.agent && k.model) open(k.agent, k.model, k.effort ?? "");
-    }, () => {});
-    return () => { live = false; };
+  // The start panel opens on the model the user last used, whatever the role.
+  createEffect(() => preparing() ? registry()?.last_used.models[0] : undefined, last => {
+    if (modelSet || !last?.agent || !last.model) return;
+    modelSet = true;
+    open(last.agent, last.model, last.effort ?? "");
   });
 
   /** Sends a prompt; one sent while the agent works waits in the session's queue. */
