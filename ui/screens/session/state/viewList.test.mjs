@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { add, closeRoom, EMPTY, pinned, prune, remove, roomOf, setRoom, SIDES, record, tabsOf, toPin, toTab, turnOff } from "./viewList.ts";
+import { add, closeRoom, EMPTY, pinChanges, pinned, prune, remove, roomOf, setRoom, SIDES, record, tabsOf, toPin, toTab, turnOff } from "./viewList.ts";
 
 const view = (id, place) => ({ id, place, view: { kind: "folder", path: id }, back: [], forward: [], loads: 0, weight: 1 });
 const S = { session: "s" }, T = { session: "t" };
@@ -10,6 +10,18 @@ const home = (session) => ({ s: "w" })[session];
 const at = (side, scope = W) => ({ side, scope });
 const ids = (views, place, now = scene) => (typeof place === "string" ? pinned(views, place, now) : tabsOf(views, place.session)).map(v => v.id).join("");
 const open = (...entries) => entries.reduce((all, [id, place]) => add(all, view(id, place)), EMPTY);
+
+test("permission changes hide and restore a plugin without changing its saved pin", () => {
+  const plugin = { ...view("p", at("footer")), view: { kind: "plugin", name: "clock" } };
+  const visible = add(EMPTY, plugin);
+  const saved = record(visible);
+  const changes = (views, manage) => pinChanges(views, saved, manage, () => true);
+  assert.equal(changes(visible, true), null);
+  assert.deepEqual(changes(visible, false), { visible: [], rest: saved });
+  const hidden = { ...EMPTY, rest: saved };
+  assert.equal(changes(hidden, false), null);
+  assert.deepEqual(changes(hidden, true), { visible: saved, rest: [] });
+});
 
 test("removing the shown tab shows its neighbour, and the last one folds the pane", () => {
   let views = setRoom(open(["a", S], ["x", T], ["b", S], ["c", S]), "s", { active: "b", visible: true });

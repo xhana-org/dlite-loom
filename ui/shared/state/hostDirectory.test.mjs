@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
-import { flush } from "solid-js";
+import { createRoot, flush, onCleanup } from "solid-js";
 
 const mocks = {
   "../../services/host": "export const activeHost = globalThis.local, otherHosts = () => [globalThis.host]",
@@ -32,13 +32,17 @@ test("host metadata is acquired once, retained through brief gaps and released a
   };
   const { directory, observeDirectory } = await import("./hostDirectory.ts");
   assert.deepEqual(log, []);
-  const endA = observeDirectory(), endB = observeDirectory();
+  const endA = createRoot(dispose => {
+    onCleanup(observeDirectory());
+    return dispose;
+  });
+  const endB = observeDirectory();
   flush();
-  endA();
-  endA();
+  endB();
+  endB();
   t.mock.timers.tick(60001);
   assert.deepEqual(log, ["start"]);
-  endB();
+  endA();
   t.mock.timers.tick(59000);
   const endC = observeDirectory();
   t.mock.timers.tick(2000);

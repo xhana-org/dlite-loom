@@ -1,4 +1,4 @@
-import { createSignal, onSettled } from "solid-js";
+import { createSignal, onCleanup, onSettled } from "solid-js";
 import { watchRecord } from "../../services/host";
 import { listPresets, type PresetEntry, type Presets } from "../../services/presets";
 
@@ -8,7 +8,14 @@ const SHIPPED = "default";
 const [presets, setPresets] = createSignal<Presets>({ default: SHIPPED, presets: [], own: [] });
 export { presets };
 /** The workspace on show, which the skill screen applies a preset to. */
-export const [shownWorkspace, setShownWorkspace] = createSignal<{ id: string; name: string } | null>(null);
+type WorkspaceSource = () => { id: string; name: string } | null;
+let workspaceSource: WorkspaceSource | undefined;
+export const shownWorkspace = () => workspaceSource?.() ?? null;
+
+export function bindShownWorkspace(source: WorkspaceSource) {
+  workspaceSource = source;
+  onCleanup(() => { if (workspaceSource === source) workspaceSource = undefined; });
+}
 
 export const presetEntry = (key: string) => presets().presets.find(l => l.key === key);
 /** The key of the preset new sessions of `workspace` follow. */

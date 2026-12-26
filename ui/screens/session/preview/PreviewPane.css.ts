@@ -3,7 +3,7 @@ import { mix, tint } from "../../../shared/tokens/color";
 import { responsive } from "../../../shared/tokens/responsive";
 import { vars } from "../../../shared/tokens/theme.css";
 
-const { color, font, icon, motion, radius, shadow, size, space, stroke, zIndex } = vars;
+const { color, font, icon, motion, radius, size, space, stroke, zIndex } = vars;
 const ease = `${motion.duration.fast} ${motion.ease.standard}`;
 const compact = responsive.compact;
 /** The shown tab and the toolbar under it share this, so the tab reads as part of the page. */
@@ -19,29 +19,20 @@ export const pane = style({
   background: color.bg,
 });
 
-/** The address bar and the tabs in one rounded card (desktop); compact keeps a plain bar. */
+/** The address bar and the tabs in a flat header strip above the preview body. */
 export const chrome = style({
   position: "relative",
   display: "flex",
   flexDirection: "column",
   gap: space[1.5],
   flexShrink: 0,
-  margin: space[2],
-  padding: space[1.5],
-  borderRadius: radius["3xl"],
-  border: `${stroke[1]} solid ${color.border}`,
-  background: color.surface,
-  boxShadow: shadow.float,
+  padding: `${space[1.5]} ${space[2.5]}`,
+  borderBottom: `${stroke[1]} solid ${color.border}`,
+  background: "transparent",
   "@media": {
     [compact]: {
       gap: 0,
-      margin: 0,
       padding: 0,
-      borderRadius: 0,
-      border: "none",
-      borderBottom: `${stroke[1]} solid ${color.border}`,
-      background: "transparent",
-      boxShadow: "none",
     },
   },
 });
@@ -205,11 +196,10 @@ export const addressBar = style({
   gap: space[1],
   height: size[10],
   // The tool chip sits inset by the same space[1] above, below and to the right.
-  padding: `${space[1]} ${space[1]} ${space[1]} ${space[3]}`,
+  padding: `${space[0.5]} ${space[0.5]} ${space[0.5]} ${space[4]}`,
   border: `${stroke[1]} solid transparent`,
   borderRadius: radius.full,
-  background: color.bg,
-  boxShadow: `inset 0 1px 2px rgb(0 0 0 / .22), inset 0 -1px 0 ${tint(color.text, 3)}`,
+  background: color.surface,
   transition: `border-color ${ease}`,
   selectors: {
     "&[data-invalid]": { borderColor: color.danger },
@@ -242,7 +232,7 @@ export const addressTools = style({
   alignSelf: "stretch",
   paddingInline: stroke[2],
   borderRadius: radius.full,
-  background: tint(color.text, 6),
+  background: tint(color.bg, 70),
 });
 
 export const addressTool = style({});
@@ -367,12 +357,12 @@ globalStyle(`button.${fold}${fold}`, {
   padding: 0,
   border: "none",
   borderRadius: radius.full,
-  background: color.bg,
-  color: color.text,
+  background: "transparent",
+  color: color.textMuted,
   cursor: "pointer",
-  transition: `background ${ease}`,
+  transition: `background ${ease}, color ${ease}`,
 });
-globalStyle(`button.${fold}${fold}:hover`, { background: color.hover });
+globalStyle(`button.${fold}${fold}:hover`, { background: tint(color.text, 8), color: color.text });
 globalStyle(`button.${fold}${fold}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md });
 
 /** A plugin's button takes the tab icon's place, and its margins. */

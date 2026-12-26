@@ -1,4 +1,4 @@
-import { For, Show, onSettled } from "solid-js";
+import { For, Show, onCleanup } from "solid-js";
 import { localDesktop } from "../../../services/host";
 import type { RoleSettings } from "../../../services/bake";
 import { directory, observeDirectory, rememberRuntime } from "../../../shared/state/hostDirectory";
@@ -6,7 +6,7 @@ import { work as w } from "../state/workspaceStore";
 import * as css from "./ExecutionField.css";
 
 export function ExecutionField(props:{owner:string}) {
-  onSettled(() => localDesktop ? observeDirectory() : undefined);
+  if (localDesktop) onCleanup(observeDirectory());
   const target = () => w.settingOf(props.owner, "execution") as RoleSettings["execution"];
   const options = () => directory().flatMap(({host, runtime, layout}) => {
     const id = runtime();

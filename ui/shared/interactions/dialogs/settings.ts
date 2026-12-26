@@ -88,12 +88,35 @@ export type SettingsDialogSectionId = "general" | "chat" | "agents" | "notify" |
 /** 연결된 기기 칸 문맥. 등록된 기기를 관리하는 곳은 여기 하나다: 데스크톱 창은 모두를 보고 권한을 바꾸며, 기기는 자기 자신만 본다. */
 export interface DevicesContext {
   desktop: boolean;
+  /** 데스크톱 현재 기기 정보(이름·별명). 있으면 기기 탭 맨 위에 카드로 선다. */
+  current?: { name: string; alias: string; setAlias: (next: string) => void };
   /** 데스크톱: 등록된 기기들. 기기: 자기 하나(아직 모르면 빈 목록). */
   list: readonly { id: string; name: string; scope: Scope; created_ms: number; last_seen_ms: number; way: RemoteWay | null }[];
   /** 데스크톱이 그 기기의 권한을 바꾼다(연결돼 있으면 바로 다시 로그인). */
   setScope: (id: string, scope: Scope) => void;
   /** 데스크톱이 그 기기를, 기기가 자기를 해제한다. */
   release: (id: string) => void;
+}
+
+function currentDeviceGroup(d: DevicesContext): DialogGroup | null {
+  if (!d.current) return null;
+  const { name, alias, setAlias } = d.current;
+  return {
+    id: "device-current",
+    title: `${alias || name} · 현재 기기`,
+    items: [
+      { kind: "note", id: "device-current-name", label: "기기 이름", text: name },
+      {
+        kind: "text",
+        id: "device-current-alias",
+        label: "별명",
+        hint: "사이드바에 표시할 이름이에요. 비워두면 기기 이름을 그대로 써요.",
+        value: alias,
+        placeholder: name,
+        save: setAlias,
+      },
+    ],
+  };
 }
 
 /** 이 컴퓨터 시계로 그날(YYYY-MM-DD). */
@@ -478,6 +501,7 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
       "기기",
       "mobile",
       [
+        currentDeviceGroup(ctx.devices),
         ctx.app ? card("app", "홈 화면 앱", appItems(ctx.app)) : null,
         ...deviceGroups(ctx.devices),
       ],

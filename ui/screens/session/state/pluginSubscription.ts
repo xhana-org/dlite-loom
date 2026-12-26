@@ -15,9 +15,9 @@ type Reading = {
   /** The last value read, with the host's name for it. */
   latest?: { value: unknown; revision: string };
   problem?: unknown;
-  busy: boolean;
-  /** It changed during the read under way. */
-  again: boolean;
+  /** Only the acknowledged subscription may read or deliver a snapshot. */
+  active?: { busy: boolean; again: boolean };
+  recovering: boolean;
   retry: number;
 };
 
@@ -34,8 +34,19 @@ const follows = createHolds({
   link: onPluginLink,
   open: key => followPlugin(sourceOf(key)),
   close: key => unfollowPlugin(sourceOf(key)),
-  opened: key => { void read(key); },
-  failed: (key, problem) => tell(readings.get(key), problem),
+  opened(key) {
+    const reading = readings.get(key);
+    if (!reading) return;
+    reading.active = { busy: false, again: false };
+    void read(key);
+  },
+  failed(key, problem) {
+    const reading = readings.get(key);
+    if (!reading) return;
+    reading.active = undefined;
+    reading.recovering = false;
+    tell(reading, problem);
+  },
 });
 
 function tell(reading: Reading | undefined, problem?: unknown) {
@@ -47,14 +58,16 @@ function tell(reading: Reading | undefined, problem?: unknown) {
 
 async function read(key: string, attempt = 0) {
   const reading = readings.get(key);
-  if (!reading) return;
-  if (reading.busy) { reading.again = true; return; }
-  reading.busy = true;
+  const active = reading?.active;
+  if (!reading || !active) return;
+  if (active.busy) { active.again = true; return; }
+  active.busy = true;
   clearTimeout(reading.retry);
-  const current = () => readings.get(key) === reading;
+  const current = () => readings.get(key)?.active === active;
   try {
     const snapshot = await pluginData(sourceOf(key), reading.latest?.revision);
     if (!current()) return;
+    reading.recovering = false;
     if (snapshot) {
       const value = parseJsonc(snapshot.text);
       reading.latest = { value, revision: snapshot.revision };
@@ -63,14 +76,23 @@ async function read(key: string, attempt = 0) {
     tell(reading);
   } catch (e) {
     if (!current()) return;
+    if (e === "PLUGIN_INACTIVE") {
+      reading.active = undefined;
+      if (reading.recovering) tell(reading, e);
+      else {
+        reading.recovering = true;
+        follows.lost(key);
+      }
+      return;
+    }
     // A producer can briefly truncate or lock its file during a save.
     const incomplete = e instanceof SyntaxError || e === "PLUGIN_FORMAT";
     if (e === "BUSY" || (attempt < 2 && (e === "PLUGIN_READ" || e === "PLUGIN_MISSING" || incomplete))) {
       reading.retry = window.setTimeout(() => void read(key, attempt + 1), 250);
     } else tell(reading, e instanceof SyntaxError ? "PLUGIN_SYNTAX" : e);
   } finally {
-    reading.busy = false;
-    if (reading.again) { reading.again = false; void read(key); }
+    active.busy = false;
+    if (active.again && current()) { active.again = false; void read(key); }
   }
 }
 
@@ -81,7 +103,7 @@ export function subscribePlugin(source: PluginSource, viewer: Viewer) {
     void onPluginChange(changed => void read(keyOf(changed)));
   }
   const key = keyOf(source);
-  const reading = readings.get(key) ?? { viewers: new Set<Viewer>(), busy: false, again: false, retry: 0 };
+  const reading: Reading = readings.get(key) ?? { viewers: new Set(), recovering: false, retry: 0 };
   readings.set(key, reading);
   reading.viewers.add(viewer);
   if (reading.latest) viewer.deliver(reading.latest.value);

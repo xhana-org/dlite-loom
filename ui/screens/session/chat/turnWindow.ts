@@ -93,6 +93,7 @@ export function createTurnWindow(
       frame = undefined;
       if (dockHeight !== undefined) {
         clearance.style.height = dockHeight + "px";
+        feed.style.setProperty("--dock-height", dockHeight + "px");
         dockHeight = undefined;
       }
       update();

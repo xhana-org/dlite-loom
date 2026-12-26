@@ -160,7 +160,14 @@ export function renameId(s: State, path: string, text: string) {
   const to = `${section}.${next}`;
   // A path names the node itself, or a role's own list beneath it.
   const swap = (p: string) => (p === path ? to : p.startsWith(path + ".") ? to + p.slice(path.length) : p);
-  for (const host of [...Object.values(preset.roles), ...Object.values(preset.skills)]) if (host.stack) host.stack = host.stack.map(swap);
+  for (const host of [...Object.values(preset.roles), ...Object.values(preset.skills)]) {
+    const stack = host.stack;
+    if (!stack) continue;
+    stack.forEach((word, i) => {
+      const renamed = swap(word);
+      if (renamed !== word) stack[i] = renamed;
+    });
+  }
   if (section === "commands")
     for (const list of [...Object.values(preset.roles), ...(preset.island ?? [])])
       for (const key of ["commands", "inlineCommands"] as const)
@@ -225,7 +232,7 @@ export function addNode(s: State, kind: Kind) {
     const host = at(preset, role);
     if (host?.kind === "Role" && canDock(s.rules, preset, kind, role)) {
       Object.assign(host.node, list);
-      host.node.stack = [...(host.node.stack ?? []), OWN[kind]];
+      insertStack(host.node, OWN[kind]);
       path = `${role}.${OWN[kind]}`;
     } else {
       preset.island = [...(preset.island ?? []), { position, ...list }];
@@ -315,7 +322,7 @@ function dropList(preset: Preset, path: string) {
   else {
     delete holder[field];
     if (field === "commands") delete holder.inlineCommands;
-    holder.stack = holder.stack?.filter((w) => w !== field);
+    removeWhere(holder.stack, word => word === field);
   }
 }
 
@@ -328,7 +335,7 @@ function removeNodes(preset: Preset, paths: string[]) {
     const [section, id] = path.split(".") as [Section, string];
     if (section in SECTIONS && id !== undefined && path.split(".").length === 2) delete (preset[section] as Record<string, unknown>)[id];
   }
-  for (const host of [...Object.values(preset.roles), ...Object.values(preset.skills)]) if (host.stack?.some(gone)) host.stack = host.stack.filter((p) => !gone(p));
+  for (const host of [...Object.values(preset.roles), ...Object.values(preset.skills)]) removeWhere(host.stack, gone);
   preset.edges = preset.edges?.filter((e) => !gone(e.from) && !gone(e.to));
 }
 
@@ -375,7 +382,7 @@ export function dock(s: State, path: string, from: string | undefined, to: strin
     }
     const role = preset.roles[idOf(to)]!;
     Object.assign(role, list);
-    role.stack = insert(role.stack ?? [], field, before && children(preset, to).indexOf(before));
+    insertStack(role, field, before ? children(preset, to).indexOf(before) : -1);
     return `${to}.${field}`;
   }
   if (to && !canDock(rules, preset, found.kind, to)) return undefined;
@@ -384,34 +391,45 @@ export function dock(s: State, path: string, from: string | undefined, to: strin
   if (to && host(to)?.stack?.includes(path)) return undefined;
   if (copy && !to) return undefined;
   const origin = from && !copy ? host(from) : undefined;
-  if (origin) origin.stack = origin.stack?.filter((p) => p !== path);
+  removeWhere(origin?.stack, word => word === path);
   const node = found.node as Doc;
   if (to) {
     const target = host(to)!;
-    target.stack = insert(target.stack ?? [], path, before ? children(preset, to).indexOf(before) : -1);
+    insertStack(target, path, before ? children(preset, to).indexOf(before) : -1);
     // Stacked, it is read through its host: the edges it stood with go.
     delete node.position;
-    preset.edges = preset.edges?.filter((e) => e.from !== path && e.to !== path);
+    removeWhere(preset.edges, e => e.from === path || e.to === path);
   } else if (!stacked(preset).has(path)) node.position = position;
   return path;
 }
 
-function insert(list: string[], item: string, at: number | "" | undefined) {
-  const next = list.filter((x) => x !== item);
-  next.splice(typeof at === "number" && at >= 0 ? at : next.length, 0, item);
-  return next;
+function removeWhere<T>(items: T[] | undefined, remove: (item: T) => boolean) {
+  if (!items) return;
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (remove(items[i]!)) items.splice(i, 1);
+  }
+}
+
+function insertStack(host: Role | Doc, word: string, index = -1) {
+  const stack = host.stack;
+  if (!stack) host.stack = [word];
+  else stack.splice(index < 0 ? stack.length : index, 0, word);
 }
 
 /** Moves a card within its own host's stack, before `before`. */
 function reorder(preset: Preset, host: string, path: string, before?: string) {
   const node = stackHolder(preset, host)!;
   const items = children(preset, host);
-  const words = node.stack ?? [];
-  const item = words[items.indexOf(path)]!;
-  const without = words.filter((w) => w !== item);
-  const target = before ? without.indexOf(words[items.indexOf(before)]!) : -1;
-  without.splice(target < 0 ? without.length : target, 0, item);
-  node.stack = without;
+  const words = node.stack;
+  const from = items.indexOf(path);
+  if (!words || from < 0) return undefined;
+  const anchor = before ? items.indexOf(before) : -1;
+  const target = anchor < 0 ? words.length - 1 : anchor > from ? anchor - 1 : anchor;
+  if (target !== from) {
+    const word = words[from]!;
+    words.splice(from, 1);
+    words.splice(target, 0, word);
+  }
   return path;
 }
 

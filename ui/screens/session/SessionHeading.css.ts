@@ -14,6 +14,19 @@ export const heading = style({
   paddingBlock: space[2],
   color: color.textMuted,
   fontSize: font.size.sm,
+  selectors: {
+    "&[data-in-titlebar]": {
+      width: "auto",
+      maxWidth: "100%",
+      minWidth: 0,
+      minHeight: 0,
+      marginInline: 0,
+      paddingBlock: 0,
+      paddingInline: `${space[3]} ${space[2]}`,
+      justifyContent: "flex-start",
+      fontSize: font.size.xs,
+    },
+  },
   "@media": {
     [responsive.compact]: {
       fontSize: font.size.xs,
@@ -58,4 +71,7 @@ globalStyle(`${viewport} strong`, {
   color: color.text,
   fontSize: font.size.base,
   "@media": { [responsive.compact]: { fontSize: font.size.sm } },
+});
+globalStyle(`${heading}[data-in-titlebar] ${viewport} strong`, {
+  fontSize: font.size.sm,
 });

@@ -1,68 +1,64 @@
 import { globalStyle, style } from "@vanilla-extract/css";
+import { responsive } from "../../shared/tokens/responsive";
 import { vars } from "../../shared/tokens/theme.css";
 import { layout } from "../layout.css";
 
-const { color, font, radius, space, size } = vars;
+const { color, radius, space, size, stroke } = vars;
 
-export const nav = style({
+export const bar = style({
   display: "flex",
   alignItems: "center",
-  padding: `${space[2]} ${space[5]}`,
   gap: space[1],
-  flexWrap: "wrap",
-  background: color.surface,
+  height: "36px",
+  flexShrink: 0,
+  paddingInline: space[2],
+  background: color.bg,
+  borderBottom: `${stroke[1]} solid transparent`,
   // The system buttons sit in window coordinates, independent of the text-size setting.
   selectors: {
-    "&[data-native-controls]": { paddingLeft: "88px", minHeight: "48px", flexShrink: 0 },
+    "&[data-native-controls]": { height: "40px" },
   },
 });
 
-export const navSlot = style({
-  display: "inline-flex",
+export const titleSlot = style({
+  display: "flex",
   alignItems: "center",
-  marginInlineEnd: "auto",
+  flex: 1,
+  minWidth: 0,
+  height: "100%",
+  overflow: "hidden",
+  "@media": {
+    [responsive.compact]: {
+      selectors: {
+        [`${bar}[data-native-controls] &`]: { paddingLeft: "80px" },
+      },
+    },
+  },
 });
 
-globalStyle(nav + " strong", {
-  display: "inline-flex",
-  alignItems: "center",
-  gap: space[2],
-  fontSize: font.size.base,
-  letterSpacing: "-0.035em",
-  marginRight: space[5],
-  color: color.text,
+globalStyle(`${bar}:has(${titleSlot}:not(:empty))`, {
+  borderBottomColor: color.border,
 });
 
-globalStyle(nav + " strong img", {
-  width: "auto",
-  height: size[8],
-  pointerEvents: "none",
-});
-
-globalStyle(`${layout} ${nav} > button`, {
+globalStyle(`${layout} ${bar} > button`, {
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  gap: space[1.5],
+  width: size[8],
+  height: size[8],
+  padding: 0,
   borderRadius: radius.full,
-  paddingInline: space[3],
-  minHeight: size[8],
   background: "transparent",
   borderColor: "transparent",
   color: color.textMuted,
 });
 
-globalStyle(`${layout} ${nav} > button:hover:enabled`, {
+globalStyle(`${layout} ${bar} > button:hover:enabled`, {
   background: color.hover,
   color: color.text,
 });
 
-globalStyle(`${layout} ${nav} > button[aria-label]`, {
-  width: size[8],
-  padding: 0,
-});
-
-globalStyle(`${layout} ${nav} > button[data-close]:enabled:hover`, {
+globalStyle(`${layout} ${bar} > button[data-close]:enabled:hover`, {
   background: color.danger,
   color: color.bg,
 });

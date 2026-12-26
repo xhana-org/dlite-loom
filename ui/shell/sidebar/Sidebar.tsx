@@ -4,6 +4,7 @@ import { registry } from "../../shared/state/agentRegistry";
 import { ProviderIcon } from "../../shared/components/ProviderIcon";
 import { followRowSwipe } from "../../shared/interactions/horizontalPull";
 import { can } from "../../services/host";
+import { desktop, nativeWindowControls } from "../../services/native";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { pickWorkspaceFolder } from "../../shared/components/FolderPicker";
@@ -64,9 +65,9 @@ export function Sidebar(props:{
   change:(op:(layout:Layout)=>Layout, options?:{ deleteSessions?:boolean })=>void;
   /** Shows a tab (switches to the session screen). */
   openTab:(tab:string, drawer?: "keep" | "close")=>void;
-  /** Optional nav slot replacing the "Workspace" heading and divider line (used in compact/mobile mode). */
-  headerNav?:JSX.Element;
-  /** Optional footer actions aligned to the bottom-right (e.g. mobile settings). */
+  /** Screen navigation shown at the top of the sidebar. */
+  nav?:JSX.Element;
+  /** Footer actions aligned to the bottom-right (remote access, settings). */
   footer?:JSX.Element;
   /** Activity dots by tab id. */
   activity:Record<string, ops.TabActivity>;
@@ -242,14 +243,20 @@ export function Sidebar(props:{
     else if (e.key === "End") { e.preventDefault(); applyScale(MAX_SCALE, true); }
   }
 
-  const headerNav = createMemo(() => props.headerNav);
+  const nav = createMemo(() => props.nav);
   const footer = createMemo(() => props.footer);
 
   return <>
     <aside ref={el => { aside = el; el.style.setProperty("--sidebar-scale", String(currentScale)); }}
       id="workspace-list" class={css.sidebar} data-appearance="" aria-label="워크스페이스" onContextMenu={emptyMenu}>
-    <header class={css.title} data-has-nav={headerNav() ? "" : undefined}>
-      {headerNav() || <h2><HostPicker /></h2>}
+    <Show when={desktop}>
+      <div data-tauri-drag-region class={css.windowTop} data-native-controls={nativeWindowControls ? "" : undefined} />
+    </Show>
+    <Show when={nav()}>
+      {content => <div data-tauri-drag-region class={css.navRow}>{content()}</div>}
+    </Show>
+    <header class={css.title}>
+      <h2><HostPicker /></h2>
       <button class={css.icon} data-tip="새 워크스페이스" aria-label="새 워크스페이스"
         disabled={!can("manage") || props.layout.workspaces.length >= ops.MAX_WORKSPACES}
         onClick={() => void handlers.addWorkspace(true)}><FolderPlus/></button>
@@ -265,7 +272,11 @@ export function Sidebar(props:{
             onClick={e => {
               if(handled && e.detail)return;
               const workspace = w();
-              props.change(l => ops.toggleCollapsed(workspace.collapsed ? ops.selectWorkspace(l, workspace.id) : l, workspace.id));
+              props.change(l => {
+                if (l.active === workspace.id) return ops.toggleCollapsed(l, workspace.id);
+                const selected = ops.selectWorkspace(l, workspace.id);
+                return workspace.collapsed ? ops.toggleCollapsed(selected, workspace.id) : selected;
+              });
             }}>
             <span class={css.fold} aria-hidden="true" data-expanded={!w().collapsed ? "" : undefined}><Chevron/></span>
             <span class={css.glyph} aria-hidden="true"><Box/></span>
@@ -310,7 +321,14 @@ export function Sidebar(props:{
                     const tab = t();
                     if(handled && e.detail)return;
                     setRevealed(() => null);
+                    if (shown() && children().length) {
+                      props.change(l => ops.toggleWorkers(l, tab.id));
+                      return;
+                    }
                     props.openTab(tab.id, children().length ? "keep" : "close");
+                    if (children().length && tab.folded) {
+                      props.change(l => ops.toggleWorkers(l, tab.id));
+                    }
                   }}>
                   <div class={css.swipeClip}>
                     <div ref={track} class={css.swipeTrack} data-open={open() ? "" : undefined}>
@@ -324,7 +342,9 @@ export function Sidebar(props:{
                               props.change(l => ops.toggleWorkers(l, t().id));
                             }}><Chevron/></button>
                         </Show>
-                        <span class={css.glyph} aria-hidden="true">
+                        <span class={css.glyph} aria-hidden="true"
+                          onPointerEnter={e => { if (e.pointerType !== "touch" && canPeek()) roles.hover(t().id); }}
+                          onPointerLeave={e => { if (e.pointerType !== "touch") roles.hover(null); }}>
                           <Show when={!terminal()} fallback={<SquareTerminal/>}>
                             <Show when={!children().length} fallback={<MessagesSquare/>}>
                               <ProviderIcon provider={provider()} name={registry()?.agents.find(a => a.key === provider())?.name}
@@ -335,9 +355,7 @@ export function Sidebar(props:{
                         <button class={css.label} aria-current={shown() ? "true" : undefined}>
                           <span ref={label} class={css.labelClip} data-preview={title() && preview() ? "" : undefined}
                             data-sliding={title() && roles.dragging(t()) ? "" : undefined}>
-                            <span class={css.labelHit}
-                              onPointerEnter={e => { if (e.pointerType === "mouse" && canPeek()) roles.hover(t().id); }}
-                              onPointerLeave={e => { if (e.pointerType === "mouse") roles.hover(null); }}>
+                            <span class={css.labelHit}>
                               <span class={css.labelText} aria-hidden={title() && preview() ? "true" : "false"}>{tabLabel()}</span>
                             </span>
                             <Show when={title()}>

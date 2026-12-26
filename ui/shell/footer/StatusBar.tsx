@@ -31,19 +31,21 @@ function Side(props: { end: boolean }) {
 
 function Item(props: { id: string; end: boolean }) {
   let item!: HTMLDivElement;
-  const id = props.id, usage = viewOf(id)?.view.kind === "usage";
-  const weight = () => viewOf(id)?.weight ?? 1;
+  const entry = createMemo(() => viewOf(props.id), { name: "StatusBar.entry" });
+  const usage = () => entry()?.view.kind === "usage";
+  const weight = () => entry()?.weight ?? 1;
   // The usage is at first as wide as what it says.
-  createEffect(weight, weight => { item.style.width = usage && weight === 1 ? "" : `${weight * css.WIDTH}px`; });
-  const resize = (width: number) => widen(id, Math.max(40, width) / css.WIDTH);
-  const grow = props.end ? -1 : 1;
-  return <div ref={item} class={css.item} data-drag-id={id}>
-      <Show when={usage} fallback={<div class={css.view}>
-        <PinPane id={id} side="footer" shown home={null} previews={null} onUnpin={id => { const session = shownSessionId(); if (session !== null) unpin(id, session); }} />
-      </div>}><Usage id={id} /></Show>
-      <div class={css.separator} role="separator" aria-orientation="vertical" aria-label="너비 조정" tabindex={0} onDblClick={() => widen(id, 1)}
-        onPointerDown={e => { const from = item.offsetWidth, kept = weight(); press(e, { start() {}, move: (_, dx) => resize(from + dx * grow), end: done => { if (!done) widen(id, kept); } }); }}
-        onKeyDown={e => { const way = e.key === "ArrowRight" ? 12 : e.key === "ArrowLeft" ? -12 : 0; if (way) resize(item.offsetWidth + way * grow); }} />
+  const width = () => usage() && weight() === 1 ? "" : `${weight() * css.WIDTH}px`;
+  createEffect(width, value => { item.style.width = value; });
+  const resize = (width: number) => widen(props.id, Math.max(40, width) / css.WIDTH);
+  const grow = () => props.end ? -1 : 1;
+  return <div ref={item} class={css.item} data-drag-id={props.id}>
+      <Show when={usage()} fallback={<div class={css.view}>
+        <PinPane id={props.id} side="footer" shown home={null} previews={null} onUnpin={id => { const session = shownSessionId(); if (session !== null) unpin(id, session); }} />
+      </div>}><Usage id={props.id} /></Show>
+      <div class={css.separator} role="separator" aria-orientation="vertical" aria-label="너비 조정" tabindex={0} onDblClick={() => widen(props.id, 1)}
+        onPointerDown={e => { const from = item.offsetWidth, kept = weight(); press(e, { start() {}, move: (_, dx) => resize(from + dx * grow()), end: done => { if (!done) widen(props.id, kept); } }); }}
+        onKeyDown={e => { const way = e.key === "ArrowRight" ? 12 : e.key === "ArrowLeft" ? -12 : 0; if (way) resize(item.offsetWidth + way * grow()); }} />
   </div>;
 }
 

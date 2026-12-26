@@ -73,7 +73,6 @@ export default defineConfig({
   // (Easy Connect's web app) under any path.
   base: "./",
   build: {
-    rollupOptions: { input: ["index.html", "ui/screens/session/preview/plugin-frame.html"] },
     target: "es2022",
     minify: process.env.TAURI_ENV_DEBUG ? false : "oxc",
     sourcemap: !!process.env.TAURI_ENV_DEBUG,

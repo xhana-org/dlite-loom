@@ -8,6 +8,7 @@ import {
   buildFolderItemMenu,
   buildGraphCanvasMenu,
   buildGraphNodeMenu,
+  buildHostMenu,
   buildPresetListMenu, buildPresetUseMenu, buildPresetMenu,
   buildSidebarMenu,
   buildTabMenu,
@@ -99,6 +100,14 @@ test("workspace and tab chip menus follow their target and limits", () => {
 
   assert.deepEqual(ids(buildSidebarMenu({ canAdd: true, handlers })), ["add-workspace-folder", "add-workspace-blank"]);
   assert.deepEqual(buildSidebarMenu({ canAdd: false, handlers }), []);
+
+  const plainHost = buildHostMenu({ hasAlias: false, handlers });
+  assert.deepEqual(ids(plainHost), ["rename-host"]);
+  const aliasedHost = buildHostMenu({ hasAlias: true, handlers });
+  assert.deepEqual(ids(aliasedHost), ["rename-host", "reset-host-alias"]);
+  calls.length = 0;
+  aliasedHost.forEach(e => e.run());
+  assert.deepEqual(calls, [["rename"], ["resetAlias"]]);
 });
 
 test("file browser folder, file, and empty menus match their target specs", () => {

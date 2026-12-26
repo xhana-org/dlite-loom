@@ -15,10 +15,10 @@ import { SessionStage } from "../screens/session/SessionStage";
 import { headerInset } from "../screens/session/state/stageInsets";
 import { importDocuments, watchDropZone } from "../services/external";
 import { activeHost, can, currentStatus, watchRecord } from "../services/host";
-import { nativeWindowControls, watchQuit } from "../services/native";
+import { desktop, watchQuit } from "../services/native";
 import { subscribe } from "../services/window";
 import { AgentTabs, createAgentTabs, pruneReloadDrafts } from "../shared/state/agentTabs";
-import { presetOf, setShownWorkspace, startPresets } from "../shared/state/presets";
+import { bindShownWorkspace, presetOf, startPresets } from "../shared/state/presets";
 import { followPins } from "../shared/state/pins";
 import { followUsage, openUsage } from "../shared/state/usage";
 import { setAppWindows } from "../shared/state/appWindows";
@@ -341,7 +341,10 @@ export function MainShell(props: { splash: JSX.Element }) {
   });
 
   const editing = () => screen() === "bake";
-  createEffect(() => { const ws = picked()?.workspace; return ws ? { id: ws.id, name: tabs.workspaceName(ws) } : null; }, ws => { setShownWorkspace(() => ws); });
+  bindShownWorkspace(createMemo(() => {
+    const ws = picked()?.workspace;
+    return ws ? { id: ws.id, name: tabs.workspaceName(ws) } : null;
+  }, { name: "MainShell.shownWorkspace" }));
   startFileSession();
   onSettled(() => subscribe(() => watchQuit(() => void fileSession.exitWindow()), () => fileSession.fail("IPC")));
   onSettled(() => startUserActivity());
@@ -404,32 +407,30 @@ export function MainShell(props: { splash: JSX.Element }) {
       e.preventDefault();
       if (can("manage") && e.dataTransfer) void importFiles(Array.from(e.dataTransfer.files));
     }}>
-    <Show when={!mobile() || nativeWindowControls}>
-      <TitleBar compact={mobile()}
-        nav={<ScreenNav screen={screen()} select={value => setScreen(() => value)} />}
-        openSettings={openSettings}
-        openRemote={openRemote}
-      />
-    </Show>
     <div ref={panes} class={css.panes} data-drawer={drawer.open() ? "open" : undefined} data-pull={drawer.pulling() ? "" : undefined}
       onTouchStart={drawer.begin} onTouchMove={drawer.move} onTouchEnd={drawer.end} onTouchCancel={drawer.end}>
-      <Show when={mobile() && !drawer.open()}>
-        <button type="button" class={css.drawerTrigger} aria-label="워크스페이스" aria-expanded="false"
-          aria-controls="workspace-list" onClick={drawer.show}><Menu /></button>
-      </Show>
       <div ref={drawer.shadeRef} class={css.shade} onClick={dismiss} />
       <Show when={layout()}>{current =>
         <Firewall label="워크스페이스"><Sidebar layout={current()} change={change} openTab={openTab}
-          headerNav={mobile() ? <ScreenNav screen={screen()} variant="compact" select={value => { dismiss(); setScreen(() => value); }} /> : undefined}
-          footer={mobile() ? <>
+          nav={<ScreenNav screen={screen()} select={value => { dismiss(); setScreen(() => value); }} />}
+          footer={<>
             <Show when={currentStatus().principal.kind === "local"}>
               <button type="button" aria-label="원격 접근" data-tip="원격 접근" onClick={() => { dismiss(); openRemote(); }}><Smartphone /></button>
             </Show>
             <button type="button" aria-label="설정" data-tip="설정" onClick={() => { dismiss(); openSettings(); }}><Settings /></button>
-          </> : undefined}
+          </>}
           activity={activity()} answeredAt={answeredAt()} /></Firewall>}
       </Show>
-      <div inert={drawer.open()} class={css.scroll}>
+      <div inert={drawer.open()} class={css.main}>
+        <Show when={desktop}>
+          <TitleBar />
+        </Show>
+        <div class={css.stage}>
+          <Show when={mobile() && !drawer.open()}>
+            <button type="button" class={css.drawerTrigger} aria-label="워크스페이스" aria-expanded="false"
+              aria-controls="workspace-list" onClick={drawer.show}><Menu /></button>
+          </Show>
+          <div class={css.scroll}>
         <div ref={terminalBox} hidden={screen() !== "session"} class={css.sessionPane} data-drawer-surface="">
           <SessionStage tabs={opened()} shown={shownTab()} workspace={picked()?.workspace.id ?? null} workspaces={layout()?.workspaces ?? null} active={screen() === "session"} compact={mobile()}
             bindBack={back => { sessionBack = back; }}
@@ -463,9 +464,11 @@ export function MainShell(props: { splash: JSX.Element }) {
         <Show when={editing()}>
           <Firewall label="스킬" loading={props.splash}><SkillBake /></Firewall>
         </Show>
+          </div>
+        </div>
+        <Firewall label="하단바"><StatusBar /></Firewall>
       </div>
     </div>
-    <Firewall label="하단바"><StatusBar /></Firewall>
     <PinHandle />
     <NoticeSlot slot="global" />
     <Firewall label="다이얼로그"><Dialog /></Firewall>

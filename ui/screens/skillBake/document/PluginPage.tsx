@@ -16,10 +16,17 @@ export function PluginPage(props: { path: string }) {
   const [plugin, setPlugin] = createSignal<PresetPlugin | null | undefined>();
   const [text, setText] = createSignal("");
   const [failed, setFailed] = createSignal(false);
-  createEffect(() => props.path, (path) => {
+  const request = () => ({ path: props.path, key: w.presetKey(), preset: w.capture() });
+  createEffect(request, ({ path, key, preset }, previous) => {
     let gone = false;
-    Promise.all([presetPlugins(), bake(w.presetKey(), w.capture(), path)]).then(([plugins, baked]) => {
+    if (previous && (previous.key !== key || previous.path !== path)) {
+      setPlugin(() => undefined);
+      setText(() => "");
+      setFailed(() => false);
+    }
+    Promise.all([presetPlugins(), bake(key, preset, path)]).then(([plugins, baked]) => {
       if (gone) return;
+      setFailed(() => false);
       setPlugin(() => plugins.find((p) => p.name === idOf(path)) ?? null);
       setText(() => baked.text);
     }, () => { if (!gone) setFailed(() => true); });

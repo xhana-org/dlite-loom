@@ -73,6 +73,10 @@ export function createHolds<T>(kind: HoldKind<T>) {
 
   return {
     wanted: (key: string) => wanted.has(key),
+    /** The host reported that a previously acquired hold no longer exists. */
+    lost(key: string) {
+      if (held.delete(key) && wanted.has(key)) void settle(key);
+    },
     /** Wants `key` until the returned function is called. */
     want(key: string) {
       listen();

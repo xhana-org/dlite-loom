@@ -75,6 +75,17 @@ test("the desktop manages paired devices in settings, while remote dialog lists 
   assert.equal(desktopCard.items[2].buttons[0].label, "해제");
   assert.equal(desktopCard.items[2].buttons[0].danger, true);
   assert.equal(view(true, []).empty, "아직 등록된 기기가 없어요.");
+  // When `current` is supplied (desktop host), it renders first with an editable alias field.
+  const aliases = [];
+  const withCurrent = buildSettingsDialog(settings({
+    devices: { ...devices(true, [phone]), current: { name: "FUTURE-PC", alias: "작업실", setAlias: (v) => aliases.push(v) } },
+  })).sections.find((s) => s.id === "devices");
+  assert.equal(withCurrent.groups[0].title, "작업실 · 현재 기기");
+  assert.equal(withCurrent.groups[0].items[0].text, "FUTURE-PC");
+  assert.equal(withCurrent.groups[0].items[1].value, "작업실");
+  withCurrent.groups[0].items[1].save("집 PC");
+  assert.deepEqual(aliases, ["집 PC"]);
+  assert.equal(withCurrent.groups[1].title, "SM-S928N");
   // Remote dialog shows compact device count + settings gear button + name-only lines.
   const remoteDevicesSection = buildRemoteDialog({
     view: { status: { enabled: false, host: null, problem: null, detail: null }, url: null, qr: null, port: 7777, easy: { enabled: false, relays: 2 }, keys: "os" },

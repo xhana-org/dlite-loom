@@ -45,27 +45,27 @@ export function Graph(props: { edit: (id: string) => void }) {
   const [camera, setCamera] = createSignal({x:0,y:0,width:710,height:380});
   const [draft, setDraft] = createSignal<{source:string;target?:string;port?:number;from?:number;paths:string[]} | null>(null);
   const [area, setArea] = createSignal<{x:number;y:number;width:number;height:number} | null>(null);
-  const [carry, setCarry] = createSignal<Placement | null>(null);
+  const [carry, setCarry] = createSignal<{ card: Placement; point: Point } | null>(null);
   const [hovered, setHovered] = createSignal<string | null>(null);
   const [adding, setAdding] = createSignal(false);
   const [notice, setNotice] = createSignal("");
   let drag: {mode:"move"|"connect"|"pan"|"area"|"carry"|"rewire"; pointer:number; port?:number; edge?:string; end?:"from"|"to"; id?:string; host?:string; copy?:boolean; offset?:Point; additive?:boolean; clear?:boolean; tap?:string; button?:number; start:Point; client:Point; view:ReturnType<typeof camera>} | undefined;
   const [slot, setSlot] = createSignal<{host:string; before?:string; parentKey:string; root?:string; gapY:number}>();
+  // Card offsets are relative to their root. Moving it only changes SVG transforms and attached wires.
   const cards = createMemo(() => {
     const list:Placement[] = [];
     for (const root of roots(w.state.preset)) {
-      const p = pos(root);
-      let y = p.y;
+      let y = 0;
       function place(id:string,depth:number,host?:string,parentKey?:string) {
         if (!at(w.state.preset, id) || depth > 2) return;
         const key = parentKey ? parentKey+"/"+id : id;
         const h = depth ? dockHeight : height;
-        list.push({key,id,host,parentKey,root,depth,x:p.x+depth*dockIndent,y,height:h});
+        list.push({key,id,host,parentKey,root,depth,x:depth*dockIndent,y,height:h});
         y += h+4;
         if (depth === 0 && kind(id) === "Role") {
           for (const plugin of pluginsOf(id)) {
             const pluginId = `${PLUGINS}.${plugin}`;
-            list.push({key:`${key}/${pluginId}`,id:pluginId,host:id,parentKey:key,root,depth:1,x:p.x+dockIndent,y,height:dockHeight});
+            list.push({key:`${key}/${pluginId}`,id:pluginId,host:id,parentKey:key,root,depth:1,x:dockIndent,y,height:dockHeight});
             y += dockHeight+4;
           }
         }
@@ -75,42 +75,50 @@ export function Graph(props: { edit: (id: string) => void }) {
     }
     return list;
   }, {name:"Graph.cards"});
+  function absolute(c: Placement) {
+    const p = pos(c.root ?? c.id);
+    return { x: p.x + c.x, y: p.y + c.y };
+  }
+  function bounds() {
+    const list = cards().map(c => ({ ...c, ...absolute(c) }));
+    return { list, byKey: new Map(list.map(c => [c.key, c])) };
+  }
+  const carriedCard = createMemo(() => carry()?.card, { name: "Graph.carriedCard" });
+  const dropBounds = createMemo(() => carriedCard() && bounds(), { name: "Graph.dropBounds" });
   const touches = new Map<number, Point>();
   let pinch: { distance: number } | undefined;
   function insertion(p: Point, id: string) {
     const carried = kind(id);
     if (!carried) return;
     let best = 52 / (svg.getScreenCTM()?.a || 1);
-    let key: string | undefined;
-    const list = cards();
+    let parent: Placement | undefined;
+    const { list, byKey } = dropBounds() ?? bounds();
     const takes = (c?: Placement) => c && canDock(w.state.rules, w.state.preset, carried, c.id, drag?.copy ? undefined : id) ? c : undefined;
     for (const c of list) {
-      const withinRow = p.y > c.y + 4 && p.y < c.y + c.height - 4;
-      // The card under the pointer takes it when it can; else the card it is stacked on.
-      const parent = list.find(x => x.key === c.parentKey);
-      const target = (withinRow && takes(c)) || takes(parent) || takes(c);
-      if (!target) continue;
       const distance = Math.hypot(Math.max(c.x-p.x,0,p.x-c.x-width+dockIndent*(c.depth ?? 0)),
         Math.max(c.y-p.y,0,p.y-c.y-c.height));
-      if (distance < best) {
-        key = target.key;
-        best = distance;
-      }
+      if (distance >= best) continue;
+      const withinRow = p.y > c.y + 4 && p.y < c.y + c.height - 4;
+      const target = (withinRow && takes(c)) || takes(c.parentKey ? byKey.get(c.parentKey) : undefined) || takes(c);
+      if (!target) continue;
+      parent = target;
+      best = distance;
     }
-    const parent = list.find(c => c.key === key);
     if (!parent) return;
     const before = list.find(c => c.parentKey === parent.key && c.id !== id && kind(c.id) !== "PluginDoc" && p.y < c.y+dockHeight/2);
     const next = before ?? list.find(c => c.root === parent.root && c.y > parent.y && !c.key.startsWith(parent.key+"/"));
     return {host:parent.id,before:before?.id,parentKey:parent.key,root:parent.root,gapY:next?.y ?? Infinity};
   }
   function placed(c: Placement) {
+    const p = absolute(c);
     const gap = slot();
-    return gap && c.root === gap.root && c.y >= gap.gapY ? {...c,y:c.y+dockHeight+4} : c;
+    if (gap && c.root === gap.root && p.y >= gap.gapY) p.y += dockHeight + 4;
+    return p;
   }
   function fit() {
     if (!svg) return;
     let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
-    for (const c of cards()) {
+    for (const c of bounds().list) {
       left=Math.min(left,c.x);
       top=Math.min(top,c.y);
       right=Math.max(right,c.x+width);
@@ -147,6 +155,7 @@ export function Graph(props: { edit: (id: string) => void }) {
       touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
       const two = spread();
       if (two) {
+        cancelMotion();
         if (drag) w.send({ type: "cancel" });
         drag = undefined;
         setArea(() => null);
@@ -212,7 +221,8 @@ export function Graph(props: { edit: (id: string) => void }) {
         !(session.selected.length > 1 && session.selected.includes(id))) {
       if (!copy) w.pick(id);
       target.setPointerCapture(pointer);
-      drag = { mode: "carry", pointer, id, host, copy, offset: { x: start.x - card.x, y: start.y - card.y },
+      const origin = absolute(card);
+      drag = { mode: "carry", pointer, id, host, copy, offset: { x: start.x - origin.x, y: start.y - origin.y },
         button, start, client, view: camera() };
       return;
     }
@@ -255,6 +265,14 @@ export function Graph(props: { edit: (id: string) => void }) {
     const port = rolePair(source,target) ? undefined : snap(box(target),point(e));
     return {target,port};
   }
+  let motionFrame: number | undefined;
+  let pendingMotion: PointerEvent | undefined;
+  function cancelMotion() {
+    if (motionFrame !== undefined) cancelAnimationFrame(motionFrame);
+    motionFrame = undefined;
+    pendingMotion = undefined;
+  }
+  onSettled(() => cancelMotion);
   function motion(e: PointerEvent) {
     if (touches.has(e.pointerId)) {
       touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
@@ -265,6 +283,18 @@ export function Graph(props: { edit: (id: string) => void }) {
         return;
       }
     }
+    if (!drag || drag.pointer !== e.pointerId) return;
+    if (drag.mode === "move" || drag.mode === "carry") {
+      pendingMotion = e;
+      if (motionFrame === undefined) motionFrame = requestAnimationFrame(() => {
+        motionFrame = undefined;
+        const latest = pendingMotion;
+        pendingMotion = undefined;
+        if (latest) updateMotion(latest);
+      });
+    } else updateMotion(e);
+  }
+  function updateMotion(e: PointerEvent) {
     if (!drag || drag.pointer !== e.pointerId) return;
     const dx = e.clientX - drag.client.x, dy = e.clientY - drag.client.y;
     if (drag.mode === "pan") {
@@ -280,10 +310,13 @@ export function Graph(props: { edit: (id: string) => void }) {
       const edge = edgeOf(w.state.preset, drag.edge);
       if (edge) setDraft(rewireDraft(e, edge, drag.end, drag.id));
     } else if (drag.mode === "carry" && drag.id && drag.offset && Math.hypot(dx, dy) > 4) {
-      const p = point(e), host = drag.host;
-      setSlot(insertion(p, drag.id));
-      setCarry(() => ({ key: "carry", id: drag!.id!, x: p.x - drag!.offset!.x, y: p.y - drag!.offset!.y,
-        height: host === undefined ? height : dockHeight }));
+      const { id, host, offset } = drag;
+      const p = point(e), gap = insertion(p, id);
+      setSlot(old => old?.parentKey === gap?.parentKey && old?.before === gap?.before && old?.gapY === gap?.gapY ? old : gap);
+      setCarry(old => ({
+        card: old?.card ?? { key: "carry", id, x: 0, y: 0, height: host === undefined ? height : dockHeight },
+        point: { x: p.x - offset.x, y: p.y - offset.y },
+      }));
     } else if (drag.id && Math.hypot(dx, dy) > 4) {
       const source = drag.id;
       const { target,port } = destination(e,source);
@@ -300,6 +333,8 @@ export function Graph(props: { edit: (id: string) => void }) {
       return;
     }
     if (!drag || drag.pointer !== e.pointerId) return;
+    if (!cancel && drag.mode === "move" && pendingMotion) updateMotion(e);
+    cancelMotion();
     const moved = Math.hypot(e.clientX - drag.client.x, e.clientY - drag.client.y) > 4;
     if (!cancel && drag.mode === "connect" && drag.id && moved) {
       const { target,port } = destination(e,drag.id);
@@ -320,7 +355,7 @@ export function Graph(props: { edit: (id: string) => void }) {
     }
     if (drag.mode === "area" && !cancel) {
       const r = area();
-      const hits = !moved || !r ? [] : [...new Set(cards().filter(b =>
+      const hits = !moved || !r ? [] : [...new Set(bounds().list.filter(b =>
         b.x < r.x + r.width && b.x + width > r.x && b.y < r.y + r.height && b.y + b.height > r.y,
       ).map(b => b.id))];
       if (drag.additive) w.area([...new Set([...session.selected, ...hits])]);
@@ -342,6 +377,7 @@ export function Graph(props: { edit: (id: string) => void }) {
   /** 진행 중인 누르기를 아무 효과 없이 거둔다 — 길게 누르기가 메뉴로 넘어갈 때. */
   function abort() {
     if (!drag) return;
+    cancelMotion();
     const mode = drag.mode;
     drag = undefined;
     setSlot(undefined); setCarry(() => null);
@@ -461,7 +497,7 @@ export function Graph(props: { edit: (id: string) => void }) {
           </For>
           <For each={cards()} keyed={(c) => c.key}>
             {(card) => (
-              <Card card={placed(card())} receiving={slot()?.parentKey === card().key} connecting={!!draft()} onPointerDown={e => begin(e, card().id, card().host)}
+              <Card card={card()} position={placed(card())} receiving={slot()?.parentKey === card().key} connecting={!!draft()} onPointerDown={e => begin(e, card().id, card().host)}
                 onConnect={card().host || stackOnly(w.state.rules, kind(card().id)) ? undefined : e => begin(e, card().id, card().host, true)}
                 activePort={draft()?.source === card().id && !card().host ? draft()?.from : undefined}
                 onDblClick={() => props.edit(card().id)}/>
@@ -483,7 +519,7 @@ export function Graph(props: { edit: (id: string) => void }) {
               </g>
             )}
           </For>
-          <Show when={carry()}>{c => <Card card={c()} ghost/>}</Show>
+          <Show when={carriedCard()} keyed>{card => <Card card={card} position={carry()?.point ?? card} ghost/>}</Show>
           <Show when={area()}>{r =>
             <rect class={css.area} x={r().x} y={r().y} width={r().width} height={r().height}/>}
           </Show>

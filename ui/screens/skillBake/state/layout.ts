@@ -1,29 +1,29 @@
 import { loadLayout, saveLayout, type Layout, type Positions } from "../../../services/files";
-import { can } from "../../../services/host";
+import { activeHost } from "../../../services/host";
 
 /** Node positions this device moved, kept per preset (`preset:<key>`); `preset` names the one open. */
 export function layoutSession(initial:Positions, preset:()=>string, failed:(reason:unknown)=>void) {
-  const key = () => "preset:"+preset();
+  const key = (name: string) => "preset:"+name;
   let baseline = initial;
   let version:number|undefined;
   let pending: Promise<boolean> = Promise.resolve(true);
   let epoch = 0;
-  let queued:Layout|null|undefined;
+  let queued: { key: string; data: Layout } | undefined;
   let writing = false;
 
-  function persist(positions:Positions | null) {
-    if (!can("manage")) return;
+  function persist(name: string, positions: Positions) {
     epoch++;
-    queued = positions ? {baseline,positions} : null;
+    queued = { key: key(name), data: { baseline, positions } };
     if (writing) return;
     writing = true;
     pending = (async () => {
       try {
         while (queued !== undefined) {
-          const data = queued;
+          const write = queued;
           queued = undefined;
+          if (!activeHost.canNow("manage")) break;
           if (version === undefined) throw "BUSY";
-          version = await saveLayout(key(),data,version);
+          version = await saveLayout(write.key,write.data,version);
         }
         return true;
       } catch (error) {
@@ -41,7 +41,7 @@ export function layoutSession(initial:Positions, preset:()=>string, failed:(reas
     await pending;
     if (ticket !== epoch) return false;
     try {
-      const [revision,saved] = await loadLayout(key());
+      const [revision,saved] = await loadLayout(key(preset()));
       if (ticket !== epoch || (refresh && revision === version)) return false;
       if (!refresh) baseline = structuredClone(positions);
       version = revision;

@@ -23,6 +23,24 @@ struct Host {
     quitting: AtomicBool,
 }
 
+fn device_name() -> Option<String> {
+    #[cfg(target_os = "windows")]
+    let name = std::env::var("COMPUTERNAME").ok();
+    #[cfg(target_os = "macos")]
+    let name = std::process::Command::new("scutil")
+        .args(["--get", "ComputerName"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .or_else(|| std::env::var("HOSTNAME").ok());
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let name = std::fs::read_to_string("/etc/hostname")
+        .ok()
+        .or_else(|| std::env::var("HOSTNAME").ok());
+    name.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
+}
+
 fn app_data(app: &tauri::AppHandle) -> Result<AppData, &'static str> {
     app.path().app_data_dir().map(AppData).map_err(|_| "PATH")
 }
@@ -190,18 +208,23 @@ pub fn run() {
                 .and_then(|data| data.access(Record::Window, local_files::read_app_json::<(u32, u32)>))
                 .unwrap_or_default();
             let (width, height) = if size.0 >= 360 && size.1 >= 480 { size } else { (1664, 1040) };
-            let window = WebviewWindowBuilder::new(app, "main", url)
+            let mut window = WebviewWindowBuilder::new(app, "main", url)
                 .title("DliteLoom")
                 .decorations(cfg!(target_os = "macos"))
                 .inner_size(width as f64, height as f64)
                 .min_inner_size(360.0, 480.0)
                 .on_navigation(move |url| own_page(url, host_port));
+            if let Some(name) = device_name() {
+                window = window.initialization_script(format!("window.__DLITE_DEVICE_NAME__ = {name:?};"));
+            }
             #[cfg(target_os = "macos")]
-            let window = window
-                .title_bar_style(tauri::TitleBarStyle::Overlay)
-                .hidden_title(true)
-                .traffic_light_position(tauri::LogicalPosition::new(14.0, 18.0))
-                .initialization_script("window.__DLITE_NATIVE_CONTROLS__ = true;");
+            {
+                window = window
+                    .title_bar_style(tauri::TitleBarStyle::Overlay)
+                    .hidden_title(true)
+                    .traffic_light_position(tauri::LogicalPosition::new(14.0, 18.0))
+                    .initialization_script("window.__DLITE_NATIVE_CONTROLS__ = true;");
+            }
             let window = window.build()?;
             if let Ok(Some(screen)) = window.current_monitor() {
                 let max = screen.work_area().size.to_logical::<u32>(screen.scale_factor());

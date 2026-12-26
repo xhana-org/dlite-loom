@@ -191,8 +191,15 @@ async function exitWindow() {
 /** Attaches autosave, layout persistence and sync watchers to the current reactive owner. */
 export function startFileSession() {
   onSettled(() => beforePageExit(flushEdits));
-  createEffect(() => w.state.layoutRevision, (_, last) => {
-    if (last !== undefined) layouts.persist(w.positions());
+  createEffect((previous: { revision: number } | undefined) => {
+    const revision = w.state.layoutRevision;
+    // Only a completed move needs a snapshot. Permission and preset changes alone are not edits.
+    const move = previous && previous.revision !== revision && can("manage")
+      ? { preset: w.presetKey(), positions: w.positions() }
+      : undefined;
+    return { revision, move };
+  }, ({ move }) => {
+    if (move) layouts.persist(move.preset, move.positions);
   });
   createEffect(() => w.state.revision, () => {
     if (!textField(document.activeElement)) void commit().catch(() => {});

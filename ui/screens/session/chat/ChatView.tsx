@@ -489,7 +489,7 @@ export function ChatView() {
 
   return <div class={css.chatPage} data-chat-view="" data-preparing={chat.preparing() ? "yes" : undefined} data-centered={chat.centered() ? "yes" : undefined}>
     <Show when={status() && !chat.preparing()}>
-      <SessionHeading connected={status()!.state !== "starting" && status()!.state !== "ended"}>
+      <SessionHeading connected={status()!.state !== "starting" && status()!.state !== "ended"} active={chat.active()}>
         <Show when={status()!.title}>{title =>
           <strong class={css.chatTitle} data-tip={status()!.directory}>{title()}</strong>}
         </Show>

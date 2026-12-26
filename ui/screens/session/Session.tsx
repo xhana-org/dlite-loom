@@ -69,7 +69,7 @@ export function Session(props: {
 
   return <TerminalContext value={session}>
     <section ref={root} class={css.session} aria-label="터미널" data-dropping={dropping() ? "yes" : undefined}>
-      <SessionHeading connected={session.live()}>
+      <SessionHeading connected={session.live()} active={props.active}>
         <strong>{session.terminalFrame()?.directory || props.directory || "~"}</strong>
       </SessionHeading>
       <NoticeSlot slot="terminal" scope={props.tab} />

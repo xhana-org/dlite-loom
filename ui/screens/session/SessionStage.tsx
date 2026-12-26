@@ -2,12 +2,11 @@ import ChevronLeft from "@lucide/solid/icons/chevron-left";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { openAgentLink } from "../../services/agents";
+import { can } from "../../services/host";
 import { openTarget } from "../../services/terminal";
 import { Firewall } from "../../shared/components/Firewall";
 import { dropArea, lifted, type DragItem, type Point } from "../../shared/interactions/drag";
 import { canPullFrom, framePull, followHorizontalDrag, followVerticalDrag, settlesOpen } from "../../shared/interactions/horizontalPull";
-import { shouldReduceMotion } from "../../shared/state/settings";
-import { animation } from "../../shared/tokens/theme.css";
 import { PinPane } from "./preview/PinPane";
 import { PreviewPane } from "./preview/PreviewPane";
 import { TabCount } from "./preview/TabCount";
@@ -18,7 +17,7 @@ import { takeBack } from "./state/terminalBack";
 import { headerInset } from "./state/stageInsets";
 import type { PaneSide, StageSide } from "../../services/workspaces";
 import { pins } from "../../shared/state/pins";
-import { allPins, canPin, keepPinsFor, pin, pinned, sessionPreviews, setScene, showPins, startViews, unpin, viewOf, type SessionPreviews } from "./state/views";
+import { allPins, bindScene, canPin, keepPinsFor, pin, pinned, sessionPreviews, showPins, startViews, unpin, viewOf, type SessionPreviews } from "./state/views";
 import * as css from "./SessionStage.css";
 
 /** A width this near the even split (in %) lands on it. */
@@ -69,9 +68,14 @@ export function SessionStage(props: {
 }) {
   let root!: HTMLDivElement;
   onSettled(startViews);
-  createEffect(() => ({ workspace: props.workspace, session: props.shown, role: props.shown === null ? undefined : props.roleOf(props.shown) }), setScene);
+  bindScene(createMemo(() => {
+    const session = props.shown;
+    return { workspace: props.workspace, session, role: session === null ? undefined : props.roleOf(session) };
+  }, { name: "SessionStage.shownScene" }));
   createEffect(() => props.workspaces, all => { if (all) keepPinsFor(all); });
-  createEffect(pins, showPins);
+  createEffect(() => ({ kept: pins(), manage: can("manage") }), ({ kept, manage }) => {
+    showPins(kept, manage);
+  });
 
   const rooms = new Map<string, StageRoom>();
   const [known, setKnown] = createSignal(0);
@@ -411,25 +415,12 @@ function Room(props: {
   const count = () => room.tabs().length;
   const label = () => `미리보기 펼치기, 열린 탭 ${count()}개`;
 
-  // Desktop: animate the folded pill expanding/shrinking leftward from a circle as it opens or its tab count changes.
-  let reopen: HTMLButtonElement | undefined, reopenWidth: number | undefined;
-  createEffect(() => [!props.compact && !up() && props.shown, count()] as const, ([folded]) => {
-    if (!folded) { reopenWidth = undefined; return; }
-    requestAnimationFrame(() => {
-      if (!reopen?.isConnected) return;
-      const to = reopen.offsetWidth;
-      const from = reopenWidth ?? reopen.offsetHeight;
-      reopenWidth = to;
-      if (from !== to && !shouldReduceMotion()) reopen.animate([{ width: `${from}px` }, { width: `${to}px` }], { ...animation.expand });
-    });
-  });
-
   return <>
     <Box page="chat" inset={props.chatInset} hidden={!props.shown} inert={props.compact && props.page !== "chat"}>
       <div class={css.chat}>{props.children(room)}</div>
       <Show when={props.compact} fallback={
         <Show when={!up()}>
-          <button ref={el => { reopen = el; }} type="button" class={css.reopen} data-count={count() ? "yes" : undefined}
+          <button type="button" class={css.reopen} data-count={count() ? "yes" : undefined}
             aria-label={label()} data-tip="미리보기 펼치기" onClick={room.show}>
             <ChevronLeft aria-hidden="true" />
             <Show when={count()}>{n => <span>{n()}</span>}</Show>

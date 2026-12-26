@@ -82,10 +82,12 @@ export function createHost(easy:Target|null) {
     return () => { watchers.delete(watch); };
   }
 
-  function can(scope: Scope) {
-    const p = principal();
+  function allows(p: Principal, scope: Scope) {
     return p.kind === "local" || (p.kind === "device" && RANK[p.scope] >= RANK[scope]);
   }
+  const can = (scope: Scope) => allows(principal(), scope);
+  /** Check a write against the current host status, including changes pending a UI flush. */
+  const canNow = (scope: Scope) => allows(status.principal, scope);
 
   /** The public key this device pairs with. */
   const pairingKey = () => deviceKey.pairingKey(KEY_NAME);
@@ -318,7 +320,7 @@ export function createHost(easy:Target|null) {
     return () => { stop(); void off.then(dispose=>dispose()); };
   }
 
-  return { id, local, viaEasy, easyTicket, easyShareLink, hostStatus, currentStatus, watchStatus, can,
+  return { id, local, viaEasy, easyTicket, easyShareLink, hostStatus, currentStatus, watchStatus, can, canNow,
     pairingKey, signIn, retryNow, startHost, stopHost, call, listen, watchRecord };
 }
 

@@ -1,4 +1,4 @@
-import { createRoot, createSignal, onSettled } from "solid-js";
+import { createRoot, createSignal, onSettled, runWithOwner } from "solid-js";
 import { activeHost, otherHosts, type Host } from "../../services/host";
 import { runtimeIdentity, runtimeTargets, connectRuntime } from "../../services/host/runtime";
 import type { RuntimeIdentity } from "../../services/agents";
@@ -101,11 +101,12 @@ let dispose: (() => void) | undefined;
 export function observeDirectory() {
   clearTimeout(idle);
   observers++;
-  if (!dispose) createRoot(stop => {
+  // The shared subscription outlives the component that first requested it.
+  if (!dispose) runWithOwner(null, () => createRoot(stop => {
     dispose = stop;
     const rows = backgroundHosts.map(observeHost);
-    setDirectory(() => rows);
-  });
+    onSettled(() => { setDirectory(() => rows); });
+  }));
   let released = false;
   return () => {
     if (released) return;

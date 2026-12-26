@@ -1,10 +1,10 @@
-import { onSettled } from "solid-js";
-import type { JSX } from "@solidjs/web";
+import { onSettled, Show } from "solid-js";
+import { Portal, type JSX } from "@solidjs/web";
 import { hostStatus } from "../../services/host";
+import { windowTitleSlot } from "../../shared/state/windowTitle";
 import * as css from "./SessionHeading.css";
 
-/** Keep the full line readable between the two floating controls. */
-export function SessionHeading(props: { connected: boolean; children: JSX.Element }) {
+function HeadingBar(props: { connected: boolean; inTitleBar: boolean; children: JSX.Element }) {
   const online = () => hostStatus().link === "open" && props.connected;
   let viewport!: HTMLDivElement;
   let drag: { id: number; x: number; scroll: number } | undefined;
@@ -32,13 +32,26 @@ export function SessionHeading(props: { connected: boolean; children: JSX.Elemen
     if (drag?.id === e.pointerId) viewport.scrollLeft = drag.scroll + drag.x - e.clientX;
   }
 
-  return <header class={css.heading}>
+  return <header class={css.heading} data-in-titlebar={props.inTitleBar ? "" : undefined}
+    data-tauri-drag-region={props.inTitleBar ? "" : undefined}>
     <span class={css.led} role="status" data-online={online() ? "yes" : "no"}
       aria-label={online() ? "연결됨" : "연결되지 않음"} />
-    <div ref={viewport} class={css.viewport} onPointerDown={begin} onPointerMove={move}
+    <div ref={viewport} class={css.viewport} data-tauri-drag-region={props.inTitleBar ? "" : undefined}
+      onPointerDown={begin} onPointerMove={move}
       onLostPointerCapture={() => { drag = undefined; }}
       onScroll={() => viewport.toggleAttribute("data-scrolled", viewport.scrollLeft > 0)}>
       {props.children}
     </div>
   </header>;
+}
+
+/** Keep the full line readable between the two floating controls, or dock it into the desktop title bar. */
+export function SessionHeading(props: { connected: boolean; active: boolean; children: JSX.Element }) {
+  return <Show when={windowTitleSlot()} fallback={<HeadingBar connected={props.connected} inTitleBar={false}>{props.children}</HeadingBar>}>
+    {slot => <Show when={props.active}>
+      <Portal mount={slot()}>
+        <HeadingBar connected={props.connected} inTitleBar={true}>{props.children}</HeadingBar>
+      </Portal>
+    </Show>}
+  </Show>;
 }

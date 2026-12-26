@@ -268,6 +268,27 @@ export const WORKSPACE_ITEM_SPECS: Record<WorkspaceMenuItemId, (ctx: WorkspaceMe
   }),
 };
 
+export interface HostMenuHandlers {
+  rename: () => void;
+  resetAlias: () => void;
+}
+
+export type HostMenuItemId = "rename-host" | "reset-host-alias";
+
+export interface HostMenuContext {
+  /** 사용자가 지정한 별명이 있는지 — 없으면 기본 이름 복원 항목은 뺀다. */
+  hasAlias: boolean;
+  handlers: HostMenuHandlers;
+}
+
+export const HOST_ITEM_SPECS: Record<HostMenuItemId, (ctx: HostMenuContext) => ContextMenuEntry | null> = {
+  "rename-host": ({ handlers }) => ({
+    id: "rename-host", label: "별명 변경", icon: "pencil", run: () => handlers.rename(),
+  }),
+  "reset-host-alias": ({ hasAlias, handlers }) =>
+    !hasAlias ? null : { id: "reset-host-alias", label: "기본 이름 사용", icon: "close", run: () => handlers.resetAlias() },
+};
+
 export type TabMenuItemId = "close-tab" | "delete-tab" | "copy-id";
 
 export interface TabMenuContext {

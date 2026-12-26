@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 
 test("plugin data and theme updates reuse one document and dispatch only the payload", () => {
-  const source = readFileSync(new URL("../preview/plugin-frame.html", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../../../../public/ui/screens/session/preview/plugin-frame.html", import.meta.url), "utf8");
   const script = source.split("<script>")[1].split("</script>")[0];
   const parent = {}, location = { origin: "https://example.test" };
   const writes = [], colors = new Map(), received = [], sent = [], heard = {};

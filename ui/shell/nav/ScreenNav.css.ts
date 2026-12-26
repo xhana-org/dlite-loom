@@ -2,84 +2,58 @@ import { globalStyle, style } from "@vanilla-extract/css";
 import { layout } from "../layout.css";
 import { vars } from "../../shared/tokens/theme.css";
 
-const { color, font, icon, radius, size, space } = vars;
+const { color, font, radius, size, space, stroke } = vars;
 
 export const group = style({
-  display: "inline-flex",
+  position: "relative",
+  display: "flex",
   alignItems: "center",
-  gap: space[1],
+  gap: space[2.5],
+  width: "100%",
   minWidth: 0,
+  paddingInline: space[2],
+});
+
+export const fx = style({
+  position: "absolute",
+  inset: 0,
+  width: "100%",
+  height: "100%",
+  pointerEvents: "none",
+});
+
+export const sep = style({
+  width: stroke[1],
+  height: size[3.5],
+  flexShrink: 0,
+  background: color.border,
 });
 
 export const tab = style({});
-export const label = style({});
 
 globalStyle(`${layout} ${group} button.${tab}`, {
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  gap: space[1.5],
-  borderRadius: radius.full,
-  padding: `0 ${space[3]}`,
-  minHeight: size[8],
+  height: size[8],
+  padding: 0,
+  borderRadius: radius.sm,
   background: "transparent",
   borderColor: "transparent",
   color: color.textMuted,
+  fontSize: `calc(${font.size.base} * 1.125)`,
+  fontWeight: font.weight.normal,
+  WebkitTextStroke: "0px transparent",
+  transition: "color 200ms cubic-bezier(0.16, 1, 0.3, 1), -webkit-text-stroke 200ms cubic-bezier(0.16, 1, 0.3, 1)",
 });
 
 globalStyle(`${layout} ${group} button.${tab}:hover:enabled`, {
-  background: color.hover,
+  background: "transparent",
   color: color.text,
 });
 
 globalStyle(`${layout} ${group} button.${tab}[aria-pressed=true]`, {
-  background: color.surface,
+  background: "transparent",
   color: color.text,
-  fontWeight: font.weight.semibold,
-});
-
-globalStyle(`${layout} ${group} button.${tab} > svg.lucide`, {
-  width: icon.md,
-  height: icon.md,
-  flexShrink: 0,
-});
-
-globalStyle(`${layout} ${group} button.${tab}[aria-label] > svg.lucide`, {
-  width: icon.md,
-  height: icon.md,
-});
-
-globalStyle(`${layout} ${group}[data-compact] button.${tab}`, {
-  width: size[9],
-  height: size[9],
-  minHeight: size[9],
-  aspectRatio: "1",
-  padding: 0,
-  gap: 0,
-  borderRadius: radius.full,
-  fontSize: font.size.sm,
-});
-
-globalStyle(`${layout} ${group}[data-compact] button.${tab} > svg.lucide`, {
-  width: icon.lg,
-  height: icon.lg,
-});
-
-globalStyle(`${layout} ${group}[data-compact] button.${tab}[aria-label] > svg.lucide`, {
-  width: icon.lg,
-  height: icon.lg,
-});
-
-globalStyle(`${layout} ${group}[data-compact] button.${tab}[aria-pressed=false] ${label}`, {
-  display: "none",
-});
-
-globalStyle(`${layout} ${group}[data-compact] button.${tab}[aria-pressed=true]`, {
-  width: "auto",
-  aspectRatio: "auto",
-  paddingInline: space[3],
-  gap: space[1.5],
-  background: color.selected,
-  color: color.text,
-  fontWeight: font.weight.semibold,
+  WebkitTextStroke: "0.7px currentColor",
 });

@@ -8,6 +8,7 @@ import * as css from "./PluginView.css";
 
 const errors: Record<string, string> = {
   PLUGIN_WATCH: "데이터 파일을 감시할 수 없어요. 새로 고침해 주세요.",
+  PLUGIN_INACTIVE: "데이터 구독을 복구하지 못했습니다. 플러그인을 새로 고침해 주세요.",
   PLUGIN_NAME: "플러그인 이름은 영어 소문자로 시작하고 소문자, 숫자, -만 쓸 수 있어요.",
   PLUGIN_MISSING: "설치 폴더에 index.html 또는 plugin.toml이 있는지 확인하세요.",
   PLUGIN_READ: "플러그인 파일을 읽을 수 없어요.",
@@ -31,7 +32,11 @@ function idle(name: string): string {
   return !ended ? "" : ended.code ? `${ended.run}이(가) 오류로 종료되었습니다(코드 ${ended.code}). 탭의 실행 버튼으로 다시 켤 수 있습니다.`
     : `${ended.run}이(가) 끝났습니다. 탭의 실행 버튼으로 다시 켤 수 있습니다.`;
 }
-const problem = (e: unknown) => errors[String(e)] ?? "플러그인을 열 수 없어요.";
+function problem(name: string, stage: "view" | "data", e: unknown) {
+  const code = typeof e === "string" && /^[A-Z_]+$/.test(e) ? e : e instanceof Error ? e.name : "UNKNOWN";
+  if (import.meta.env.DEV) console.warn("[plugin]", name, stage, code);
+  return errors[code] ?? `플러그인을 열 수 없어요. (${stage} · ${code})`;
+}
 
 export function PluginView(props: { name: string; session: string | null; workspace: string | null; active: boolean; onOpen: (name: string) => void }) {
   const [catalog, setCatalog] = createSignal<PluginCatalog | null>(null);
@@ -50,7 +55,7 @@ export function PluginView(props: { name: string; session: string | null; worksp
           if (!stopped) setCatalog(() => list);
         }
       } catch (e) {
-        if (!stopped) setError(() => problem(e));
+        if (!stopped) setError(() => problem(name, "view", e));
       }
     }
     void load();
@@ -205,7 +210,7 @@ function Frame(props: { name: string; session: string | null; workspace: string 
     const releases = sources.map(source => subscribePlugin(source, {
       deliver: value => channel.port1.postMessage({ kind: "snapshot", file: source.file, value }),
       status: e => {
-        problems.set(source.file, !e ? "" : e === "PLUGIN_MISSING" ? source.file + " 파일을 기다리고 있습니다." : problem(e));
+        problems.set(source.file, !e ? "" : e === "PLUGIN_MISSING" ? source.file + " 파일을 기다리고 있습니다." : problem(source.name, "data", e));
         setError(() => [...problems.values()].find(Boolean) ?? "");
       },
     }));

@@ -39,6 +39,7 @@ function Chip(props: { value: number; right: number; y: number }) {
 /** A node card. Stacked cards (with host) are compact rows under their role. */
 export function Card(props: {
   card: Placement;
+  position: { x: number; y: number };
   ghost?: boolean;
   receiving?: boolean;
   connecting?: boolean;
@@ -50,6 +51,10 @@ export function Card(props: {
   onDblClick?: () => void;
 }) {
   const [editing, edit] = createSignal(false);
+  const transform = () => {
+    const { x, y } = props.position;
+    return `translate(${x} ${y})`;
+  };
   const ring = 20;
   const halo = () => {
     const h = props.card.height, x = -ring, y = -ring, wd = width + ring * 2, ht = h + ring * 2;
@@ -100,7 +105,7 @@ export function Card(props: {
         class={[css.card({ tone: NODE_KINDS[node()?.kind ?? "Skill"].tone }), { [css.ghost]: !!props.ghost }]}
         data-active={!props.ghost && w.state.session.selected.includes(props.card.id) && !w.state.session.edge
           ? "true" : "false"}
-        transform={`translate(${props.card.x} ${props.card.y})`}
+        transform={transform()}
         onPointerDown={(e) => props.onPointerDown?.(e)}
         onDblClick={() => props.onDblClick?.()}
       >

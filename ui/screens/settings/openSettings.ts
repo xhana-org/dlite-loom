@@ -3,7 +3,8 @@ import { accountParts } from "../../shared/accounts";
 import { closeDialog, openDialog } from "../../shared/interactions/dialog";
 import { buildSettingsDialog } from "../../shared/interactions/dialogs";
 import { changeSetting, settingsView } from "../../shared/state/settings";
-import { can, currentStatus, type Scope } from "../../services/host";
+import { activeHost, can, currentStatus, type Scope } from "../../services/host";
+import { hostFallbackName, readHostAlias, writeHostAlias } from "../../shared/state/hostAlias";
 import { localDesktop } from "../../services/host";
 import {
   installWay,
@@ -275,6 +276,11 @@ export function openSettings(section?: string) {
       },
       devices: {
         desktop,
+        current: desktop ? {
+          name: hostFallbackName(activeHost),
+          alias: readHostAlias(activeHost.id),
+          setAlias: (next) => writeHostAlias(activeHost.id, next),
+        } : undefined,
         list: devices(),
         // On success the host's "remote-changed" brings the new list.
         setScope: (id, scope) => void changeScope(id, scope),

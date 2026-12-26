@@ -59,6 +59,7 @@ test("local and Easy connections isolate authentication, matching call IDs, even
     ["local-only", "loom.device.a", "loom.device.b"]);
   for (const host of hosts) send(host, { t:"welcome", versions:{ asset:"1" },
     principal:host === local ? { kind:"local" } : { kind:"device", scope:host === a ? "view" : "manage" } });
+  assert.deepEqual(hosts.map(h => h.canNow("manage")), [true, false, true]);
   flush();
   assert.deepEqual(hosts.map(h => h.can("manage")), [true, false, true]);
   const seen = [];

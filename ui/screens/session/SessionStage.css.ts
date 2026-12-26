@@ -100,37 +100,36 @@ globalStyle(`${resizeHandle}:is(:hover, :focus-visible, [data-resizing])::before
 /** Compact, on the session: placed and sized as the drawer button on the other side (MainShell drawerTrigger). */
 export const badge = style({ position: "absolute", top: space[2.5], right: space[2.5], zIndex: zIndex.above });
 
-/** Where the preview's fold button is (PreviewPane.css.ts): its card's margin, padding and border. */
-const foldOffset = `calc(${space[2]} + ${space[1.5]} + ${stroke[1]})`;
-
-/** Desktop, while folded: anchored at `fold`'s exact spot, a circle by default (fits 1-digit count) and expanding leftward for 2+ digits. */
+/** Desktop, while folded: a tall, docked edge handle centered vertically at 60% height. */
 export const reopen = style({});
 globalStyle(`button.${reopen}${reopen}`, {
   position: "absolute",
-  top: foldOffset,
-  right: foldOffset,
+  top: "50%",
+  right: 0,
+  transform: "translateY(-50%)",
   zIndex: zIndex.above,
   display: "inline-flex",
+  flexDirection: "column",
   alignItems: "center",
   justifyContent: "center",
-  gap: 0,
-  minWidth: size[10],
-  height: size[10],
+  gap: space[1],
+  width: size[5.5],
+  height: "60%",
+  minHeight: "120px",
   padding: 0,
   overflow: "hidden",
   whiteSpace: "nowrap",
-  border: "none",
-  borderRadius: radius.full,
+  border: `${stroke[1]} solid ${color.border}`,
+  borderRight: "none",
+  borderRadius: `${radius.xl} 0 0 ${radius.xl}`,
   background: color.raised,
-  color: color.text,
+  color: color.textMuted,
   fontSize: font.size.xs,
   fontWeight: font.weight.semibold,
   fontVariantNumeric: "tabular-nums",
   boxShadow: shadow.float,
   cursor: "pointer",
-  transition: `background ${ease}`,
+  transition: `background ${ease}, color ${ease}`,
 });
-globalStyle(`button.${reopen}${reopen}[data-count]`, { padding: `0 ${space[1.5]}` });
-globalStyle(`button.${reopen}${reopen}[data-count] > svg.lucide`, { marginLeft: "-3px", marginRight: "-2px" });
-globalStyle(`button.${reopen}${reopen}:hover`, { background: color.hover });
+globalStyle(`button.${reopen}${reopen}:hover`, { background: color.hover, color: color.text });
 globalStyle(`button.${reopen}${reopen}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md, flexShrink: 0 });

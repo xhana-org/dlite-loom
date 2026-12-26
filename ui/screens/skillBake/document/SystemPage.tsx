@@ -7,9 +7,11 @@ import * as css from "./SystemPage.css";
 /** A system node's document, as seats read it. It is built into the app, so there is nothing to edit. */
 export function SystemPage(props: { path: string }) {
   const [text, setText] = createSignal("");
-  createEffect(() => props.path, (path) => {
+  const request = () => ({ path: props.path, key: w.presetKey(), preset: w.capture() });
+  createEffect(request, ({ path, key, preset }, previous) => {
     let gone = false;
-    bake(w.presetKey(), w.capture(), path).then((baked) => { if (!gone) setText(() => baked.text); },
+    if (previous && (previous.key !== key || previous.path !== path)) setText(() => "");
+    bake(key, preset, path).then((baked) => { if (!gone) setText(() => baked.text); },
       () => { if (!gone) setText(() => "문서를 불러올 수 없습니다."); });
     return () => { gone = true; };
   });

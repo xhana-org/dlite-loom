@@ -6,6 +6,7 @@ import { neutral, vars } from "../../shared/tokens/theme.css";
 const { color, font, palette, radius, layout, stroke, space, size, motion, zIndex, container } = vars;
 
 const ease = `${motion.duration.fast} ${motion.ease.standard}`;
+const rowHeight = `calc((${size[9]} + ${size[10]}) / 2)`;
 /** The width the user dragged the sidebar to, as a factor; not inherited, so a drag restyles the sidebar box only. */
 const scale = createGlobalVar("sidebar-scale", { syntax: "<number>", inherits: false, initialValue: "1" });
 /** How far a finger holds the compact drawer out, 0–1; written on the drawer and the shade, each reading its own. */
@@ -15,9 +16,9 @@ export const pull = createGlobalVar("pull", { syntax: "<number>", inherits: fals
 const surface = {
   sidebar: mix(color.surface, 35, color.bg),
   hover: tint(color.text, 5),
-  workspaceOpen: tint(color.bg, 80), // 펼쳐진 워크스페이스 박스 배경
-  selectedRow: tint(color.selected, 45),        // 현재 선택된 탭/워커 배경
-  branchRow: tint(color.text, 5),     // 접힌 에이전트 안에 선택된 워커가 있을 때 배경
+  workspaceOpen: color.surface,                 // 펼쳐진 워크스페이스 박스 배경 (사이드바보다 한 톤 업)
+  selectedRow: tint(color.text, 5),             // 현재 선택된 탭/워커 배경
+  branchRow: tint(color.text, 3),               // 접힌 에이전트 안에 선택된 워커가 있을 때 배경
 };
 
 export const sidebar = style({
@@ -78,13 +79,33 @@ globalStyle(`${sidebar}${sidebar} :focus-visible`, { outline: "none" });
 
 // ── 상단 헤더 / 하단 푸터 ─────────────────────────────────────────
 
+/** Top drag strip aligned with the main title bar (and reserving macOS traffic-light space). */
+export const windowTop = style({
+  height: "36px",
+  flexShrink: 0,
+  selectors: {
+    "&[data-native-controls]": { height: "40px" },
+  },
+});
+
+export const navRow = style({
+  display: "flex",
+  alignItems: "center",
+  flex: "0 0 auto",
+  marginTop: space[3],
+  padding: `${space[3]} ${space[3]} ${space[1]}`,
+  selectors: {
+    [`${windowTop} + &`]: { paddingTop: space[1] },
+  },
+});
+
 export const title = style({
   display: "flex",
   alignItems: "center",
-  gap: space[3],
+  gap: space[2],
   flex: "0 0 auto",
   marginInline: space[3],
-  padding: `${space[2]} 0 ${space[2]} ${space[1]}`,
+  padding: `${space[3]} 0 ${space[0.5]}`,
   selectors: {
     "&::after": {
       content: '""',
@@ -92,18 +113,12 @@ export const title = style({
       height: stroke[1],
       background: color.border,
     },
-    "&[data-has-nav]": {
-      justifyContent: "space-between",
-      gap: space[2],
-      marginTop: space[3],
-      marginInlineEnd: `calc(${space[4]} - (${size[9]} - ${size[8]}) / 2)`,
-      paddingInlineStart: 0,
-    },
-    "&[data-has-nav]::after": { display: "none" },
   },
 });
 globalStyle(`${title} h2`, {
-  margin: `0 0 0 ${space[2]}`,
+  flex: "0 1 auto",
+  minWidth: 0,
+  margin: 0,
   color: color.text,
   fontSize: font.size.sm,
   fontWeight: font.weight.semibold,
@@ -116,7 +131,9 @@ export const list = style({
   overflowY: "auto",
   flex: 1,
   minHeight: 0,
+  scrollbarWidth: "none",
 });
+globalStyle(`${list}::-webkit-scrollbar`, { display: "none" });
 
 export const footer = style({
   display: "flex",
@@ -148,18 +165,48 @@ export const children = style({
   listStyle: "none",
   gap: space[0.5],
   margin: 0,
-  padding: `${space[1]} 0 0 ${space[2]}`,
+  padding: `${space[1]} 0 0 0`,
 });
 
+const cornerMask = {
+  maskImage: "linear-gradient(#000, #000)",
+  WebkitMaskImage: "linear-gradient(#000, #000)",
+  maskRepeat: "no-repeat",
+  WebkitMaskRepeat: "no-repeat",
+  maskSize: "28px 20px",
+  WebkitMaskSize: "28px 20px",
+} as const;
+
 export const workspace = style({
+  position: "relative",
   margin: `0 ${space[2]} 0`,
   padding: space[1],
   borderRadius: radius.xl,
-  transition: `background ${ease}, box-shadow ${ease}`,
   selectors: {
     [`&[data-active]:has(> ${children})`]: {
-      background: surface.workspaceOpen,
-      boxShadow: "0 2px 8px rgb(0 0 0 / 0.14), 0 1px 2px rgb(0 0 0 / 0.08)",
+      background: `linear-gradient(160deg, ${tint(color.accent, 5)} 0%, transparent 55%, ${tint(vars.markdown.strong, 4)} 100%)`,
+    },
+    [`&[data-active]:has(> ${children})::before`]: {
+      content: '""',
+      position: "absolute",
+      inset: 0,
+      borderRadius: radius.xl,
+      border: `2px solid ${tint(color.accent, 40)}`,
+      pointerEvents: "none",
+      ...cornerMask,
+      maskPosition: "top left",
+      WebkitMaskPosition: "top left",
+    },
+    [`&[data-active]:has(> ${children})::after`]: {
+      content: '""',
+      position: "absolute",
+      inset: 0,
+      borderRadius: radius.xl,
+      border: `2px solid ${tint(vars.markdown.strong, 40)}`,
+      pointerEvents: "none",
+      ...cornerMask,
+      maskPosition: "bottom right",
+      WebkitMaskPosition: "bottom right",
     },
   },
 });
@@ -175,16 +222,16 @@ export const row = style({
   position: "relative",
   display: "flex",
   alignItems: "center",
-  gap: space[1],
-  minHeight: size[10],
-  padding: `0 ${space[1]}`,
+  gap: space[0.5],
+  minHeight: rowHeight,
+  padding: `0 ${space[1.5]}`,
   borderRadius: radius.lg,
   color: color.textMuted,
   cursor: "pointer",
   touchAction: "pan-y pinch-zoom",
   transition: `background ${ease}, color ${ease}`,
   selectors: {
-    "&:hover": { background: surface.hover, color: color.text },
+    "&:hover": { color: color.text },
     "&:has(button:focus-visible)": { boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}` },
 
     // 상태별 강조
@@ -195,7 +242,7 @@ export const row = style({
     // 워크스페이스 헤더
     "&[data-kind=workspace]": {
       gap: space[1],
-      paddingLeft: space[0.5],
+      paddingLeft: space[1.5],
     },
 
     // 탭 & 워커 등장 애니메이션
@@ -206,23 +253,23 @@ export const row = style({
 
     // 워커 들여쓰기 & 트리 연결선
     "&[data-kind=worker]": {
-      marginLeft: `calc(${size[8]} + ${space[1]})`,
+      marginLeft: size[5.5],
     },
     "&[data-kind=worker]::before": {
       content: '""',
       position: "absolute",
-      left: `calc(${size[8]} / -2)`,
+      left: `calc(${space[1.5]} - ${size[5.5]} / 2)`,
       top: `calc(-1 * ${space[1]})`,
       height: `calc(50% + ${space[1]})`,
-      width: `calc(${size[8]} / 2)`,
+      width: `calc(${size[5.5]} / 2 - ${space[0.5]})`,
       borderLeft: `${stroke[1]} solid ${color.border}`,
       borderBottom: `${stroke[1]} solid ${color.border}`,
-      borderBottomLeftRadius: radius.lg,
+      borderBottomLeftRadius: radius.md,
     },
     "&[data-kind=worker]:has(+ [data-kind=worker])::after": {
       content: '""',
       position: "absolute",
-      left: `calc(${size[8]} / -2)`,
+      left: `calc(${space[1.5]} - ${size[5.5]} / 2)`,
       insetBlock: 0,
       width: stroke[1],
       background: color.border,
@@ -239,13 +286,13 @@ export const fold = style({
   position: "relative",
   display: "grid",
   placeItems: "center",
-  width: size[8],
-  height: size[8],
+  width: size[5.5],
+  height: size[6.5],
   flexShrink: 0,
   color: color.textMuted,
   pointerEvents: "none",
   selectors: {
-    [`${row}[data-kind=workspace] &`]: { width: size[6.5], height: size[10] },
+    [`${row}[data-kind=workspace] &`]: { width: size[5.5], height: rowHeight },
   },
 });
 buttonRule(`button.${fold}`, {
@@ -269,11 +316,15 @@ globalStyle(`${fold}:is([data-expanded],[aria-expanded=true]) svg`, {
 });
 
 export const glyph = style({
+  position: "relative",
+  zIndex: 1,
   display: "grid",
   placeItems: "center",
-  width: size[8],
+  alignSelf: "stretch",
+  width: size[5.5],
   fontSize: vars.icon.md,
   flexShrink: 0,
+  pointerEvents: "auto",
   selectors: {
     [`${row}[data-kind=workspace] &`]: { width: "auto", color: color.accent },
   },
@@ -365,10 +416,6 @@ buttonRule(`${title} ${icon}`, {
   color: color.accent,
 });
 buttonRule(`${title} ${icon}:hover:enabled`, { background: color.selected });
-buttonRule(`${title}[data-has-nav] ${icon}`, {
-  width: size[9],
-  height: size[9],
-});
 
 /** 아이콘 크기 통일: 헤더/푸터·워크스페이스 아이콘은 lg, 행 내부 아이콘은 md */
 globalStyle(`${sidebar}[data-appearance] :is(${title}, ${footer}) button[aria-label] > svg.lucide`, {
@@ -465,13 +512,13 @@ export const swipeClip = style({
 
 export const swipeTrack = style({
   display: "flex",
-  minHeight: size[10],
+  minHeight: rowHeight,
 });
 
 export const rowContent = style({
   display: "flex",
   alignItems: "center",
-  gap: space[1],
+  gap: space[0.5],
   width: "100%",
   minWidth: "100%",
   overflow: "clip",

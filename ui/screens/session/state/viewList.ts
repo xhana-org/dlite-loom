@@ -1,5 +1,5 @@
 import type { Audience, KeptPin, Scope, PaneSide } from "../../../services/workspaces";
-import { besides, holds, holdsMany, shown, width, type Here, type Home } from "../../../shared/state/pinRules.ts";
+import { besides, holds, holdsMany, shown, signOf, width, type Here, type Home } from "../../../shared/state/pinRules.ts";
 import type { PreviewView } from "./previewView";
 
 // Every open view and where it sits, as plain values. What the changes mean to the host and the
@@ -46,6 +46,18 @@ const keptAs = ({ view, weight }: OpenView, pin: Pin, on = true): KeptPin => ({ 
 const standing = (views: Views) => views.list.flatMap(v => { const pin = pinOf(v); return pin ? [{ ...keptAs(v, pin), id: v.id }] : []; });
 /** The record of pins these views make. */
 export const record = (views: Views): KeptPin[] => [...standing(views).map(({ id: _, ...pin }) => pin), ...views.rest];
+
+/** The same saved pins can move between open and hidden when the device's scope changes. */
+export function pinChanges(views: Views, pins: readonly KeptPin[], manage: boolean, canPin: (view: PreviewView) => boolean) {
+  const visible: (KeptPin & { side: PaneSide })[] = [], rest: KeptPin[] = [];
+  for (const pin of pins) {
+    if (pin.on && pin.side !== "background" && canPin(pin.view as PreviewView) && (pin.view.kind !== "plugin" || manage)) {
+      visible.push({ ...pin, side: pin.side });
+    } else rest.push(pin);
+  }
+  if (rest.length === views.rest.length && signOf([...visible, ...rest]) === signOf(record(views))) return null;
+  return { visible, rest };
+}
 
 /** The pins the scene shows, over those turned off or with nothing to show for it. */
 const shownIn = (views: Views, scene: Here) => shown<KeptPin & { id?: string }>([...standing(views), ...views.rest.filter(p => !p.on || p.side === "background")], scene);

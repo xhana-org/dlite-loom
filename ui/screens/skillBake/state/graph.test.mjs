@@ -169,6 +169,28 @@ test("live preview tracks nested changes and keeps the original document", () =>
   });
 });
 
+test("dragging cards keeps both store stacks and orders role lists by their paths", () => {
+  work.load(routing());
+  flush();
+  const worker = work.state.preset.roles.worker.stack;
+  const lead = work.state.preset.roles.lead.stack;
+  function move(path, to, before) {
+    assert.ok(work.dock(path, "roles.worker", to, false, { x: 0, y: 0 }, before));
+    flush();
+    assert.equal(work.state.preset.roles.worker.stack, worker);
+    assert.equal(work.state.preset.roles.lead.stack, lead);
+  }
+  move("skills.ask", "roles.worker", "roles.worker.modelPreferences");
+  assert.deepEqual([...worker], ["commands", "skills.ask", "modelPreferences"]);
+  move("roles.worker.modelPreferences", "roles.worker", "roles.worker.commands");
+  assert.deepEqual([...worker], ["modelPreferences", "commands", "skills.ask"]);
+  move("roles.worker.modelPreferences", "roles.worker");
+  assert.deepEqual([...worker], ["commands", "skills.ask", "modelPreferences"]);
+  move("skills.ask", "roles.lead", "skills.delegate");
+  assert.deepEqual([...worker], ["commands", "modelPreferences"]);
+  assert.deepEqual([...lead], ["skills.ask", "skills.delegate"]);
+});
+
 test("a document is one node wherever it is stacked: carried it moves, copied it links", () => {
   const s = state();
   assert.equal(dock(s, "skills.delegate", "roles.lead", "roles.worker", true, { x: 0, y: 0 }), "skills.delegate");

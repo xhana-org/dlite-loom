@@ -258,15 +258,14 @@ function Editor(props: { id: string }) {
                     </div>
                   </Show>
                   <div class={css.itemList}>
-                  <For each={items()}>
+                  <For each={items()} keyed={false}>
                     {(item) => {
-                      const label = instructionLabel(item.kind);
-                      const text = item.text;
+                      const label = () => instructionLabel(item().kind);
                       return (
                         <div class={css.blockItem}
-                          onDblClick={() => { if (item.target) openDocument(item.target); }}>
-                          <Show when={label}><span class={css.language}>{label}</span></Show>
-                          {text}
+                          onDblClick={() => { const target = item().target; if (target) openDocument(target); }}>
+                          <Show when={label()}>{value => <span class={css.language}>{value()}</span>}</Show>
+                          {item().text}
                         </div>
                       );
                     }}

@@ -3,7 +3,6 @@ import { pull, resizeHandle } from "./sidebar/Sidebar.css";
 import { layout } from "./layout.css";
 import { responsive } from "../shared/tokens/responsive";
 import { vars } from "../shared/tokens/theme.css";
-import { nav } from "./titleBar/TitleBar.css";
 
 const { color, font, radius, contrast, stroke, motion, icon, space, size, zIndex } = vars;
 
@@ -21,6 +20,10 @@ export const scroll = style({
 });
 /** Sidebar beside the screens. */
 export const panes = style({ display: "flex", flex: 1, minHeight: 0, position: "relative" });
+/** Right column: optional desktop drag strip above the active screen. */
+export const main = style({ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 });
+/** Screen area under the drag strip; anchors the compact drawer trigger below native controls. */
+export const stage = style({ position: "relative", display: "flex", flex: 1, minWidth: 0, minHeight: 0 });
 export const shade = style({
   position: "absolute",
   inset: 0,
@@ -101,8 +104,6 @@ globalStyle(`:where(${layout} *)`, {
   scrollbarColor: `${color.border} transparent`,
   scrollbarWidth: "thin",
 });
-
-globalStyle(nav, { color: color.text });
 
 const scope = `:not([data-raw-controls], [data-raw-controls] *, [role=menu], [role=menu] *, ${resizeHandle})`;
 const button = `${layout} button${scope}`;

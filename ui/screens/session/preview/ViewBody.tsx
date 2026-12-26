@@ -40,7 +40,9 @@ export function ViewBody(props: {
   const web = () => { const v = view(); return v?.kind === "web" ? v : null; };
   const none = () => { const v = view(); return v?.kind === "none" ? v : null; };
   const kind = () => view()?.kind ?? "blank";
-  createEffect(loads, count => { if (count && kind() === "diff") props.timeline.refresh(); });
+  createEffect(() => ({ count: loads(), diff: kind() === "diff" }), ({ count, diff }, previous) => {
+    if (diff && count && count !== previous?.count) props.timeline.refresh();
+  });
 
   return <div class={css.body}>
     <Show when={plugin()} keyed>{key =>

@@ -36,18 +36,31 @@ export const chatTitle = style({
 
 export const feed = style({
   position: "relative",
-  inset: 0,
   overflow: "auto",
   userSelect: "text",
   scrollbarGutter: "stable",
   flex: 1,
   minHeight: 0,
   overflowAnchor: "none",
+  width: `min(100%, calc(${container["4xl"]} + ${space[8]}))`,
   minWidth: 0,
+  marginInline: "auto",
   overflowX: "clip",
   contain: "layout style paint",
-  padding: `${space[2]} max(${space[1]}, (100% - ${container["4xl"]}) / 2) ${space[8]}`,
+  padding: `${space[2]} ${space[4]} ${space[8]}`,
   lineHeight: 1.75,
+  // Standard scrollbar props override ::-webkit-scrollbar in Chromium; reset so track margin works.
+  scrollbarWidth: "auto",
+  scrollbarColor: "auto",
+});
+globalStyle(`${feed}::-webkit-scrollbar`, { width: "6px" });
+globalStyle(`${feed}::-webkit-scrollbar-track`, {
+  background: "transparent",
+  marginBottom: "var(--dock-height, 0px)",
+});
+globalStyle(`${feed}::-webkit-scrollbar-thumb`, {
+  background: color.border,
+  borderRadius: radius.full,
 });
 
 /** Floating bottom overlay holding the status dock and composer so the feed scrolls seamlessly behind them. */

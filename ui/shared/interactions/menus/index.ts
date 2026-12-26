@@ -11,6 +11,7 @@ import {
   PRESET_ITEM_SPECS,
   GRAPH_EDGE_ITEM_SPECS,
   GRAPH_NODE_ITEM_SPECS,
+  HOST_ITEM_SPECS,
   SIDEBAR_ITEM_SPECS,
   TAB_ITEM_SPECS,
   TERMINAL_ITEM_SPECS,
@@ -33,6 +34,8 @@ import {
   type GraphEdgeMenuItemId,
   type GraphNodeMenuContext,
   type GraphNodeMenuItemId,
+  type HostMenuContext,
+  type HostMenuItemId,
   type PresetListContext,
   type PresetListItemId,
   type PresetUseContext,
@@ -54,7 +57,7 @@ import {
 } from "./items.ts";
 
 export { GRAPH_KEYS } from "./items.ts";
-export type { ChatFoldSettingKey, FileBrowserMenuHandlers, GraphMenuHandlers, PresetMenuHandlers, SidebarMenuHandlers } from "./items.ts";
+export type { ChatFoldSettingKey, FileBrowserMenuHandlers, GraphMenuHandlers, HostMenuHandlers, PresetMenuHandlers, SidebarMenuHandlers } from "./items.ts";
 
 // 조립부 — 앱 전역의 우클릭 목록은 전부 여기 있다(흩지 않는다). 항목 정의는 items.ts,
 // 메뉴를 그리고 닫는 기계장치는 ../contextMenu.ts와 contextMenu/ContextMenu.tsx.
@@ -97,6 +100,9 @@ const CHAT_FOLD_MENU: Blueprint<ChatFoldMenuItemId> = [
 
 /** 사이드바 빈 곳(워크스페이스 목록 아래·제목줄). 조건부: 둘 다 한도에 닿으면 빠짐. */
 const SIDEBAR_MENU: Blueprint<SidebarMenuItemId> = ["add-workspace-folder", "add-workspace-blank"];
+
+/** 사이드바 기기 이름 버튼 우클릭. 조건부: reset-host-alias(별명이 있을 때만). */
+const HOST_MENU: Blueprint<HostMenuItemId> = ["rename-host", "reset-host-alias"];
 
 const WORKSPACE_MENU: Blueprint<WorkspaceMenuItemId> = ["close-workspace"];
 
@@ -195,6 +201,11 @@ export function buildChatFoldMenu(ctx: ChatFoldMenuContext): ContextMenuEntry[] 
 /** 사이드바 빈 곳 우클릭. */
 export function buildSidebarMenu(ctx: SidebarMenuContext): ContextMenuEntry[] {
   return assemble(SIDEBAR_MENU, SIDEBAR_ITEM_SPECS, ctx);
+}
+
+/** 사이드바 기기 이름 버튼 우클릭. */
+export function buildHostMenu(ctx: HostMenuContext): ContextMenuEntry[] {
+  return assemble(HOST_MENU, HOST_ITEM_SPECS, ctx);
 }
 
 /** 워크스페이스 머리줄 우클릭. */

@@ -1,5 +1,5 @@
 import { createSignal, onSettled } from "solid-js";
-import { can, watchRecord } from "../../services/host";
+import { activeHost, watchRecord } from "../../services/host";
 import { loadPins, savePins, type KeptPin } from "../../services/workspaces";
 import { postNotice } from "../interactions/notices";
 import { shownWorkspace } from "./presets";
@@ -22,7 +22,7 @@ function set(next: readonly KeptPin[]) {
 
 /** Keeps the record as `next`, here at once and soon on the host. */
 export function keepPins(next: readonly KeptPin[]) {
-  if (revision === undefined || !can("manage") || signOf(next) === signOf(latest)) return;
+  if (revision === undefined || !activeHost.canNow("manage") || signOf(next) === signOf(latest)) return;
   set(next);
   clearTimeout(saving);
   saving = window.setTimeout(() => {

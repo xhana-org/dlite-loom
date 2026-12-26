@@ -149,6 +149,19 @@ mod tests {
     fn source(name: &str) -> Source { Source { name: name.into(), file: "data.jsonc".into(), at: At::default() } }
 
     #[test]
+    fn follow_and_read_decode_the_same_source() {
+        for session in [None, Some("t1")] {
+            let args = serde_json::json!({
+                "name": "system-monitor", "file": "stats.json", "session": session, "workspace": "w1"
+            });
+            let followed: Source = serde_json::from_value(args.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&followed).unwrap(), args);
+            let read: Read = serde_json::from_value(args).unwrap();
+            assert_eq!(read.source, followed);
+        }
+    }
+
+    #[test]
     fn follows_several_files_each_on_its_own() {
         let desk = Desk::new();
         for name in ["cpu", "quota"] {
