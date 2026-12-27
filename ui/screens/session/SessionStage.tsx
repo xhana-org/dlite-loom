@@ -21,8 +21,8 @@ import { vars } from "../../shared/tokens/theme.css";
 import { allPins, bindScene, canPin, globalPreviews, keepPinsFor, pin, pinned, sessionLinkPreviews, showPins, startViews, unpin, viewOf, type SessionPreviews } from "./state/views";
 import * as css from "./SessionStage.css";
 
-/** A width this near the even split (in %) lands on it. */
-const SNAP = 3;
+/** A width this near a snap point (in %) lands on it. */
+const SNAP = 2;
 /** How near an edge of the chat (a share of its height) a dragged view is taken above it. */
 const EDGE = 0.3;
 /** With the right column not up, this much of the stage's width stands for it. */
@@ -218,10 +218,21 @@ export function SessionStage(props: {
     setResizing(() => true);
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   }
+  function snapWidth(key: "preview" | "sidebar_right", next: number) {
+    const [min, max] = LIMITS[key];
+    const targets = key === "preview" && column().length ? [50, sizes().sidebar_right] : [50];
+    let best = next, gap = SNAP;
+    for (const target of targets) {
+      if (target < min || target > max) continue;
+      const dist = Math.abs(next - target);
+      if (dist < gap) { best = target; gap = dist; }
+    }
+    return best;
+  }
   function moveResize(e: PointerEvent) {
     if (!drag || drag.pointer !== e.pointerId) return;
     const next = drag.start - (e.clientX - drag.origin) * 100 / drag.width;
-    resize(drag.key, Math.abs(next - 50) < SNAP ? 50 : next);
+    resize(drag.key, snapWidth(drag.key, next));
   }
   function endResize(e: PointerEvent, cancel = false) {
     if (!drag || drag.pointer !== e.pointerId) return;

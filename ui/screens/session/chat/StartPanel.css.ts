@@ -204,15 +204,31 @@ globalStyle(`${panel} ${controls} :is(select, button)${roleChip}[data-dropdown]`
   flex: "none",
   minHeight: size[8],
   paddingBlock: 0,
-  paddingInline: space[2.5],
+  paddingInlineEnd: space[2.5],
   background: tint(color.text, 7),
   color: color.text,
   fontSize: font.size.xs,
   fontWeight: font.weight.medium,
   borderRadius: radius.full,
-  boxShadow: shadow.float,
+
   "@media": { [responsive.touch]: { fontSize: font.size.xs, minHeight: size[8] } },
 });
+globalStyle(`${panel} ${controls} :is(select, button)${roleChip}[data-dropdown]:not([data-has-icon])`, {
+  paddingInlineStart: space[2.5],
+});
+globalStyle(`${panel} ${controls} select${roleChip}[data-dropdown][data-has-icon]`, {
+  paddingInlineStart: `calc(${space[2.5]} + ${size[3.5]} + ${space[1.5]})`,
+});
+globalStyle(`${panel} ${controls} select${roleChip}[data-dropdown] + span`, {
+  insetInlineStart: space[2.5],
+});
+globalStyle(
+  `${panel} ${controls} select${roleChip}[data-dropdown] + span > svg.lucide, ${panel} ${controls} button${roleChip}[data-dropdown] > span > svg.lucide`,
+  {
+    width: size[3.5],
+    height: size[3.5],
+  },
+);
 globalStyle(`${panel} ${controls} :is(select, button)${roleChip}[data-dropdown]:enabled:hover`, {
   "@media": {
     "(hover: hover)": { background: tint(color.text, 12), color: color.text },

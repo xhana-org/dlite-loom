@@ -136,27 +136,50 @@ globalStyle(`button.${reopen}${reopen}`, {
   justifyContent: "center",
   gap: space[1],
   width: size[4.5],
-  height: "60%",
+  height: "50%",
   minHeight: "120px",
   padding: 0,
   marginLeft: 10,
-  overflow: "hidden",
   whiteSpace: "nowrap",
-  border: `${stroke[1]} solid ${color.border}`,
-  borderRight: "none",
+  border: "none",
   borderRadius: `${radius.lg} 0 0 ${radius.lg}`,
-  background: color.raised,
+  background: "transparent",
   color: color.textMuted,
   fontSize: font.size.xs,
   fontWeight: font.weight.semibold,
   fontVariantNumeric: "tabular-nums",
-  boxShadow: shadow.float,
+  boxShadow: "none",
   cursor: "pointer",
-  transition: `right ${motion.duration.base} ${motion.ease.out}, background ${ease}, color ${ease}`,
+  transition: `right ${motion.duration.base} ${motion.ease.out}, color ${ease}`,
+  "@media": { [responsive.reducedMotion]: { transition: "none" } },
+});
+globalStyle(`button.${reopen}${reopen}::before`, {
+  content: '""',
+  position: "absolute",
+  inset: 0,
+  zIndex: -1,
+  border: `${stroke[1]} solid ${color.border}`,
+  borderRight: "none",
+  borderRadius: `${radius.lg} 0 0 ${radius.lg}`,
+  background: color.raised,
+  boxShadow: shadow.float,
+  pointerEvents: "none",
+  transition: `background ${ease}, opacity ${ease}`,
+  "@media": { [responsive.reducedMotion]: { transition: "none" } },
+});
+globalStyle(`button.${reopen}${reopen}[data-open]::before`, {
+  opacity: 0,
+  transition: `background ${ease}, opacity 1s ${motion.ease.standard} 2s`,
+  "@media": { [responsive.reducedMotion]: { transition: "none" } },
+});
+globalStyle(`button.${reopen}${reopen}[data-open]:is(:hover, :focus-visible)::before`, {
+  opacity: 1,
+  transition: `background ${ease}, opacity ${ease}`,
   "@media": { [responsive.reducedMotion]: { transition: "none" } },
 });
 globalStyle(`${stage}[data-resizing] > button.${reopen}${reopen}`, { transition: "none" });
-globalStyle(`button.${reopen}${reopen}:hover`, { background: color.hover, color: color.text });
+globalStyle(`button.${reopen}${reopen}:hover`, { background: "transparent", color: color.text });
+globalStyle(`button.${reopen}${reopen}:hover::before`, { background: color.hover });
 globalStyle(`button.${reopen}${reopen}[aria-label] > svg.lucide`, {
   width: icon.md,
   height: icon.md,

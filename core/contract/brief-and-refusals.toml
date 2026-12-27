@@ -10,6 +10,7 @@ Your role: {role}
 Your address: {address}
 Run xhana outside your sandbox.
 Use dot-separated document paths with `xhana read`. You can read several at once, e.g. `xhana read skills.delegate docs.user-pref`.
+The client supports Markdown, Mermaid, LaTeX rendering.
 Read only the additional documents you need."""
 
 # A refusal whose code has no line below.

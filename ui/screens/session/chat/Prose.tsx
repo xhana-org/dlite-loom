@@ -1,15 +1,54 @@
-import { createEffect } from "solid-js";
-import { enhanceProse } from "./proseRenderers";
+import { createEffect, onCleanup } from "solid-js";
+import { setting } from "../../../shared/state/settings";
+import { enhanceDiagrams, enhanceProse, hydrateCachedDiagrams, rethemeDiagrams } from "./proseRenderers";
 import * as css from "./Prose.css";
 
+const LIVE_DIAGRAM_INTERVAL_MS = 250;
+
 /** Rendered Markdown (`renderMarkdown`), a reply's or a file's. Source remains visible while `plain`. */
-export function Prose(props: { html: string; plain?: boolean; ref?: (el: HTMLDivElement) => void }) {
+export function Prose(props: { html: string; plain?: boolean; live?: boolean; ref?: (el: HTMLDivElement) => void }) {
   let body!: HTMLDivElement;
-  createEffect(() => props.plain ? null : props.html, html => {
-    if (!html) return;
+  let liveTimer: ReturnType<typeof setTimeout> | undefined;
+  let liveCancel: (() => void) | undefined;
+  let lastLiveRun = 0;
+
+  const stopLive = () => {
+    clearTimeout(liveTimer);
+    liveTimer = undefined;
+    liveCancel?.();
+    liveCancel = undefined;
+  };
+  onCleanup(stopLive);
+
+  createEffect(() => [props.plain, props.live, props.html] as const, ([plain, live, html]) => {
+    if (plain || !html) { stopLive(); return; }
+    if (!live) {
+      stopLive();
+      let cancelled = false;
+      void enhanceProse(body, () => cancelled);
+      return () => { cancelled = true; };
+    }
+    const hasPending = hydrateCachedDiagrams(body);
+    if (!hasPending || liveTimer !== undefined) return;
+    const wait = Math.max(0, LIVE_DIAGRAM_INTERVAL_MS - (performance.now() - lastLiveRun));
+    liveTimer = setTimeout(() => {
+      liveTimer = undefined;
+      lastLiveRun = performance.now();
+      liveCancel?.();
+      let cancelled = false;
+      liveCancel = () => { cancelled = true; };
+      void enhanceDiagrams(body, () => cancelled);
+    }, wait);
+  });
+
+  let mounted = false;
+  createEffect(() => [setting("appearance.highContrast"), setting("appearance.textSize")] as const, () => {
+    if (!mounted) { mounted = true; return; }
+    if (props.plain) return;
     let cancelled = false;
-    void enhanceProse(body, () => cancelled);
+    void rethemeDiagrams(body, () => cancelled);
     return () => { cancelled = true; };
   });
+
   return <div ref={el => { body = el; props.ref?.(el); }} class={css.markdown} innerHTML={props.html} />;
 }

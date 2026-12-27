@@ -120,10 +120,16 @@ globalStyle(`${markdown} [data-math="inline"]`, {
   verticalAlign: "middle",
 });
 globalStyle(`${markdown} .katex-display > .katex`, { minWidth: "max-content" });
+globalStyle(`${markdown} pre:has(> code > img)`, {
+  background: "none",
+  border: 0,
+  padding: `${space[2]} 0`,
+  overflowX: "hidden",
+});
 globalStyle(`${markdown} pre > code > img`, {
   display: "block",
   marginInline: "auto",
-  maxWidth: "none",
-  background: "white",
+  maxWidth: "100%",
+  height: "auto",
   borderRadius: radius.sm,
 });

@@ -61,6 +61,15 @@ export const vars = createThemeContract({
     quote: null,
     del: null,
   },
+  /** Accent colors for Mermaid diagrams (surfaces and text follow `color.*`). */
+  mermaid: {
+    node: null,
+    line: null,
+    label: null,
+    cluster: null,
+    actor: null,
+    note: null,
+  },
   icon: { sm: null, md: null, lg: null, xl: null },
   /** Tailwind border-* widths: key = px. */
   stroke: { 1: null, 2: null, 4: null },

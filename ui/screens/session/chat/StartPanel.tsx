@@ -2,6 +2,7 @@ import FolderOpen from "@lucide/solid/icons/folder-open";
 import GitBranch from "@lucide/solid/icons/git-branch";
 import Download from "@lucide/solid/icons/download";
 import Play from "@lucide/solid/icons/play";
+import UserRound from "@lucide/solid/icons/user-round";
 import Users from "@lucide/solid/icons/users";
 import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
 import { CompactDropdown } from "../../../shared/components/CompactDropdown";
@@ -106,7 +107,7 @@ export function StartPanel(props:{
     </div>
     <div class={css.controls}>
       <div class={css.modelBar}>
-        <CompactDropdown variant="quiet" class={css.roleChip} label="역할" sheetIcon={<Users aria-hidden="true"/>}
+        <CompactDropdown variant="quiet" class={css.roleChip} label="역할" icon={<UserRound aria-hidden="true"/>} sheetIcon={<Users aria-hidden="true"/>}
           options={roleOptions()} value={props.role??""}
           disabled={props.disabled}
           pick={role=>{if(role)props.pickRole(role)}} />
