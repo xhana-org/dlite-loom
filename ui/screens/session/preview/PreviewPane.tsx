@@ -15,7 +15,7 @@ import { followHorizontalDrag, framePull, settlesOpen } from "../../../shared/in
 import { shouldReduceMotion } from "../../../shared/state/settings";
 import { animation as timing } from "../../../shared/tokens/theme.css";
 import { buildViewMenu } from "../../../shared/interactions/menus";
-import { isBookmarked, toggleBookmark } from "../state/bookmarks";
+import { isPinnedOnHome, toggleHomeItem } from "../state/bookmarks";
 import { addressOf, titleOf, webGuess, type PreviewView } from "../state/previewView";
 import type { PaneSide } from "../../../services/workspaces";
 import { canPin, canStep, close, navigate, reload, step, viewOf, type SessionPreviews } from "../state/views";
@@ -97,7 +97,7 @@ export function PreviewPane(props: {
   }
   function toggleTabStar(view: PreviewView) {
     const target = addressOf(view);
-    if (target) void toggleBookmark({ title: titleOf(view), address: target });
+    if (target) void toggleHomeItem({ title: titleOf(view), address: target });
   }
 
   function tabZone(el: HTMLElement, axis: "x" | "y") {
@@ -220,9 +220,9 @@ export function PreviewPane(props: {
                   </button>
                   <Show when={addressOf(view())}>{addr =>
                     <button type="button" class={css.tabStar}
-                      aria-label={isBookmarked(addr()) ? `${titleOf(view())} 홈에서 제거` : `${titleOf(view())} 홈에 고정`}
-                      data-tip={isBookmarked(addr()) ? "홈에서 제거" : "홈에 고정"}
-                      data-on={isBookmarked(addr()) ? "yes" : undefined}
+                      aria-label={isPinnedOnHome(addr()) ? `${titleOf(view())} 홈에서 제거` : `${titleOf(view())} 홈에 고정`}
+                      data-tip={isPinnedOnHome(addr()) ? "홈에서 제거" : "홈에 고정"}
+                      data-on={isPinnedOnHome(addr()) ? "yes" : undefined}
                       onClick={() => toggleTabStar(view())}>
                       <Star aria-hidden="true" />
                     </button>}
@@ -240,7 +240,7 @@ export function PreviewPane(props: {
           </div>
         </Show>
       </div>
-      <Show when={active()?.id} keyed fallback={<ViewBody id="" shown={false} running={false} timeline={timeline} previews={previews} />}>{id =>
+      <Show when={active()?.id} keyed fallback={<ViewBody id={null} shown={false} running={false} timeline={timeline} previews={previews} />}>{id =>
         <ViewBody id={id} shown={props.shown} running={props.shown} timeline={timeline} previews={previews} onAddWorkspace={props.onAddWorkspace} />}
       </Show>
     </aside>
@@ -274,8 +274,8 @@ export function PreviewPane(props: {
               </button>
               <Show when={addressOf(view())}>{addr =>
                 <button type="button" class={css.tool}
-                  aria-label={isBookmarked(addr()) ? `${titleOf(view())} 홈에서 제거` : `${titleOf(view())} 홈에 고정`}
-                  data-on={isBookmarked(addr()) ? "yes" : undefined}
+                  aria-label={isPinnedOnHome(addr()) ? `${titleOf(view())} 홈에서 제거` : `${titleOf(view())} 홈에 고정`}
+                  data-on={isPinnedOnHome(addr()) ? "yes" : undefined}
                   onClick={() => toggleTabStar(view())}>
                   <Star aria-hidden="true" />
                 </button>}

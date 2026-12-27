@@ -8,7 +8,7 @@ import { openAppWindow } from "../../../shared/state/appWindows";
 import type { Here } from "../../../shared/state/pinRules";
 import { homeOf, keepHomes, keepPins } from "../../../shared/state/pins";
 import { meetPlugins, showPlugin, usedByAgents } from "./pluginScripts";
-import { previewAddress } from "./previewAddress";
+import { isFilesAddress, previewAddress } from "./previewAddress";
 import { addressOf, isWeb, type PreviewView } from "./previewView";
 import { add, change, closeRoom, EMPTY, pinChanges, pinned as pinnedIn, prune, putBack, record, remove, roomOf, setRoom, SIDES, tabsOf, toPin, toTab, turnOff, type OpenView, type Place, type Room, type Views } from "./viewList";
 import { closeWeb, watchOverlays, webMoved } from "./webViews";
@@ -272,7 +272,7 @@ export function sessionPreviews(session: string, options: {
     let view: PreviewView | null;
     const trimmed = target.trim();
     const reserved = picked ? previewAddress(trimmed) : null;
-    if (picked && /^files$/i.test(trimmed)) view = { kind: "folder", path: options.base() };
+    if (picked && isFilesAddress(trimmed)) view = { kind: "folder", path: options.base() };
     else if (reserved) view = reserved;
     else if (isWeb(trimmed) && !browser) view = { kind: "web", url: trimmed, title: "" };
     else if (isWeb(trimmed) && !localDesktop) {

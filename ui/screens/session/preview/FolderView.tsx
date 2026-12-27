@@ -11,7 +11,7 @@ import {
   buildFolderItemMenu,
   type FileBrowserMenuHandlers,
 } from "../../../shared/interactions/menus";
-import { addBookmark, isImagePath, setBackground } from "../state/bookmarks";
+import { addHomeItem, isImagePath, setHomeBackground } from "../state/bookmarks";
 import { clearFileClipboard, copyToClipboard, cutToClipboard, fileClipboard } from "../state/fileClipboard";
 import * as css from "./FolderView.css";
 
@@ -72,8 +72,8 @@ export function FolderView(props: {
     copyPath: path => { void navigator.clipboard.writeText(path).catch(() => {}); },
     rename: path => setRenaming(() => path),
     addToWorkspace: props.onAddWorkspace,
-    pinToHome: (path, name) => { void addBookmark({ title: name, address: path }); },
-    setHomeBackground: path => { void setBackground(path); },
+    pinToHome: (path, name) => { void addHomeItem({ title: name, address: path }); },
+    setHomeBackground: path => { void setHomeBackground(path); },
     copy: path => copyToClipboard(path),
     cut: path => cutToClipboard(path),
     paste: () => {

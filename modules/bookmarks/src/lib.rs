@@ -40,17 +40,15 @@ struct LegacyBookmark {
 #[serde(rename_all = "camelCase")]
 pub struct Bookmarks {
     /// Launcher app items with free grid coordinates `(col, row)`.
+    /// `None` on load means an uninitialized/legacy file that should be seeded and migrated once.
     #[serde(default)]
-    pub items: Vec<Bookmark>,
+    pub items: Option<Vec<Bookmark>>,
     /// Grid column count (`MIN_GRID_COLS..=MAX_GRID_COLS`).
     #[serde(default = "default_grid_cols")]
     pub grid_cols: u8,
     /// Optional host file path for the home screen background image.
     #[serde(default)]
     pub background: Option<String>,
-    /// True once default seeding / legacy migration has run.
-    #[serde(default)]
-    pub initialized: bool,
     /// Legacy web bookmarks, accepted on load for one-way migration.
     #[serde(default, skip_serializing)]
     web: Vec<LegacyBookmark>,
@@ -62,10 +60,9 @@ pub struct Bookmarks {
 impl Default for Bookmarks {
     fn default() -> Self {
         Self {
-            items: Vec::new(),
+            items: None,
             grid_cols: DEFAULT_GRID_COLS,
             background: None,
-            initialized: false,
             web: Vec::new(),
             local: Vec::new(),
         }
@@ -107,34 +104,32 @@ impl Bookmarks {
             }
         });
 
-        let mut raw_items: Vec<(Bookmark, bool)> = Vec::new();
-        if !self.initialized {
-            raw_items.push((
-                Bookmark {
-                    title: DEFAULT_FILES_ADDRESS.to_owned(),
-                    address: DEFAULT_FILES_ADDRESS.to_owned(),
-                    col: 0,
-                    row: 0,
-                },
-                false,
-            ));
-        }
-        for item in self.items {
-            raw_items.push((item, true));
-        }
-        if !self.initialized {
-            for legacy in self.web.into_iter().chain(self.local) {
-                raw_items.push((
+        let raw_items: Vec<(Bookmark, bool)> = match self.items {
+            Some(existing) => existing.into_iter().map(|item| (item, true)).collect(),
+            None => {
+                let mut seeded = vec![(
                     Bookmark {
-                        title: legacy.title,
-                        address: legacy.address,
+                        title: DEFAULT_FILES_ADDRESS.to_owned(),
+                        address: DEFAULT_FILES_ADDRESS.to_owned(),
                         col: 0,
                         row: 0,
                     },
                     false,
-                ));
+                )];
+                for legacy in self.web.into_iter().chain(self.local) {
+                    seeded.push((
+                        Bookmark {
+                            title: legacy.title,
+                            address: legacy.address,
+                            col: 0,
+                            row: 0,
+                        },
+                        false,
+                    ));
+                }
+                seeded
             }
-        }
+        };
 
         let mut seen = HashSet::new();
         let mut deduped: Vec<(Bookmark, bool)> = raw_items
@@ -180,10 +175,9 @@ impl Bookmarks {
         }
 
         Self {
-            items,
+            items: Some(items),
             grid_cols,
             background,
-            initialized: true,
             web: Vec::new(),
             local: Vec::new(),
         }
@@ -199,19 +193,18 @@ mod tests {
     }
 
     #[test]
-    fn seeds_default_files_app_when_uninitialized() {
+    fn seeds_default_files_app_when_items_missing() {
         let marks: Bookmarks = serde_json::from_str("{}").unwrap();
         let norm = marks.normalized();
-        assert!(norm.initialized);
         assert_eq!(norm.grid_cols, DEFAULT_GRID_COLS);
-        assert_eq!(norm.items, vec![item(DEFAULT_FILES_ADDRESS, DEFAULT_FILES_ADDRESS, 0, 0)]);
+        assert_eq!(norm.items, Some(vec![item(DEFAULT_FILES_ADDRESS, DEFAULT_FILES_ADDRESS, 0, 0)]));
     }
 
     #[test]
-    fn keeps_empty_list_once_initialized() {
-        let marks = Bookmarks { items: vec![], initialized: true, ..Bookmarks::default() }.normalized();
-        assert!(marks.initialized);
-        assert!(marks.items.is_empty());
+    fn keeps_empty_list_when_explicitly_empty() {
+        let marks: Bookmarks = serde_json::from_str(r#"{"items":[]}"#).unwrap();
+        let norm = marks.normalized();
+        assert_eq!(norm.items, Some(vec![]));
     }
 
     #[test]
@@ -230,14 +223,13 @@ mod tests {
         let norm = marks.normalized();
         assert_eq!(
             norm.items,
-            vec![
+            Some(vec![
                 item("files", "files", 0, 0),
                 item("https://a.dev", "https://a.dev", 1, 0),
                 item("src", "E:\\p\\src", 2, 0),
                 item("/home/u", "/home/u", 3, 0),
-            ]
+            ])
         );
-        // Legacy fields are not serialized back out.
         let json = serde_json::to_string(&norm).unwrap();
         assert!(!json.contains("\"web\""));
         assert!(!json.contains("\"local\""));
@@ -246,33 +238,30 @@ mod tests {
     #[test]
     fn clamps_cols_and_resolves_collisions() {
         let marks = Bookmarks {
-            items: vec![
+            items: Some(vec![
                 item("a", "https://a.dev", 5, 0),
                 item("b", "https://b.dev", 4, 0),
                 item("c", "https://c.dev", 0, 0),
-            ],
+            ]),
             grid_cols: 3,
             background: Some("  E:\\bg.png  ".into()),
-            initialized: true,
             ..Bookmarks::default()
         }
         .normalized();
         assert_eq!(marks.grid_cols, 3);
         assert_eq!(marks.background.as_deref(), Some("E:\\bg.png"));
-        // a clamps to (2,0); b wants (2,0) which is taken so it gets (0,0); c wants (0,0) so it gets (1,0).
-        assert_eq!(marks.items[0].col, 2);
-        assert_eq!(marks.items[0].row, 0);
-        assert_eq!(marks.items[1].col, 0);
-        assert_eq!(marks.items[1].row, 0);
-        assert_eq!(marks.items[2].col, 1);
-        assert_eq!(marks.items[2].row, 0);
+        let items = marks.items.unwrap();
+        assert_eq!((items[0].col, items[0].row), (2, 0));
+        assert_eq!((items[1].col, items[1].row), (0, 0));
+        assert_eq!((items[2].col, items[2].row), (1, 0));
     }
 
     #[test]
     fn keeps_the_newest() {
         let items = (0..MAX_BOOKMARKS + 5).map(|i| item("", &format!("/p/{i}"), 0, i as u16)).collect();
-        let marks = Bookmarks { items, initialized: true, ..Bookmarks::default() }.normalized();
-        assert_eq!(marks.items.len(), MAX_BOOKMARKS);
-        assert_eq!(marks.items[0].address, "/p/5");
+        let marks = Bookmarks { items: Some(items), ..Bookmarks::default() }.normalized();
+        let kept = marks.items.unwrap();
+        assert_eq!(kept.len(), MAX_BOOKMARKS);
+        assert_eq!(kept[0].address, "/p/5");
     }
 }

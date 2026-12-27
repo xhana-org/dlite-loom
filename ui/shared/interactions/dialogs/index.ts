@@ -1,6 +1,20 @@
 import type { DialogItem, DialogSection, DialogView } from "../dialog";
 import { FINISH_DIALOG_SPECS, type FinishDialogContext, type FinishDialogItemId, type FinishDialogSectionId } from "./finish.ts";
 import { INSTALL_DIALOG_SPECS, type InstallDialogContext, type InstallDialogItemId, type InstallDialogSectionId } from "./install.ts";
+import {
+  LAUNCHER_BACKGROUND_DIALOG_SPECS,
+  LAUNCHER_PLUGINS_DIALOG_SPECS,
+  LAUNCHER_RENAME_DIALOG_SPECS,
+  type LauncherBackgroundDialogContext,
+  type LauncherBackgroundDialogItemId,
+  type LauncherBackgroundDialogSectionId,
+  type LauncherPluginsDialogContext,
+  type LauncherPluginsDialogItemId,
+  type LauncherPluginsDialogSectionId,
+  type LauncherRenameDialogContext,
+  type LauncherRenameDialogItemId,
+  type LauncherRenameDialogSectionId,
+} from "./launcher.ts";
 import { PLUGIN_DIALOG_SPECS, type PluginDialogContext, type PluginDialogItemId, type PluginDialogSectionId } from "./plugin.ts";
 import { QUOTA_DIALOG_SPECS, type QuotaDialogContext, type QuotaDialogItemId, type QuotaDialogSectionId } from "./quota.ts";
 import { REMOTE_DIALOG_SPECS, type RemoteDialogContext, type RemoteDialogItemId, type RemoteDialogSectionId } from "./remote.ts";
@@ -15,6 +29,7 @@ export type { RemoteDialogContext } from "./remote.ts";
 export type { InstallDialogContext } from "./install.ts";
 export type { XhanaRuleDialogContext } from "./xhanaRule.ts";
 export type { PluginDialogContext } from "./plugin.ts";
+export type { LauncherBackgroundDialogContext, LauncherPluginEntry, LauncherPluginsDialogContext, LauncherRenameDialogContext } from "./launcher.ts";
 export { exposeProblem, SCOPES } from "./remote.ts";
 
 // 조립부 — 앱 전역의 다이얼로그 목록은 전부 여기 있다(흩지 않는다). 칸 정의는 items.ts,
@@ -85,6 +100,24 @@ const FINISH_DIALOG: DialogBlueprint<FinishDialogItemId, FinishDialogSectionId> 
   header: [], banner: [], sections: ["ask"], footer: ["cancel", "create", "overwrite"],
 };
 
+/** 프리뷰 홈 화면 앱·플러그인 추가 창. */
+const LAUNCHER_PLUGINS_DIALOG: DialogBlueprint<LauncherPluginsDialogItemId, LauncherPluginsDialogSectionId> = {
+  title: "앱 및 플러그인", size: "narrow", nav: false,
+  header: ["close"], banner: [], sections: ["builtins", "plugins"], footer: [],
+};
+
+/** 프리뷰 홈 화면 아이콘 이름 변경 창. */
+const LAUNCHER_RENAME_DIALOG: DialogBlueprint<LauncherRenameDialogItemId, LauncherRenameDialogSectionId> = {
+  title: "이름 변경", size: "narrow", nav: false,
+  header: ["close"], banner: [], sections: ["rename"], footer: [],
+};
+
+/** 프리뷰 홈 화면 배경 이미지 설정 창. */
+const LAUNCHER_BACKGROUND_DIALOG: DialogBlueprint<LauncherBackgroundDialogItemId, LauncherBackgroundDialogSectionId> = {
+  title: "배경 이미지 설정", size: "narrow", nav: false,
+  header: ["close"], banner: [], sections: ["background"], footer: ["browse"],
+};
+
 /** 모든 다이얼로그가 지나는 유일한 조립 경로. null인 칸·섹션과, 빈 글이 없는 빈 섹션은 빠진다. */
 export function assemble<Item extends string, Section extends string, Ctx>(
   blueprint: DialogBlueprint<Item, Section>,
@@ -131,4 +164,16 @@ export function buildPluginDialog(ctx: PluginDialogContext): DialogView {
 
 export function buildFinishDialog(ctx: FinishDialogContext): DialogView {
   return assemble(FINISH_DIALOG, FINISH_DIALOG_SPECS, ctx);
+}
+
+export function buildLauncherPluginsDialog(ctx: LauncherPluginsDialogContext): DialogView {
+  return assemble(LAUNCHER_PLUGINS_DIALOG, LAUNCHER_PLUGINS_DIALOG_SPECS, ctx);
+}
+
+export function buildLauncherRenameDialog(ctx: LauncherRenameDialogContext): DialogView {
+  return assemble(LAUNCHER_RENAME_DIALOG, LAUNCHER_RENAME_DIALOG_SPECS, ctx);
+}
+
+export function buildLauncherBackgroundDialog(ctx: LauncherBackgroundDialogContext): DialogView {
+  return assemble(LAUNCHER_BACKGROUND_DIALOG, LAUNCHER_BACKGROUND_DIALOG_SPECS, ctx);
 }

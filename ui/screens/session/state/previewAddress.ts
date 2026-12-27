@@ -6,3 +6,7 @@ export function previewAddress(input: string) {
   if (plugin) return { kind: "plugin", name: plugin[1]!.trim() } as const;
   return null;
 }
+
+/** Built-in address for the session's default file browser app. */
+export const DEFAULT_FILES_ADDRESS = "files";
+export const isFilesAddress = (input: string) => /^files$/i.test(input.trim());

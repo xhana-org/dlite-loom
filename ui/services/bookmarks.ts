@@ -6,7 +6,6 @@ export type Bookmarks = {
   items: Bookmark[];
   gridCols: number;
   background: string | null;
-  initialized: boolean;
 };
 
 export const loadBookmarks = () => call<[number, Bookmarks]>("bookmarks");

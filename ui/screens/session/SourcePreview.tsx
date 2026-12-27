@@ -7,7 +7,7 @@ import { CodePreview } from "./preview/CodePreview";
 import { isMarkdown } from "./preview/markdownFile";
 import { MarkdownView } from "./preview/MarkdownView";
 import { ModelViewport } from "./preview/ModelViewport";
-import { bookmarks, setBackground } from "./state/bookmarks";
+import { homeState, setHomeBackground } from "./state/bookmarks";
 import * as css from "./SourcePreview.css";
 
 export const fileName = (path: string) => path.split(/[\\/]/).pop() || path;
@@ -148,10 +148,10 @@ export function SourceView(props: { source: SourcePreview; onOpen: (target: stri
         <button
           type="button"
           class={css.reading}
-          data-active={bookmarks().background === file.path ? "yes" : undefined}
-          aria-label={bookmarks().background === file.path ? "홈 배경 해제" : "홈 배경으로 설정"}
-          data-tip={bookmarks().background === file.path ? "홈 배경 해제" : "홈 배경으로 설정"}
-          onClick={() => void setBackground(bookmarks().background === file.path ? null : file.path)}
+          data-active={homeState().background === file.path ? "yes" : undefined}
+          aria-label={homeState().background === file.path ? "홈 배경 해제" : "홈 배경으로 설정"}
+          data-tip={homeState().background === file.path ? "홈 배경 해제" : "홈 배경으로 설정"}
+          onClick={() => void setHomeBackground(homeState().background === file.path ? null : file.path)}
         >
           <ImageIcon aria-hidden="true" />
         </button>

@@ -24,7 +24,7 @@ const NONE_REASON: Record<string, string> = {
 
 /** What an open view shows, in the preview or pinned beside the chat alike. */
 export function ViewBody(props: {
-  id: string;
+  id: string | null;
   /** On screen, with nothing over it. */
   shown: boolean;
   /** A plugin's frame runs, shown or not. */
@@ -34,7 +34,7 @@ export function ViewBody(props: {
   previews: SessionPreviews | null;
   onAddWorkspace?: (path: string, name: string) => void;
 }) {
-  const open = createMemo(() => viewOf(props.id), { name: "ViewBody.open" });
+  const open = createMemo(() => (props.id ? viewOf(props.id) : undefined), { name: "ViewBody.open" });
   const view = createMemo(() => open()?.view ?? null, { name: "ViewBody.view" });
   const loads = createMemo(() => open()?.loads ?? 0, { name: "ViewBody.loads" });
   /** A plugin's frame starts over with its name and each reload. */
@@ -62,21 +62,21 @@ export function ViewBody(props: {
   return <div class={css.body}>
     <Show when={plugin()} keyed>{key =>
       <PluginView name={key.slice(key.indexOf("/") + 1)} session={props.previews?.session ?? shownSessionId()} workspace={shownWorkspaceId()} active={props.running}
-        onOpen={name => navigate(props.id, { kind: "plugin", name })} />}
+        onOpen={name => { if (props.id) navigate(props.id, { kind: "plugin", name }); }} />}
     </Show>
     <Show when={kind() === "diff"}><DiffTimeline timeline={props.timeline} /></Show>
     <Show when={file()} keyed>{source => <SourceView source={source} onOpen={target => void follow(source.path, target)} />}</Show>
-    <Show when={kind() === "folder"}>
-      <Folder id={props.id} loads={loads()} previews={props.previews} onAddWorkspace={props.onAddWorkspace} />
+    <Show when={kind() === "folder" && props.id}>{id =>
+      <Folder id={id()} loads={loads()} previews={props.previews} onAddWorkspace={props.onAddWorkspace} />}
     </Show>
-    <Show when={kind() === "web"}>
-      <WebView id={props.id} url={web()?.url ?? ""} title={titleOf(web() ?? { kind: "blank" })} shown={props.shown} />
+    <Show when={kind() === "web" && props.id}>{id =>
+      <WebView id={id()} url={web()?.url ?? ""} title={titleOf(web() ?? { kind: "blank" })} shown={props.shown} />}
     </Show>
     <Show when={kind() === "blank"}>
       <LauncherView onOpen={target => {
         const previews = props.previews;
         if (!previews) return;
-        void previews.go(target, { into: props.id || undefined, picked: true }).catch(() => {});
+        void previews.go(target, { into: props.id ?? undefined, picked: true }).catch(() => {});
       }} />
     </Show>
     <Show when={none()}>{lost =>

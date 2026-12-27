@@ -2,7 +2,7 @@
 // 끌리는 건 { kind, id } 하나뿐이고, 놓이면 받는 자리의 onDrop이 그걸 어떻게 읽을지 정한다(순서 변경·복제 등).
 // 기계장치는 index.ts, 모양은 drag.css.ts.
 
-export type DragKind = "dialogSection" | "docBlock" | "workspace" | "tab" | "worker" | "view" | "usage";
+export type DragKind = "dialogSection" | "docBlock" | "workspace" | "tab" | "worker" | "view" | "usage" | "launcherItem";
 
 export interface ZoneSpec {
   accepts: readonly DragKind[];
@@ -25,6 +25,8 @@ export const DROP_ZONES = {
   tabList: { accepts: ["tab"] },
   /** 한 탭 밑의 워커들 — 탭 목록과 같은 요소에 단다. */
   workerList: { accepts: ["worker"] },
+  /** 프리뷰 홈 화면의 자유 셀 그리드(dropArea). */
+  launcherGrid: { accepts: ["launcherItem"] },
 } as const satisfies Record<string, ZoneSpec>;
 
 export type ZoneName = keyof typeof DROP_ZONES;
