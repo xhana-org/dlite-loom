@@ -96,6 +96,7 @@ pub struct HeadView {
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct BranchView {
+    pub oid: String,
     pub name: String,
     pub remote: bool,
     pub upstream: Option<String>,
@@ -111,6 +112,7 @@ pub struct WorktreeView {
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct CommitView {
+    pub parents: Vec<String>,
     pub short: String,
     pub subject: String,
     pub author: String,
@@ -150,10 +152,12 @@ pub struct Overview {
     /// The repository's linked worktrees (the main one and the one shown left out).
     pub worktrees: Vec<WorktreeView>,
     /// The base the stack starts from: the user's choice for this repository, else the
-    /// current branch's upstream, else none (no commit layers).
+    /// current branch's upstream, else none.
     pub base: Option<String>,
     /// Whether `base` is the user's own choice.
     pub base_chosen: bool,
+    /// Fixed exclusion for every page, including an automatic upstream with commits ahead.
+    pub history_base: Option<String>,
     /// Why the commit layers could not be read from `base`.
     pub base_problem: Option<Problem>,
     /// Top first.
@@ -264,6 +268,7 @@ impl<R: Repository<Path>> Workbench<R> {
         };
         let branches: Vec<BranchView> = self.repo.branches(&root)?.into_iter().map(|b| BranchView {
             name: owned(&b.name),
+            oid: owned(&b.oid),
             remote: b.remote,
             upstream: b.upstream.as_ref().map(owned),
             current: b.current,
@@ -280,54 +285,46 @@ impl<R: Repository<Path>> Workbench<R> {
                 layers.push(LayerView { key, commit: None, files: Some(files) });
             }
         }
-        let (mut base_problem, mut more_commits) = (None, false);
-        if head.oid.is_some() {
-            let mut commit_layers: Vec<LayerView> = Vec::new();
-            if let Some(base) = &base {
-                match name(base).and_then(|base| Ok(self.repo.commits(&root, base, COMMIT_LIMIT + 1)?)) {
-                    Ok(commits) => {
-                        let mut commits: Vec<_> = commits.into_iter().collect();
-                        more_commits = commits.len() > COMMIT_LIMIT;
-                        commits.truncate(COMMIT_LIMIT);
-                        commit_layers.extend(commits.into_iter().map(|c| LayerView {
-                            key: LayerKey::Commit { oid: owned(&c.oid) },
-                            commit: Some(CommitView { short: owned(&c.short), subject: owned(&c.subject), author: owned(&c.author), time: c.time }),
-                            files: None,
-                        }));
+        let mut history_base = None;
+        let mut more_commits = false;
+        let mut base_problem = None;
+        if let Some(tip) = head.oid.as_deref() {
+            let first = (|| -> Result<CommitPage> {
+                if let Some(base) = base.as_deref() {
+                    let oid = match branches.iter().find(|b| b.name == base) {
+                        Some(branch) => branch.oid.clone(),
+                        None => owned(&self.repo.resolve_commit(&root, name(base)?)?),
+                    };
+                    let page = self.history(&root, tip, Some(&oid), 0, COMMIT_LIMIT)?;
+                    if base_chosen || !page.layers.is_empty() {
+                        history_base = Some(oid);
+                        return Ok(page);
                     }
-                    Err(problem) => base_problem = Some(problem),
                 }
-            }
-            // When no explicit base was chosen and the branch has no commits ahead (e.g. main even with upstream, or solo repo),
-            // show recent history from HEAD so past commits remain inspectable.
-            if !base_chosen && commit_layers.is_empty() && base_problem.is_none() {
-                if let Ok(commits) = self.repo.history(&root, None, None, COMMIT_LIMIT + 1) {
-                    let mut commits: Vec<_> = commits.into_iter().collect();
-                    more_commits = commits.len() > COMMIT_LIMIT;
-                    commits.truncate(COMMIT_LIMIT);
-                    commit_layers.extend(commits.into_iter().map(|c| LayerView {
-                        key: LayerKey::Commit { oid: owned(&c.oid) },
-                        commit: Some(CommitView { short: owned(&c.short), subject: owned(&c.subject), author: owned(&c.author), time: c.time }),
-                        files: None,
-                    }));
+                self.history(&root, tip, None, 0, COMMIT_LIMIT)
+            })();
+            match first {
+                Ok(page) => {
+                    more_commits = page.more;
+                    layers.extend(page.layers);
                 }
+                Err(problem) => base_problem = Some(problem),
             }
-            layers.extend(commit_layers);
         }
-        Ok(Overview { root, head, branches, worktrees, base, base_chosen, base_problem, layers, more_commits })
+        Ok(Overview { root, head, branches, worktrees, base, base_chosen, history_base, base_problem, layers, more_commits })
     }
 
-    /// Reads one page of older commits strictly before `before` (or from HEAD when None).
-    pub fn history(&self, root: &Path, before: Option<&str>, base: Option<&str>, limit: usize) -> Result<CommitPage> {
+    pub fn history(&self, root: &Path, head: &str, base: Option<&str>, offset: usize, limit: usize) -> Result<CommitPage> {
         let limit = limit.clamp(1, COMMIT_LIMIT);
-        let before = before.filter(|s| !s.trim().is_empty()).map(name).transpose()?;
-        let base = base.filter(|s| !s.trim().is_empty()).map(name).transpose()?;
-        let mut commits: Vec<_> = self.repo.history(root, before, base, limit + 1)?.into_iter().collect();
+        let mut commits: Vec<_> = self.repo.history(root, name(head)?, base.map(name).transpose()?, offset, limit + 1)?.into_iter().collect();
         let more = commits.len() > limit;
         commits.truncate(limit);
         let layers = commits.into_iter().map(|c| LayerView {
             key: LayerKey::Commit { oid: owned(&c.oid) },
-            commit: Some(CommitView { short: owned(&c.short), subject: owned(&c.subject), author: owned(&c.author), time: c.time }),
+            commit: Some(CommitView {
+                parents: c.parents.into_iter().map(|p| owned(&p)).collect(),
+                short: owned(&c.short), subject: owned(&c.subject), author: owned(&c.author), time: c.time,
+            }),
             files: None,
         }).collect();
         Ok(CommitPage { layers, more })

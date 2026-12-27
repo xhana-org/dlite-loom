@@ -23,7 +23,7 @@ import * as css from "./Git.css";
 const POLL_MS = 5_000;
 const EMPTY:GitOverview = {
   root:"", head:{branch:null,oid:null,upstream:null,ahead:0,behind:0}, branches:[], worktrees:[],
-  base:null, base_chosen:false, base_problem:null, layers:[], more_commits:false,
+  base:null, history_base:null, base_chosen:false, base_problem:null, layers:[], more_commits:false,
 };
 
 /** Local git of the workspace picked in the sidebar: the user switches or creates the working

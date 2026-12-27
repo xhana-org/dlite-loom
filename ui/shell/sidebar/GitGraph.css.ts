@@ -1,5 +1,5 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { mix, tint } from "../../shared/tokens/color";
+import { tint } from "../../shared/tokens/color";
 import { responsive } from "../../shared/tokens/responsive";
 import { vars } from "../../shared/tokens/theme.css";
 
@@ -202,7 +202,6 @@ export const nodeDot = style({
   stroke: color.bg,
   strokeWidth: 2,
   selectors: {
-    "&[data-kind=root]": { fill: mix(color.accent, 55, color.textMuted) },
     "&[data-kind=staged]": { fill: vars.git.added },
     "&[data-kind=unstaged]": { fill: color.bg, stroke: color.warning, strokeWidth: 2.2 },
     "&[data-kind=head]": { fill: color.accent, stroke: color.bg, strokeWidth: 2 },
@@ -262,7 +261,6 @@ export const hash = style({
   selectors: {
     "&[data-kind=staged]": { color: vars.git.added },
     "&[data-kind=unstaged]": { color: color.warning },
-    "&[data-kind=root]": { color: color.textMuted },
   },
 });
 
@@ -274,9 +272,6 @@ export const subject = style({
   whiteSpace: "nowrap",
   fontSize: font.size.xs,
   color: color.text,
-  selectors: {
-    "&[data-kind=root]": { color: color.textMuted, fontFamily: font.family.mono },
-  },
 });
 
 export const sideTag = style({

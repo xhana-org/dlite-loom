@@ -19,7 +19,8 @@ impl Repository<Path> for Fake {
     type Text = String;
     type Root = PathBuf;
     type Branches = Vec<Branch<String>>;
-    type Commits = Vec<Commit<String>>;
+    type Parents = Vec<String>;
+    type Commits = Vec<Commit<String, Self::Parents>>;
     type Files = Vec<FileChange<String>>;
     type Lines = Vec<DiffLine<String>>;
     type Hunks = Vec<Hunk<String, Vec<DiffLine<String>>>>;
@@ -31,25 +32,20 @@ impl Repository<Path> for Fake {
         Ok(Head { branch: Some("feat".into()), oid: (!self.unborn).then(|| "abc".into()), upstream: self.upstream.map(Into::into), ahead: 0, behind: 0 })
     }
     fn branches(&self, _: &Path) -> std::result::Result<Self::Branches, E> {
-        let branch = |name: &str, remote, current| Branch { name: name.into(), remote, upstream: None, current };
+        let branch = |name: &str, remote, current| Branch { oid: format!("tip-{name}"), name: name.into(), remote, upstream: None, current };
         Ok(vec![branch("feat", false, true), branch("old", false, false), branch("origin/far", true, false)])
     }
-    fn commits(&self, _: &Path, base: &str, limit: usize) -> std::result::Result<Self::Commits, E> {
-        *self.asked_base.lock().unwrap() = Some(base.into());
-        if base == "missing" {
-            return Err(GitError::Refused("bad revision".into()));
-        }
-        Ok((0..self.commits.min(limit)).map(|i| Commit { oid: format!("c{i}"), short: format!("c{i}"), subject: "s".into(), author: "a".into(), time: 0 }).collect())
+    fn resolve_commit(&self, _: &Path, revision: &str) -> std::result::Result<String, E> {
+        if revision == "missing" { return Err(GitError::Refused("bad revision".into())); }
+        Ok(revision.into())
     }
-    fn history(&self, _: &Path, before: Option<&str>, base: Option<&str>, limit: usize) -> std::result::Result<Self::Commits, E> {
-        if let Some(base) = base {
-            *self.asked_base.lock().unwrap() = Some(base.into());
-            if base == "missing" {
-                return Err(GitError::Refused("bad revision".into()));
-            }
-        }
-        let start = before.and_then(|s| s.strip_prefix('c')).and_then(|n| n.parse::<usize>().ok()).map_or(0, |n| n + 1);
-        Ok((start..self.commits).take(limit).map(|i| Commit { oid: format!("c{i}"), short: format!("c{i}"), subject: "s".into(), author: "a".into(), time: 0 }).collect())
+    fn history(&self, _: &Path, head: &str, base: Option<&str>, offset: usize, limit: usize) -> std::result::Result<Self::Commits, E> {
+        assert_eq!(head, "abc");
+        *self.asked_base.lock().unwrap() = base.map(str::to_owned);
+        if base == Some("tip-origin/far") { return Ok(Vec::new()); }
+        Ok((offset..self.commits).take(limit).map(|i| Commit {
+            oid: format!("c{i}"), parents: vec![], short: format!("c{i}"), subject: "s".into(), author: "a".into(), time: 0,
+        }).collect())
     }
     fn files(&self, _: &Path, layer: Layer<&str>) -> std::result::Result<Self::Files, E> {
         let file = |change| FileChange { path: "f".into(), from: None, change, added: Some(1), removed: Some(0), binary: false };
@@ -98,6 +94,7 @@ fn stack_is_worktree_index_then_commits_newest_first() {
     assert_eq!(keys, [LayerKey::Unstaged, LayerKey::Staged, LayerKey::Commit { oid: "c0".into() }, LayerKey::Commit { oid: "c1".into() }]);
     assert_eq!(o.base.as_deref(), Some("origin/feat"));
     assert!(!o.base_chosen);
+    assert_eq!(o.history_base.as_deref(), Some("origin/feat"));
     assert_eq!(o.layers[0].files.as_ref().unwrap()[1].change, "untracked");
     assert!(o.layers[2].files.is_none());
 }
@@ -127,9 +124,21 @@ fn no_base_falls_back_to_history_and_unborn_head_has_no_commit_layers() {
 }
 
 #[test]
-fn history_pages_strictly_older_commits_and_checkout_guards_name() {
+fn automatic_base_falls_back_to_full_history_only_when_caught_up() {
+    let bench = Workbench::new(Fake { upstream: Some("origin/far"), commits: 65, ..Fake::default() });
+    let o = bench.overview(&root(), &View::default()).unwrap();
+    assert!(o.history_base.is_none() && o.more_commits);
+    let mut view = View::default();
+    view.set_base(&root(), Some("origin/far".into()));
+    let o = bench.overview(&root(), &view).unwrap();
+    assert_eq!(o.history_base.as_deref(), Some("tip-origin/far"));
+    assert!(!o.more_commits && o.layers.iter().all(|l| l.commit.is_none()));
+}
+
+#[test]
+fn history_pages_by_offset_and_checkout_guards_name() {
     let bench = Workbench::new(Fake { commits: 5, ..Fake::default() });
-    let page = bench.history(&root(), Some("c1"), None, 2).unwrap();
+    let page = bench.history(&root(), "abc", None, 2, 2).unwrap();
     let oids: Vec<_> = page.layers.iter().map(|l| match &l.key { LayerKey::Commit { oid } => oid.as_str(), _ => "" }).collect();
     assert_eq!(oids, ["c2", "c3"]);
     assert!(page.more);

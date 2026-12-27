@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js";
 import { gitCommits, type GitLayer, type GitOverview, type LayerKey } from "../../services/git";
 
-/** Hard memory ceiling for cursor-paged commits kept in memory per repository view (UI 3-2). */
+/** Hard memory ceiling for offset-paged commits kept in memory per repository view (UI 3-2). */
 export const MAX_LOADED_COMMITS = 200;
 const PAGE_SIZE = 30;
 
@@ -48,7 +48,7 @@ export const loadingMoreScope = loadingScope;
 
 /** Stable scope key for paginated commit history: resets automatically when repo, branch, HEAD, or base changes. */
 export function historyScopeOf(overview: GitOverview): string {
-  return `${overview.root}|${overview.head.branch ?? ""}|${overview.head.oid ?? ""}|${overview.base_chosen ? (overview.base ?? "") : ""}`;
+  return JSON.stringify([overview.root, overview.head.branch, overview.head.oid, overview.history_base]);
 }
 
 export function publishGitOverview(folder: string | null, overview: GitOverview | null) {
@@ -60,7 +60,7 @@ export function publishGitOverview(folder: string | null, overview: GitOverview 
   setOverviews(prev => ({ ...prev, [folder]: overview }));
 }
 
-/** Combined layers for `overview`: base overview layers followed by any cursor-paged older commits. */
+/** Combined layers for `overview`: base overview layers followed by any offset-paged older commits. */
 export function layersWithHistory(overview: GitOverview): { layers: GitLayer[]; more: boolean; capped: boolean } {
   const scope = historyScopeOf(overview);
   const extra = extraByScope()[scope];
@@ -96,18 +96,16 @@ export async function loadMoreCommits(overview: GitOverview): Promise<void> {
     return;
   }
 
-  const last = allCommits[allCommits.length - 1];
-  if (!last || last.key.kind !== "commit") return;
-  const cursor = last.key.oid;
+  const head = overview.head.oid;
+  if (!head) return;
   const remaining = MAX_LOADED_COMMITS - allCommits.length;
   const limit = Math.min(PAGE_SIZE, remaining);
-  const baseFilter = overview.base_chosen ? overview.base : null;
 
   const ticket = ++pageTicket;
   loadingScopes.add(scope);
   setLoadingScope(() => scope);
   try {
-    const page = await gitCommits(overview.root, cursor, baseFilter, limit);
+    const page = await gitCommits(overview.root, head, overview.history_base, allCommits.length, limit);
     if (ticket !== pageTicket && !extraMirror.has(scope) && loadingScopes.size === 0) return;
     const seen = new Set(allCommits.map(l => l.key.kind === "commit" ? l.key.oid : ""));
     const appended = page.layers.filter(l => l.key.kind === "commit" && !seen.has(l.key.oid));

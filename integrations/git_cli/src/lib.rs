@@ -111,7 +111,8 @@ impl Repository<Path> for GitCli {
     type Text = String;
     type Root = PathBuf;
     type Branches = Vec<Branch<String>>;
-    type Commits = Vec<Commit<String>>;
+    type Parents = Vec<String>;
+    type Commits = Vec<Commit<String, Self::Parents>>;
     type Files = Vec<FileChange<String>>;
     type Lines = Vec<DiffLine<String>>;
     type Hunks = Vec<Hunk<String, Vec<DiffLine<String>>>>;
@@ -142,28 +143,24 @@ impl Repository<Path> for GitCli {
         let mut cmd = git(root);
         cmd.args([
             "for-each-ref",
-            "--format=%(refname)%00%(refname:short)%00%(upstream:short)%00%(HEAD)%00%(symref)",
+            "--format=%(refname)%00%(refname:short)%00%(upstream:short)%00%(HEAD)%00%(symref)%00%(objectname)",
             "refs/heads", "refs/remotes",
         ]);
         Ok(parse_branches(&listing(cmd)?))
     }
 
-    fn commits(&self, root: &Path, base: &str, limit: usize) -> Result<Vec<Commit<String>>> {
-        self.history(root, None, Some(base), limit)
+    fn resolve_commit(&self, root: &Path, revision: &str) -> Result<String> {
+        let mut cmd = git(root);
+        cmd.args(["rev-parse", "--verify", "--end-of-options"]).arg(format!("{}^{{commit}}", guard(revision)?));
+        Ok(text(&listing(cmd)?).trim().to_owned())
     }
 
-    fn history(&self, root: &Path, before: Option<&str>, base: Option<&str>, limit: usize) -> Result<Vec<Commit<String>>> {
+    fn history(&self, root: &Path, head: &str, base: Option<&str>, offset: usize, limit: usize) -> Result<Self::Commits> {
         let mut cmd = git(root);
-        cmd.args(["log", "-z", "--format=%H%x00%h%x00%at%x00%an%x00%s"]);
-        if before.is_some() {
-            cmd.arg("--skip=1");
-        }
-        cmd.arg(format!("--max-count={limit}"))
-            .arg("--end-of-options")
-            .arg(match before {
-                Some(oid) => guard(oid)?,
-                None => "HEAD",
-            });
+        cmd.args(["log", "--topo-order", "-z", "--format=%H%x00%h%x00%at%x00%an%x00%s%x00%P"])
+            .arg(format!("--skip={offset}"))
+            .arg(format!("--max-count={limit}"))
+            .args(["--end-of-options", guard(head)?]);
         if let Some(base) = base {
             cmd.arg(format!("^{}", guard(base)?));
         }
@@ -315,16 +312,17 @@ fn parse_head(bytes: &[u8]) -> Head<String> {
     head
 }
 
-/// One ref per line (ref names cannot hold a newline), five NUL-separated fields each.
+/// One ref per line (ref names cannot hold a newline), six NUL-separated fields each.
 fn parse_branches(bytes: &[u8]) -> Vec<Branch<String>> {
     bytes.split(|&b| b == b'\n').filter_map(|line| {
         let f: Vec<&[u8]> = line.split(|&b| b == 0).collect();
-        let [full, short, upstream, head, symref] = f.as_slice() else { return None };
+        let [full, short, upstream, head, symref, oid] = f.as_slice() else { return None };
         if !symref.is_empty() {
             return None;
         }
         Some(Branch {
             name: text(short),
+            oid: text(oid),
             remote: full.starts_with(b"refs/remotes/"),
             upstream: (!upstream.is_empty()).then(|| text(upstream)),
             current: *head == b"*",
@@ -332,8 +330,9 @@ fn parse_branches(bytes: &[u8]) -> Vec<Branch<String>> {
     }).collect()
 }
 
-fn parse_commits(bytes: &[u8]) -> Vec<Commit<String>> {
-    fields(bytes).chunks_exact(5).map(|c| Commit {
+fn parse_commits(bytes: &[u8]) -> Vec<Commit<String, Vec<String>>> {
+    fields(bytes).chunks_exact(6).map(|c| Commit {
+        parents: text(c[5]).split_ascii_whitespace().map(str::to_owned).collect(),
         oid: text(c[0]),
         short: text(c[1]),
         time: text(c[2]).parse().unwrap_or(0),

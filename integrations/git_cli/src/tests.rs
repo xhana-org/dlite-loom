@@ -56,7 +56,7 @@ fn hunks_follow_range_counts() {
 
 #[test]
 fn branch_lines_skip_symbolic_refs() {
-    let out = b"refs/heads/main\0main\0origin/main\0*\0\nrefs/remotes/origin/HEAD\0origin\0\0 \0refs/remotes/origin/main\nrefs/remotes/origin/main\0origin/main\0\0 \0\n";
+    let out = b"refs/heads/main\0main\0origin/main\0*\0\0abc\nrefs/remotes/origin/HEAD\0origin\0\0 \0refs/remotes/origin/main\0def\nrefs/remotes/origin/main\0origin/main\0\0 \0\0def\n";
     let branches = parse_branches(out);
     assert_eq!(branches.len(), 2);
     assert!(branches[0].current && !branches[0].remote);
@@ -98,7 +98,7 @@ fn real_repository_layers_and_branches() {
     let names: Vec<_> = cli.branches(&root).unwrap().into_iter().map(|b| (b.name, b.current)).collect();
     assert!(names.contains(&("feat".into(), true)) && names.contains(&("main".into(), false)));
 
-    let commits = cli.commits(&root, "main", 50).unwrap();
+    let commits = cli.history(&root, head.oid.as_deref().unwrap(), Some("main"), 0, 50).unwrap();
     assert_eq!(commits.len(), 1);
     assert_eq!(commits[0].subject, "edit a");
     let in_commit = cli.files(&root, Layer::Commit(&commits[0].oid)).unwrap();
@@ -171,4 +171,31 @@ fn real_worktrees_are_added_listed_and_removed() {
     cli.remove_worktree(&root, &fresh).unwrap();
     assert!(!fresh.exists());
     assert_eq!(cli.worktrees(&root).unwrap().len(), 2);
+}
+
+#[test]
+fn merge_pages_keep_both_parents_even_after_head_moves() {
+    if Command::new("git").arg("--version").output().is_err() { return; }
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    sh(dir, &["init", "-q", "-b", "main"]);
+    sh(dir, &["config", "user.email", "t@example.com"]);
+    sh(dir, &["config", "user.name", "t"]);
+    sh(dir, &["commit", "--allow-empty", "-qm", "root"]);
+    sh(dir, &["checkout", "-qb", "side"]);
+    sh(dir, &["commit", "--allow-empty", "-qm", "right"]);
+    sh(dir, &["checkout", "-q", "main"]);
+    sh(dir, &["commit", "--allow-empty", "-qm", "left"]);
+    sh(dir, &["merge", "--no-ff", "-qm", "join", "side"]);
+    let head = GitCli.resolve_commit(dir, "HEAD").unwrap();
+    let first = GitCli.history(dir, &head, None, 0, 2).unwrap();
+    let side = GitCli.branches(dir).unwrap().into_iter().find(|b| b.name == "side").unwrap();
+    assert_eq!(first[0].parents.len(), 2);
+    assert_eq!(first[0].parents[1], side.oid);
+    sh(dir, &["commit", "--allow-empty", "-qm", "new"]);
+    let next = GitCli.history(dir, &head, None, 2, 2).unwrap();
+    assert_eq!(next.len(), 2);
+    assert_ne!(first[1].oid, next[0].oid);
+    assert!(first[0].parents.contains(&first[1].oid) && first[0].parents.contains(&next[0].oid));
+    assert!(next[1].parents.is_empty());
 }

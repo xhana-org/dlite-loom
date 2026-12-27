@@ -1136,6 +1136,7 @@ pub struct Head<S> {
 }
 
 pub struct Branch<S> {
+    pub oid: S,
     /// Short name: `main`, or `origin/main` for a remote-tracking branch.
     pub name: S,
     pub remote: bool,
@@ -1143,7 +1144,8 @@ pub struct Branch<S> {
     pub current: bool,
 }
 
-pub struct Commit<S> {
+pub struct Commit<S, Parents> {
+    pub parents: Parents,
     pub oid: S,
     pub short: S,
     pub subject: S,
@@ -1169,7 +1171,8 @@ pub trait Repository<P: ?Sized> {
     type Text: AsRef<str>;
     type Root: AsRef<P>;
     type Branches: IntoIterator<Item = Branch<Self::Text>>;
-    type Commits: IntoIterator<Item = Commit<Self::Text>>;
+    type Parents: IntoIterator<Item = Self::Text>;
+    type Commits: IntoIterator<Item = Commit<Self::Text, Self::Parents>>;
     type Files: IntoIterator<Item = FileChange<Self::Text>>;
     type Lines: IntoIterator<Item = DiffLine<Self::Text>>;
     type Hunks: IntoIterator<Item = Hunk<Self::Text, Self::Lines>>;
@@ -1177,10 +1180,9 @@ pub trait Repository<P: ?Sized> {
     fn root(&self, folder: &P) -> Result<Self::Root, GitError<Self::Text>>;
     fn head(&self, root: &P) -> Result<Head<Self::Text>, GitError<Self::Text>>;
     fn branches(&self, root: &P) -> Result<Self::Branches, GitError<Self::Text>>;
-    /// Commits reachable from HEAD and not from `base`, newest first, at most `limit`.
-    fn commits(&self, root: &P, base: &str, limit: usize) -> Result<Self::Commits, GitError<Self::Text>>;
-    /// Commits strictly older than `before` (or starting at HEAD when None), optionally bounded by `base`, newest first.
-    fn history(&self, root: &P, before: Option<&str>, base: Option<&str>, limit: usize) -> Result<Self::Commits, GitError<Self::Text>>;
+    fn resolve_commit(&self, root: &P, revision: &str) -> Result<Self::Text, GitError<Self::Text>>;
+    /// A child-before-parent walk from a fixed commit, excluding the base and its ancestors.
+    fn history(&self, root: &P, head: &str, base: Option<&str>, offset: usize, limit: usize) -> Result<Self::Commits, GitError<Self::Text>>;
     fn files(&self, root: &P, layer: Layer<&str>) -> Result<Self::Files, GitError<Self::Text>>;
     /// Hunks of one file in a layer, at most `max_lines` diff lines; `untracked` reads a file
     /// git does not track as all added.

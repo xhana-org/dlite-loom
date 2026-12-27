@@ -5,10 +5,10 @@ export type GitProblem = { code:string; detail:string|null };
 export type LayerKey = { kind:"unstaged" } | { kind:"staged" } | { kind:"commit"; oid:string };
 export type GitChange = "added"|"modified"|"deleted"|"renamed"|"copied"|"type"|"unmerged"|"untracked";
 export type GitFile = { path:string; from:string|null; change:GitChange; added:number|null; removed:number|null; binary:boolean };
-export type GitCommit = { short:string; subject:string; author:string; time:number };
+export type GitCommit = { parents:string[]; short:string; subject:string; author:string; time:number };
 export type GitLayer = { key:LayerKey; commit:GitCommit|null; files:GitFile[]|null };
 export type GitCommitPage = { layers:GitLayer[]; more:boolean };
-export type GitBranch = { name:string; remote:boolean; upstream:string|null; current:boolean };
+export type GitBranch = { oid:string; name:string; remote:boolean; upstream:string|null; current:boolean };
 /** A linked worktree of the repository (a branch seat's folder). */
 export type GitWorktree = { folder:string; branch:string|null };
 export type GitHead = { branch:string|null; oid:string|null; upstream:string|null; ahead:number; behind:number };
@@ -20,6 +20,7 @@ export type GitOverview = {
   worktrees:GitWorktree[];
   base:string|null;
   base_chosen:boolean;
+  history_base:string|null;
   base_problem:GitProblem|null;
   /** Top first: working tree, index, then commits newest to oldest down to the base. */
   layers:GitLayer[];
@@ -41,8 +42,8 @@ export const gitTimeline = (folder:string, client:string, after:number, close=fa
 export const gitOverview = (folder:string|null) => call<GitOverview|null>("git_overview",{folder});
 export const setGitBase = (root:string, base:string|null) => call<GitOverview>("git_set_base",{root,base});
 export const gitFiles = (root:string, layer:LayerKey) => call<GitFile[]>("git_files",{root,layer});
-export const gitCommits = (root:string, before:string|null, base:string|null, limit=30) =>
-  call<GitCommitPage>("git_commits",{root,before,base,limit});
+export const gitCommits = (root:string, head:string, base:string|null, offset:number, limit=30) =>
+  call<GitCommitPage>("git_commits",{root,head,base,offset,limit});
 export const gitPatch = (root:string, layer:LayerKey, file:{path:string; from:string|null; untracked:boolean}) =>
   call<GitPatch>("git_patch",{root,layer,file});
 export const switchBranch = (root:string, branch:string) => call<GitOverview>("git_switch",{root,branch});

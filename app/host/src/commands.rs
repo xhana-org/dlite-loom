@@ -230,7 +230,8 @@ struct CheckoutArgs {
 #[derive(Deserialize)]
 struct CommitsArgs {
     root: PathBuf,
-    before: Option<String>,
+    head: String,
+    offset: usize,
     base: Option<String>,
     limit: Option<usize>,
 }
@@ -1054,7 +1055,7 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         }
         "git_commits" => {
             let a: CommitsArgs = args(a)?;
-            done(core.git.history(&a.root, a.before.as_deref(), a.base.as_deref(), a.limit.unwrap_or(loom_git::COMMIT_LIMIT)))
+            done(core.git.history(&a.root, &a.head, a.base.as_deref(), a.offset, a.limit.unwrap_or(loom_git::COMMIT_LIMIT)))
         }
         "git_timeline" => {
             let a: TimelineArgs = args(a)?;
