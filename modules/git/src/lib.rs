@@ -6,13 +6,17 @@
 
 use loom_contract::{BranchWorktrees, Change, GitError, LineKind, Repository};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 mod timeline;
 use timeline::Timelines;
 
 /// Commits shown above the base; the stack says when there are more.
 pub const COMMIT_LIMIT: usize = 50;
+/// Newest commits shown of those the upstream has and HEAD does not; `HeadView::behind` counts them all.
+pub const INCOMING_LIMIT: usize = 20;
 /// Diff lines read for one file before the rest is cut.
 pub const HUNK_LINES: usize = 4000;
 
@@ -42,7 +46,7 @@ impl View {
 }
 
 /// A failure as a code plus git's own message, for the screen to word.
-/// GIT_MISSING · GIT_REFUSED · GIT_FAILED · GIT_NAME · GIT_MESSAGE, or a storage code (READ, WRITE, …).
+/// GIT_MISSING · GIT_REFUSED · GIT_FAILED · GIT_TIMEOUT · GIT_NAME · GIT_MESSAGE, or a storage code (READ, WRITE, …).
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Problem {
     pub code: &'static str,
@@ -60,6 +64,7 @@ impl<S: AsRef<str>> From<GitError<S>> for Problem {
         match error {
             GitError::Missing => "GIT_MISSING".into(),
             GitError::Failed => "GIT_FAILED".into(),
+            GitError::TimedOut => "GIT_TIMEOUT".into(),
             GitError::Refused(text) => Self { code: "GIT_REFUSED", detail: Some(text.as_ref().to_owned()) },
         }
     }
@@ -163,6 +168,8 @@ pub struct Overview {
     /// Top first.
     pub layers: Vec<LayerView>,
     pub more_commits: bool,
+    /// Commits the current branch's upstream has and HEAD does not, newest first, as last fetched.
+    pub incoming: Vec<LayerView>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -235,20 +242,24 @@ fn name(value: &str) -> Result<&str> {
     }
 }
 
+/// When a repository's last fetch ended, well or not; held while one runs.
+type LastFetch = Arc<Mutex<Option<Instant>>>;
+
 pub struct Workbench<R> {
     repo: R,
     timelines: Timelines,
+    fetches: Mutex<HashMap<PathBuf, LastFetch>>,
 }
 
 impl<R: Default> Default for Workbench<R> {
     fn default() -> Self {
-        Self { repo: R::default(), timelines: Timelines::default() }
+        Self { repo: R::default(), timelines: Timelines::default(), fetches: Mutex::default() }
     }
 }
 
 impl<R: Repository<Path>> Workbench<R> {
     pub fn new(repo: R) -> Self {
-        Self { repo, timelines: Timelines::default() }
+        Self { repo, timelines: Timelines::default(), fetches: Mutex::default() }
     }
 
     /// The repository root that holds `folder`.
@@ -309,7 +320,13 @@ impl<R: Repository<Path>> Workbench<R> {
                 Err(problem) => base_problem = Some(problem),
             }
         }
-        Ok(Overview { root, head, branches, worktrees, base, base_chosen, history_base, base_problem, layers, more_commits })
+        let mut incoming = Vec::new();
+        if let (Some(tip), Some(upstream)) = (head.oid.as_deref(), head.upstream.as_deref()) {
+            if let Some(branch) = branches.iter().find(|b| head.behind > 0 && b.name == upstream) {
+                incoming = self.history(&root, &branch.oid, Some(tip), 0, INCOMING_LIMIT)?.layers;
+            }
+        }
+        Ok(Overview { root, head, branches, worktrees, base, base_chosen, history_base, base_problem, layers, more_commits, incoming })
     }
 
     pub fn history(&self, root: &Path, head: &str, base: Option<&str>, offset: usize, limit: usize) -> Result<CommitPage> {
@@ -399,6 +416,29 @@ impl<R: Repository<Path>> Workbench<R> {
         Ok(self.repo.unstage(root, &paths)?)
     }
 
+    /// Fetches from the remote; false when that was not needed. `auto`: nobody asked, a shown screen only
+    /// says it is there, so the settings decide whether one is due.
+    pub fn fetch(&self, root: &Path, auto: bool) -> Result<bool> {
+        let git = loom_policy::store().current().git;
+        if auto && !git.auto_fetch { return Ok(false); }
+        self.fetch_older(root, auto.then(|| Duration::from_secs(u64::from(git.auto_fetch_minutes) * 60)))
+    }
+
+    /// With `age`, only when the last fetch, for whichever screen, is at least that old. One that ran
+    /// while this one waited serves both.
+    fn fetch_older(&self, root: &Path, age: Option<Duration>) -> Result<bool> {
+        let asked = Instant::now();
+        let last = self.fetches.lock().unwrap_or_else(PoisonError::into_inner).entry(root.to_path_buf()).or_default().clone();
+        let mut last = last.lock().unwrap_or_else(PoisonError::into_inner);
+        if last.is_some_and(|at| at >= asked || age.is_some_and(|age| at.elapsed() < age)) {
+            return Ok(false);
+        }
+        let done = self.repo.fetch(root);
+        *last = Some(Instant::now());
+        done?;
+        Ok(true)
+    }
+
     /// Commits what is staged.
     pub fn commit(&self, root: &Path, message: &str) -> Result<()> {
         let message = message.trim();
@@ -429,6 +469,7 @@ where
             GitError::Refused(text) => GitError::Refused(owned(&text)),
             GitError::Missing => GitError::Missing,
             GitError::Failed => GitError::Failed,
+            GitError::TimedOut => GitError::TimedOut,
         };
         let branch = name(branch).map_err(|_| GitError::Refused(format!("'{branch}'")))?;
         let root = self.repo.root(folder).map_err(text)?.as_ref().to_path_buf();

@@ -6,4 +6,5 @@ edition.workspace = true
 [dependencies]
 similar = "2.7"
 loom_contract = { path = "../../core/contract" }
+loom_policy = { path = "../../core/policy" }
 serde.workspace = true

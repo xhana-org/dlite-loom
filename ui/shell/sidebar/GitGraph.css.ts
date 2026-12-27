@@ -1,5 +1,5 @@
 import { keyframes, style } from "@vanilla-extract/css";
-import { tint } from "../../shared/tokens/color";
+import { mix, tint } from "../../shared/tokens/color";
 import { responsive } from "../../shared/tokens/responsive";
 import { vars } from "../../shared/tokens/theme.css";
 
@@ -105,6 +105,8 @@ export const stage = style({
   columnGap: space[1.5],
 });
 
+export const graph = style({ position: "relative" });
+
 export const svg = style({
   display: "block",
   overflow: "visible",
@@ -121,6 +123,10 @@ export const trunkPath = style({
   strokeWidth: 2.25,
   strokeLinecap: "round",
   strokeLinejoin: "round",
+  transition: `stroke ${motion.duration.base} ${motion.ease.standard}`,
+  selectors: {
+    "&[data-remote=yes]": { stroke: palette.violet },
+  },
 });
 
 export const trunkGlow = style({
@@ -128,6 +134,10 @@ export const trunkGlow = style({
   stroke: tint(color.accent, 28),
   strokeWidth: 6,
   strokeLinecap: "round",
+  transition: `stroke ${motion.duration.base} ${motion.ease.standard}`,
+  selectors: {
+    "&[data-remote=yes]": { stroke: tint(palette.violet, 28) },
+  },
 });
 
 export const workStem = style({
@@ -144,17 +154,23 @@ export const branchPath = style({
   strokeWidth: 1.75,
   strokeLinecap: "round",
   strokeLinejoin: "round",
+  transition: `stroke ${motion.duration.base} ${motion.ease.standard}`,
   selectors: {
     "&[data-tone='0']": { stroke: palette.sky },
-    "&[data-tone='1']": { stroke: palette.violet },
-    "&[data-tone='2']": { stroke: palette.mint },
-    "&[data-tone='3']": { stroke: palette.gold },
+    "&[data-tone='1']": { stroke: palette.mint },
+    "&[data-tone='2']": { stroke: palette.gold },
+    "&[data-remote=yes]": { stroke: palette.violet },
   },
 });
 
 export const nodeGroup = style({
-  transformBox: "fill-box",
-  transformOrigin: "center",
+  position: "absolute",
+  left: "var(--node-x)",
+  top: `calc((var(--node-row) + 0.5) * ${size[9]})`,
+  translate: "-50% -50%",
+  display: "grid",
+  placeItems: "center",
+  pointerEvents: "none",
   animation: `${bloomNode} 320ms ${motion.ease.out} backwards`,
   animationDelay: "var(--grow-delay, 120ms)",
   selectors: {
@@ -166,28 +182,82 @@ export const nodeGroup = style({
 });
 
 export const nodeHalo = style({
-  fill: tint(color.accent, 25),
-  transformBox: "fill-box",
-  transformOrigin: "center",
+  gridArea: "1 / 1",
+  width: size[3.5],
+  aspectRatio: "1",
+  borderRadius: radius.full,
+  background: tint(color.accent, 25),
   animation: `${pulseCrown} 2.4s ${motion.ease.inOut} infinite`,
+  selectors: {
+    "&[data-kind=staged]": { background: tint(vars.git.added, 25) },
+  },
   "@media": {
     [responsive.reducedMotion]: { animation: "none" },
   },
 });
 
 export const nodeDot = style({
-  fill: color.accent,
-  stroke: color.bg,
-  strokeWidth: 2,
+  gridArea: "1 / 1",
+  position: "relative",
+  boxSizing: "content-box",
+  width: size[1.5],
+  aspectRatio: "1",
+  borderRadius: radius.full,
+  background: color.accent,
+  border: `${stroke[2]} solid ${color.bg}`,
+  transition: `background-color ${motion.duration.base} ${motion.ease.standard}`,
   selectors: {
-    "&[data-kind=staged]": { fill: vars.git.added },
-    "&[data-kind=unstaged]": { fill: color.bg, stroke: color.warning, strokeWidth: 2.2 },
-    "&[data-kind=head]": { fill: color.accent, stroke: color.bg, strokeWidth: 2 },
-    "&[data-tone='0']": { fill: palette.sky },
-    "&[data-tone='1']": { fill: palette.violet },
-    "&[data-tone='2']": { fill: palette.mint },
-    "&[data-tone='3']": { fill: palette.gold },
+    "&[data-kind=staged]": { background: vars.git.added },
+    "&[data-kind=unstaged]": { background: color.bg, borderColor: color.warning },
+    "&[data-kind=head]": { width: size[2] },
+    "&[data-tone='0']": { background: palette.sky },
+    "&[data-tone='1']": { background: palette.mint },
+    "&[data-tone='2']": { background: palette.gold },
+    "&[data-remote=yes]": { background: palette.violet },
   },
+});
+
+/** A remote branch's tip: a dark neon-ring badge over the commit's dot, brighter for the current branch's upstream. */
+export const remote = style({
+  position: "absolute",
+  left: "var(--node-x)",
+  top: `calc((var(--node-row) + 0.5) * ${size[9]})`,
+  translate: "-50% -50%",
+  display: "grid",
+  placeItems: "center",
+  width: size[5.5],
+  aspectRatio: "1",
+  borderRadius: radius.full,
+  background: mix(palette.violet, 12, color.bg),
+  border: `${stroke[1]} solid ${tint(palette.violet, 55)}`,
+  color: tint(palette.violet, 75),
+  boxShadow: `0 0 0 ${stroke[2]} ${color.bg}, 0 0 ${space[2]} ${tint(palette.violet, 22)}`,
+  animation: `${bloomNode} 320ms ${motion.ease.out} backwards`,
+  animationDelay: "var(--grow-delay, 120ms)",
+  selectors: {
+    "&[data-upstream=yes]": {
+      background: mix(palette.violet, 18, color.bg),
+      border: `${stroke[1]} solid ${palette.violet}`,
+      color: palette.violet,
+      boxShadow: `0 0 0 ${stroke[2]} ${color.bg}, 0 0 ${space[3]} ${tint(palette.violet, 45)}, inset 0 0 ${space[1.5]} ${tint(palette.violet, 25)}`,
+    },
+    "&:not([data-intro])": { animation: "none" },
+  },
+  "@media": {
+    [responsive.reducedMotion]: { animation: "none" },
+  },
+});
+
+export const remoteIcon = style({
+  display: "block",
+  overflow: "visible",
+  width: vars.icon.sm,
+  height: "auto",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 14,
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
 });
 
 // ── 우측 커밋/가지 라벨 목록 ────────────────────────────────────────
@@ -237,7 +307,9 @@ export const hash = style({
   fontSize: font.size.xs,
   color: color.accent,
   opacity: 0.85,
+  transition: `color ${motion.duration.base} ${motion.ease.standard}`,
   selectors: {
+    "&[data-remote=yes]": { color: palette.violet },
     "&[data-kind=staged]": { color: vars.git.added },
     "&[data-kind=unstaged]": { color: color.warning },
   },
@@ -266,19 +338,47 @@ export const sideTag = style({
   lineHeight: 1.5,
   selectors: {
     "&[data-tone='0']": { background: tint(palette.sky, 16), color: palette.sky },
-    "&[data-tone='1']": { background: tint(palette.violet, 16), color: palette.violet },
-    "&[data-tone='2']": { background: tint(palette.mint, 16), color: palette.mint },
-    "&[data-tone='3']": { background: tint(palette.gold, 16), color: palette.gold },
+    "&[data-tone='1']": { background: tint(palette.mint, 16), color: palette.mint },
+    "&[data-tone='2']": { background: tint(palette.gold, 16), color: palette.gold },
   },
 });
 
+export const rowBottom = style({
+  display: "flex",
+  alignItems: "center",
+  gap: space[1.5],
+  minWidth: 0,
+});
+
 export const subMeta = style({
+  minWidth: 0,
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
   fontSize: "0.85em",
   color: color.textMuted,
   lineHeight: 1.2,
+});
+
+export const remoteTag = style({
+  flexShrink: 0,
+  maxWidth: "10em",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+  padding: `0 ${space[1]}`,
+  borderRadius: radius.xs,
+  fontSize: "0.8em",
+  fontFamily: font.family.mono,
+  lineHeight: 1.4,
+  background: tint(palette.violet, 10),
+  color: tint(palette.violet, 75),
+  selectors: {
+    "&[data-upstream=yes]": {
+      background: tint(palette.violet, 16),
+      color: palette.violet,
+    },
+  },
 });
 
 export const moreRow = style({

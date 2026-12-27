@@ -13,6 +13,7 @@ export function problemText(p:GitProblem|null|undefined): string {
     case "GIT_MISSING": return "git을 찾지 못했어요. git을 설치하고 PATH에 있는지 확인하세요.";
     case "GIT_REFUSED": return p.detail ?? "git이 요청을 거절했어요.";
     case "GIT_FAILED": return "git을 실행하지 못했어요. 폴더가 그대로 있는지 확인하세요.";
+    case "GIT_TIMEOUT": return "원격 저장소가 제때 답하지 않았어요.";
     case "GIT_NAME": return "이름이 비었거나 '-'로 시작해요.";
     case "GIT_MESSAGE": return "커밋 메시지를 적어 주세요.";
     default: return "Git 설정 파일을 읽거나 쓰지 못했어요 (" + p.code + ").";

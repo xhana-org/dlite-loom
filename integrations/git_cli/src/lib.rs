@@ -7,12 +7,17 @@ use loom_contract::{Branch, Change, Commit, DiffLine, FileChange, GitError, Head
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 mod worktree;
 
 /// Listing output larger than this is refused rather than read.
 const MAX_LISTING: u64 = 32 * 1024 * 1024;
 /// A file's diff is read up to this many bytes and marked truncated past it.
 const MAX_PATCH: u64 = 8 * 1024 * 1024;
+
+/// A fetch still going after this is ended.
+const FETCH_LIMIT: Duration = Duration::from_secs(60);
 
 type Error = GitError<String>;
 type Result<T> = std::result::Result<T, Error>;
@@ -71,6 +76,36 @@ fn listing(cmd: Command) -> Result<Vec<u8>> {
         (_, true) => Err(GitError::Failed),
         (out, false) => Ok(out),
     }
+}
+
+/// Runs git for its effect and ends it at `limit`. A process git started may outlive it and keep
+/// stderr open, so the message is read aside and never waited on for long.
+fn bounded(mut cmd: Command, limit: Duration) -> Result<()> {
+    let mut child = cmd.stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|e| {
+        if e.kind() == ErrorKind::NotFound { GitError::Missing } else { GitError::Failed }
+    })?;
+    let (said, message) = mpsc::channel();
+    if let Some(stderr) = child.stderr.take() {
+        std::thread::spawn(move || {
+            let mut err = Vec::new();
+            let _ = stderr.take(64 * 1024).read_to_end(&mut err);
+            let _ = said.send(err);
+        });
+    }
+    let end = Instant::now() + limit;
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|_| GitError::Failed)? { break status; }
+        if Instant::now() >= end {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(GitError::TimedOut);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    if status.success() { return Ok(()); }
+    let err = message.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
+    let text = text(&err).trim().to_owned();
+    Err(if text.is_empty() { GitError::Failed } else { GitError::Refused(text) })
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -248,6 +283,19 @@ impl Repository<Path> for GitCli {
         let mut cmd = git(root);
         cmd.args(["commit", "-q", "-m", message]);
         listing(cmd).map(drop)
+    }
+
+    fn fetch(&self, root: &Path) -> Result<()> {
+        let mut remotes = git(root);
+        remotes.arg("remote");
+        if listing(remotes)?.is_empty() { return Ok(()); }
+        let mut cmd = git(root);
+        // No sign-in window: a fetch also runs unasked. A stalled transfer ends by itself.
+        cmd.env("GCM_INTERACTIVE", "never").env("SSH_ASKPASS_REQUIRE", "never")
+            .args(["-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=30"])
+            // FETCH_HEAD stays what the user's or an agent's own fetch wrote.
+            .args(["fetch", "--quiet", "--no-write-fetch-head", "--no-auto-gc", "--no-recurse-submodules"]);
+        bounded(cmd, FETCH_LIMIT)
     }
 
     fn worktrees(&self, root: &Path) -> Result<Vec<Worktree<String, PathBuf>>> {

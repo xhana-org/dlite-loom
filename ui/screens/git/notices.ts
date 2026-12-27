@@ -10,4 +10,14 @@ export const gitNotices = {
     const summary = detail ? "git이 요청을 거절했어요." : problemText(parsed);
     return { slot: "git", id: "git", tone: "error", summary, detail };
   },
+  /** `inTerminal`: the same fetch in an app terminal, where git can ask the user to sign in. */
+  fetchProblem(error: unknown, inTerminal: () => void): NoticeInput {
+    const parsed = asProblem(error);
+    const refused = parsed.code === "GIT_REFUSED";
+    const summary = refused ? "원격을 확인하지 못했어요. 네트워크나 로그인 상태를 확인하세요." : problemText(parsed);
+    return {
+      slot: "git", id: "git-fetch", tone: "error", summary, detail: refused ? parsed.detail ?? undefined : undefined,
+      action: refused || parsed.code === "GIT_TIMEOUT" ? { label: "터미널에서 로그인", run: inTerminal } : undefined,
+    };
+  },
 };

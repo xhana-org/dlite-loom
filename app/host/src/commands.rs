@@ -258,6 +258,12 @@ struct WorktreeArgs {
 }
 
 #[derive(Deserialize)]
+struct FetchArgs {
+    root: PathBuf,
+    auto: bool,
+}
+
+#[derive(Deserialize)]
 struct CommitArgs {
     root: PathBuf,
     message: String,
@@ -1104,6 +1110,10 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
                 core.git.unstage(&a.root, &a.paths)?;
                 core.git.overview(&a.root, &git_view(core)?)
             })())
+        }
+        "git_fetch" => {
+            let a: FetchArgs = args(a)?;
+            done(core.git.fetch(&a.root, a.auto))
         }
         "git_commit" => {
             let a: CommitArgs = args(a)?;

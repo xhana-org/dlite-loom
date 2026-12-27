@@ -26,7 +26,7 @@ export const vars = createThemeContract({
    * Fills    bg: app backdrop · surface: panels, cards, popovers, menus, toolbars, toasts · surfaceLight: cards or layers nested inside a surface
    *          raised: monotone buttons and controls · hover: control or row under the pointer · selected: selected or active item
    * Edges    border: region dividers, panels, cards, dialogs, menus, and controls
-   * Text     text · textMuted · onAccent: text on an accent fill
+   * Text     text · textMuted · onAccent: text on an accent fill · white: icons on a palette fill
    * Signals  accent: the one emphasis color (primary fill, live state, selection outline, focus)
    *          success: healthy/online/saved · warning: caution/pending/partial · danger: errors, offline, destructive actions
    */
@@ -41,6 +41,7 @@ export const vars = createThemeContract({
     text: null,
     textMuted: null,
     onAccent: null,
+    white: null,
     accent: null,
     success: null,
     warning: null,

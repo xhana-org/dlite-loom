@@ -6,7 +6,7 @@
 //! (`SPECS` and a place in `GROUPS`, `ui/shared/settingsCatalog.ts`). A per-agent setting
 //! ([`Kind::PerAgent`]) is not in `Settings`: modules ask the store for it by agent.
 
-use loom_contract::{AppearanceSettings, ChatSettings, LinkSettings, NotificationSettings, Settings, TerminalSettings, UsageSettings};
+use loom_contract::{AppearanceSettings, ChatSettings, GitSettings, LinkSettings, NotificationSettings, Settings, TerminalSettings, UsageSettings};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::sync::Mutex;
@@ -143,6 +143,9 @@ pub const HIGH_CONTRAST: &str = "appearance.highContrast";
 pub const REDUCE_MOTION: &str = "appearance.reduceMotion";
 /// Where a clicked web address opens: the system browser (true) or the preview pane (false, default).
 pub const LINKS_WEB_IN_BROWSER: &str = "links.webInBrowser";
+/// Fetch from the remote on a schedule while a Git screen is shown, and the minutes between two.
+pub const GIT_AUTO_FETCH: &str = "git.autoFetch";
+pub const GIT_AUTO_FETCH_MINUTES: &str = "git.autoFetchMinutes";
 pub const NOTIFICATIONS_QUOTA_RESET: &str = "notifications.quotaReset";
 pub const NOTIFICATIONS_TASK_COMPLETE: &str = "notifications.taskComplete";
 pub const NOTIFICATIONS_WAITING_ON_USER: &str = "notifications.waitingOnUser";
@@ -178,6 +181,8 @@ pub const KEYS: &[Key] = &[
     Key { key: CHAT_FOLD_OTHER, kind: Kind::Choice { choices: FOLD_CHOICES, default: "fold" } },
     Key { key: CHAT_PEERS_AFTER_IDLE, kind: Kind::Toggle { default: true } },
     Key { key: LINKS_WEB_IN_BROWSER, kind: Kind::Toggle { default: false } },
+    Key { key: GIT_AUTO_FETCH, kind: Kind::Toggle { default: true } },
+    Key { key: GIT_AUTO_FETCH_MINUTES, kind: Kind::Count { min: 1, max: 120, default: 3 } },
     Key { key: USAGE_SHOW_USED, kind: Kind::Toggle { default: false } },
     Key { key: USAGE_AUTO_POLL, kind: Kind::Toggle { default: true } },
     Key { key: USAGE_ACTIVE_POLL_MINUTES, kind: Kind::Count { min: 2, max: 60, default: 2 } },
@@ -353,6 +358,10 @@ fn typed(values: &Map<String, Value>) -> Settings {
             line_height: count(values, TERMINAL_LINE_HEIGHT),
         },
         links: LinkSettings { web_in_browser: toggle(values, LINKS_WEB_IN_BROWSER) },
+        git: GitSettings {
+            auto_fetch: toggle(values, GIT_AUTO_FETCH),
+            auto_fetch_minutes: count(values, GIT_AUTO_FETCH_MINUTES),
+        },
         notifications: NotificationSettings {
             quota_reset: toggle(values, NOTIFICATIONS_QUOTA_RESET),
             task_complete: toggle(values, NOTIFICATIONS_TASK_COMPLETE),

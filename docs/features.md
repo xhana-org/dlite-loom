@@ -87,7 +87,7 @@
 
 ### 3.4 Git — `ui/services/git.ts`
 
-`git_overview {folder?}`·`git_files {root, layer}`·`git_patch {root, layer, file}`(View), `git_open {folder}`·`git_set_base {root, base}`·`git_switch {root, branch}`·`git_create_branch {root, branch, start}`·`git_stage {root, paths}`·`git_unstage {root, paths}`(paths 없음 = 전체)·`git_commit {root, message}`·`git_remove_worktree {root, folder}`(Manage). 층(커밋·스테이징·작업 트리) 단위 변경 파일과 hunk, 기준·브랜치 관리, 스테이지·커밋. 개요의 `worktrees`(연결된 worktree `{folder, branch}`, 메인·보이는 것 제외)는 헤더의 작업 트리 시트에 나오고, 지우기는 git이 변경·미추적 파일이 있는 worktree를 거절한다(강제 없음).
+`git_overview {folder?}`·`git_files {root, layer}`·`git_patch {root, layer, file}`(View), `git_open {folder}`·`git_set_base {root, base}`·`git_switch {root, branch}`·`git_create_branch {root, branch, start}`·`git_stage {root, paths}`·`git_unstage {root, paths}`(paths 없음 = 전체)·`git_commit {root, message}`·`git_fetch {root, auto}`(로그인 창 없이 원격 추적 브랜치만 갱신, 60초 제한. `auto`는 Git 화면이 보인다는 신호일 뿐, 할지는 git 모듈이 `git.*` 설정과 저장소별 마지막 fetch 시각으로 정함)·`git_remove_worktree {root, folder}`(Manage). 층(커밋·스테이징·작업 트리) 단위 변경 파일과 hunk, 기준·브랜치 관리, 스테이지·커밋. 개요의 `incoming`은 현재 브랜치의 upstream에만 있는 커밋(마지막 fetch 기준, 최신 20개)으로 그래프가 HEAD 옆 갈래에 그린다. 개요의 `worktrees`(연결된 worktree `{folder, branch}`, 메인·보이는 것 제외)는 헤더의 작업 트리 시트에 나오고, 지우기는 git이 변경·미추적 파일이 있는 worktree를 거절한다(강제 없음).
 
 ### 3.5 스킬 굽기 — `ui/services/bake.ts`
 

@@ -44,7 +44,7 @@
 | `QuotaSource` | `quota` | 계정별 잔여 사용량 창(`five_hour`·`seven_day` 등, 적용 모델 범위, 사용률, 초기화 Unix 초) 조회. 읽을 계정은 부르는 쪽이 넘긴다. 조회 비용이 큰 에이전트는 `on_request`로 표시해 요청 시에만 읽음 |
 | `Provider` | `agent_session` | 앱이 띄울 수 있는 에이전트 하나의 지금 상태: 키·제품명·설치 명령·업데이트한 때·켜짐·설치 여부·로그인 명령·사용량을 읽을 수 있는지·계정 번호들(자기 것 0이 맨 앞). `Sessions::providers`가 읽을 때마다 어댑터 표(`AgentRuntime::providers`), 정책(`agents.shown`·`agents.updated`), 계정 폴더에서 만들고 어디에도 저장하지 않는다(사본이 없으니 맞출 것도 없다). 에이전트나 계정의 목록이 필요한 곳은 모두 이걸 읽는다. 사용량 값은 주기가 달라 여기 넣지 않고 계정 키로 잇는다 |
 | `Account` | — | 에이전트의 로그인 하나 `{agent, n}`. `n` 0은 에이전트 자기 것(CLI 기본 폴더, 환경 그대로), 그 밖은 앱이 가리키는 폴더. 키는 0이면 에이전트 키, 아니면 `<agent>:<n>`(`claude:1`). 모델 키·프리셋에는 들어가지 않는 이 컴퓨터의 층이다. 폴더와 목록은 `storage_io`(`account_home`·`accounts`·`add_account`·`remove_account`, 폴더가 있으면 계정이 있다), 어느 에이전트가 여러 계정을 받고 어떻게 폴더를 가리키는지는 `acp_runtime` 어댑터 표의 `accounts` 한 칸 |
-| `Repository` | `git` | 로컬 저장소 루트·HEAD·브랜치·커밋 범위·층(커밋/스테이징/작업 트리)별 변경 파일과 hunk 조회, 브랜치 전환·생성, 스테이지·언스테이지·커밋, worktree 목록·추가·제거 |
+| `Repository` | `git` | 로컬 저장소 루트·HEAD·브랜치·커밋 범위·층(커밋/스테이징/작업 트리)별 변경 파일과 hunk 조회, 브랜치 전환·생성, 스테이지·언스테이지·커밋, 원격 추적 브랜치 갱신(fetch), worktree 목록·추가·제거 |
 | `FileWatch` · `WatchScope` | `file_watch` | 폴더 또는 하위 트리의 상대 경로 변경 감지, 재조회 신호 |
 | `ScriptLaunch` | `plugins` | 플러그인 스크립트 실행. 가드를 놓으면 스크립트와 그것이 띄운 프로세스까지 종료, 종료 코드 통지. 입력을 주면 stdin으로 넣고 출력을 함께 돌려준다 |
 | `PluginDesk` · `PluginLetter` | `agent_session` | 좌석의 요청과 응답을 플러그인에 전달하고, 플러그인의 소유 세션을 답한다. 구현은 `loom_plugins::Desk` |
@@ -87,7 +87,7 @@
 * **질문지(`ask.rs`):** `xhana askuser`의 단계(`AskStep`)는 `--question`(`question`·`suggest`·`why`) 아니면 `--model <역할>`이다. 질문·후보·글자 수 한도와 그 역할을 열 수 있는지를 검사하고, 역할의 모델 키를 배선에서 채워 메타에 둔다(`Step::Choice { question, why, options }`, `Step::Model { role, models }`). UI `QuestionSheet`는 후보 카드(`Candidates`)를 같이 쓰고, 종류마다 다른 건 표(`KINDS`) 한 줄씩이다: `choice`는 첫 후보가 추천이고 직접 쓰기를 두며, `model`은 역할의 모델(강조색)과 최근에 쓴 모델을 보이고 `model_pick`의 답에서 시작하며 직접 선택을 둔다. 사람의 답은 단계별 `N. 질문 → 답`(`model for <역할> → 키`) 편지로 만들어 출처 `Origin::Answer { question }`으로 그 좌석 큐에 넣는다. 보내기 전에 질문지를 지우고, 보내지 못하면 제자리에 되돌린다. 답 편지는 사용자 입력처럼 왕복 한도를 0으로 돌린다(`Origin::by_user`). 취소(`None`)하면 에이전트를 깨우거나 메시지를 보내지 않고 질문지만 지운다.
 * **대화:** 프롬프트 1개 = 턴 1개(`ChatTurn<AgentEntry>`: user·message·thought·content·tool·plan·end). 도구 호출은 ACP JSON 필드 병합. 읽기는 `ChatCursor` 델타(`read`)와 세션 상태(`status`: 옵션·명령·권한 요청·질문지·큐·`unsent`·`Metrics`), 33ms마다 스냅샷 게시 후 `wake(tab)`.
 * **저장:** `sessions/<tab>/`의 `meta.json`(에이전트·CWD·외부 세션 id·epoch·답을 기다리는 질문지)·`turns.jsonl`(확정 턴 추가, 보관 수 2배+8 초과 시 재작성)·`pending.json`(진행 중 턴, 1초 간격). 복원 시 중복·찢어진 줄 제거, 미완료 턴은 `end{stop: null}`로 확정. 로컬 턴이 있으면 `load` 리플레이는 무시, 없으면 리플레이로 채움. 외부 세션 id는 영숫자·`-_.:` 128자 이하만. `close(tab)`은 폴더 삭제, `close_all`은 보존. 보관 한도는 `chat.historyLines`(줄 수). 에이전트별 마지막 옵션은 `agent-options.json`.
-* **`modules/git` (`loom_git`):** 작업 폴더의 Git 상태를 층 스택(작업 트리 → 스테이징 → 기준 외 HEAD 커밋 첫 50개 → 기준)으로 조립한다. 작업 폴더·저장소별 기준(`git-view.json`)과 브랜치 전환·생성, 파일 스테이지·언스테이지(경로 없음 = 전체), 커밋(빈 메시지는 `GIT_MESSAGE`), 연결된 worktree 목록(메인 제외)과 제거(목록에 없는 폴더는 `GIT_WORKTREE`, 강제 없음), 브랜치 좌석의 worktree 마련(`BranchWorktrees`) 요청을 관리한다. 세 가지 모두 같은 worktree 목록 하나를 읽는다. 기준은 `사용자 선택 → 현재 브랜치 upstream → 없음(커밋 층 생략)` 순으로 결정한다.
+* **`modules/git` (`loom_git`):** 작업 폴더의 Git 상태를 층 스택(작업 트리 → 스테이징 → 기준 외 HEAD 커밋 첫 50개 → 기준)으로 조립한다. 작업 폴더·저장소별 기준(`git-view.json`)과 브랜치 전환·생성, 파일 스테이지·언스테이지(경로 없음 = 전체), 커밋(빈 메시지는 `GIT_MESSAGE`), 연결된 worktree 목록(메인 제외)과 제거(목록에 없는 폴더는 `GIT_WORKTREE`, 강제 없음), 브랜치 좌석의 worktree 마련(`BranchWorktrees`) 요청을 관리한다. 세 가지 모두 같은 worktree 목록 하나를 읽는다. upstream에만 있는 커밋(`incoming`, 최신 20개)은 스택과 따로 답한다. 원격은 사용자가 새로 고칠 때, 그리고 보이는 화면이 알릴 때 `git.autoFetch`·`git.autoFetchMinutes`를 읽어 저장소마다 때가 됐으면 fetch한다. 기준은 `사용자 선택 → 현재 브랜치 upstream → 없음(커밋 층 생략)` 순으로 결정한다.
 * **`modules/workspace` (`loom_workspace`):** 사이드바 배치(`workspaces.json`)를 관리한다. 워크스페이스(작업 폴더 1개, 미지정 시 홈 + 탭 목록)의 탭은 `kind`가 `agent`(기본, ACP 에이전트 세션) 또는 `terminal`(셸)이며 탭 ID가 세션 키다. 워커(`parent`)는 최상위 에이전트 탭 아래에만 붙고 터미널 탭은 부모·자식이 없다(정규화로 강제). 워크스페이스 최대 64개, 워크스페이스당 탭 16개, 탭 ID는 전역 유일하다. 재시작 시 배치만 복원하고 셸은 탭을 처음 열 때 시작한다. `Places`는 세션이 여는 탭을 놓는다(`TabPlaces`): 좌석의 워커 탭, 한도 시 새 창으로 이어 가는 세션의 새 에이전트 탭.
 * **`modules/plugins` (`loom_plugins`):** 설치 폴더의 플러그인을 `plugin.toml`대로 읽는다. 화면과 데이터를 내주고, 스크립트를 정한 때에 실행하고, 스크립트에 온 편지를 맡아 둔다. 구조와 불변 조건은 [플러그인 구조](plugin-architecture.md).
 * **`modules/bookmarks` (`loom_bookmarks`):** 미리보기 홈 화면(런처) 항목·그리드 열 수(`3..=6`, 기본 `4`)·배경 이미지 경로(`bookmarks.json`)를 관리한다. 최초 초기화 시 기본 파일 브라우저(`files`)를 넣고 기존 `web`/`local` 목록을 자유 셀 좌표(`col`, `row`)로 마이그레이션한다. 정규화로 공백 제거·빈 항목 제거·주소 중복 제거(앞이 우선)·셀 충돌 해소·최대 200개(최신 유지)·제목 120자(비면 주소)를 강제한다.
@@ -208,11 +208,11 @@
 | 6-6 | `app → loom_quota::Meter::watch → AppData + local_files` (`app/host/src/usage.rs`) | 계정을 읽거나 지울 때, 설정이 바뀔 때 마지막 답을 `usage.json`에 비동기로 쓴다(내용이 같으면 쓰지 않음). 사용자 플러그인용이며 앱은 읽지 않는다 |
 | 6-6 | `app → AppData + local_files + loom_policy::store` | `settings`·`save_settings`(변경 키만 점 표기로 전송), `settings.json` 입출력 및 `settings-changed`(전체 View) 발행. UI는 첫 View를 받은 뒤에 메인 화면을 띄우며 기본값을 따로 두지 않는다 |
 | 6-2 | `modules → loom_policy::store()` | 모듈이 설정 직접 구독: `store().current()` 또는 `store().subscribe(...)`(등록 시 1회 + 변경 시). `plugins`는 검토 요청을 만들 때마다 `language`를 읽어 마지막 줄에 싣는다. 채팅 보관소는 캡처마다 `chat.historyLines` 참조. `agent_session`은 세션이 열릴 때마다 `store().permission_mode(agent)`를 물어 세션의 `mode` 종류 옵션에 적용(세션 설정이 mode를 지정하면 그쪽 우선, meta에 저장하지 않음) |
-| 6-1 | `modules/git → Repository ← git_cli::GitCli` | 설치된 `git` 기계 출력 파싱: `status --porcelain=v2 --branch -z`, `diff`/`diff-tree --raw --numstat -z`(충돌 경로 1개로 병합), HEAD와 제외 기준 OID를 고정한 `log --topo-order --skip`(부모 OID 포함)·`for-each-ref`(브랜치 끝 OID 포함), 통합 diff(hunk 범위 기반 읽기, 파일당 4000줄·8 MiB). 미추적 파일은 `ls-files --others --exclude-standard` + `diff --no-index /dev/null`. 쓰기는 `add -A --`·`reset -q --`(첫 커밋 전 저장소 포함)·`commit -q -m`. worktree는 `worktree list --porcelain -z`·`worktree add -q [-b 브랜치] -- 폴더 [브랜치]`(브랜치는 `check-ref-format --branch` 먼저)·`worktree remove --`. `GIT_OPTIONAL_LOCKS=0`, `--literal-pathspecs`, 사용자 입력 `-` 시작 금지 및 `--end-of-options`, Windows 콘솔 창 숨김 |
+| 6-1 | `modules/git → Repository ← git_cli::GitCli` | 설치된 `git` 기계 출력 파싱: `status --porcelain=v2 --branch -z`, `diff`/`diff-tree --raw --numstat -z`(충돌 경로 1개로 병합), HEAD와 제외 기준 OID를 고정한 `log --topo-order --skip`(부모 OID 포함)·`for-each-ref`(브랜치 끝 OID 포함), 통합 diff(hunk 범위 기반 읽기, 파일당 4000줄·8 MiB). 미추적 파일은 `ls-files --others --exclude-standard` + `diff --no-index /dev/null`. 쓰기는 `add -A --`·`reset -q --`(첫 커밋 전 저장소 포함)·`commit -q -m`. 원격은 `fetch --quiet --no-write-fetch-head`(로그인 창 없음, 60초 뒤 종료, 원격이 없으면 하지 않음). worktree는 `worktree list --porcelain -z`·`worktree add -q [-b 브랜치] -- 폴더 [브랜치]`(브랜치는 `check-ref-format --branch` 먼저)·`worktree remove --`. `GIT_OPTIONAL_LOCKS=0`, `--literal-pathspecs`, 사용자 입력 `-` 시작 금지 및 `--end-of-options`, Windows 콘솔 창 숨김 |
 | 6-1 | `modules/git → FileWatch ← file_watch::NativeWatch` | 저장소 루트의 하위 트리 변경 감지 |
 | 6-1 | `modules/git → WorktreeFiles ← git_cli::GitCli` | 폴더별 감시 공유, 이벤트 1024개 초과 시 재조회, 100ms 묶음에서 마지막 저장 순서로 직전 내용과 줄 비교. 파일당 512 KiB, 스냅샷 4096개·16 MiB, 이력 120건·2 MiB 한도. 오래된 항목부터 제거 |
 | 6-6 | `app → loom_git::Workbench` | `git_timeline`(View)으로 구독자별 마지막 번호 이후 최대 16건 조회 및 종료. 폴더 8개, 폴더당 32명, 90초 미갱신 시 구독 해제 |
-| 6-6 | `app → AppData + local_files + loom_git::Workbench` | `git_overview`(현재 워크스페이스 폴더 우선, 없으면 저장 폴더)·`git_open`·`git_set_base`·`git_files`·`git_patch`·`git_switch`·`git_create_branch`·`git_stage`·`git_unstage`·`git_commit`·`git_remove_worktree`. `git-view.json`에 작업 폴더·저장소별 기준 저장. 브랜치 전환·생성·스테이지·커밋 후 새 스택 반환, 거절 시 `GIT_REFUSED` + git 원문 |
+| 6-6 | `app → AppData + local_files + loom_git::Workbench` | `git_overview`(현재 워크스페이스 폴더 우선, 없으면 저장 폴더)·`git_open`·`git_set_base`·`git_files`·`git_patch`·`git_switch`·`git_create_branch`·`git_stage`·`git_unstage`·`git_commit`·`git_fetch`·`git_remove_worktree`. `git-view.json`에 작업 폴더·저장소별 기준 저장. 브랜치 전환·생성·스테이지·커밋 후 새 스택 반환, 거절 시 `GIT_REFUSED` + git 원문 |
 
 #### 스킬 베이크 · 프로젝트 파일 · 창 상태
 
@@ -309,7 +309,7 @@
 | `AgentSession.tsx` | 에이전트 탭 조립 셸(`AgentContext` 제공, 드롭존 → 첨부, 모바일 서랍 끌기) |
 | `Session.tsx` · `imeInput.ts` · `SourcePreview.tsx` · `labels.ts` | 터미널 탭 조립 셸(`TerminalContext`, 헤더·드롭존 → 인용 경로 붙여넣기), 공용 IME 조합 종료 키 보정, 소스 미리보기(마크다운은 `preview/MarkdownView.tsx`로 렌더링해 열고 우하단 버튼으로 원문과 오간다. 줄을 가리켜 열면 원문. 링크와 그림은 파일 위치 기준), 오류 문구 |
 | `state/useAgentChat.ts` · `agentContext.ts` · `chatHistory.ts` · `newChat.ts` | 에이전트 탭 세션(`chatSubscription.ts`가 활성 탭의 구독 등록 후 첫 조회, `agent-chat-changed` 깨우기 + 커서 읽기, 시작·프롬프트·취소·권한·설정·첨부·링크, 시작 선택은 종류별, 모델은 열 때 한 번 마지막에 쓴 모델로 서고 그 뒤로는 사용자만 바꾸며(역할을 골라도 그대로), 역할이 없으면 시작하지 않고 알림으로 고르게 한다), 확정 턴 병합 `keep`, 새 대화 역할(`chat_roles`로 프리셋이 출판한 배선에서 받고 `presets-changed`마다 다시 읽음, 단독 세션 키만 뺌) |
-| `state/useTerminalSession.ts` · `terminalContext.ts` · `inputQueue.ts` | 터미널 탭 셸 수명주기·리비전 델타 폴링·휴면(`rest`/`wake`)·첫 명령 1회 실행과 끝남 알림(`shared/state/terminalRun.ts`로 온 계정 로그인·프로바이더 설치; 프롬프트가 돌아오거나 셸이 끝나면 끝), 입력 직렬화 큐 |
+| `state/useTerminalSession.ts` · `terminalContext.ts` · `inputQueue.ts` | 터미널 탭 셸 수명주기·리비전 델타 폴링·휴면(`rest`/`wake`)·첫 명령 1회 실행과 끝남 알림(`shared/state/terminalRun.ts`로 온 계정 로그인·프로바이더 설치·git fetch; 프롬프트가 돌아오거나 셸이 끝나면 끝), 입력 직렬화 큐 |
 | `chat/ChatView.tsx` · `turnWindow.ts` · `turnRange.ts` · `Message.tsx` · `PermissionDialog.tsx` · `QuestionSheet.tsx` · `Composer.tsx` · `StartPanel.tsx` · `diff.ts` · `attachments.ts` | 대화 피드(활성 탭의 확정 턴 가상 스크롤·탭별 읽기 위치·진행 중 턴·대기·미전송·오류 안내·상태 표시줄), ACP 항목 렌더러, 권한 요청·질문지 시트(같은 `Sheet`, 권한 먼저 하나씩, 내려 두면 배너 하나, 모델 단계는 역할의 모델·최근 모델과 모델 창), 입력창·설정 드롭다운·중단(시작 모델 창에 고른 역할의 키 표시), 시작 패널(설치 안 된 에이전트면 모델 창 열기), diff 순수 함수 |
 | `chat/Prose.tsx` · `markdown.ts` · `mathSyntax.ts` · `proseRenderers.ts` | 채팅과 파일 미리보기의 공통 Markdown 표시. markdown-it이 수식 구분자와 코드 블록을 보존하고, 완성된 본문에서 영역별로 KaTeX·Mermaid·Shiki를 적용한다. |
 | `terminal/TerminalSurface.tsx` | 터미널 탭 고정폭 화면, 커서·preedit, 클릭·휠 전달 |
@@ -332,7 +332,7 @@
 
 | 파일 | 역할 |
 | --- | --- |
-| `screens/git/Git.tsx` · `Stack.tsx` · `gitState.ts` · `shell/sidebar/GitGraph.tsx` · `gitTree.ts` · `shared/components/Diff.tsx` · `Worktrees.tsx` · `shared/gitFormat.ts` · `shared/codeHighlight.ts` · `services/git.ts` | 사이드바 워크스페이스 폴더 상속, 브랜치 표시·전환·생성, 커밋 입력, 기준 선택(자동=upstream), 5초 폴링(변화 없으면 그대로), 그래프와 목록이 이력 페이지를 공유하고 커밋 OID로 기존 행을 유지, 층 스택 카드(스테이징→변경 사항→커밋)·파일/전체 스테이지·언스테이지, hunk 접기, 넓은 화면 좌우·좁은 화면 통합 diff(Shiki), 연결된 worktree가 있을 때만 헤더의 작업 트리 시트(브랜치·폴더·지우기) |
+| `screens/git/Git.tsx` · `Stack.tsx` · `gitState.ts` · `shell/sidebar/GitGraph.tsx` · `gitTree.ts` · `shared/components/Diff.tsx` · `Worktrees.tsx` · `shared/gitFormat.ts` · `shared/codeHighlight.ts` · `services/git.ts` | 사이드바 워크스페이스 폴더 상속, 브랜치 표시·전환·생성, 커밋 입력, 기준 선택(자동=upstream), 5초 폴링(변화 없으면 그대로), 새로 고침은 fetch도 함께(실패하면 알림에서 새 터미널 탭의 `git fetch`로 로그인), 그래프에 원격 브랜치 끝과 upstream에만 있는 커밋, 그래프와 목록이 이력 페이지를 공유하고 커밋 OID로 기존 행을 유지, 층 스택 카드(스테이징→변경 사항→커밋)·파일/전체 스테이지·언스테이지, hunk 접기, 넓은 화면 좌우·좁은 화면 통합 diff(Shiki), 연결된 worktree가 있을 때만 헤더의 작업 트리 시트(브랜치·폴더·지우기) |
 | `screens/session/preview/DiffTimeline.tsx` | 프리뷰 주소 `diff`에서 세로형 변경 이력 표시. 최근 80건·384 KiB 가중치 이내, 위로 스크롤하면 읽는 목록 고정 |
 | `screens/settings/openSettings.ts` · `catalog.ts` · `shared/state/settings.ts` · `services/settings.ts` | 설정 다이얼로그 진입, 구역·항목 정의, 전역 낙관적 상태(`setting(key)`, 실패 시 롤백), 변경 키 저장·`settings-changed` 구독 |
 
@@ -414,6 +414,8 @@
 | `chat.foldThought` · `chat.foldRead` · `chat.foldSearch` · `chat.foldEdit` · `chat.foldExecute` · `chat.foldOther` | 불리언 | `true`(접음) | — | 생각과 도구 종류별(읽기·검색·수정·실행·기타) 호출을 접어서 보일지 |
 | `chat.peersAfterIdle` | 불리언 | `true` | — | 1시간 넘게 답이 없던 그룹 루트에 사용자가 입력하면 `xhana peers` 결과를 요청 앞에 붙일지 |
 | `links.webInBrowser` | 불리언 | `false` (미리보기) | — | 채팅·터미널 웹 주소 클릭 시 여는 곳. Ctrl+클릭은 반대 |
+| `git.autoFetch` | 불리언 | `true` | — | Git 화면을 보는 동안 원격 주기 확인(fetch) |
+| `git.autoFetchMinutes` | 정수(분) | `3` | `1~120` | 저장소별 마지막 fetch 뒤 다시 하기까지의 간격 |
 | `usage.showUsed` | 불리언 | `false` (남음) | — | 하단바·사용량 다이얼로그 표시 기준 |
 | `usage.autoPoll` | 불리언 | `true` | — | 에이전트 사용량 주기 조회 |
 | `usage.activePollMinutes` | 정수(분) | `2` | `2~60` | 활동 중 조회 간격 |
@@ -500,7 +502,7 @@
 
 * **권한 세부 분류:**
 * `view`: 화면·기록·설정·사용량·Git 조회, 본인 기기 푸시 구독·시험 전송.
-* `manage`: PC 폴더 탐색(`host_folders`: 홈·드라이브·현재/상위 폴더·하위 최대 100개), 터미널 시작·입력·닫기·링크, 에이전트 세션 시작·재개·프롬프트·취소·권한 응답·설정·첨부·링크·프로바이더 추가, 설정·배치·레이아웃·이력 저장, 사용량 재조회, Git 폴더·기준·브랜치 변경.
+* `manage`: PC 폴더 탐색(`host_folders`: 홈·드라이브·현재/상위 폴더·하위 최대 100개), 터미널 시작·입력·닫기·링크, 에이전트 세션 시작·재개·프롬프트·취소·권한 응답·설정·첨부·링크·프로바이더 추가, 설정·배치·레이아웃·이력 저장, 사용량 재조회, Git 폴더·기준·브랜치 변경·fetch.
 * `local`: 원격 접근 제어(Private/Easy 토글, Easy 사이트, QR, 코드, 요청 승인/거절, 기기 목록·권한 변경·철회).
 
 

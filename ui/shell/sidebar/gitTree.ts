@@ -5,6 +5,8 @@ import { when } from "../../shared/gitFormat.ts";
 const ROW_H = 34;
 const TRUNK_X = 14;
 const LANE_STEP = 13;
+/** Side lanes take turns with these tones; violet is left out, as it marks remote branches. */
+const LANE_TONES = 3;
 
 type NodeKind = "unstaged" | "staged" | "head" | "commit";
 
@@ -24,6 +26,10 @@ export type TreeNode = {
   tip: string;
   delayMs: number;
   sideTag?: { name: string; tone: number };
+  /** Remote branches whose tip this commit is, as last fetched; `upstream`: the current branch's is among them. */
+  remote?: { names: string; upstream: boolean };
+  /** True when this node sits on the current branch's upstream lineage (pushed trunk or incoming upstream branch). */
+  onRemote?: boolean;
 };
 
 type SideBranch = {
@@ -33,6 +39,7 @@ type SideBranch = {
   delayMs: number;
   parentIdx: number;
   childIdx: number;
+  remote: boolean;
 };
 
 type TrunkEdge = {
@@ -40,6 +47,7 @@ type TrunkEdge = {
   d: string;
   parentIdx: number;
   childIdx: number;
+  remote: boolean;
 };
 
 type TreeLayout = {
@@ -85,12 +93,14 @@ export function buildTree(overview: GitOverview, allLayers: readonly GitLayer[],
       tip: `커밋 준비됨 ${count}개`,
     });
   }
-  commits.forEach((layer, idx) => {
+  const parentsOf = new Map<string, string[]>();
+  commits.forEach(layer => {
     const c = layer.commit;
     if (!c || layer.key.kind !== "commit") return;
+    parentsOf.set(layer.key.oid, c.parents);
     raw.push({
       id: layer.key.oid,
-      kind: idx === 0 ? "head" : "commit",
+      kind: layer.key.oid === overview.head.oid ? "head" : "commit",
       layerKey: layer.key,
       oid: layer.key.oid,
       short: c.short,
@@ -102,8 +112,8 @@ export function buildTree(overview: GitOverview, allLayers: readonly GitLayer[],
     });
   });
 
-  // A page boundary is not a commit. Show HEAD alone for an empty range.
-  if (!commits.length) {
+  // HEAD always has a row, also when the chosen base leaves its own commits out.
+  if (!raw.some(row => row.kind === "head")) {
     const label = overview.head.branch || overview.head.oid?.slice(0, 7) || "HEAD";
     raw.push({
       id: "head", kind: "head", layerKey: null, hash: overview.head.oid?.slice(0, 7) ?? "HEAD",
@@ -118,6 +128,9 @@ export function buildTree(overview: GitOverview, allLayers: readonly GitLayer[],
   }));
   const byOid = new Map<string, TreeNode>();
   for (const node of nodes) if (node.oid) byOid.set(node.oid, node);
+  const headIdx = nodes.findIndex(n => n.kind === "head");
+  const head = nodes[headIdx]!;
+  if (overview.head.oid) byOid.set(overview.head.oid, head);
   const tips = new Map<string, string[]>();
   for (const branch of overview.branches) {
     if (branch.remote || branch.current || !byOid.has(branch.oid)) continue;
@@ -125,22 +138,50 @@ export function buildTree(overview: GitOverview, allLayers: readonly GitLayer[],
     names.push(branch.name);
     tips.set(branch.oid, names);
   }
+  for (const branch of overview.branches) {
+    const node = branch.remote ? byOid.get(branch.oid) : undefined;
+    if (!node) continue;
+    const upstream = branch.name === overview.head.upstream;
+    const before = node.remote;
+    node.remote = {
+      names: !before ? branch.name : upstream ? `${branch.name}, ${before.names}` : `${before.names}, ${branch.name}`,
+      upstream: upstream || !!before?.upstream,
+    };
+  }
 
-  const pending: ({ child: TreeNode; childIdx: number; parent: TreeNode } | undefined)[] = [];
+  const upstreamOid = overview.head.upstream
+    ? overview.branches.find(b => b.remote && b.name === overview.head.upstream)?.oid
+    : undefined;
+  const remoteReach = new Set<string>();
+  if (upstreamOid && byOid.has(upstreamOid)) {
+    const stack = [upstreamOid];
+    while (stack.length) {
+      const oid = stack.pop()!;
+      if (remoteReach.has(oid)) continue;
+      remoteReach.add(oid);
+      for (const p of parentsOf.get(oid) ?? []) {
+        if (byOid.has(p)) stack.push(p);
+      }
+    }
+  }
+
+  const first = nodes.findIndex(n => n.kind === "head" || n.kind === "commit");
+  type Edge = { child: TreeNode; childIdx: number; parent: TreeNode };
+  // The trunk is HEAD's: commits above it, which only the upstream has, take side lanes.
+  const pending: (Edge | { child: null; parent: TreeNode } | undefined)[] = first < headIdx ? [{ child: null, parent: head }] : [];
   const branches: SideBranch[] = [];
   const trunkEdges: TrunkEdge[] = [];
-  const first = nodes.length - commits.length;
   const freeLane = () => {
     const free = pending.indexOf(undefined);
     return free < 0 ? pending.length : free;
   };
-  for (const [i, layer] of commits.entries()) {
-    const parentIdx = first + i;
+  for (let parentIdx = first; parentIdx < nodes.length; parentIdx++) {
     const node = nodes[parentIdx]!;
     const reserved = pending.findIndex(edge => edge?.parent === node);
     const lane = reserved < 0 ? freeLane() : reserved;
     node.x += lane * LANE_STEP;
-    if (lane) node.tone = (lane - 1) % 4;
+    if (lane) node.tone = (lane - 1) % LANE_TONES;
+    if (remoteReach.has(node.id) && (!lane || parentIdx < headIdx)) node.onRemote = true;
     const names = tips.get(node.oid!);
     if (names) node.sideTag = { name: names.join(", "), tone: node.tone ?? 0 };
 
@@ -148,6 +189,7 @@ export function buildTree(overview: GitOverview, allLayers: readonly GitLayer[],
     pending.forEach((edge, slot) => {
       if (edge?.parent !== node) return;
       pending[slot] = undefined;
+      if (!edge.child) return;
       const { child, childIdx } = edge;
       const x = TRUNK_X + slot * LANE_STEP;
       const bend = Math.min(ROW_H, (node.y - child.y) / 2);
@@ -160,26 +202,26 @@ export function buildTree(overview: GitOverview, allLayers: readonly GitLayer[],
           d: `M ${child.x} ${child.y} V ${node.y}`,
           parentIdx,
           childIdx,
+          remote: remoteReach.has(child.id),
         });
       } else {
         branches.push({
           id: child.id + ":" + node.id,
           d,
-          tone: (Math.max(lane, slot) - 1) % 4,
+          tone: (Math.max(lane, slot) - 1) % LANE_TONES,
           delayMs: node.delayMs,
           parentIdx,
           childIdx,
+          remote: childIdx < headIdx && remoteReach.has(child.id),
         });
       }
     });
-    for (const [index, oid] of (layer.commit?.parents ?? []).entries()) {
+    for (const [index, oid] of (parentsOf.get(node.id) ?? []).entries()) {
       const parent = byOid.get(oid);
       if (parent) pending[index === 0 ? lane : freeLane()] = { child: node, childIdx: parentIdx, parent };
     }
   }
-  const headIdx = nodes.findIndex(n => n.kind === "head");
-  const head = nodes[headIdx]!;
-  const workD = head.y > nodes[0]!.y ? `M ${TRUNK_X} ${head.y} V ${nodes[0]!.y}` : null;
+  const workD = first > 0 ? `M ${TRUNK_X} ${head.y} V ${nodes[0]!.y}` : null;
   const width = TRUNK_X * 2 + Math.max(0, pending.length - 1) * LANE_STEP;
   return {
     width,

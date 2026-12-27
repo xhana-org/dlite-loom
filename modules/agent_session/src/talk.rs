@@ -600,7 +600,7 @@ where
         match worktrees.worktree_for(&folder, branch) {
             Ok(worktree) => Ok(Some(worktree)),
             Err(GitError::Refused(text)) => Err(Refusal { detail: Some(text), ..Refusal::from("GIT") }),
-            Err(GitError::Missing | GitError::Failed) => Err("NO_GIT".into()),
+            Err(GitError::Missing | GitError::Failed | GitError::TimedOut) => Err("NO_GIT".into()),
         }
     }
 

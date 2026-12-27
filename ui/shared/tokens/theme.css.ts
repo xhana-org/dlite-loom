@@ -73,6 +73,7 @@ export const themeClass = createTheme(vars, {
     text: "#ECE9E4",
     textMuted: "#A39E96",
     onAccent: "#1F1E1E",
+    white: "#ffffff",
     accent: "#B5D14F",
     success: "#48d581",
     warning: "#ebbe79",

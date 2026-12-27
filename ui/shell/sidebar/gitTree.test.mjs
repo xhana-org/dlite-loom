@@ -55,3 +55,58 @@ test("a linear history has no side paths even with unrelated branch names", () =
   assert.ok(tree.nodes.every(n => !n.sideTag));
   assert.equal(buildTree(overview, [], true).nodes.length, 1);
 });
+
+test("remote tips mark the commits shown, the upstream first and apart", () => {
+  const remote = (name, oid) => ({ name, oid, remote: true });
+  const tree = buildTree({
+    head: { ...overview.head, upstream: "origin/main" },
+    branches: [...overview.branches, remote("origin/a", "left"), remote("origin/main", "left"), remote("origin/b", "base"), remote("origin/far", "elsewhere")],
+  }, history, true);
+  assert.deepEqual(tree.nodes.filter(n => n.remote).map(n => [n.oid, n.remote]), [
+    ["left", { names: "origin/main, origin/a", upstream: true }],
+    ["base", { names: "origin/b", upstream: false }],
+  ]);
+  assert.ok(tree.nodes.every(n => !n.sideTag || !n.sideTag.name.includes("origin/")));
+});
+
+test("commits only the upstream has stand beside the trunk, which stays HEAD's", () => {
+  const working = { key: { kind: "unstaged" }, commit: null, files: [] };
+  const o = { head: { branch: "main", oid: "h", upstream: "origin/main" }, branches: [{ name: "origin/main", oid: "r1", remote: true }] };
+  // Behind only, diverged, and behind with HEAD's own commits left out by the chosen base.
+  for (const own of [[commit("h", "base"), commit("base")], [commit("h", "x"), commit("x", "base"), commit("base")], []]) {
+    const fork = own.length === 3 ? "base" : "h";
+    const tree = buildTree(o, [working, commit("r1", "r0"), commit("r0", fork), ...own], true);
+    const head = tree.nodes[tree.headIdx], [work, r1, r0] = tree.nodes;
+    assert.deepEqual([head.kind, tree.headIdx, head.x], ["head", 3, work.x]);
+    assert.ok(r1.x > head.x && r0.x === r1.x);
+    assert.equal(r1.remote.upstream, true);
+    assert.deepEqual(tree.nodes.filter(n => n.kind === "head").length, 1);
+    assert.ok(tree.branches.some(b => b.childIdx === 2 && b.d.endsWith(` ${fork === "h" ? head.y : tree.nodes.at(-1).y}`)));
+    assert.equal(tree.workD, `M ${head.x} ${head.y} V ${work.y}`);
+    assert.ok(r1.onRemote && r0.onRemote);
+    assert.ok(tree.branches.filter(b => b.childIdx < tree.headIdx).every(b => b.remote));
+  }
+  assert.equal(buildTree(o, [commit("r1", "h"), commit("h")], true).workD, null);
+});
+
+test("trunk edges and nodes at or below the upstream commit are marked remote", () => {
+  const linear = [commit("c3", "c2"), commit("c2", "c1"), commit("c1", "c0"), commit("c0")];
+  const tree = buildTree({
+    head: { branch: "main", oid: "c3", upstream: "origin/main" },
+    branches: [
+      { name: "main", current: true, oid: "c3", remote: false },
+      { name: "origin/main", current: false, oid: "c1", remote: true },
+    ],
+  }, linear, true);
+  assert.deepEqual(tree.trunkEdges.map(e => [e.id, e.remote]), [
+    ["c3:c2", false],
+    ["c2:c1", false],
+    ["c1:c0", true],
+  ]);
+  assert.deepEqual(tree.nodes.map(n => [n.oid, !!n.onRemote]), [
+    ["c3", false],
+    ["c2", false],
+    ["c1", true],
+    ["c0", true],
+  ]);
+});

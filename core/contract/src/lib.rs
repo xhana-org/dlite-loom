@@ -1162,6 +1162,8 @@ pub enum GitError<S> {
     Refused(S),
     /// Git could not be run or its answer could not be read.
     Failed,
+    /// A remote did not answer in time.
+    TimedOut,
 }
 
 /// A local repository that can be read, whose branches can be switched or created, and whose
@@ -1200,6 +1202,9 @@ pub trait Repository<P: ?Sized> {
     fn unstage(&self, root: &P, paths: &[&str]) -> Result<(), GitError<Self::Text>>;
     /// Commits the index with `message`; git refuses an empty index or message.
     fn commit(&self, root: &P, message: &str) -> Result<(), GitError<Self::Text>>;
+    /// Brings the remote-tracking branches up to date with the current branch's remote, without
+    /// asking anyone to sign in; local branches and files stay. Nothing happens without a remote.
+    fn fetch(&self, root: &P) -> Result<(), GitError<Self::Text>>;
     /// The repository's worktrees, the main one first.
     fn worktrees(&self, root: &P) -> Result<Self::Worktrees, GitError<Self::Text>>;
     /// Adds a worktree at `folder` with `branch` checked out; `create` makes `branch` at HEAD
@@ -1228,6 +1233,15 @@ pub struct Settings {
     pub terminal: TerminalSettings,
     pub notifications: NotificationSettings,
     pub links: LinkSettings,
+    pub git: GitSettings,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct GitSettings {
+    /// `git.autoFetch`: fetch on a schedule while a Git screen is shown.
+    pub auto_fetch: bool,
+    /// `git.autoFetchMinutes`: minutes since a repository's last fetch before the next.
+    pub auto_fetch_minutes: u32,
 }
 
 /// Links clicked in a chat or a terminal.

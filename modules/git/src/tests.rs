@@ -5,12 +5,14 @@ use std::sync::Mutex;
 #[derive(Default)]
 struct Fake {
     upstream: Option<&'static str>,
+    behind: u32,
     commits: usize,
     staged: bool,
     unborn: bool,
     asked_base: Mutex<Option<String>>,
     removed: Mutex<Option<PathBuf>>,
     added: Mutex<Vec<(PathBuf, String, bool)>>,
+    fetched: Mutex<u32>,
 }
 
 type E = GitError<String>;
@@ -29,7 +31,7 @@ impl Repository<Path> for Fake {
         Ok(folder.to_path_buf())
     }
     fn head(&self, _: &Path) -> std::result::Result<Head<String>, E> {
-        Ok(Head { branch: Some("feat".into()), oid: (!self.unborn).then(|| "abc".into()), upstream: self.upstream.map(Into::into), ahead: 0, behind: 0 })
+        Ok(Head { branch: Some("feat".into()), oid: (!self.unborn).then(|| "abc".into()), upstream: self.upstream.map(Into::into), ahead: 0, behind: self.behind })
     }
     fn branches(&self, _: &Path) -> std::result::Result<Self::Branches, E> {
         let branch = |name: &str, remote, current| Branch { oid: format!("tip-{name}"), name: name.into(), remote, upstream: None, current };
@@ -40,6 +42,12 @@ impl Repository<Path> for Fake {
         Ok(revision.into())
     }
     fn history(&self, _: &Path, head: &str, base: Option<&str>, offset: usize, limit: usize) -> std::result::Result<Self::Commits, E> {
+        if head == "tip-origin/far" {
+            assert_eq!(base, Some("abc"));
+            return Ok((offset..self.behind as usize).take(limit).map(|i| Commit {
+                oid: format!("r{i}"), parents: vec![], short: format!("r{i}"), subject: "s".into(), author: "a".into(), time: 0,
+            }).collect());
+        }
         assert_eq!(head, "abc");
         *self.asked_base.lock().unwrap() = base.map(str::to_owned);
         if base == Some("tip-origin/far") { return Ok(Vec::new()); }
@@ -65,6 +73,10 @@ impl Repository<Path> for Fake {
     fn stage(&self, _: &Path, _: &[&str]) -> std::result::Result<(), E> { Ok(()) }
     fn unstage(&self, _: &Path, _: &[&str]) -> std::result::Result<(), E> { Ok(()) }
     fn commit(&self, _: &Path, _: &str) -> std::result::Result<(), E> { Ok(()) }
+    fn fetch(&self, root: &Path) -> std::result::Result<(), E> {
+        *self.fetched.lock().unwrap() += 1;
+        if root == Path::new("offline") { Err(GitError::TimedOut) } else { Ok(()) }
+    }
     fn worktrees(&self, _: &Path) -> std::result::Result<Self::Worktrees, E> {
         let tree = |folder: &str, branch: Option<&str>| Worktree { folder: folder.into(), branch: branch.map(Into::into) };
         Ok(vec![tree("repo", Some("feat")), tree("repo.worktrees/x", Some("x")), tree("detached", None)])
@@ -133,6 +145,20 @@ fn automatic_base_falls_back_to_full_history_only_when_caught_up() {
     let o = bench.overview(&root(), &view).unwrap();
     assert_eq!(o.history_base.as_deref(), Some("tip-origin/far"));
     assert!(!o.more_commits && o.layers.iter().all(|l| l.commit.is_none()));
+}
+
+#[test]
+fn commits_only_the_upstream_has_come_apart_from_heads_own() {
+    let overview = |behind, upstream| Workbench::new(Fake { upstream: Some(upstream), behind, commits: 2, ..Fake::default() })
+        .overview(&root(), &View::default()).unwrap();
+    let o = overview(2, "origin/far");
+    let oids: Vec<_> = o.incoming.iter().map(|l| l.key.clone()).collect();
+    assert_eq!(oids, [LayerKey::Commit { oid: "r0".into() }, LayerKey::Commit { oid: "r1".into() }]);
+    assert_eq!(o.layers.len(), 3);
+    assert!(overview(0, "origin/far").incoming.is_empty());
+    // The upstream's branch is gone.
+    assert!(overview(2, "origin/gone").incoming.is_empty());
+    assert_eq!(overview(400, "origin/far").incoming.len(), INCOMING_LIMIT);
 }
 
 #[test]
@@ -206,4 +232,20 @@ fn a_branch_is_worked_on_in_its_own_worktree_beside_the_repository() {
     assert_eq!(for_branch("taken"), Err(GitError::Refused("'taken' is already used by worktree at 'w'".into())));
     assert!(matches!(for_branch("-x"), Err(GitError::Refused(_))));
     assert_eq!(bench.repo.added.lock().unwrap().len(), 3);
+}
+
+#[test]
+fn an_unasked_fetch_waits_out_its_age_per_repository_and_a_failure_counts() {
+    let bench = Workbench::new(Fake::default());
+    let hour = Some(Duration::from_secs(3600));
+    assert_eq!(bench.fetch_older(&root(), hour), Ok(true));
+    assert_eq!(bench.fetch_older(&root(), hour), Ok(false));
+    assert_eq!(bench.fetch_older(&root(), Some(Duration::ZERO)), Ok(true));
+    assert_eq!(bench.fetch_older(&root(), None), Ok(true));
+    let offline = Path::new("offline");
+    assert_eq!(bench.fetch_older(offline, hour).unwrap_err().code, "GIT_TIMEOUT");
+    assert_eq!(bench.fetch_older(offline, hour), Ok(false));
+    assert_eq!(*bench.repo.fetched.lock().unwrap(), 4);
+    // The default settings: on, minutes apart.
+    assert_eq!((bench.fetch(&root(), true), bench.fetch(&root(), false)), (Ok(false), Ok(true)));
 }

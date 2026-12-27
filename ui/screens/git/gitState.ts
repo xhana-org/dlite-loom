@@ -81,17 +81,23 @@ export function publishGitOverview(folder: string | null, overview: GitOverview 
   setOverviews(prev => ({ ...prev, [folder]: overview }));
 }
 
-/** Combined layers for `overview`: base overview layers followed by any offset-paged older commits. */
+/** Combined layers for `overview`, top first: working tree and index, the upstream's commits HEAD lacks, then HEAD's own
+ * with any offset-paged older ones. */
 export function layersWithHistory(overview: GitOverview): { layers: GitLayer[]; more: boolean; capped: boolean } {
   const scope = historyScopeOf(overview);
   const extra = extraByScope()[scope];
+  const layers = !overview.incoming.length ? overview.layers : [
+    ...overview.layers.filter(l => l.key.kind !== "commit"),
+    ...overview.incoming,
+    ...overview.layers.filter(l => l.key.kind === "commit"),
+  ];
   if (!extra) {
     const commitCount = overview.layers.filter(l => l.key.kind === "commit").length;
     const capped = commitCount >= MAX_LOADED_COMMITS;
-    return { layers: overview.layers, more: overview.more_commits && !capped, capped };
+    return { layers, more: overview.more_commits && !capped, capped };
   }
   return {
-    layers: [...overview.layers, ...extra.layers],
+    layers: [...layers, ...extra.layers],
     more: extra.more && !extra.capped,
     capped: extra.capped,
   };

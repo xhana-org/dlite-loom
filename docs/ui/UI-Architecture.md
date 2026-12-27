@@ -156,7 +156,7 @@ screens/<screen>/
 **5-3 (색상 의미 계약 & 혼합 규칙)**
 - **표면 층위 (`vars.color`):** `bg`(앱 바탕) · `surface`(패널·카드·다이얼로그·팝오버·메뉴·툴바·토스트) · `surfaceLight`(surface 위의 보조 표면·내부 카드) · `raised`(모노톤 버튼·컨트롤 전용) · `hover`(포인터 호버) · `selected`(선택·활성 항목).
 - **경계선:** `border`(영역·패널·카드·다이얼로그·메뉴·컨트롤 경계).
-- **텍스트·신호:** `text` · `textMuted` · `onAccent`(accent 배경 위 텍스트) · `accent`(유일한 강조색) · `success`(정상·연결·저장) · `warning`(경고·진행 중) · `danger`(오류·연결 끊김·파괴적 동작).
+- **텍스트·신호:** `text` · `textMuted` · `onAccent`(accent 배경 위 텍스트) · `white`(palette 배경 위 아이콘) · `accent`(유일한 강조색) · `success`(정상·연결·저장) · `warning`(경고·진행 중) · `danger`(오류·연결 끊김·파괴적 동작).
 - **데이터 전용 색상 (`vars.palette`):** `mint`·`gold`·`violet`는 데이터 카테고리(신택스·git 상태·노드 종류) 전용이며 UI 상태에 쓰지 않는다.
 - **`vars.contrast.*` 직접 참조 금지** (`[data-contrast]`가 `color.text`, `color.textMuted`를 스왑한다).
 - **투명도·색상 혼합:** 컴포넌트 `.css.ts`에 `color-mix()`를 직접 쓰지 말고 `ui/shared/tokens/color.ts`의 `tint(color, percent)`(투명도) · `mix(a, percent, b)`(토큰 간 혼합) 단일 헬퍼만 사용한다.

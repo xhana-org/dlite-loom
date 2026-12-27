@@ -9,8 +9,9 @@ import { NoticeSlot } from "../../shared/components/NoticeSlot";
 import { can, currentStatus } from "../../services/host";
 import { clearNotice, postNotice } from "../../shared/interactions/notices";
 import { registerPullRefresh } from "../../shared/interactions/pullRefresh";
+import { runInNewTerminal } from "../../shared/state/terminalRun";
 import {
-  checkoutCommit, commitStaged, createBranch, removeWorktree, setGitBase, stageFiles, switchBranch, unstageFiles,
+  checkoutCommit, commitStaged, createBranch, gitFetch, removeWorktree, setGitBase, stageFiles, switchBranch, unstageFiles,
   type GitOverview,
 } from "../../services/git";
 import {
@@ -24,9 +25,11 @@ import * as css from "./Git.css";
 
 /** Refresh while the screen is shown, so agents' commits and edits appear as floors. */
 const POLL_MS = 5_000;
+/** How often a shown screen tells the host it is there; the host decides whether a fetch is due. */
+const FETCH_CHECK_MS = 30_000;
 const EMPTY:GitOverview = {
   root:"", head:{branch:null,oid:null,upstream:null,ahead:0,behind:0}, branches:[], worktrees:[],
-  base:null, history_base:null, base_chosen:false, base_problem:null, layers:[], more_commits:false,
+  base:null, history_base:null, base_chosen:false, base_problem:null, layers:[], more_commits:false, incoming:[],
 };
 
 /** Local git of the workspace picked in the sidebar: the user switches or creates the working
@@ -75,7 +78,7 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
     }
     return base;
   }, { name: "Git.startOptions" });
-  const root = () => overview()?.root ?? "";
+  const root = createMemo(() => overview()?.root ?? "", { name: "Git.root" });
   const manage = () => can("manage");
 
   /** Serialize writes and refreshes. A queued refresh always reads the latest folder. */
@@ -127,13 +130,71 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
     if (reading === run) reading = null;
   }
 
+  const [fetching,setFetching] = createSignal(false);
+  /** Why the last fetch failed: an unasked one says so only on the refresh button. */
+  const [fetchFailed,setFetchFailed] = createSignal<string|null>(null);
+  let remote: { root:string; asked:boolean } | null = null;
+
+  /** Beside `act`, so a slow remote never holds up a commit. */
+  async function fetchRemote(r:string, asked:boolean) {
+    if (remote?.root === r) {
+      if (asked) { remote.asked = true; setFetching(() => true); }
+      return;
+    }
+    const run = remote = { root:r, asked };
+    setFetching(() => asked);
+    try {
+      const fetched = await gitFetch(r, !asked);
+      if (remote !== run || !fetched) return;
+      setFetchFailed(() => null);
+      clearNotice("git", undefined, "git-fetch");
+      void refresh(true);
+    } catch (error) {
+      if (remote !== run || error === "OFFLINE") return;
+      const notice = gitNotices.fetchProblem(error, () => fetchInTerminal(r));
+      setFetchFailed(() => notice.summary);
+      if (run.asked) postNotice(notice);
+    } finally {
+      if (remote === run) { remote = null; setFetching(() => false); }
+    }
+  }
+  /** Shows the workspace's new terminal tab at once: git may ask to sign in there. */
+  function fetchInTerminal(r:string) {
+    const show = runInNewTerminal({ command:"git fetch", done:ok => {
+      if (!ok || root() !== r) return;
+      setFetchFailed(() => null);
+      void refresh(true);
+    } });
+    if (!show) return;
+    clearNotice("git", undefined, "git-fetch");
+    show();
+  }
+  /** What the user asks for: the local state at once, and the remote's when its answer is in. */
+  function refreshAll() {
+    const r = root();
+    if (r && manage()) void fetchRemote(r, true);
+    return refresh();
+  }
+  createEffect(root, () => () => {
+    remote = null;
+    setFetching(() => false);
+    setFetchFailed(() => null);
+  });
+  createEffect(() => props.active && manage() ? root() : "", r => {
+    if (!r) return;
+    const check = () => { if (document.visibilityState === "visible") void fetchRemote(r, false); };
+    check();
+    const clock = window.setInterval(check, FETCH_CHECK_MS);
+    return () => clearInterval(clock);
+  });
+
   createEffect(() => props.active && can("view") ? folder() : null, path => {
     target = path;
     again = false;
     if (!path) return;
     // Quiet like the poll: `busy` is for what the user asked for, not for showing another folder (UI 4-7).
     void refresh(true);
-    const release = registerPullRefresh(() => refresh());
+    const release = registerPullRefresh(refreshAll);
     const clock = window.setInterval(() => {
       if (document.visibilityState === "visible") void refresh(true);
     }, POLL_MS);
@@ -249,9 +310,10 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
               </Show>
               <Worktrees class={css.tool} trees={overview()?.worktrees ?? []} busy={busy()}
                 remove={manage() ? removeTree : undefined}/>
-              <button type="button" class={`${css.tool} ${css.refreshTool}`} aria-label="새로 고침" data-tip="새로 고침"
-                disabled={busy()} onClick={()=>void refresh()}>
-                <RotateCw aria-hidden="true" class={busy() ? css.spinning : undefined}/>
+              <button type="button" class={`${css.tool} ${css.refreshTool}`} aria-label="새로 고침"
+                data-tip={fetchFailed() ? `새로 고침 · ${fetchFailed()}` : "새로 고침"}
+                disabled={busy() || fetching()} onClick={()=>void refreshAll()}>
+                <RotateCw aria-hidden="true" class={busy() || fetching() ? css.spinning : undefined}/>
               </button>
             </div>
           </div>

@@ -200,3 +200,35 @@ fn merge_pages_keep_both_parents_even_after_head_moves() {
     assert!(first[0].parents.contains(&first[1].oid) && first[0].parents.contains(&next[0].oid));
     assert!(next[1].parents.is_empty());
 }
+
+#[test]
+fn fetch_moves_only_the_remote_branches_and_a_stuck_git_is_ended() {
+    if Command::new("git").arg("--version").output().is_err() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let (there, here) = (tmp.path().join("there"), tmp.path().join("here"));
+    fs::create_dir(&there).unwrap();
+    sh(&there, &["init", "-q", "-b", "main"]);
+    sh(&there, &["config", "user.name", "t"]);
+    sh(&there, &["config", "user.email", "t@example.com"]);
+    sh(&there, &["commit", "-qm", "one", "--allow-empty"]);
+    // No remote: nothing to do.
+    GitCli.fetch(&there).unwrap();
+    sh(tmp.path(), &["clone", "-q", there.to_str().unwrap(), here.to_str().unwrap()]);
+    sh(&there, &["commit", "-qm", "two", "--allow-empty"]);
+    let before = GitCli.head(&here).unwrap();
+    assert_eq!(before.behind, 0);
+    GitCli.fetch(&here).unwrap();
+    let after = GitCli.head(&here).unwrap();
+    assert_eq!((after.oid, after.behind), (before.oid, 1));
+    assert!(!here.join(".git/FETCH_HEAD").exists());
+    sh(&here, &["remote", "set-url", "origin", tmp.path().join("gone").to_str().unwrap()]);
+    assert!(matches!(GitCli.fetch(&here), Err(GitError::Refused(_))));
+
+    let mut stuck = git(&here);
+    stuck.args(["-c", "alias.stuck=!sleep 5", "stuck"]);
+    let started = Instant::now();
+    assert!(matches!(bounded(stuck, Duration::from_millis(200)), Err(GitError::TimedOut)));
+    assert!(started.elapsed() < Duration::from_secs(4));
+}

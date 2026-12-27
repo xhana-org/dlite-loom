@@ -23,7 +23,7 @@ const {
 hooks.deregister();
 
 const commit = oid => ({ key: { kind: "commit", oid } });
-const a = { root: "a", head: { branch: "main", oid: "a0" }, history_base: "base", more_commits: true,
+const a = { root: "a", head: { branch: "main", oid: "a0" }, history_base: "base", more_commits: true, incoming: [],
   layers: [{ key: { kind: "unstaged" } }, commit("a0")] };
 
 test("graph and stack share one page and a cancelled response cannot clear a newer request", async () => {
@@ -63,4 +63,9 @@ test("branch label prefetch shares the active read and never overwrites a newer 
   await read;
   flush();
   assert.equal(gitOverviews().a, a);
+});
+
+test("the upstream's commits go between the working tree and HEAD", () => {
+  const o = { ...a, root: "incoming", incoming: [commit("r0"), commit("r1")] };
+  assert.deepEqual(layersWithHistory(o).layers.map(l => l.key.oid ?? l.key.kind), ["unstaged", "r0", "r1", "a0"]);
 });

@@ -45,6 +45,8 @@ export const SPECS = {
   "chat.foldOther": { kind: "choice", dropdown: true, label: "기타 도구 표시", choices: FOLD, hint: "기타 도구 호출 표시 방식" },
   "chat.peersAfterIdle": { kind: "toggle", label: "오래 쉰 뒤 워커 현황 전달", choices: OFF_ON, hint: "그룹 루트 세션 1시간 이상 idle시 세션 현황을 첫입력에 함께 보냄" },
   "links.webInBrowser": { kind: "toggle", label: "웹 링크 열기", choices: ["인앱 프리뷰", "기본 브라우저"], hint: "웹주소 클릭시 브라우저 열리는 설정, Ctrl+클릭은 반대" },
+  "git.autoFetch": { kind: "toggle", label: "원격 자동 확인", choices: OFF_ON, hint: "Git 화면을 보는 동안 원격 브랜치 위치를 주기적으로 확인(fetch). 로컬 브랜치와 파일은 바꾸지 않아요" },
+  "git.autoFetchMinutes": { kind: "count", label: "확인 주기", unit: "분", hint: "마지막 확인 뒤 이만큼 지나면 다시 확인", when: "git.autoFetch" },
   "usage.showUsed": { kind: "toggle", label: "표시 방식", choices: ["남음", "사용됨"], hint: "사용량 표시 설정" },
   "usage.autoPoll": { kind: "toggle", label: "자동 조회", choices: OFF_ON, hint: "에이전트 사용량을 주기적으로 자동 조회" },
   "usage.activePollMinutes": { kind: "count", label: "활성 시 조회 주기", unit: "분", hint: "연결된 기기 중 하나에서 앱을 조작할 때의 조회 간격", when: "usage.autoPoll" },
@@ -82,6 +84,7 @@ export type Group = { title: string; icon: DialogIcon; keys: readonly SettingKey
 export const GROUPS = {
   appearance: { title: "언어 및 화면", icon: "settings", keys: ["language", "appearance.textSize", "appearance.highContrast", "appearance.reduceMotion"] },
   terminal: { title: "터미널", icon: "terminal", keys: ["terminal.rows", "terminal.fontSize", "terminal.lineHeight"] },
+  git: { title: "Git", icon: "refresh", keys: ["git.autoFetch", "git.autoFetchMinutes"] },
   chatGeneral: { title: "기본 및 링크", icon: "chat", keys: ["chat.historyLines", "chat.peersAfterIdle", "links.webInBrowser"] },
   chatMeta: { title: "응답 정보 표시", icon: "chat", keys: ["chat.showInputTokens", "chat.showOutputTokens", "chat.showCacheHit", "chat.showTimestamp"] },
   chatFold: {

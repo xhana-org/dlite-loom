@@ -25,6 +25,8 @@ export type GitOverview = {
   /** Top first: working tree, index, then commits newest to oldest down to the base. */
   layers:GitLayer[];
   more_commits:boolean;
+  /** Newest commits the upstream has and HEAD does not, as last fetched; `head.behind` counts them all. */
+  incoming:GitLayer[];
 };
 export type GitLine = { kind:"context"|"added"|"removed"|"no-newline"; text:string; old:number|null; new:number|null };
 export type GitHunk = { old_start:number; old_lines:number; new_start:number; new_lines:number; section:string; lines:GitLine[] };
@@ -52,6 +54,8 @@ export const checkoutCommit = (root:string, commit:string) => call<GitOverview>(
 export const stageFiles = (root:string, paths:string[]) => call<GitOverview>("git_stage",{root,paths});
 export const unstageFiles = (root:string, paths:string[]) => call<GitOverview>("git_unstage",{root,paths});
 export const commitStaged = (root:string, message:string) => call<GitOverview>("git_commit",{root,message}, "extended");
+/** Updates what is known of the remote; false when not needed. `auto`: nobody asked, so the host decides whether one is due. */
+export const gitFetch = (root:string, auto:boolean) => call<boolean>("git_fetch",{root,auto});
 /** Removes a linked worktree; git refuses one with changes or untracked files. */
 export const removeWorktree = (root:string, folder:string) => call<GitOverview>("git_remove_worktree",{root,folder});
 export const createBranch = (root:string, branch:string, start:string) => call<GitOverview>("git_create_branch",{root,branch,start});

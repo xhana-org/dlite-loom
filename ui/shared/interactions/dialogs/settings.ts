@@ -479,6 +479,7 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
     general: (ctx) => tabSection("general", "일반", "settings", [
       groupCard("appearance", ctx),
       groupCard("terminal", ctx),
+      groupCard("git", ctx),
     ]),
     chat: (ctx) => tabSection("chat", "채팅", "chat", [
       groupCard("chatGeneral", ctx),
