@@ -180,13 +180,6 @@ export function PreviewPane(props: {
                 <ArrowRight aria-hidden="true" />
               </button>
               <span class={css.addressDivider} data-history aria-hidden="true" />
-              <button type="button" class={css.addressTool}
-                aria-label={isBookmarked(address()) ? "홈에서 제거" : "홈에 고정"}
-                data-tip={isBookmarked(address()) ? "홈에서 제거" : "홈에 고정"}
-                data-on={isBookmarked(address()) ? "yes" : undefined}
-                disabled={!address()} onClick={toggleStar}>
-                <Star aria-hidden="true" />
-              </button>
               <button type="button" class={css.addressTool} aria-label="새로 고침" data-tip="새로 고침"
                 disabled={!previews.active() || previews.active()?.view.kind === "blank"} onClick={() => { const tab = active(); if (tab) void reload(tab.id); }}>
                 <RotateCw aria-hidden="true" />
@@ -236,6 +229,14 @@ export function PreviewPane(props: {
                 <Plus aria-hidden="true" />
               </button>
             </div>
+            <button type="button" class={css.bookmarkBtn}
+              aria-label={isBookmarked(address()) ? "홈에서 제거" : "홈에 고정"}
+              data-tip={isBookmarked(address()) ? "홈에서 제거" : "홈에 고정"}
+              data-on={isBookmarked(address()) ? "yes" : undefined}
+              disabled={!address()}
+              onClick={toggleStar}>
+              <Star aria-hidden="true" />
+            </button>
           </div>
         </Show>
       </div>
@@ -271,6 +272,18 @@ export function PreviewPane(props: {
                   <small>{addressOf(view()) || (view().kind === "folder" ? "내 PC" : "주소 없음")}</small>
                 </span>
               </button>
+              <Show when={addressOf(view())}>{addr =>
+                <button type="button" class={css.tool}
+                  aria-label={isBookmarked(addr()) ? `${titleOf(view())} 홈에서 제거` : `${titleOf(view())} 홈에 고정`}
+                  data-on={isBookmarked(addr()) ? "yes" : undefined}
+                  onClick={() => {
+                    const current = view();
+                    const target = addressOf(current);
+                    if (target) void toggleBookmark({ title: titleOf(current), address: target });
+                  }}>
+                  <Star aria-hidden="true" />
+                </button>}
+              </Show>
               <button type="button" class={css.tool} aria-label={titleOf(view()) + " 닫기"} onClick={() => previews.drop(id)}>
                 <X aria-hidden="true" />
               </button>

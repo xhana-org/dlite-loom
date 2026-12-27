@@ -136,7 +136,8 @@ globalStyle(`button.${bookmarkBtn}${bookmarkBtn}`, {
   cursor: "pointer",
   transition: `background ${ease}, color ${ease}`,
 });
-globalStyle(`button.${bookmarkBtn}${bookmarkBtn}:hover`, { background: tint(color.text, 10), color: color.text });
+globalStyle(`button.${bookmarkBtn}${bookmarkBtn}:hover:enabled`, { background: tint(color.text, 10), color: color.text });
+globalStyle(`button.${bookmarkBtn}${bookmarkBtn}:disabled`, { opacity: 0.35, cursor: "default" });
 globalStyle(`button.${bookmarkBtn}${bookmarkBtn}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md });
 globalStyle(`button.${bookmarkBtn}${bookmarkBtn}[data-on] > svg.lucide`, { color: color.accent, fill: "currentColor" });
 
@@ -251,7 +252,6 @@ globalStyle(`button.${addressTool}${addressTool}`, {
 globalStyle(`button.${addressTool}${addressTool}:hover:enabled`, { background: tint(color.text, 8), color: color.text });
 globalStyle(`button.${addressTool}${addressTool}:disabled`, { opacity: 0.35, cursor: "default" });
 globalStyle(`button.${addressTool}${addressTool}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md });
-globalStyle(`button.${addressTool}${addressTool}[data-on] > svg.lucide`, { color: color.accent, fill: "currentColor" });
 // Compact: no room for history steps; ↑ and reload stay.
 globalStyle(`button.${addressTool}${addressTool}[data-history]`, { "@media": { [compact]: { display: "none" } } });
 
@@ -280,6 +280,7 @@ globalStyle(`button.${tool}${tool}`, {
 globalStyle(`button.${tool}${tool}:hover:enabled`, { background: tint(color.text, 8), color: color.text });
 globalStyle(`button.${tool}${tool}:disabled`, { opacity: 0.35, cursor: "default" });
 globalStyle(`button.${tool}${tool}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md });
+globalStyle(`button.${tool}${tool}[data-on] > svg.lucide`, { color: color.accent, fill: "currentColor" });
 
 /** Compact: the open tabs as cards over the session. */
 export const switcher = style({
