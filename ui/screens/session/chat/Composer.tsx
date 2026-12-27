@@ -154,6 +154,8 @@ export function Composer() {
     const value = composer.value;
     const files = attached().map(item => item.text);
     sending = true;
+    // On a touch keyboard the answer gets the screen back.
+    if (touchTyping) composer.blur();
     try {
       if (await chat.submit(value, files) && composer.value === value) {
         composer.value = "";
@@ -162,7 +164,7 @@ export function Composer() {
       }
     } finally {
       sending = false;
-      if (chat.active()) focus();
+      if (chat.active() && !touchTyping) focus();
     }
   }
 

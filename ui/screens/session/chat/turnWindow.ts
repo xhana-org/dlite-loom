@@ -2,12 +2,13 @@ import { createEffect, createSignal, onSettled } from "solid-js";
 import type { Turn } from "../../../services/agents";
 import { CHAT_PAGE } from "../state/chatHistory";
 import type { AgentChat } from "../state/useAgentChat";
+import { byUser } from "../labels";
 import { selectingText } from "../../../shared/interactions/textSelection";
 import { estimatedTurnHeight, keepTurns, nextPinned, turnOffsets, turnRange } from "./turnRange";
 
 /** Keep the reading position and measured heights with the tab, while only its visible history has DOM. */
 export function createTurnWindow(
-  chat: Pick<AgentChat, "active" | "turns" | "chatScrollSeq" | "older" | "trim">,
+  chat: Pick<AgentChat, "active" | "turns" | "live" | "sentPrompt" | "older" | "trim">,
   consumeFold: () => boolean,
 ) {
   let feed!: HTMLElement, content!: HTMLElement, dock!: HTMLElement, clearance!: HTMLElement;
@@ -16,6 +17,10 @@ export function createTurnWindow(
   let turns: Turn[] = [], offsets = [0];
   let top = 0, height = window.innerHeight, pinned = true, restore = true;
   let touching = false, touchY = 0;
+  // A sent prompt is raised to the top once, as its turn shows. It is held there until the user scrolls.
+  let sent: { after: number } | null = null, raised: number | null = null, held = false;
+  let dockSize = 0, liveSize: { id: number; height: number } | undefined;
+  const liveRows = new WeakMap<Element, () => number>();
   let before!: HTMLElement, after!: HTMLElement;
   const [visible, setVisible] = createSignal<Turn[]>([]);
   let range = turnRange(offsets, null, height);
@@ -48,6 +53,9 @@ export function createTurnWindow(
 
   createEffect(() => ({ active: chat.active(), next: chat.turns() }), ({ active, next }) => {
     const changed = turns !== next;
+    // A finished turn starts at the height it had while live, so the page does not move under a reader.
+    const last = next.at(-1);
+    if (changed && last && !heights.has(last) && liveSize?.id === last.id) heights.set(last, liveSize.height);
     const nextOffsets = changed ? turnOffsets(next, heights) : offsets;
     if (turns[0] && turns[0] !== next[0]) {
       const added = next.indexOf(turns[0]);
@@ -57,6 +65,8 @@ export function createTurnWindow(
       else top = Math.max(0, top - offsets[removed]!);
       restore = true;
     }
+    // The live turn leaves before its finished one is in: the page shrinks in between and loses its place.
+    if (changed) restore = true;
     turns = next;
     offsets = nextOffsets;
     if (!active) {
@@ -67,9 +77,28 @@ export function createTurnWindow(
     update(changed);
   });
 
-  function followEnd() {
-    feed.scrollTop = feed.scrollHeight;
+  /** Where the raised prompt's turn starts; 0 with none on the page. */
+  function raisedTop() {
+    if (raised === null) return 0;
+    return feed.querySelector<HTMLElement>(`[data-turn-key="live-${raised}"], [data-turn-key="turn-${raised}"]`)?.offsetTop ?? 0;
+  }
+
+  function scrollTo(y: number) {
+    feed.scrollTop = y;
     top = feed.scrollTop;
+  }
+
+  /** The end of the conversation, or the raised prompt while its answer is shorter than the screen. */
+  function followEnd() {
+    const end = clearance.offsetTop + dockSize + parseFloat(getComputedStyle(feed).paddingBottom) - feed.clientHeight;
+    scrollTo(Math.max(end, raisedTop()));
+  }
+
+  /** Room for the dock, and for the raised prompt to reach the top of the screen. */
+  function clear() {
+    const start = raisedTop();
+    const room = start ? `calc(100cqh + ${parseFloat(getComputedStyle(feed).paddingTop) - (clearance.offsetTop - start)}px)` : "0px";
+    clearance.style.height = `max(${dockSize}px, ${room})`;
   }
 
   function prefetch(scrollHeight: number) {
@@ -81,7 +110,10 @@ export function createTurnWindow(
     const nextTop = feed.scrollTop;
     const scrollHeight = feed.scrollHeight;
     // A programmatic scroll can arrive after the next streamed chunk has grown the feed.
-    if (pinned && nextTop === top) return;
+    if ((pinned || held) && nextTop === top) return;
+    // Content that shrank for a moment also moves the page, always to its very end.
+    if (held && nextTop < top && scrollHeight - nextTop - feed.clientHeight <= 1) return schedule();
+    held = false;
     pinned = nextPinned(pinned, top, nextTop, scrollHeight, feed.clientHeight);
     top = nextTop;
     update();
@@ -89,7 +121,7 @@ export function createTurnWindow(
   }
 
   function onWheel(e: WheelEvent) {
-    if (e.deltaY < 0) pinned = false;
+    if (e.deltaY < 0) pinned = false, sent = null;
   }
 
   function onTouchStart(e: TouchEvent) {
@@ -100,7 +132,7 @@ export function createTurnWindow(
   function onTouchMove(e: TouchEvent) {
     const y = e.touches[0]?.clientY;
     if (y === undefined) return;
-    if (y > touchY + 2) pinned = false;
+    if (y > touchY + 2) pinned = false, sent = null;
     touchY = y;
   }
 
@@ -116,24 +148,34 @@ export function createTurnWindow(
     if (drop) chat.trim(drop);
   }
 
-  createEffect(chat.chatScrollSeq, seq => {
-    if (!seq) return;
-    pinned = true;
-    if (!feed.clientHeight) return;
-    followEnd();
-    update(true);
+  // A prompt that waits in the queue is raised when its turn starts, unless the user scrolled up meanwhile.
+  createEffect(chat.sentPrompt, prompt => { sent = prompt; });
+  createEffect(() => {
+    const prompt = chat.sentPrompt();
+    if (!prompt || !chat.active()) return null;
+    const live = chat.live();
+    const turn = [...chat.turns(), ...live ? [live] : []].find(({ id, entries: [first] }) =>
+      id > prompt.after && first?.kind === "user" && byUser(first.origin));
+    return turn ? turn.id : null;
+  }, id => {
+    if (id === null || !sent || id <= sent.after) return;
+    sent = null;
+    raised = id;
+    held = true;
+    pinned = false;
+    schedule();
   });
 
   // Defer any DOM changes that resize observed ancestors to the next rendering step.
-  let frame: number | undefined, dockHeight: number | undefined;
+  let frame: number | undefined;
   function schedule() {
     frame ??= requestAnimationFrame(() => {
       frame = undefined;
-      if (dockHeight !== undefined) {
-        clearance.style.height = dockHeight + "px";
-        feed.style.setProperty("--dock-height", dockHeight + "px");
-        dockHeight = undefined;
-      }
+      if (!feed.clientHeight) return;
+      feed.style.setProperty("--dock-height", dockSize + "px");
+      clear();
+      const start = held ? raisedTop() : 0;
+      if (start && Math.abs(feed.scrollTop - start) >= 1) scrollTo(start);
       update();
     });
   }
@@ -146,8 +188,13 @@ export function createTurnWindow(
     for (const entry of entries) {
       const size = entry.borderBoxSize[0]?.blockSize ?? entry.contentRect.height;
       if (entry.target === dock) {
-        dockHeight = size;
+        dockSize = size;
         schedule();
+        continue;
+      }
+      const liveId = liveRows.get(entry.target);
+      if (liveId) {
+        if (size) liveSize = { id: liveId(), height: size };
         continue;
       }
       const turn = rows.get(entry.target);
@@ -163,10 +210,11 @@ export function createTurnWindow(
     if (pinned && !touching && !folding && !(selectingText() && selected().length)) followEnd();
     else if (restore || shift) {
       top += shift;
-      feed.scrollTop = top;
+      // Writing the same place again would stop a fling.
+      if (Math.abs(feed.scrollTop - top) >= 1) feed.scrollTop = top;
     }
     restore = false;
-    if (changed || height !== previous) schedule();
+    if (changed || height !== previous || raised !== null) schedule();
     prefetch(feed.scrollHeight);
   });
 
@@ -200,7 +248,6 @@ export function createTurnWindow(
       resize.unobserve(dock);
       if (frame !== undefined) cancelAnimationFrame(frame);
       frame = undefined;
-      dockHeight = undefined;
     };
   });
   onSettled(() => () => resize.disconnect());
@@ -217,6 +264,12 @@ export function createTurnWindow(
       rows.set(el, turn);
       resize.observe(el);
       return () => { resize.unobserve(el); rows.delete(el); };
+    },
+    /** The turn in progress; the same element can go on to the next one. */
+    observeLive(el: HTMLElement, id: () => number) {
+      liveRows.set(el, id);
+      resize.observe(el);
+      return () => { resize.unobserve(el); liveRows.delete(el); };
     },
   };
 }

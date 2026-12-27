@@ -354,7 +354,7 @@ export function ChatView() {
 
   function TurnView(props: { turn: Turn; turnKey: string; live: boolean; frozen?: boolean; answered: AnsweredStamp | null }) {
     let sectionEl!: HTMLElement;
-    onSettled(() => props.frozen ? history.observe(sectionEl, props.turn) : undefined);
+    onSettled(() => props.frozen ? history.observe(sectionEl, props.turn) : history.observeLive(sectionEl, () => props.turn.id));
     const items = createMemo(() => groupEntries(props.turn.entries, toolFold()), { name: "ChatView.turnItems" });
     const canCopyReply = createMemo(() => props.turn.entries.some(e => e.kind === "message" && e.text.length > 0));
     const canSelectCopy = createMemo(() => items().some(isSelectableItem));

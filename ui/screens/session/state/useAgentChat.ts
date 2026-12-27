@@ -99,7 +99,8 @@ export function useAgentChat(options: AgentChatOptions) {
   let openModels = () => {};
   const [focusSeq, setFocusSeq] = createSignal(0);
   const [draftEvent, setDraftEvent] = createSignal<DraftEvent | null>(null);
-  const [chatScrollSeq, setChatScrollSeq] = createSignal(0);
+  /** The user's newest prompt from here: its turn is the first of theirs past `after`. */
+  const [sentPrompt, setSentPrompt] = createSignal<{ after: number } | null>(null);
   const requestFocus = () => setFocusSeq(n => n + 1);
   let draftCounter = 0;
 
@@ -282,11 +283,13 @@ export function useAgentChat(options: AgentChatOptions) {
   /** Sends a prompt; one sent while the agent works waits in the session's queue. */
   async function submit(text: string, files: string[]): Promise<boolean> {
     if (!text.trim() && !files.length) return false;
+    // Set first: the turn can show before the send is answered.
+    setSentPrompt(() => ({ after: latestTail?.id ?? holding.turns.at(-1)?.id ?? -1 }));
     try {
       await sendPrompt(options.tab(), { text, files });
-      setChatScrollSeq(n => n + 1);
       return true;
     } catch (e) {
+      setSentPrompt(() => null);
       reportNotice(sessionNotices.agentSendFailed(e), e);
       return false;
     }
@@ -459,7 +462,7 @@ export function useAgentChat(options: AgentChatOptions) {
     requestFocus,
     draftEvent,
     appendDraft,
-    chatScrollSeq,
+    sentPrompt,
 
     start,
     reconnect,

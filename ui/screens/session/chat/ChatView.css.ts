@@ -49,6 +49,8 @@ export const feed = style({
   marginInline: "auto",
   overflowX: "clip",
   contain: "layout style paint",
+  // turnWindow.ts sizes the room under a raised prompt in `cqh`, so it follows the keyboard in the same layout.
+  containerType: "size",
   padding: `${space[2]} ${space[4]} ${space[8]}`,
   lineHeight: 1.75,
   // Standard scrollbar props override ::-webkit-scrollbar in Chromium; reset so track margin works.
