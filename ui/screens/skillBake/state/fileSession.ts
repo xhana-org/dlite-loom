@@ -2,7 +2,7 @@ import { beforePageExit } from "../../../shared/state/pageExit";
 import { createEffect, createSignal, onSettled } from "solid-js";
 import { exportProject, importProject } from "../../../services/files";
 import type { Preset } from "../../../services/bake";
-import { can, watchRecord } from "../../../services/host";
+import { activeHost, watchRecord } from "../../../services/host";
 import { quitApp, quitCancelled } from "../../../services/native";
 import { applyPreset } from "../../../services/presets";
 import { closeDialog, openDialog } from "../../../shared/interactions/dialog";
@@ -42,7 +42,7 @@ const textField = (el: unknown) =>
   el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el instanceof HTMLElement && el.isContentEditable);
 
 async function save() {
-  if (!can("manage") || w.state.opening || !dirty()) return;
+  if (!activeHost.canNow("manage") || w.state.opening || !dirty()) return;
   const revision = w.state.revision;
   const generation = w.state.generation;
   setSaving(() => true);
@@ -118,7 +118,7 @@ async function turnTo(open: () => Promise<boolean>) {
 
 /** Opens `next` as a preset of its own, called `name`. No workspace follows it until it is applied. */
 async function openNew(next: () => Promise<Preset | null>, name: (preset: Preset) => string) {
-  if (!can("manage")) return;
+  if (!activeHost.canNow("manage")) return;
   await turnTo(async () => {
     const data = await next();
     if (!data) return false;
@@ -194,7 +194,7 @@ export function startFileSession() {
   createEffect((previous: { revision: number } | undefined) => {
     const revision = w.state.layoutRevision;
     // Only a completed move needs a snapshot. Permission and preset changes alone are not edits.
-    const move = previous && previous.revision !== revision && can("manage")
+    const move = previous && previous.revision !== revision && activeHost.canNow("manage")
       ? { preset: w.presetKey(), positions: w.positions() }
       : undefined;
     return { revision, move };

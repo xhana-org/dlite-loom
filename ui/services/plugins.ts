@@ -31,7 +31,7 @@ export const pluginState = (name: string) => call<PluginState>("plugin_state", {
 export const openPlugin = (name: string) => call<PluginState>("plugin_open", { name });
 export const closePlugin = (name: string) => call<void>("plugin_close", { name });
 /** Lets the plugin run, from here on, and starts what ended or was stopped. */
-export const runPlugin = (name: string) => call<PluginState>("plugin_run", { name });
+export const runPlugin = (name: string) => call<PluginState>("plugin_run", { name }, "extended");
 export const stopPlugin = (name: string) => call<PluginState>("plugin_stop", { name });
 /** What a reviewer is asked about the plugin: its folder and scripts. */
 export const pluginReview = (name: string) => call<string>("plugin_review", { name });

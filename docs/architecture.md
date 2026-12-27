@@ -259,7 +259,7 @@
 | --- | --- |
 | `shell/App.tsx` | 연결 상태별 화면 라우팅(미등록·해제는 `devicePairing`, 로그인 후 `MainShell` 로드 및 끊김 시 화면 유지 + 알림 띠, 버전 불일치 안내) |
 | `shell/platform/install.ts` | 홈 화면 추가 방식 판정(설치됨·프롬프트·수동 안내·없음) 및 브라우저별 전략 주입 |
-| `services/host.ts` · `services/host/hostConnection.ts` | 페이지의 명령 대상은 하나로 고정한다. 각 연결은 인증·재시도·요청 번호·구독·권한을 독립적으로 유지한다. WebSocket과 RTC 모두 호스트 메시지를 여기서 한 번 해석한다. |
+| `services/host.ts` · `services/host/hostConnection.ts` | 페이지의 명령 대상은 하나로 고정한다. 각 연결은 인증·재시도·요청 번호·구독·권한을 독립적으로 유지한다. 화면은 `hostStatus`·`can`을 구독하고 연결 콜백과 사용자 동작은 `currentStatus`·`canNow`로 즉시 조회한다. 권한은 `open` 동안만 유효하다. 연결별 미결 요청은 32개까지이며 응답 대기가 만료되면 작업 취소나 재전송 없이 `UNCONFIRMED`로 종료한다. WebSocket과 RTC 모두 호스트 메시지를 여기서 한 번 해석한다. |
 | `shared/state/hostDirectory.ts` · `shared/state/sessionIndex.ts` | 첫 목록 구독부터 다른 호스트의 레이아웃·탭 이름·활동을 조회하고 마지막 목록 구독 해제 60초 후 메타데이터 조회를 멈춘다. 실행 대상의 최초 연결과 단절 후 재연결에는 로컬 데스크톱 페이지의 기기 인증을 사용한다. 연결 협상이 끝나면 인증용 페이지 연결을 반납한다. 이 데스크톱에서 선택한 런타임 ID와 Easy Connect 공개 키의 대응만 로컬에 저장한다. 선택한 호스트도 같은 탭 메타데이터 경로를 쓴다. |
 | `shared/state/hostNavigation.ts` · `shared/state/pageExit.ts` | 호스트 전환과 원본 서버의 버전 갱신은 화면별 저장 완료 후 페이지를 다시 연다. 초안과 다음에 열 탭은 호스트별로 구분한다. |
 | `services/host/deviceKey.ts` | 기기 키: WebCrypto ECDSA P-256(비공개 키 `extractable:false`)을 IndexedDB `preset`/`device-keys`에 데스크톱별로 보관. 공개키 내보내기(페어링), 승인된 기기 id 기록, 챌린지 서명. 키가 없으면(만든 적 없음·브라우저가 지움) 자격 정보 없이 접속해 등록 화면으로 간다 |

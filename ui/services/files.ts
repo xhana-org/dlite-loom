@@ -4,10 +4,10 @@ import type { Preset, Position } from "./bake";
 import type { SourcePreview } from "./terminal";
 
 /** A path picked in a folder tab or typed in the address bar, read for preview; a relative one from `base`. */
-export const previewPath = (path:string, base:string|null) => call<SourcePreview|null>("file_preview",{path,base});
+export const previewPath = (path:string, base:string|null) => call<SourcePreview|null>("file_preview",{path,base}, "extended");
 export const renameEntry = (path:string, newName:string) => call<string>("fs_rename",{path,new_name:newName});
 export const deleteEntry = (path:string) => call<void>("fs_delete",{path});
-export const pasteEntry = (source:string, destDir:string, cut:boolean) => call<string>("fs_paste",{source,dest_dir:destDir,cut});
+export const pasteEntry = (source:string, destDir:string, cut:boolean) => call<string>("fs_paste",{source,dest_dir:destDir,cut}, "extended");
 
 /** A `.toml` file the user picks, read as a copy (desktop only); null when cancelled. */
 export const importProject = () => invoke<Preset | null>("import_project");

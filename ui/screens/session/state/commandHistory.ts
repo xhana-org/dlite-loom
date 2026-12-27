@@ -1,13 +1,13 @@
 import { createSignal } from "solid-js";
 import { loadCommands, saveCommands, watchCommands } from "../../../services/commandHistory";
-import { can } from "../../../services/host";
+import { activeHost } from "../../../services/host";
 
 const [commands, setCommands] = createSignal<readonly string[]>([]);
 let started = false;
 
 async function reload() {
   // A device that may not type is not told what was typed.
-  if (!can("manage")) return;
+  if (!activeHost.canNow("manage")) return;
   try {
     const [, saved] = await loadCommands();
     setCommands(() => saved);

@@ -51,7 +51,7 @@ export const checkoutCommit = (root:string, commit:string) => call<GitOverview>(
 /** Stage or unstage files by repository path; no paths means every change. */
 export const stageFiles = (root:string, paths:string[]) => call<GitOverview>("git_stage",{root,paths});
 export const unstageFiles = (root:string, paths:string[]) => call<GitOverview>("git_unstage",{root,paths});
-export const commitStaged = (root:string, message:string) => call<GitOverview>("git_commit",{root,message});
+export const commitStaged = (root:string, message:string) => call<GitOverview>("git_commit",{root,message}, "extended");
 /** Removes a linked worktree; git refuses one with changes or untracked files. */
 export const removeWorktree = (root:string, folder:string) => call<GitOverview>("git_remove_worktree",{root,folder});
 export const createBranch = (root:string, branch:string, start:string) => call<GitOverview>("git_create_branch",{root,branch,start});

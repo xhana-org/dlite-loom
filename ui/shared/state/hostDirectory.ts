@@ -10,7 +10,7 @@ const backgroundHosts = otherHosts();
 
 /** Directly authenticated connections only. Looking them up never opens a connection. */
 export function connectedHosts() {
-  return [activeHost, ...backgroundHosts].filter(host => host.currentStatus().link === "open" && host.canNow("view"));
+  return [activeHost, ...backgroundHosts].filter(host => host.canNow("view"));
 }
 const leases = new Map<Host, number>();
 function retain(host:Host) {
@@ -38,17 +38,22 @@ function bootstrapExecution(host:Host, id:string, accepted:()=>void) {
     retry = window.setTimeout(connect, 5000);
   }
   async function connect() {
-    if (disposed || busy || !host.can("manage") || host.currentStatus().link !== "open" || activeHost.currentStatus().link !== "open") return;
+    if (disposed || busy || !host.canNow("manage") || !activeHost.canNow("manage")) return;
+    const remote = host.currentStatus(), local = activeHost.currentStatus();
+    const current = () => remote === host.currentStatus() && local === activeHost.currentStatus();
     clearTimeout(retry);
     busy = true;
     try {
       const identity = await runtimeIdentity(host);
-      if (disposed || identity.id !== id) return;
+      if (disposed || !current() || identity.id !== id) return;
       await connectRuntime(host, identity);
-      if (!disposed) accepted();
+      if (!disposed && current()) accepted();
     } catch {
       schedule();
-    } finally { busy = false; }
+    } finally {
+      busy = false;
+      if (!disposed && !current()) void connect();
+    }
   }
   const stop = host.watchStatus(() => void connect());
   const reset = activeHost.watchStatus(() => void connect());
@@ -136,8 +141,10 @@ function observeHost(host:Host) {
       if (reading) { invalid = true; return; }
       reading = true;
       try {
+        const snapshot = host.currentStatus();
+        if (snapshot.link !== "open") return;
         const [, next] = await loadLayout(host);
-        if (!live || host.currentStatus().link !== "open") return;
+        if (!live || host.currentStatus() !== snapshot) return;
         const keys = next.workspaces.flatMap(w => w.tabs.filter(t => t.kind !== "terminal").map(t => t.id));
         const kept = new Set(keys);
         for (const id of activity.keys()) if (!kept.has(id)) activity.delete(id);
@@ -152,8 +159,8 @@ function observeHost(host:Host) {
     }
     const stop = host.watchRecord("workspaces-changed", refresh);
     const off = host.watchStatus(s => {
-      setRuntime(null);
-      if (s.link === "open" && host.viaEasy && host.can("manage")) {
+      setRuntime(() => null);
+      if (host.viaEasy && host.canNow("manage")) {
         void runtimeIdentity(host).then(id => {
           if (live && host.currentStatus() === s) setRuntime(() => id);
         }).catch(() => {});

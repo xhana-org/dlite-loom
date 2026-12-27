@@ -5,7 +5,7 @@ import FolderOpen from "@lucide/solid/icons/folder-open";
 import HardDrive from "@lucide/solid/icons/hard-drive";
 import X from "@lucide/solid/icons/x";
 import { createSignal, onSettled, Show } from "solid-js";
-import { can } from "../../services/host";
+import { activeHost, can } from "../../services/host";
 import { localDesktop } from "../../services/host";
 import { pickNativeFolder, type Folder } from "../../services/workspaces";
 import { attachSheetPull, type SheetPullHandle } from "../interactions/sheetPull";
@@ -33,7 +33,7 @@ function openBrowser(options: BrowseOptions) {
 
 /** Picks a folder for creating or switching a workspace. */
 export function pickWorkspaceFolder() {
-  if (!can("manage") || resolve) return Promise.resolve(null);
+  if (!activeHost.canNow("manage") || resolve) return Promise.resolve(null);
   if (localDesktop) return pickNativeFolder();
   return openBrowser({
     initialPath: null,

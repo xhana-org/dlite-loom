@@ -1,6 +1,6 @@
 import Ellipsis from "@lucide/solid/icons/ellipsis";
 import { Show } from "solid-js";
-import { can } from "../../../services/host";
+import { activeHost } from "../../../services/host";
 import { localDesktop } from "../../../services/host";
 import { openMenu } from "../../../shared/interactions/contextMenu";
 import { buildPresetMenu } from "../../../shared/interactions/menus";
@@ -40,7 +40,7 @@ function failure(p: Problem) {
 function menu(anchor: HTMLElement) {
   const box = anchor.getBoundingClientRect();
   openMenu(box.left, box.bottom, buildPresetMenu({
-    canManage: can("manage"),
+    canManage: activeHost.canNow("manage"),
     native: localDesktop,
     system: systemShown(),
     handlers: {

@@ -7,7 +7,7 @@ import PencilLine from "@lucide/solid/icons/pencil-line";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { CompactDropdown } from "../../shared/components/CompactDropdown";
 import { Diff } from "../../shared/components/Diff";
-import { can } from "../../services/host";
+import { activeHost } from "../../services/host";
 import { openMenu } from "../../shared/interactions/contextMenu";
 import { canPullFrom, followHorizontalDrag, framePull, settlesOpen } from "../../shared/interactions/horizontalPull";
 import { buildGitCommitMenu } from "../../shared/interactions/menus";
@@ -253,7 +253,7 @@ export function Stack(props: {
       oid: layer.key.oid,
       short: layer.commit.short,
       subject: layer.commit.subject,
-      canManage: can("manage"),
+      canManage: activeHost.canNow("manage"),
       handlers: {
         copyShort: copyText,
         copyFull: copyText,

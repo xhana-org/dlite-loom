@@ -13,6 +13,7 @@ export const shellNotices = {
       error === "STALE" ? "다른 기기가 먼저 변경해 최신 워크스페이스를 다시 불러옵니다."
         : error === "DENIED" ? "워크스페이스를 변경하려면 완전 권한이 필요합니다."
         : error === "BUSY" ? "PC가 사용 중입니다. 잠시 후 다시 시도하세요."
+        : error === "UNCONFIRMED" ? "응답이 늦어 변경 결과를 확인하지 못했습니다. 다시 시도하기 전에 워크스페이스를 확인하세요."
         : "워크스페이스를 읽거나 저장할 수 없습니다.";
     return { slot: "global", id: "workspace", tone: error === "STALE" ? "info" : "error", summary };
   },

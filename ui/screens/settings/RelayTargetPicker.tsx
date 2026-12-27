@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For } from "solid-js";
-import { can } from "../../services/host";
+import { activeHost, can } from "../../services/host";
 import { ModelPicker } from "../../shared/components/ModelPicker";
 import { accountParts, relayParts, relayWord } from "../../shared/accounts";
 import { accounts, pickedOf, readModelKeys, refreshOptions, registry } from "../../shared/state/agentRegistry";
@@ -33,7 +33,7 @@ export function pickRelayTarget(agent: string) {
 }
 
 async function save(agent: string, word: string): Promise<string | null> {
-  if (!can("manage")) return "설정 변경에는 완전 권한이 필요합니다.";
+  if (!activeHost.canNow("manage")) return "설정 변경에는 완전 권한이 필요합니다.";
   try {
     await changeSetting(RELAY_TARGET, { [agent]: word });
     return null;

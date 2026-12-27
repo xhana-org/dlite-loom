@@ -7,7 +7,7 @@ import ChevronsUpDown from "@lucide/solid/icons/chevrons-up-down";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import type { WorkspaceEntry } from "../../services/workspaces";
-import { can } from "../../services/host";
+import { activeHost, can } from "../../services/host";
 import { WheelPicker, type WheelColumn } from "../../shared/components/WheelPicker";
 import { dragSource, dropZone } from "../../shared/interactions/drag";
 import { press } from "../../shared/interactions/press";
@@ -210,14 +210,14 @@ export function WorkspaceDeck(props: {
   }
 
   function beginDrag(e: PointerEvent, workspaceId: string) {
-    if (!can("manage") || !e.isPrimary) return;
+    if (!activeHost.canNow("manage") || !e.isPrimary) return;
     dragSource(e, { kind: "workspace", id: workspaceId }, {
       hold: (x, y) => props.onHold?.(x, y, workspaceId),
     });
   }
 
   function beginMobileHold(e: PointerEvent, workspaceId: string) {
-    if (!can("manage") || !e.isPrimary || e.pointerType !== "touch") return;
+    if (!activeHost.canNow("manage") || !e.isPrimary || e.pointerType !== "touch") return;
     press(e, {
       hold: (x, y) => {
         finishSwipe(true);

@@ -1,6 +1,6 @@
 import ChevronDown from "@lucide/solid/icons/chevron-down";
 import { createSignal, Show } from "solid-js";
-import { can } from "../../../services/host";
+import { activeHost, can } from "../../../services/host";
 import { openMenu } from "../../../shared/interactions/contextMenu";
 import { buildPresetListMenu, buildPresetUseMenu } from "../../../shared/interactions/menus";
 import { presetEntry, presetName, presets, shownWorkspace } from "../../../shared/state/presets";
@@ -25,7 +25,7 @@ export function PresetBar() {
     openMenu(...under(e), buildPresetListMenu({
       presets: presets().presets.map(l => ({ key: l.key, label: l.key === key() ? name() : presetName(l), readable: l.name !== null })),
       open: key(),
-      canManage: can("manage"),
+      canManage: activeHost.canNow("manage"),
       handlers: { open: to => void fileSession.openPreset(to), rename: () => setNaming(() => true), duplicate: () => void fileSession.duplicate() },
     }));
   }
@@ -37,7 +37,7 @@ export function PresetBar() {
       own,
       chosen: own && followers().includes(here!.id),
       isDefault: isDefault(),
-      canManage: can("manage"),
+      canManage: activeHost.canNow("manage"),
       handlers: {
         workspace: () => void fileSession.apply(open, here!.id),
         inherit: () => void fileSession.apply(null, here!.id),

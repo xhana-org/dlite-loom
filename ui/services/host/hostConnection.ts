@@ -29,6 +29,10 @@ export type Link = "connecting"|"open"|"pairing"|"offline"|"revoked"|"outdated";
  */
 export type Status = { link:Link; principal:Principal; versions:Versions|null; problem:EasyProblem|"NO_TARGET"|null };
 
+// Match web_host::CALLS_IN_FLIGHT per connection.
+const CALLS_IN_FLIGHT = 32;
+const REPLY_MS = { normal:120_000, extended:600_000 };
+
 export function createHost(easy:Target|null) {
   const local = desktop && !easy;
   const id = easy?.host ?? "origin";
@@ -66,23 +70,20 @@ export function createHost(easy:Target|null) {
 
   const watchers = new Set<(status:Status)=>void>();
   const events = new Map<string, Set<(data:unknown)=>void>>();
-  const pending = new Map<number, { resolve:(value:unknown)=>void; reject:(reason:unknown)=>void }>();
+  const pending = new Map<number, { timer:number; resolve:(value:unknown)=>void; reject:(reason:unknown)=>void }>();
   let socket: Wire|null = null;
-  let signedIn = false;
   let sequence = 0;
   let retry = 500;
   let started = false;
   /** The UI build the host served when this page loaded; a later one means the host was updated. */
   let firstAsset: string|null = null;
 
-  /** The signed-in principal as a signal, so what `can` allows follows a changed scope on screen. */
-  const [principal, setPrincipal] = createSignal<Principal>({ kind:"anonymous" });
-
   function set(next: Partial<Status>) {
-    status = { ...status, ...next };
-    setHostStatus(() => status);
-    if (next.principal) setPrincipal(() => status.principal);
-    for (const watch of watchers) watch(status);
+    const snapshot = { ...status, ...next };
+    if (snapshot.link !== "open") snapshot.principal = { kind:"anonymous" };
+    status = snapshot;
+    setHostStatus(() => snapshot);
+    for (const watch of watchers) watch(snapshot);
   }
 
   const currentStatus = () => status;
@@ -93,12 +94,14 @@ export function createHost(easy:Target|null) {
     return () => { watchers.delete(watch); };
   }
 
-  function allows(p: Principal, scope: Scope) {
+  function allows(snapshot: Status, scope: Scope) {
+    if (snapshot.link !== "open") return false;
+    const p = snapshot.principal;
     return p.kind === "local" || (p.kind === "device" && RANK[p.scope] >= RANK[scope]);
   }
-  const can = (scope: Scope) => allows(principal(), scope);
+  const can = (scope: Scope) => allows(hostStatus(), scope);
   /** Check a write against the current host status, including changes pending a UI flush. */
-  const canNow = (scope: Scope) => allows(status.principal, scope);
+  const canNow = (scope: Scope) => allows(status, scope);
 
   /** The public key this device pairs with. */
   const pairingKey = () => deviceKey.pairingKey(KEY_NAME);
@@ -121,9 +124,17 @@ export function createHost(easy:Target|null) {
     if (socket === wire) wire.send(JSON.stringify({ t:"hello", protocol:PROTOCOL, credential:secret }));
   }
 
+  function take(id:number) {
+    const call = pending.get(id);
+    if (call) {
+      pending.delete(id);
+      clearTimeout(call.timer);
+    }
+    return call;
+  }
+
   function fail(reason: unknown) {
-    for (const [, call] of pending) call.reject(reason);
-    pending.clear();
+    for (const id of pending.keys()) take(id)?.reject(reason);
   }
 
   function receive(message: any, wire: Wire) {
@@ -142,7 +153,6 @@ export function createHost(easy:Target|null) {
         retry = 500;
         easyMisses = 0;
         if (message.rejected && !local) forget();
-        signedIn = true;
         const principal: Principal = message.principal;
         keepName(message.name);
         // Signed in as a paired device: its key is bound now, so the ticket is no longer needed.
@@ -154,9 +164,8 @@ export function createHost(easy:Target|null) {
         set({ link:"outdated", versions:message.versions ?? null });
         return;
       case "reply": {
-        const call = pending.get(message.id);
+        const call = take(message.id);
         if (!call) return;
-        pending.delete(message.id);
         if ("err" in message) call.reject(message.err); else call.resolve(message.ok);
         return;
       }
@@ -194,9 +203,9 @@ export function createHost(easy:Target|null) {
       spendTicket();
       const paired = await deviceKey.paired(KEY_NAME);
       if (!started || socket) return;
-      if (paired) { forget(); set({ link:"revoked", principal:{ kind:"anonymous" }, problem }); return; }
+      if (paired) { forget(); set({ link:"revoked", problem }); return; }
     }
-    set({ link: signedIn ? "offline" : status.link === "revoked" ? "revoked" : "offline", problem });
+    set({ link: status.link === "revoked" ? "revoked" : "offline", problem });
     // Not let in without a fresh QR link: retrying only spends the desktop's offer budget. Other
     // misses are retried a few times, then left to the user or the app's return to the front.
     if (problem !== "DENIED" && ++easyMisses < EASY_TRIES) schedule();
@@ -205,7 +214,7 @@ export function createHost(easy:Target|null) {
   async function connect() {
     // One attempt at a time: a second offer from this device would replace the first at the desktop.
     if (!started || socket) return;
-    set({ link: signedIn ? "offline" : status.link === "revoked" ? "revoked" : "connecting" });
+    set({ link: status.link === "revoked" ? "revoked" : "connecting" });
     let wire: Wire;
     if (easy) {
       const attempt: Wire = { send() {}, close() {}, onmessage() {}, onclose() {} };
@@ -230,9 +239,8 @@ export function createHost(easy:Target|null) {
     wire.onclose = (code) => {
       if (socket !== wire) return;
       socket = null;
-      signedIn = false;
       fail("OFFLINE");
-      if (code === 4001) { forget(); set({ link:"revoked", principal:{ kind:"anonymous" } }); }
+      if (code === 4001) { forget(); set({ link:"revoked" }); }
       else if (status.link !== "outdated") set({ link:"offline" });
       if (status.link === "outdated" || code === 1009 || code === 1002) return;
       // Never reached a host: if none is behind this page (the web app alone), say so and stop.
@@ -259,13 +267,16 @@ export function createHost(easy:Target|null) {
     reconnect();
   }
 
-  function reconnect() {
+  function detach() {
     clearTimeout(timer);
     const old = socket;
     socket = null;
-    signedIn = false;
     fail("OFFLINE");
     old?.close();
+  }
+
+  function reconnect() {
+    detach();
     retry = 500;
     void connect();
   }
@@ -291,13 +302,8 @@ export function createHost(easy:Target|null) {
     started = false;
     document.removeEventListener("visibilitychange", visible);
     window.removeEventListener("online", online);
-    clearTimeout(timer);
-    const old = socket;
-    socket = null;
-    signedIn = false;
-    fail("OFFLINE");
-    old?.close();
-    set({ link:"offline", principal:{ kind:"anonymous" } });
+    detach();
+    set({ link:"offline" });
   }
 
   /**
@@ -305,14 +311,17 @@ export function createHost(easy:Target|null) {
    * asked while away is sent later on its own. The shell opens the connection (startHost) and
    * shows the screens that call only once the host has let the page in.
    */
-  async function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+  async function call<T>(name: string, args: Record<string, unknown> = {}, wait: keyof typeof REPLY_MS = "normal"): Promise<T> {
     const ws = socket;
-    if (!ws || !signedIn) throw "OFFLINE";
+    if (!ws || (status.link !== "open" && status.link !== "pairing")) throw "OFFLINE";
+    if (pending.size >= CALLS_IN_FLIGHT) throw "BUSY";
     const id = ++sequence;
     return new Promise<T>((resolve, reject) => {
-      pending.set(id, { resolve: resolve as (value:unknown)=>void, reject });
+      // Only expire the reply. The host may still complete the command.
+      const timer = window.setTimeout(() => take(id)?.reject("UNCONFIRMED"), REPLY_MS[wait]);
+      pending.set(id, { timer, resolve: resolve as (value:unknown)=>void, reject });
       try { ws.send(JSON.stringify({ t:"call", id, name, args })); }
-      catch (error) { pending.delete(id); reject(error); }
+      catch (error) { take(id)?.reject(error); }
     });
   }
 

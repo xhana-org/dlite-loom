@@ -8,7 +8,7 @@ import { presetEntry, presetName, presetOf } from "../../shared/state/presets";
 import { useAgentTabs } from "../../shared/state/agentTabs";
 import { registry } from "../../shared/state/agentRegistry";
 import { ProviderIcon } from "../../shared/components/ProviderIcon";
-import { can } from "../../services/host";
+import { activeHost, can } from "../../services/host";
 import { desktop, nativeWindowControls } from "../../services/native";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
@@ -135,7 +135,7 @@ export function Sidebar(props:{
   let handled = false;
   type RowKind = "workspace" | "tab";
   function rowMenu(x:number, y:number, kind:RowKind, id:string) {
-    if (!can("manage")) return;
+    if (!activeHost.canNow("manage")) return;
     roles.dismiss();
     openMenu(x, y, kind === "workspace"
       ? buildWorkspaceMenu({ id, onlyOne:props.layout.workspaces.length === 1, handlers })
@@ -152,7 +152,7 @@ export function Sidebar(props:{
   function beginSwipe(e: TouchEvent, item: Tab, track: HTMLElement, actions: HTMLElement, label: HTMLElement | null) {
     endSwipe(e);
     if (e.touches.length !== 1 || (e.target as Element).closest("button[aria-label]")) return;
-    const actionsWidth = can("manage") ? actions.getBoundingClientRect().width : 0;
+    const actionsWidth = activeHost.canNow("manage") ? actions.getBoundingClientRect().width : 0;
     if (!label && !actionsWidth) return;
     const travel = actionsWidth || label?.clientWidth || 1;
     let active = false;
@@ -179,7 +179,7 @@ export function Sidebar(props:{
     swipe = undefined;
   }
   function emptyMenu(e:MouseEvent) {
-    if (!can("manage")) return;
+    if (!activeHost.canNow("manage")) return;
     const canAdd = props.layout.workspaces.length < ops.MAX_WORKSPACES;
     if(openMenu(e.clientX, e.clientY, buildSidebarMenu({ canAdd, handlers })))e.preventDefault();
   }
@@ -192,7 +192,7 @@ export function Sidebar(props:{
 
   // 끌어 옮기기는 공용 drag/: 행은 dragSource, 목록은 자리 셋(워크스페이스 > 탭 > 워커). 판정(어디로 갈 수 있나)은 accept 한 줄씩.
   function beginDrag(e: PointerEvent, item: DragItem, kind: RowKind) {
-    if (!can("manage") || !e.isPrimary) return;
+    if (!activeHost.canNow("manage") || !e.isPrimary) return;
     if ((e.target as Element).closest("button[aria-label]")) return;
     dragSource(e, item, {
       lift: () => { swipe = undefined; },

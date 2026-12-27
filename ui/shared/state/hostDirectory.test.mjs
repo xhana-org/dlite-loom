@@ -59,18 +59,18 @@ test("host metadata is acquired once, retained through brief gaps and released a
 
 test("a worker connects only to its chosen, manageable host and shares the directory connection", async t => {
   t.mock.timers.enable({ apis:["setTimeout"] });
-  const { followExecutions, observeDirectory } = await import("./hostDirectory.ts");
+  const { followExecutions, observeDirectory, directory } = await import("./hostDirectory.ts");
   const open = { link:"open" };
   const watchers = new Set();
   let refresh, ended, manages = false, stopped = 0;
   const watchStatus = fn => { watchers.add(fn); fn(open); return () => watchers.delete(fn); };
   Object.assign(globalThis.local, {
-    currentStatus: () => open, watchStatus, watchRecord(_, fn) { refresh = fn; },
+    currentStatus: () => open, canNow: () => true, watchStatus, watchRecord(_, fn) { refresh = fn; },
     async listen(event, fn) { if (event === "runtime-link-ended") ended = fn; return () => {}; },
   });
   Object.assign(globalThis.host, {
     id:"mac1", viaEasy:true, currentStatus: () => open, watchStatus,
-    can: () => manages, startHost() {}, stopHost() { stopped++; },
+    can: () => false, canNow: () => manages, startHost() {}, stopHost() { stopped++; },
   });
   globalThis.localStorage = { getItem: key => key === "loom.runtime.one" ? "mac1" : null };
   globalThis.targets = ["one", "two"];
@@ -100,6 +100,8 @@ test("a worker connects only to its chosen, manageable host and shares the direc
   ended("one");
   t.mock.timers.tick(5000);
   for (let i = 0; i < 5; ++i) await Promise.resolve();
+  flush();
+  assert.equal(directory()[0].runtime()?.id, "one");
   assert.deepEqual(globalThis.connected, ["one","one"]);
   globalThis.targets = [];
   await refresh();
@@ -126,7 +128,7 @@ test("only trusted input reports activity once to each directly connected host",
   for (const [host, id] of [[globalThis.local,"local"], [globalThis.host,"other"]]) {
     Object.assign(host, {
       id, currentStatus: () => ({link: id === "local" || online ? "open" : "offline"}),
-      canNow: scope => scope === "view",
+      canNow: scope => scope === "view" && (id === "local" || online),
       async call(name, args) { calls.push([id,name,args]); },
       startHost() { assert.fail("input must not start a connection"); },
     });

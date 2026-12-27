@@ -19,7 +19,7 @@ import {
   type Turn,
   type Waiting,
 } from "../../../services/agents";
-import { can, currentStatus } from "../../../services/host";
+import { activeHost, can, currentStatus } from "../../../services/host";
 import { clearNotice, postNotice, type NoticeInput } from "../../../shared/interactions/notices";
 import { sessionNotices } from "../notices";
 import { toggleResetAlert, resetAsked } from "../../../shared/state/resetAlerts";
@@ -217,7 +217,7 @@ export function useAgentChat(options: AgentChatOptions) {
   let lastHint = -Infinity;
   function prepareDraft() {
     const now = performance.now();
-    if (!can("manage") || state() !== "idle" || now - lastHint < 30_000) return;
+    if (!activeHost.canNow("manage") || state() !== "idle" || now - lastHint < 30_000) return;
     lastHint = now;
     void prepareAgent(options.tab()).catch(() => {});
   }
@@ -240,7 +240,7 @@ export function useAgentChat(options: AgentChatOptions) {
   async function start() {
     const picked = agent();
     const as = role();
-    if (!picked || starting() || !can("manage")) return;
+    if (!picked || starting() || !activeHost.canNow("manage")) return;
     if (as === undefined) return postNotice(sessionNotices.agentRoleUnpicked());
     setStarting(() => true);
     clearAgentNotice();

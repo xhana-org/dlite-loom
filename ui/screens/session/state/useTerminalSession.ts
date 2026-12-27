@@ -1,5 +1,5 @@
 import { createEffect, createSignal, onSettled } from "solid-js";
-import { can, currentStatus, watchStatus } from "../../../services/host";
+import { activeHost, currentStatus, watchStatus } from "../../../services/host";
 import {
   dropText,
   onWake,
@@ -325,7 +325,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
       sentSize = nextSize;
       revision = 0;
       // A view-only device reads the running shell; starting one is input.
-      if (can("manage")) await start(options.tab(), nextSize, options.directory(), options.account?.());
+      if (activeHost.canNow("manage")) await start(options.tab(), nextSize, options.directory(), options.account?.());
       if (disposed) return;
       setLive(() => true);
       resting = false;

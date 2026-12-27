@@ -13,4 +13,4 @@ export type QuotaReport = {
 export const watchQuota = (refresh: () => void) => watchRecord("quota-changed", refresh);
 export const quotaSnapshot = () => call<QuotaReport[]>("quota_snapshot");
 export const refreshQuota = (account:string) => call<QuotaReport|null>("quota_refresh",{account});
-export const refreshAllQuota = () => call<QuotaReport[]>("quota_refresh_all");
+export const refreshAllQuota = () => call<QuotaReport[]>("quota_refresh_all", {}, "extended");

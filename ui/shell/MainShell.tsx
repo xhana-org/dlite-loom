@@ -14,7 +14,7 @@ import { PinHandle } from "../screens/session/preview/PinHandle";
 import { SessionStage } from "../screens/session/SessionStage";
 import { headerInset } from "../screens/session/state/stageInsets";
 import { importDocuments, watchDropZone } from "../services/external";
-import { activeHost, can, currentStatus, watchRecord } from "../services/host";
+import { activeHost, can, currentStatus, hostStatus, watchRecord } from "../services/host";
 import { desktop, watchQuit } from "../services/native";
 import { subscribe } from "../services/window";
 import { AgentTabs, createAgentTabs, pruneReloadDrafts } from "../shared/state/agentTabs";
@@ -256,11 +256,11 @@ export function MainShell(props: { splash: JSX.Element }) {
     if (next === latest) return;
     const removed = tabs.removedTabs(latest, next);
     if (removed.length) {
-      if (!can("manage") || revision === undefined) return;
+      if (!activeHost.canNow("manage") || revision === undefined) return;
       closing.set(removed[0]!, tabs.planClose(op, removed, !!options?.deleteSessions));
     } else {
       show(next, []);
-      if (!can("manage") || revision === undefined) return;
+      if (!activeHost.canNow("manage") || revision === undefined) return;
       dirty = true;
     }
     void flush();
@@ -409,7 +409,7 @@ export function MainShell(props: { splash: JSX.Element }) {
     onDragOver={e => e.preventDefault()}
     onDrop={e => {
       e.preventDefault();
-      if (can("manage") && e.dataTransfer) void importFiles(Array.from(e.dataTransfer.files));
+      if (activeHost.canNow("manage") && e.dataTransfer) void importFiles(Array.from(e.dataTransfer.files));
     }}>
     <div ref={panes} class={css.panes} data-drawer={drawer.open() ? "open" : undefined} data-pull={drawer.pulling() ? "" : undefined}
       onTouchStart={drawer.begin} onTouchMove={drawer.move} onTouchEnd={drawer.end} onTouchCancel={drawer.end}>
@@ -418,7 +418,7 @@ export function MainShell(props: { splash: JSX.Element }) {
         <Firewall label="워크스페이스"><Sidebar screen={screen()} mobile={mobile()} drawerOpen={drawer.open()} layout={current()} change={change} openTab={openTab}
           nav={<ScreenNav screen={screen()} select={value => { setScreen(() => value); }} />}
           footer={<>
-            <Show when={currentStatus().principal.kind === "local"}>
+            <Show when={hostStatus().principal.kind === "local"}>
               <button type="button" aria-label="원격 접근" data-tip="원격 접근" onClick={() => { dismiss(); openRemote(); }}><Smartphone /></button>
             </Show>
             <button type="button" aria-label="설정" data-tip="설정" onClick={() => { dismiss(); openSettings(); }}><Settings /></button>
@@ -477,7 +477,7 @@ export function MainShell(props: { splash: JSX.Element }) {
     <PinHandle />
     <NoticeSlot slot="global" />
     <Firewall label="다이얼로그"><Dialog /></Firewall>
-    <Show when={currentStatus().principal.kind === "local"}>
+    <Show when={hostStatus().principal.kind === "local"}>
       <Firewall label="기기 등록 요청"><PairingRequestDialog /></Firewall>
     </Show>
     <Firewall label="릴레이 대상"><RelayTargetPicker /></Firewall>

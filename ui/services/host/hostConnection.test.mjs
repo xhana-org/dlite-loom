@@ -81,6 +81,62 @@ test("local and Easy connections isolate authentication, matching call IDs, even
   local.stopHost();
 });
 
+test("permissions follow the live connection and unanswered calls expire independently", async t => {
+  t.mock.timers.enable({ apis:["setTimeout"] });
+  globalThis.window = Object.assign(new EventTarget(), { setTimeout });
+  globalThis.document = new EventTarget();
+  globalThis.sessionStorage = { removeItem() {} };
+  let wire;
+  const sent = [];
+  globalThis.openWire = () => wire = {
+    send(text) { sent.push(JSON.parse(text)); },
+    close() { this.onclose(1000); },
+  };
+  const host = createHost({ host:"bounded", relays:[], ticket:null, secret:"" });
+  const send = msg => wire.onmessage(JSON.stringify(msg));
+  const welcome = principal => send({ t:"welcome", versions:{ asset:"1" }, principal });
+  const seen = [];
+  host.watchStatus(s => seen.push([s.link, host.canNow("manage")]));
+  host.startHost();
+  await setImmediate();
+  welcome({ kind:"anonymous" });
+  assert.equal(host.canNow("view"), false);
+  const pairing = host.call("pair_claim");
+  send({ t:"reply", id:sent.at(-1).id, ok:true });
+  assert.equal(await pairing, true);
+  host.retryNow();
+  await setImmediate();
+  welcome({ kind:"device", scope:"manage" });
+  assert.deepEqual(seen.at(-1), ["open", true]);
+  flush();
+  assert.equal(host.can("manage"), true);
+  const circular = {};
+  circular.self = circular;
+  await assert.rejects(host.call("bad", circular), TypeError);
+  const slow = host.call("quota_refresh_all", {}, "extended");
+  const slowId = sent.at(-1).id;
+  const waiting = Array.from({ length:31 }, () => assert.rejects(host.call("agent_prompt"), e => e === "UNCONFIRMED"));
+  const late = sent.at(-1).id;
+  await assert.rejects(host.call("overflow"), e => e === "BUSY");
+  assert.equal(sent.length, 33);
+  t.mock.timers.tick(120_000);
+  await Promise.all(waiting);
+  const fresh = host.call("workspace_layout");
+  send({ t:"reply", id:late, ok:"old" });
+  send({ t:"reply", id:sent.at(-1).id, ok:"fresh" });
+  send({ t:"reply", id:slowId, ok:"slow" });
+  assert.deepEqual(await Promise.all([fresh, slow]), ["fresh", "slow"]);
+  const lost = host.call("workspace_layout");
+  wire.onclose(1006);
+  assert.deepEqual(seen.at(-1), ["offline", false]);
+  assert.equal(host.currentStatus().principal.kind, "anonymous");
+  flush();
+  assert.equal(host.can("manage"), false);
+  await assert.rejects(lost, e => e === "OFFLINE");
+  host.stopHost();
+  assert.equal(sent.filter(call => call.name === "agent_prompt").length, 31);
+});
+
 test("a host's name is kept for while it is offline", async () => {
   const saved = new Map();
   globalThis.window = Object.assign(new EventTarget(), { setTimeout });

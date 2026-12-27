@@ -3,7 +3,7 @@ import { accountParts } from "../../shared/accounts";
 import { closeDialog, openDialog } from "../../shared/interactions/dialog";
 import { buildSettingsDialog } from "../../shared/interactions/dialogs";
 import { changeSetting, settingsView } from "../../shared/state/settings";
-import { activeHost, can, currentStatus, type Scope } from "../../services/host";
+import { activeHost, currentStatus, type Scope } from "../../services/host";
 import { hostFallbackName, readHostAlias, writeHostAlias } from "../../shared/state/hostAlias";
 import { localDesktop } from "../../services/host";
 import {
@@ -200,7 +200,7 @@ const REMOVE_REFUSED: Record<string, string> = {
 function agentAccounts(): AgentAccounts {
   const manage = () => {
     setFailure(() => "");
-    if (can("manage")) return true;
+    if (activeHost.canNow("manage")) return true;
     setFailure(() => "계정 변경에는 완전 권한이 필요합니다.");
     return false;
   };
@@ -254,7 +254,7 @@ export function openSettings(section?: string) {
       failure: failure(),
       save: (key, value) => {
         setFailure(() => "");
-        if (!can("manage")) { setFailure(() => "설정 변경에는 완전 권한이 필요합니다."); return; }
+        if (!activeHost.canNow("manage")) { setFailure(() => "설정 변경에는 완전 권한이 필요합니다."); return; }
         changeSetting(key, value as never).catch(() =>
           setFailure(() => "저장하지 못했어요. 잠시 뒤 다시 해 주세요."),
         );
