@@ -1,8 +1,7 @@
 import GitGraphIcon from "@lucide/solid/icons/git-graph";
-import { createMemo, For, Show } from "solid-js";
-import { buildTree, PAD_Y, ROW_H, type TreeNode } from "./gitTree";
+import { createMemo, For, onSettled, Show } from "solid-js";
+import { buildTree, type TreeNode } from "./gitTree";
 import type { GitOverview } from "../../services/git";
-import { can } from "../../services/host";
 import { layerId } from "../../shared/gitFormat";
 import { openMenu } from "../../shared/interactions/contextMenu";
 import { buildGitCommitMenu } from "../../shared/interactions/menus";
@@ -17,7 +16,7 @@ import {
   MAX_LOADED_COMMITS,
   requestBranchFrom,
   requestGitCommitAction,
-} from "../../shared/state/gitState";
+} from "../../screens/git/gitState";
 import { shouldReduceMotion } from "../../shared/state/settings";
 import * as css from "./GitGraph.css";
 
@@ -25,23 +24,17 @@ const SCROLL_THRESHOLD_PX = 140;
 
 /**
  * Animated Git commit & branch tree for the Git sidebar.
- * Replays the upward tree-growth animation on screen entry / repo / branch / base change,
+ * Replays the upward tree-growth animation on screen entry or repository change,
  * supports bounded infinite scroll for older commits, syncs commit selection with the Git screen,
  * and offers a commit context menu (copy hashes/subject, branch from commit, set base, checkout).
  */
 export function GitGraph(props: {
   overview: GitOverview | null;
   loading: boolean;
+  canManage: boolean;
   folder: string | null;
-  enteredAt: number;
 }) {
-  // Only replay the intro tree-growth animation when entering the screen or switching repo/branch/base.
-  const animKey = createMemo(() => {
-    const ov = props.overview;
-    if (!ov) return "";
-    return `${props.enteredAt}|${ov.root}|${ov.head.branch ?? ""}|${ov.base_chosen ? (ov.base ?? "") : ""}`;
-  }, { name: "GitGraph.animKey" });
-
+  let scroll!: HTMLDivElement;
   const history = createMemo(() => {
     const ov = props.overview;
     return ov ? layersWithHistory(ov) : null;
@@ -66,6 +59,8 @@ export function GitGraph(props: {
     return layerId(active.key);
   }, { name: "GitGraph.selectedLayerId" });
 
+  const isSelected = (node: TreeNode) => node.layerKey && selectedLayerId() === layerId(node.layerKey);
+
   function copyText(text: string) {
     void navigator.clipboard?.writeText(text).catch(() => {});
   }
@@ -77,7 +72,7 @@ export function GitGraph(props: {
       oid: node.oid,
       short: node.short,
       subject: node.subject ?? "",
-      canManage: can("manage"),
+      canManage: props.canManage,
       handlers: {
         copyShort: copyText,
         copyFull: copyText,
@@ -108,15 +103,15 @@ export function GitGraph(props: {
     <section class={css.panel} aria-label="Git 그래프">
       <div class={css.header}>
         <span class={css.heading}>
-          <GitGraphIcon aria-hidden="true" />
+          <GitGraphIcon class={css.headingIcon} aria-hidden="true" />
           <span>Git Graph</span>
         </span>
         <Show when={props.overview?.head.branch ?? props.overview?.head.oid?.slice(0, 7)}>{branch =>
           <span class={css.branchPill} title={branch()}>{branch()}</span>
         }</Show>
       </div>
-      <div class={css.scroll} onScroll={e => handleScroll(e.currentTarget)}>
-        <Show when={animKey()} keyed fallback={
+      <div class={css.scroll} ref={el => { scroll = el; }} onScroll={e => handleScroll(e.currentTarget)}>
+        <Show when={props.overview?.root} keyed fallback={
           <div class={css.empty}>
             {!props.folder
               ? "폴더가 연결된 워크스페이스를 선택하세요"
@@ -125,14 +120,24 @@ export function GitGraph(props: {
                 : "Git 저장소가 아니에요"}
           </div>
         }>
-          {_ => (
-            <Show when={graph()}>{tree => (
+          {_ => {
+            let stage: HTMLDivElement | undefined;
+            // Only the rows present when the repository mounts take part in the intro.
+            onSettled(() => {
+              if (!stage) return;
+              scroll.scrollTop = 0;
+              for (const el of stage.querySelectorAll<HTMLElement | SVGElement>("[data-delay]")) {
+                el.style.setProperty("--grow-delay", el.dataset.delay + "ms");
+                el.dataset.intro = "";
+              }
+            });
+            return <Show when={graph()}>{tree => (
               <>
-                <div class={css.stage}>
+                <div class={css.stage} ref={el => { stage = el; }}>
                   <svg
                     class={css.svg}
                     width={tree().width}
-                    height={tree().height}
+                    preserveAspectRatio="none"
                     viewBox={`0 0 ${tree().width} ${tree().height}`}
                     aria-hidden="true"
                   >
@@ -141,74 +146,69 @@ export function GitGraph(props: {
                     <Show when={tree().workD} keyed>{d =>
                       <path class={css.workStem} d={d} />
                     }</Show>
-                    <For each={tree().branches}>{b => (
+                    <For each={tree().branches} keyed={edge => edge.id}>{b => (
                       <path
-                        ref={el => el.style.setProperty("--grow-delay", `${b.delayMs}ms`)}
+                        data-delay={b().delayMs}
                         class={css.branchPath}
-                        data-tone={String(b.tone)}
-                        d={b.d}
+                        data-tone={String(b().tone)}
+                        d={b().d}
                         pathLength={1}
                       />
                     )}</For>
-                    <For each={tree().nodes}>{n => (
+                    <For each={tree().nodes} keyed={node => node.id}>{n => (
                       <g
-                        ref={el => el.style.setProperty("--grow-delay", `${n.delayMs}ms`)}
+                        data-delay={n().delayMs}
                         class={css.nodeGroup}
                       >
-                        <Show when={n.kind === "head" || n.kind === "staged"}>
-                          <circle class={css.nodeHalo} cx={n.x} cy={n.y} r={7.5} />
+                        <Show when={n().kind === "head" || n().kind === "staged"}>
+                          <circle class={css.nodeHalo} cx={n().x} cy={n().y} r={7.5} />
                         </Show>
                         <circle
                           class={css.nodeDot}
-                          data-kind={n.kind}
-                          data-tone={n.tone}
-                          cx={n.x}
-                          cy={n.y}
-                          r={n.kind === "head" ? 4.8 : 3.8}
+                          data-kind={n().kind}
+                          data-tone={n().tone}
+                          cx={n().x}
+                          cy={n().y}
+                          r={n().kind === "head" ? 4.8 : 3.8}
                         />
                       </g>
                     )}</For>
                   </svg>
-                  <div
-                    class={css.rows}
-                    ref={el => { el.style.setProperty("padding-block", `${PAD_Y}px`); }}
-                  >
-                    <For each={tree().nodes}>{n => (
+                  <div class={css.rows}>
+                    <For each={tree().nodes} keyed={node => node.id}>{n => (
                       <div
-                        ref={el => {
-                          el.style.setProperty("--row-h", `${ROW_H}px`);
-                          el.style.setProperty("--grow-delay", `${n.delayMs}ms`);
-                        }}
-                        role={n.layerKey ? "button" : undefined}
-                        tabindex={n.layerKey ? 0 : undefined}
+                        data-delay={n().delayMs}
+                        role={n().layerKey ? "button" : undefined}
+                        tabindex={n().layerKey ? 0 : undefined}
                         class={css.row}
-                        data-root={!n.layerKey ? "yes" : undefined}
-                        data-selected={n.layerKey && selectedLayerId() === layerId(n.layerKey) ? "yes" : undefined}
-                        data-tip={n.tip}
-                        onClick={() => selectNode(n)}
-                        onKeyDown={e => { if (n.layerKey && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); selectNode(n); } }}
+                        data-root={!n().layerKey ? "yes" : undefined}
+                        data-selected={isSelected(n()) ? "yes" : undefined}
+                        data-tip={n().tip}
+                        onClick={() => selectNode(n())}
+                        onKeyDown={e => { if (n().layerKey && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); selectNode(n()); } }}
                         onPointerDown={e => {
-                          if (n.oid && e.pointerType === "touch") {
-                            press(e, { hold: (x, y) => openCommitMenu(x, y, n) });
+                          const node = n();
+                          if (node.oid && e.pointerType === "touch") {
+                            press(e, { hold: (x, y) => openCommitMenu(x, y, node) });
                           }
                         }}
                         onContextMenu={e => {
-                          if (!n.oid) return;
+                          if (!n().oid) return;
                           e.preventDefault();
                           e.stopPropagation();
-                          openCommitMenu(e.clientX, e.clientY, n);
+                          openCommitMenu(e.clientX, e.clientY, n());
                         }}
                       >
                         <div class={css.rowTop}>
-                          <span class={css.hash} data-kind={n.kind}>{n.hash}</span>
-                          <span class={css.subject}>{n.label}</span>
-                          <Show when={n.sideTag} keyed>{tag =>
+                          <span class={css.hash} data-kind={n().kind}>{n().hash}</span>
+                          <span class={css.subject}>{n().label}</span>
+                          <Show when={n().sideTag} keyed>{tag =>
                             <span class={css.sideTag} data-tone={String(tag.tone)} title={tag.name}>
                               {tag.name}
                             </span>
                           }</Show>
                         </div>
-                        <span class={css.subMeta}>{n.meta}</span>
+                        <span class={css.subMeta}>{n().meta}</span>
                       </div>
                     )}</For>
                   </div>
@@ -228,8 +228,8 @@ export function GitGraph(props: {
                   </div>
                 </Show>
               </>
-            )}</Show>
-          )}
+            )}</Show>;
+          }}
         </Show>
       </div>
     </section>

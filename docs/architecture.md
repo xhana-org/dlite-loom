@@ -327,7 +327,7 @@
 
 | 파일 | 역할 |
 | --- | --- |
-| `screens/git/Git.tsx` · `Stack.tsx` · `shared/components/Diff.tsx` · `Worktrees.tsx` · `shared/gitFormat.ts` · `shared/codeHighlight.ts` · `services/git.ts` | 사이드바 워크스페이스 폴더 상속, 브랜치 표시·전환·생성, 커밋 입력, 기준 선택(자동=upstream), 5초 폴링(변화 없으면 그대로), 층 스택 카드(스테이징→변경 사항→커밋)·파일/전체 스테이지·언스테이지, hunk 접기, 넓은 화면 좌우·좁은 화면 통합 diff(Shiki), 연결된 worktree가 있을 때만 헤더의 작업 트리 시트(브랜치·폴더·지우기) |
+| `screens/git/Git.tsx` · `Stack.tsx` · `gitState.ts` · `shell/sidebar/GitGraph.tsx` · `gitTree.ts` · `shared/components/Diff.tsx` · `Worktrees.tsx` · `shared/gitFormat.ts` · `shared/codeHighlight.ts` · `services/git.ts` | 사이드바 워크스페이스 폴더 상속, 브랜치 표시·전환·생성, 커밋 입력, 기준 선택(자동=upstream), 5초 폴링(변화 없으면 그대로), 그래프와 목록이 이력 페이지를 공유하고 커밋 OID로 기존 행을 유지, 층 스택 카드(스테이징→변경 사항→커밋)·파일/전체 스테이지·언스테이지, hunk 접기, 넓은 화면 좌우·좁은 화면 통합 diff(Shiki), 연결된 worktree가 있을 때만 헤더의 작업 트리 시트(브랜치·폴더·지우기) |
 | `screens/session/preview/DiffTimeline.tsx` | 프리뷰 주소 `diff`에서 세로형 변경 이력 표시. 최근 80건·384 KiB 가중치 이내, 위로 스크롤하면 읽는 목록 고정 |
 | `screens/settings/openSettings.ts` · `catalog.ts` · `shared/state/settings.ts` · `services/settings.ts` | 설정 다이얼로그 진입, 구역·항목 정의, 전역 낙관적 상태(`setting(key)`, 실패 시 롤백), 변경 키 저장·`settings-changed` 구독 |
 

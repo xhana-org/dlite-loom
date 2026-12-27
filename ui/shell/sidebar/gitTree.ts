@@ -1,8 +1,8 @@
 import type { GitLayer, GitOverview, LayerKey } from "../../services/git";
 import { when } from "../../shared/gitFormat.ts";
 
-export const ROW_H = 34;
-export const PAD_Y = 14;
+// SVG viewBox units. The row size in the stylesheet determines the physical height.
+const ROW_H = 34;
 const TRUNK_X = 14;
 const LANE_STEP = 13;
 
@@ -27,6 +27,7 @@ export type TreeNode = {
 };
 
 type SideBranch = {
+  id: string;
   tone: number;
   d: string;
   delayMs: number;
@@ -99,9 +100,9 @@ export function buildTree(overview: GitOverview, allLayers: readonly GitLayer[],
     });
   }
   const total = raw.length;
-  const height = total * ROW_H + PAD_Y * 2;
+  const height = total * ROW_H;
   const nodes: TreeNode[] = raw.map((item, i) => ({
-    ...item, x: TRUNK_X, y: PAD_Y + (i + 0.5) * ROW_H,
+    ...item, x: TRUNK_X, y: (i + 0.5) * ROW_H,
     delayMs: instant ? 0 : Math.min(480, 60 + (total - 1 - i) * 30),
   }));
   const byOid = new Map<string, TreeNode>();
@@ -142,9 +143,9 @@ export function buildTree(overview: GitOverview, allLayers: readonly GitLayer[],
       const d = `M ${child.x} ${child.y} C ${child.x} ${top} ${x} ${top} ${x} ${child.y + bend} `
         + `V ${node.y - bend} C ${x} ${bottom} ${node.x} ${bottom} ${node.x} ${node.y}`;
       if (!slot && !lane) trunk.push(d);
-      else branches.push({ d, tone: (Math.max(lane, slot) - 1) % 4, delayMs: node.delayMs });
+      else branches.push({ id: child.id + ":" + node.id, d, tone: (Math.max(lane, slot) - 1) % 4, delayMs: node.delayMs });
     });
-    for (const [index, oid] of layer.commit!.parents.entries()) {
+    for (const [index, oid] of (layer.commit?.parents ?? []).entries()) {
       const parent = byOid.get(oid);
       if (parent) pending[index === 0 ? lane : freeLane()] = { child: node, parent };
     }

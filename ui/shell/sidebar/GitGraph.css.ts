@@ -1,4 +1,4 @@
-import { globalStyle, keyframes, style } from "@vanilla-extract/css";
+import { keyframes, style } from "@vanilla-extract/css";
 import { tint } from "../../shared/tokens/color";
 import { responsive } from "../../shared/tokens/responsive";
 import { vars } from "../../shared/tokens/theme.css";
@@ -54,7 +54,7 @@ export const heading = style({
   letterSpacing: "0.03em",
   textTransform: "uppercase",
 });
-globalStyle(`${heading} > svg.lucide`, {
+export const headingIcon = style({
   width: vars.icon.sm,
   height: vars.icon.sm,
   color: color.accent,
@@ -87,7 +87,7 @@ export const scroll = style({
   scrollbarWidth: "none",
   padding: `${space[1]} ${space[1]} ${space[3]}`,
 });
-globalStyle(`${scroll}::-webkit-scrollbar`, { display: "none" });
+
 
 export const empty = style({
   display: "grid",
@@ -103,6 +103,7 @@ export const empty = style({
 export const stage = style({
   position: "relative",
   display: "grid",
+  paddingBlock: space[3.5],
   gridTemplateColumns: "auto minmax(0, 1fr)",
   alignItems: "stretch",
   columnGap: space[1.5],
@@ -111,6 +112,8 @@ export const stage = style({
 export const svg = style({
   display: "block",
   overflow: "visible",
+  height: "100%",
+  contain: "size",
   flexShrink: 0,
 });
 
@@ -167,6 +170,7 @@ export const branchPath = style({
   animation: `${growStem} 460ms ${motion.ease.out} backwards`,
   animationDelay: "var(--grow-delay, 220ms)",
   selectors: {
+    "&:not([data-intro])": { animation: "none" },
     "&[data-tone='0']": { stroke: palette.sky },
     "&[data-tone='1']": { stroke: palette.violet },
     "&[data-tone='2']": { stroke: palette.mint },
@@ -182,6 +186,9 @@ export const nodeGroup = style({
   transformOrigin: "center",
   animation: `${bloomNode} 320ms ${motion.ease.out} backwards`,
   animationDelay: "var(--grow-delay, 120ms)",
+  selectors: {
+    "&:not([data-intro])": { animation: "none" },
+  },
   "@media": {
     [responsive.reducedMotion]: { animation: "none" },
   },
@@ -225,7 +232,7 @@ export const row = style({
   flexDirection: "column",
   justifyContent: "center",
   minWidth: 0,
-  height: "var(--row-h, 34px)",
+  height: size[9],
   paddingInline: space[1.5],
   borderRadius: radius.sm,
   cursor: "pointer",
@@ -234,6 +241,7 @@ export const row = style({
   animationDelay: "var(--grow-delay, 120ms)",
   transition: `background ${motion.duration.fast} ${motion.ease.standard}`,
   selectors: {
+    "&:not([data-intro])": { animation: "none" },
     "&:hover": { background: tint(color.text, 5) },
     "&[data-selected=yes]": { background: tint(color.accent, 14) },
     "&[data-selected=yes]:hover": { background: tint(color.accent, 18) },

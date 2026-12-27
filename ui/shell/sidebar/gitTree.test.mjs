@@ -41,6 +41,14 @@ test("merge lanes join at the real ancestor in either topological order", () => 
   }
 });
 
+test("appending history preserves the identifiers of visible rows and merge edges", () => {
+  const before = buildTree(overview, history.slice(0, 3), false);
+  const after = buildTree(overview, history, false);
+  assert.deepEqual(before.nodes.map(n => n.id), after.nodes.slice(0, 3).map(n => n.id));
+  assert.deepEqual(before.branches.map(b => b.id), ["merge:side"]);
+  assert.deepEqual(after.branches.map(b => b.id), ["merge:side", "side:base"]);
+});
+
 test("a linear history has no side paths even with unrelated branch names", () => {
   const tree = buildTree(overview, [commit("merge", "base"), commit("base")], true);
   assert.equal(tree.branches.length, 0);

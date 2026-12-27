@@ -22,7 +22,7 @@ import {
   requestBranchFrom,
   requestGitCommitAction,
   setActiveGitLayer,
-} from "../../shared/state/gitState";
+} from "./gitState";
 import { gitFiles, gitPatch, type GitFile, type GitLayer, type GitOverview, type GitPatch, type GitProblem, type LayerKey } from "../../services/git";
 import { asProblem, CHANGE, layerId, problemText, when } from "../../shared/gitFormat";
 import * as css from "./Stack.css";
@@ -64,6 +64,12 @@ export function Stack(props: {
   let patchCache: Record<string, Loaded<GitPatch>> = {};
   let commitFileCache: Record<string, Loaded<GitFile[]>> = {};
   let handledFocusSeq = 0;
+  let repository = 0;
+  let pendingPick: string | undefined;
+  let listEl!: HTMLDivElement;
+
+  const history = createMemo(() => layersWithHistory(props.overview), { name: "Stack.history" });
+  const isLoadingMore = createMemo(() => loadingMoreScope() === historyScopeOf(props.overview), { name: "Stack.isLoadingMore" });
 
   function setCurrentSel(next: Selection | null) {
     currentSel = next;
@@ -101,10 +107,16 @@ export function Stack(props: {
 
   // Reset mobile drawer & cached commit files when switching repository.
   createEffect(() => props.overview.root, () => {
+    if (listEl) listEl.scrollTop = 0;
     setCurrentSel(null);
     setDiffOpen(() => false);
     clearCommitFiles();
     clearPatches();
+    setOpen(() => ["unstaged", "staged"]);
+    return () => { repository++; };
+  });
+  createEffect(() => [props.active, props.compact, historyScopeOf(props.overview)] as const, () => {
+    pendingPick = undefined;
   });
 
   async function loadPatch(root: string, sel: Selection) {
@@ -120,19 +132,21 @@ export function Stack(props: {
     } catch (error) {
       next = asProblem(error);
     }
-    if (currentSel?.id === sel.id && !same(patchCache[sel.id], next)) {
+    if (currentSel === sel && !same(patchCache[sel.id], next)) {
       putPatch(sel.id, next);
     }
   }
 
-  async function loadCommit(root: string, oid: string, autoPickFirst = false) {
+  async function loadCommit(root: string, oid: string) {
+    const ticket = repository;
     putCommitFiles(oid, "loading");
     let next: Loaded<GitFile[]>;
     try { next = await gitFiles(root, { kind: "commit", oid }); }
     catch (error) { next = asProblem(error); }
+    if (ticket !== repository) return;
     putCommitFiles(oid, next);
-    if (autoPickFirst && Array.isArray(next) && next[0] && !props.compact) {
-      selectFile({ kind: "commit", oid }, next[0]);
+    if (pendingPick === oid && Array.isArray(next) && next[0]) {
+      selectFile({ kind: "commit", oid }, next[0], root, false);
     }
   }
 
@@ -142,23 +156,26 @@ export function Stack(props: {
     ({ focus, root, allLayers, compact }) => {
       if (!focus || focus.seq === handledFocusSeq || focus.root !== root) return;
       handledFocusSeq = focus.seq;
+      pendingPick = !compact && focus.key.kind === "commit" ? focus.key.oid : undefined;
       const targetId = layerId(focus.key);
       setOpen(list => list.includes(targetId) ? list : [...list, targetId]);
       if (focus.key.kind === "commit") {
         const oid = focus.key.oid;
         const cached = commitFileCache[oid];
         if (!cached) {
-          void loadCommit(root, oid, !compact);
+          void loadCommit(root, oid);
         } else if (Array.isArray(cached) && cached[0] && !compact) {
-          selectFile(focus.key, cached[0]);
+          selectFile(focus.key, cached[0], root, compact);
         }
       } else {
         const target = allLayers.find(l => layerId(l.key) === targetId);
         if (target?.files?.[0] && !compact) {
-          selectFile(focus.key, target.files[0]);
+          selectFile(focus.key, target.files[0], root, compact);
         }
       }
+      const ticket = repository;
       requestAnimationFrame(() => {
+        if (ticket !== repository || focus.seq !== handledFocusSeq) return;
         const card = listEl?.querySelector<HTMLElement>(`section[data-layer-id="${CSS.escape(targetId)}"]`);
         card?.scrollIntoView({ block: "nearest", behavior: "smooth" });
       });
@@ -202,6 +219,7 @@ export function Stack(props: {
   );
 
   function toggleLayer(layer: GitLayer) {
+    pendingPick = undefined;
     const id = layerId(layer.key);
     const opening = !open().includes(id);
     setOpen(list => opening ? [...list, id] : list.filter(x => x !== id));
@@ -211,20 +229,18 @@ export function Stack(props: {
     }
   }
 
-  function selectFile(key: LayerKey, file: GitFile) {
+  function selectFile(key: LayerKey, file: GitFile, root: string, compact: boolean) {
+    pendingPick = undefined;
     const id = fileId(key, file);
     const sel: Selection = { id, key, file };
     setCurrentSel(sel);
-    setActiveGitLayer(props.overview.root, key);
-    if (props.compact) setDiffOpen(() => true);
+    setActiveGitLayer(root, key);
+    if (compact) setDiffOpen(() => true);
     if (file.binary || file.change === "unmerged") return;
     const cached = patchCache[id];
     if (key.kind === "commit" && cached && cached !== "loading" && !isProblem(cached)) return;
-    void loadPatch(props.overview.root, sel);
+    void loadPatch(root, sel);
   }
-
-  const history = createMemo(() => layersWithHistory(props.overview), { name: "Stack.history" });
-  const isLoadingMore = createMemo(() => loadingMoreScope() === historyScopeOf(props.overview), { name: "Stack.isLoadingMore" });
 
   function copyText(text: string) {
     void navigator.clipboard?.writeText(text).catch(() => {});
@@ -262,7 +278,6 @@ export function Stack(props: {
 
   // ── Mobile horizontal swipe drawer (same primitives as SessionStage) ──
   let stageEl!: HTMLDivElement;
-  let listEl!: HTMLDivElement;
   let diffEl!: HTMLDivElement;
   const slide = framePull();
   onSettled(() => () => slide.cancel());
@@ -338,9 +353,9 @@ export function Stack(props: {
           const kind = () => layer().key.kind;
           const to = () => kind() === "unstaged" ? "stage" as const : kind() === "staged" ? "unstage" as const : null;
           const Move = (p: { paths: string[]; label: string; class: string }) =>
-            <Show when={props.move && to()}>{direction =>
+            <Show when={props.move && to()} keyed>{direction =>
               <button type="button" class={p.class}
-                onClick={e => { e.stopPropagation(); props.move?.(direction(), p.paths); }}>{p.label}</button>}
+                onClick={e => { e.stopPropagation(); props.move?.(direction, p.paths); }}>{p.label}</button>}
             </Show>;
           return <section class={css.card} data-layer-id={id()} data-open={open().includes(id()) ? "yes" : undefined}>
             <div
@@ -406,8 +421,8 @@ export function Stack(props: {
                           tabindex={0}
                           class={css.file}
                           aria-current={active() ? "true" : undefined}
-                          onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectFile(layer().key, f()); } }}
-                          onClick={() => selectFile(layer().key, f())}
+                          onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectFile(layer().key, f(), props.overview.root, props.compact); } }}
+                          onClick={() => selectFile(layer().key, f(), props.overview.root, props.compact)}
                           data-tip={CHANGE[f().change][1]}
                         >
                           <span class={[css.letter, css.letterTone[f().change]]}>{CHANGE[f().change][0]}</span>

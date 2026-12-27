@@ -3,17 +3,20 @@ import GitBranch from "@lucide/solid/icons/git-branch";
 import GitBranchPlus from "@lucide/solid/icons/git-branch-plus";
 import RotateCw from "@lucide/solid/icons/rotate-cw";
 import X from "@lucide/solid/icons/x";
-import { createEffect, createMemo, createProjection, createSignal, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, Show } from "solid-js";
 import { CompactDropdown } from "../../shared/components/CompactDropdown";
 import { NoticeSlot } from "../../shared/components/NoticeSlot";
 import { can, currentStatus } from "../../services/host";
 import { clearNotice, postNotice } from "../../shared/interactions/notices";
 import { registerPullRefresh } from "../../shared/interactions/pullRefresh";
 import {
-  checkoutCommit, commitStaged, createBranch, gitOverview, removeWorktree, setGitBase, stageFiles, switchBranch, unstageFiles,
+  checkoutCommit, commitStaged, createBranch, removeWorktree, setGitBase, stageFiles, switchBranch, unstageFiles,
   type GitOverview,
 } from "../../services/git";
-import { branchFromRequest, gitCommitAction, publishGitOverview } from "../../shared/state/gitState";
+import {
+  branchFromRequest, cancelHistoryPage, gitCommitAction, gitOverviews, hasGitOverview,
+  historyScopeOf, publishGitOverview, readGitOverview,
+} from "./gitState";
 import { gitNotices } from "./notices";
 import { Stack } from "./Stack";
 import { Worktrees } from "./Worktrees";
@@ -29,11 +32,11 @@ const EMPTY:GitOverview = {
 /** Local git of the workspace picked in the sidebar: the user switches or creates the working
  * branch and picks the base the stack is measured against. */
 export function Git(props:{active:boolean; folder:string|null; compact:boolean; bindBack:(back:()=>boolean)=>void}) {
-  // Every read brings the whole overview; `held` takes it in field by field, so a poll that read the same
-  // repository state notifies nothing and a change redraws only what changed.
-  const [read,setOverview] = createSignal<GitOverview|null>(null);
-  const held = createProjection(()=>({ overview:read() }), { overview:null } as { overview:GitOverview|null }, { key:null });
-  const overview = () => held.overview;
+  const folder = createMemo(() => props.folder, { name: "Git.folder" });
+  const overview = createMemo(() => {
+    const path = folder();
+    return path ? gitOverviews()[path] ?? null : null;
+  }, { name: "Git.overview" });
   const [revision,setRevision] = createSignal(0);
   const [busy,setBusy] = createSignal(false);
   const [creating,setCreating] = createSignal(false);
@@ -42,7 +45,8 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
   const [message,setMessage] = createSignal("");
   // A latch read in the same tick as it is set, so it lives outside signals (SUI 1.1).
   let working = false;
-  // A refresh asked for while another request runs (say, the workspace changed): run it after.
+  let target: string | null = null;
+  let generation = 0;
   let again = false;
   let nameInput:HTMLInputElement|undefined;
 
@@ -68,53 +72,62 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
   const root = () => overview()?.root ?? "";
   const manage = () => can("manage");
 
-  function show(next:GitOverview|null, targetFolder:string|null) {
-    setOverview(()=>next);
-    publishGitOverview(targetFolder, next);
-    setRevision(n=>n+1);
-  }
-  /** Runs one git request at a time; a refusal shows git's message and keeps the last stack. */
-  async function act(request:()=>Promise<GitOverview|null>, quiet=false, targetFolder=props.folder): Promise<"ok"|"err"|"busy"> {
-    if(working)return "busy";
+  /** Serialize writes and refreshes. A queued refresh always reads the latest folder. */
+  async function act(request: () => Promise<GitOverview | null>, quiet = false): Promise<"ok"|"err"|"busy"> {
+    if (working) return "busy";
+    const path = target, ticket = generation;
+    if (!path) return "err";
     working = true;
-    if(!quiet)setBusy(()=>true);
-    let outcome:"ok"|"err" = "ok";
+    if (!quiet) setBusy(() => true);
     try {
-      show(await request(), targetFolder);
+      const next = await request();
+      if (ticket !== generation) return "err";
+      publishGitOverview(path, next);
+      setRevision(n => n + 1);
       clearNotice("git", undefined, "git");
-    } catch(error) {
-      outcome = "err";
-      if (error !== "OFFLINE" && currentStatus().link === "open") {
-        postNotice(gitNotices.problem(error));
+      return "ok";
+    } catch (error) {
+      if (ticket === generation) {
+        if (!hasGitOverview(path)) publishGitOverview(path, null);
+        if (error !== "OFFLINE" && currentStatus().link === "open") postNotice(gitNotices.problem(error));
       }
+      return "err";
+    } finally {
+      working = false;
+      setBusy(() => false);
+      if (again) { again = false; void refresh(); }
     }
-    working = false;
-    setBusy(()=>false);
-    if(again){ again = false; void refresh(true, targetFolder); }
-    return outcome;
-  }
-  async function refresh(quiet=false, targetFolder=props.folder) {
-    if(!targetFolder){ show(null, null); clearNotice("git", undefined, "git"); return; }
-    if(await act(()=>gitOverview(targetFolder),quiet,targetFolder) === "busy")again = true;
   }
 
-  onSettled(()=>{
-    const clock = window.setInterval(()=>{
-      if(props.active && document.visibilityState==="visible")void refresh(true);
-    },POLL_MS);
-    return ()=>clearInterval(clock);
-  });
-  // The sidebar's workspace (or its folder) changing shows that folder's repository.
-  // A memo: the sidebar's other changes hand the same folder again, and an effect re-runs on every hand-over.
-  const folder = createMemo(()=>props.folder);
-  createEffect(() => props.active, active => {
-    if (!active) return;
-    return registerPullRefresh(() => refresh());
-  });
+  async function refresh(quiet = false) {
+    const path = target;
+    if (!path) return;
+    if (working) { again = true; return; }
+    await act(() => readGitOverview(path), quiet);
+  }
 
-  createEffect(()=>[props.active, folder()] as const, ([active, path])=>{
-    if(active)void refresh(false, path);
+  createEffect(() => props.active && can("view") ? folder() : null, path => {
+    target = path;
+    again = false;
+    if (!path) return;
+    void refresh();
+    const release = registerPullRefresh(() => refresh());
+    const clock = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refresh(true);
+    }, POLL_MS);
+    return () => {
+      generation++;
+      target = null;
+      again = false;
+      release();
+      clearInterval(clock);
+    };
   });
+  const scope = createMemo(() => {
+    const ov = overview();
+    return props.active && can("view") && ov ? historyScopeOf(ov) : null;
+  }, { name: "Git.scope" });
+  createEffect(scope, () => { return cancelHistoryPage; });
 
   function switchTo(branch:string) {
     const r = root();

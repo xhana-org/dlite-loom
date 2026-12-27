@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js";
-import { gitCommits, type GitLayer, type GitOverview, type LayerKey } from "../../services/git";
+import { gitCommits, gitOverview, type GitLayer, type GitOverview, type LayerKey } from "../../services/git";
 
 /** Hard memory ceiling for offset-paged commits kept in memory per repository view (UI 3-2). */
 export const MAX_LOADED_COMMITS = 200;
@@ -29,22 +29,44 @@ const [commitAction, setCommitAction] = createSignal<{
 } | null>(null);
 
 /** Plain mirrors outside signals so imperative loaders never read signals untracked (UI 4-2, 4-6). */
-const knownFolders = new Set<string>();
 const snapshots = new Map<string, string>();
 const extraMirror = new Map<string, ExtraHistory>();
-const loadingScopes = new Set<string>();
+let pendingPage: { scope: string } | null = null;
 let focusSeq = 0;
 let branchSeq = 0;
 let actionSeq = 0;
-let pageTicket = 0;
 
 export const gitOverviews = overviews;
-export const hasGitOverview = (folder: string) => knownFolders.has(folder);
+export const hasGitOverview = (folder: string) => snapshots.has(folder);
 export const focusedGitLayer = focusedLayer;
 export const activeGitLayer = activeLayer;
 export const branchFromRequest = branchFrom;
 export const gitCommitAction = commitAction;
 export const loadingMoreScope = loadingScope;
+
+/** Switching targets invalidates even an outstanding request for A during A → B → A. */
+export function cancelHistoryPage() {
+  pendingPage = null;
+  setLoadingScope(() => null);
+}
+
+const fetching = new Map<string, Promise<GitOverview | null>>();
+export function readGitOverview(folder: string) {
+  const pending = fetching.get(folder);
+  if (pending) return pending;
+  const request = gitOverview(folder).finally(() => { fetching.delete(folder); });
+  fetching.set(folder, request);
+  return request;
+}
+
+/** Inactive folders only need an initial branch label. Never replace a live overview. */
+export function prefetchGitOverview(folder: string) {
+  if (hasGitOverview(folder) || fetching.has(folder)) return;
+  void readGitOverview(folder).then(
+    value => { if (!hasGitOverview(folder)) publishGitOverview(folder, value); },
+    () => { if (!hasGitOverview(folder)) publishGitOverview(folder, null); },
+  );
+}
 
 /** Stable scope key for paginated commit history: resets automatically when repo, branch, HEAD, or base changes. */
 export function historyScopeOf(overview: GitOverview): string {
@@ -53,7 +75,6 @@ export function historyScopeOf(overview: GitOverview): string {
 
 export function publishGitOverview(folder: string | null, overview: GitOverview | null) {
   if (!folder) return;
-  knownFolders.add(folder);
   const serialized = JSON.stringify(overview);
   if (snapshots.get(folder) === serialized) return;
   snapshots.set(folder, serialized);
@@ -76,13 +97,10 @@ export function layersWithHistory(overview: GitOverview): { layers: GitLayer[]; 
   };
 }
 
-/**
- * Loads the next page of older commits strictly before the oldest currently loaded commit.
- * Enforces UI 3-2's 6 obligations: generation check, append, non-signal latch, explicit cursor, and bounded cap.
- */
+/** The graph and stack share one pending page for the active history. */
 export async function loadMoreCommits(overview: GitOverview): Promise<void> {
   const scope = historyScopeOf(overview);
-  if (loadingScopes.has(scope)) return;
+  if (pendingPage?.scope === scope) return;
   const existing = extraMirror.get(scope);
   if (existing && (!existing.more || existing.capped)) return;
   if (!existing && !overview.more_commits) return;
@@ -101,12 +119,12 @@ export async function loadMoreCommits(overview: GitOverview): Promise<void> {
   const remaining = MAX_LOADED_COMMITS - allCommits.length;
   const limit = Math.min(PAGE_SIZE, remaining);
 
-  const ticket = ++pageTicket;
-  loadingScopes.add(scope);
+  const ticket = { scope };
+  pendingPage = ticket;
   setLoadingScope(() => scope);
   try {
     const page = await gitCommits(overview.root, head, overview.history_base, allCommits.length, limit);
-    if (ticket !== pageTicket && !extraMirror.has(scope) && loadingScopes.size === 0) return;
+    if (pendingPage !== ticket) return;
     const seen = new Set(allCommits.map(l => l.key.kind === "commit" ? l.key.oid : ""));
     const appended = page.layers.filter(l => l.key.kind === "commit" && !seen.has(l.key.oid));
     const nextExtraLayers = [...(existing?.layers ?? []), ...appended];
@@ -118,7 +136,7 @@ export async function loadMoreCommits(overview: GitOverview): Promise<void> {
       capped,
     };
     // Evict stale scopes so memory stays strictly bounded across workspace/branch switches.
-    if (extraMirror.size >= 4) {
+    if (!extraMirror.has(scope) && extraMirror.size >= 4) {
       const oldestKey = extraMirror.keys().next().value;
       if (oldestKey && oldestKey !== scope) extraMirror.delete(oldestKey);
     }
@@ -131,8 +149,7 @@ export async function loadMoreCommits(overview: GitOverview): Promise<void> {
   } catch {
     // Keep existing commits intact; user can retry scrolling.
   } finally {
-    loadingScopes.delete(scope);
-    setLoadingScope(cur => cur === scope ? null : cur);
+    if (pendingPage === ticket) cancelHistoryPage();
   }
 }
 

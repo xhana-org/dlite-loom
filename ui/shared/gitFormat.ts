@@ -22,7 +22,11 @@ export function problemText(p:GitProblem|null|undefined): string {
 export const asProblem = (error:unknown): GitProblem =>
   error && typeof error === "object" && "code" in error ? error as GitProblem : { code:"GIT_FAILED", detail:null };
 
+const commitDate = new Intl.DateTimeFormat(undefined, { month: "numeric", day: "numeric" });
+const commitTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+
 export function when(time:number): string {
-  const d = new Date(time * 1000);
-  return d.toLocaleDateString(undefined,{month:"numeric",day:"numeric"}) + " " + d.toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"});
+  const ms = time * 1000;
+  if (!Number.isFinite(ms) || Math.abs(ms) > 8.64e15) return "—";
+  return commitDate.format(ms) + " " + commitTime.format(ms);
 }

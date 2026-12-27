@@ -3,8 +3,7 @@ import { WorkspaceDeck } from "./WorkspaceDeck";
 import { GitGraph } from "./GitGraph";
 import { NodeCarousel } from "./NodeCarousel";
 import type { Screen } from "../nav/ScreenNav";
-import { gitOverview } from "../../services/git";
-import { gitOverviews, hasGitOverview, publishGitOverview } from "../../shared/state/gitState";
+import { gitOverviews, prefetchGitOverview } from "../../screens/git/gitState";
 import { presetEntry, presetName, presetOf } from "../../shared/state/presets";
 import { useAgentTabs } from "../../shared/state/agentTabs";
 import { registry } from "../../shared/state/agentRegistry";
@@ -258,59 +257,24 @@ export function Sidebar(props:{
   const footer = createMemo(() => props.footer);
 
   // ── Git / Node 화면용 사이드바 데이터 (브랜치·그래프·프리셋) ─────────
-  const [gitEnteredAt, setGitEnteredAt] = createSignal(0);
-  const [gitLoading, setGitLoading] = createSignal(false);
-  let gitRequestId = 0;
-
   const activeWorkspace = createMemo(() =>
     props.layout.workspaces.find(w => w.id === props.layout.active) ?? props.layout.workspaces[0] ?? null,
     { name: "Sidebar.activeWorkspace" },
   );
 
-  createEffect(() => props.screen, screen => {
-    if (screen === "git") setGitEnteredAt(n => n + 1);
-  });
-
-  // Track screen, permission, active folder, and all workspace folders in compute so apply never reads signals untracked (UI 4-6).
+  // The Git screen publishes the active folder for both views.
   createEffect(
-    () => ({
-      screen: props.screen,
-      canView: can("view"),
-      activeFolder: activeWorkspace()?.folder ?? null,
-      folders: props.layout.workspaces.map(w => w.folder).filter((f): f is string => !!f),
-    }),
-    ({ screen, canView, activeFolder, folders }) => {
-      if (screen !== "git" || !canView) return;
-      const ticket = ++gitRequestId;
-      if (activeFolder) {
-        setGitLoading(() => !hasGitOverview(activeFolder));
-        void gitOverview(activeFolder)
-          .then(ov => {
-            if (ticket !== gitRequestId) return;
-            publishGitOverview(activeFolder, ov);
-          })
-          .catch(() => {
-            if (ticket !== gitRequestId) return;
-            if (!hasGitOverview(activeFolder)) publishGitOverview(activeFolder, null);
-          })
-          .finally(() => {
-            if (ticket === gitRequestId) setGitLoading(() => false);
-          });
-      } else {
-        setGitLoading(() => false);
-      }
-      const others = new Set(folders.filter(f => f !== activeFolder && !hasGitOverview(f)));
-      for (const folder of others) {
-        void gitOverview(folder)
-          .then(ov => publishGitOverview(folder, ov))
-          .catch(() => { if (!hasGitOverview(folder)) publishGitOverview(folder, null); });
-      }
+    () => {
+      if (props.screen !== "git" || !can("view")) return [];
+      const active = activeWorkspace()?.folder;
+      return props.layout.workspaces.map(w => w.folder).filter((f): f is string => !!f && f !== active);
     },
+    folders => { for (const folder of new Set(folders)) prefetchGitOverview(folder); },
   );
 
   const activeGitOverview = createMemo(() => {
     const folder = activeWorkspace()?.folder;
-    return folder ? (gitOverviews()[folder] ?? null) : null;
+    return folder && can("view") ? gitOverviews()[folder] : null;
   }, { name: "Sidebar.activeGitOverview" });
 
   function branchLabel(ws: WorkspaceEntry): string {
@@ -504,10 +468,10 @@ export function Sidebar(props:{
         onContextMenu={(e, id) => contextMenu(e, "workspace", id)}
       />
       <GitGraph
-        overview={activeGitOverview()}
-        loading={gitLoading()}
+        overview={activeGitOverview() ?? null}
+        loading={activeGitOverview() === undefined}
+        canManage={can("manage")}
         folder={activeWorkspace()?.folder ?? null}
-        enteredAt={gitEnteredAt()}
       />
     </Show>
     <Show when={props.screen === "bake"}>
