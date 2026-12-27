@@ -78,7 +78,7 @@ const REMOTE_DIALOG: DialogBlueprint<RemoteDialogItemId, RemoteDialogSectionId> 
 
 /** 앱 설치 안내(브라우저 탭에서 연 등록 기기, 앱이 없을 때 한 번). iOS는 따라 할 순서를, 그 밖은 브라우저 설치 창 버튼을. */
 const INSTALL_DIALOG: DialogBlueprint<InstallDialogItemId, InstallDialogSectionId> = {
-  title: "홈 화면에 추가", size: "narrow", nav: false,
+  title: "앱 설치 하기", size: "narrow", nav: false,
   header: ["close"], banner: [], sections: ["why"], footer: ["later", "install"],
 };
 

@@ -33,7 +33,7 @@ export const INSTALL_DIALOG_SPECS: DialogSpecs<
         ? {
             kind: "button",
             id: "install",
-            label: "홈 화면에 추가",
+            label: "현재 기기에 설치하기",
             primary: true,
             run: ctx.install,
           }
@@ -60,7 +60,7 @@ export const INSTALL_DIALOG_SPECS: DialogSpecs<
               {
                 kind: "note",
                 id: "why",
-                text: "홈 화면에 추가하면 앱처럼 바로 열고, 알림도 받을 수 있어요. 등록은 그대로 이어져요.",
+                text: "이 앱은 Progressive Web App(PWA)기술이 적용된 웹앱입니다. 설치하여 앱처럼 사용할 수 있고, 작업완료, 작업 개시 등 알림 설정도 가능합니다.",
               },
               ...(ctx.way.kind === "steps"
                 ? [

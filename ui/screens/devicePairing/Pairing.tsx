@@ -117,12 +117,12 @@ export function Pairing(props: { revoked: boolean }) {
         <Show when={props.revoked}><p class={css.danger}>이 기기의 등록이 해제됐어요. 다시 등록해 주세요.</p></Show>
         <Show when={!pairing()}>
           <div class={css.section}>
-            <h2>먼저 홈 화면에 추가하세요</h2>
+            <h2>먼저 모바일 기기에 추가하세요</h2>
             <p>홈 화면 앱에서 등록해야 다음에도 로그인이 유지돼요.</p>
             <Switch>
               <Match when={way().kind === "prompt" && way()}>{(prompt) => (
                 <button class={css.primary} onClick={() => void (prompt() as Extract<InstallWay, { kind: "prompt" }>).install()}>
-                  홈 화면에 추가
+                  앱 설치하기
                 </button>
               )}</Match>
               <Match when={way().kind === "manual" && way()}>{(manual) => (
@@ -130,7 +130,7 @@ export function Pairing(props: { revoked: boolean }) {
               )}</Match>
             </Switch>
             <Show when={easyShareLink}>
-              <p>홈 화면 앱을 처음 열었을 때 연결 링크를 물으면, 여기서 복사한 링크를 붙여 넣으세요(5분 안에).</p>
+              <p>앱을 처음 열었을 때 연결 링크를 물으면, 여기서 복사한 링크를 붙여 넣으세요(5분 안에).</p>
               <button onClick={() => void copyLink()}>{copied() ? "복사했어요" : "연결 링크 복사"}</button>
             </Show>
             <button onClick={() => setHere(() => true)}>이 브라우저에서 등록</button>

@@ -241,7 +241,7 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<
                 id: "url",
                 label: "주소",
                 text: ctx.view.url,
-                hint: "휴대폰 카메라로 QR을 찍어 열고, 홈 화면에 추가하세요.",
+                hint: "휴대폰 카메라로 QR을 찍으면 앱이 연결됩니다.",
               },
               ...(ctx.view.qr
                 ? [

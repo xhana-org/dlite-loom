@@ -58,10 +58,10 @@ function appItems(app: AppInstallContext): DialogItem[] {
           {
             kind: "button",
             id: "app",
-            label: "홈 화면에 추가",
+            label: "PWA 앱 설치",
             primary: true,
             run: app.install,
-            title: "이 기기에 DliteLoom 앱을 설치해요.",
+            title: "이 기기에 DliteLoom 앱을 설치해요. Progressive Web App(PWA) 기술이 적용된 앱입니다.",
           },
         ],
       },
@@ -70,7 +70,7 @@ function appItems(app: AppInstallContext): DialogItem[] {
     {
       kind: "note",
       id: "app",
-      label: "홈 화면에 추가",
+      label: "PWA 모바일 설치 안내",
       text: "아래 순서로 이 기기에 앱을 설치할 수 있어요. 이미 설치했다면 홈 화면의 DliteLoom 아이콘으로 여세요.",
     },
     ...app.steps.map(
