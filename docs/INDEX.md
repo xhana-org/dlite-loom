@@ -59,7 +59,7 @@
         /gitFormat.ts · /quotaFormat.ts · /settingsCatalog.ts · /nodeKinds.ts : 화면·다이얼로그 공용 순수 포매터·카탈로그·라벨
     /services : 백엔드 경계 어댑터 (host.ts, host/, native.ts, window.ts, remote.ts, push.ts, terminal.ts, agents.ts, workspaces.ts, bookmarks.ts, commandHistory.ts, git.ts, quota.ts, settings.ts, bake.ts, external.ts, files.ts)
 /index.html, /vite.config.ts, /tsconfig.json : 프론트 빌드 설정 (vite 개발 서버가 /ws·/api를 호스트로 넘김)
-/wrangler.jsonc : 웹 앱 배포 설정 (Cloudflare Workers Builds가 읽음: dist/, app.dliteloom.com, Worker 스크립트 없음) (Easy Connect 사이트)
+/wrangler.jsonc : 웹 앱 배포 설정 (Cloudflare Workers Builds가 읽음: dist/, app.dliteloom.com, `env.dev`는 dev.dliteloom.com, Worker 스크립트 없음) (Easy Connect 사이트)
 /public : 웹 앱 매니페스트·서비스 워커(오프라인 셸, 알림 표시·누르면 앱 열기)·아이콘 (빌드 시 dist로 복사)
 /Cargo.toml : Rust 워크스페이스 루트
 /docs : 프로젝트 문서들

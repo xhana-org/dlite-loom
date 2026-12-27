@@ -2,6 +2,12 @@
 name = "DliteLoom"
 edition.workspace = true
 version.workspace = true
+default-run = "DliteLoom-dev"
+
+# Not the installed app's name (`mainBinaryName` in tauri.conf.json), so ending one by name spares the other.
+[[bin]]
+name = "DliteLoom-dev"
+path = "src/main.rs"
 
 [lib]
 name = "dliteloom_lib"

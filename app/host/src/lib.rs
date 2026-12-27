@@ -18,11 +18,17 @@ use std::{
 };
 use web_host::{Asset, Event, Host, Service, Versions};
 
-pub use loom_contract::HOST_PORT;
 pub use web_host::PROTOCOL_VERSION;
+/// A debug build is the development app: its own data, keys, port and site, so it runs beside the
+/// installed app.
+pub const DEV: bool = cfg!(debug_assertions);
+/// The app's identifier: names its data folder and its signing keys in the system key store.
+pub const APP_ID: &str = if DEV { "xhana.dlightloom.dev" } else { "xhana.dlightloom" };
+/// The first port to try. The development app's lies past every port the installed app tries.
+pub const HOST_PORT: u16 = if DEV { loom_contract::HOST_PORT + PORT_TRIES + 1 } else { loom_contract::HOST_PORT };
 /// Where the official web app is published (`wrangler.jsonc`, deployed by Cloudflare Workers
 /// Builds), the same address for every release.
-pub const OFFICIAL_SITE: &str = "https://app.dliteloom.com/";
+pub const OFFICIAL_SITE: &str = if DEV { "https://dev.dliteloom.com/" } else { "https://app.dliteloom.com/" };
 /// The web app Easy Connect's links open: the official site, or another one named at build time
 /// (`LOOM_EASY_SITE`).
 pub const EASY_SITE: &str = match option_env!("LOOM_EASY_SITE") {
@@ -35,8 +41,6 @@ pub fn default_stun() -> Vec<String> {
     rtc_host::DEFAULT_STUN.iter().map(|s| (*s).to_owned()).collect()
 }
 const PORT_TRIES: u16 = 9;
-/// The name this app's signing keys go under in the system key store.
-const KEY_SERVICE: &str = "xhana.dlightloom";
 
 type Terminal = loom_terminal::Console<local_shell::LocalShell>;
 type Agents = loom_agent_session::Sessions<acp_runtime::AcpRuntime>;
@@ -505,7 +509,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     let data = AppData(config.data.clone());
     let saved: loom_remote::Saved = data.access(Record::Remote, local_files::read_app_json).unwrap_or_default();
     let pushes: loom_push::Saved = data.access(Record::Push, local_files::read_app_json).unwrap_or_default();
-    let keys: Arc<dyn loom_contract::KeyStore + Send + Sync> = Arc::new(os_keystore::OsKeystore::new(KEY_SERVICE, data.keys()));
+    let keys: Arc<dyn loom_contract::KeyStore + Send + Sync> = Arc::new(os_keystore::OsKeystore::new(APP_ID, data.keys()));
     let agents_data = AppData(config.data.clone());
     let acp = acp_runtime::AcpRuntime::default();
     let rt_handle = tokio::runtime::Handle::current();

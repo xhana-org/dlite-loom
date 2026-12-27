@@ -374,7 +374,7 @@
 
 | 명령 | 용도 |
 | --- | --- |
-| `pnpm tauri dev` | 데스크톱 개발 실행 (Vite `1420`, `/ws`·`/api` → `127.0.0.1:${LOOM_HOST_PORT:-47831}` 프록시) |
+| `pnpm tauri dev` | 개발 앱 실행. 설치된 앱과 함께 켤 수 있다(§7 개발 앱 분리) (Vite `1420`, `/ws`·`/api` → `127.0.0.1:${LOOM_HOST_PORT:-47841}` 프록시) |
 | `pnpm tauri build` | 배포 번들 빌드 |
 | `pnpm typecheck` | TypeScript 타입 검사 |
 | `pnpm test` | 화면 상태 테스트 (Node 24) |
@@ -525,6 +525,7 @@
 * **시그널링:** Nostr `kind 25050`(임시 이벤트, `p` 태그=수신 키), 본문 NIP-44 v2 암호화. 데스크톱은 서명·수신 키·`±120초` 신선도·이벤트 ID 중복(최근 4096개)을 검증한다. 미등록 키·무효 티켓은 거부한다(`DENIED`, 거절 응답 분당 10회 제한; 수락 분당 30회 제한은 통과 오퍼만 카운트).
 * **교환 형식:** `{v:1, type:"offer", session, sdp, ticket?}` → `{v, type:"answer", session, sdp}` 또는 `{v, type:"error", session, code}`(`OUTDATED`·`DENIED`·`BUSY`·`REMOTE_OFF` 등). 초기 ICE 후보는 SDP에 포함(기기 2.5초, 데스크톱 5초 수집), 이후 추가 후보는 `{v, type:"candidates", session, candidates}`로 1회 묶어 전송(최대 10초, 32개).
 * **DataChannel & 복구:** 채널명 `preset`, 16383바이트 조각 + 연속 플래그 1바이트로 분할 전송(최대 16 MiB). 서버 종료 시 `{"t":"closed", code}` 선행 전송. 피어 최대 16개, 키당 연결 1개(신규 오퍼가 기존 대체), 열림 대기 30초. 기기는 연속 6회 실패 시 자동 재시도를 중단하고 앱/네트워크 복귀나 수동 재연결 시 재개한다.
+* **개발 앱 분리:** 디버그 빌드(`loom_host::DEV`)는 식별자·키 저장소 이름 `xhana.dlightloom.dev`(앱 데이터·웹뷰 데이터·서명 키), 기본 포트 `47841`, 사이트 `https://dev.dliteloom.com/`, 실행 파일 `DliteLoom-dev`를 쓴다. 웹 앱 이름은 Vite 개발 서버와 `dev` 브랜치 빌드(`WORKERS_CI_BRANCH`)에서 `DliteLoom Dev`다. `dev` 브랜치 푸시는 `wrangler deploy --env dev`(Worker `dliteloom-dev`)로 배포한다. Tailscale Serve의 443은 하나뿐이라 두 앱 중 하나만 Private Connect를 쓸 수 있다.
 * **정적 사이트 배포:** `pnpm build` 산출물(`dist/`, 상대 경로)을 그대로 호스팅한다. 프로덕션 브랜치 푸시 시 Cloudflare Workers Builds가 `wrangler.jsonc`(Worker `dliteloom`, Static Assets 전용, 미존재 경로 404)로 공식 주소 `[https://app.dliteloom.com/](https://app.dliteloom.com/)`(`loom_host::OFFICIAL_SITE`)에 배포한다. 빌드 시 `LOOM_EASY_SITE`, 런타임 시 `remote.json`의 `easy_site`로 자체 호스팅 주소 변경 가능. 기본 릴레이는 `damus`·`nos.lol`·`primal`. 웹 앱은 프로토콜 버전만 일치하면 동작한다.
 
 ### 페어링 · PWA 설치 · Web Push

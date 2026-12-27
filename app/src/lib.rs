@@ -17,6 +17,8 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 
+const NAME: &str = if loom_host::DEV { "DliteLoom Dev" } else { "DliteLoom" };
+
 struct Host {
     running: loom_host::Running,
     /// Set once a quit was asked for; a second ask quits without waiting for the window.
@@ -173,6 +175,8 @@ pub fn run() {
         // SAFETY: the app has started nothing yet that reads or writes the environment.
         unsafe { std::env::set_var("PATH", path) };
     }
+    let mut context = tauri::generate_context!();
+    context.config_mut().identifier = loom_host::APP_ID.into();
     tauri::Builder::default()
         .setup(|app| {
             let data = app.path().app_data_dir()?;
@@ -211,7 +215,7 @@ pub fn run() {
                 .unwrap_or_default();
             let (width, height) = if size.0 >= 360 && size.1 >= 480 { size } else { (1664, 1040) };
             let window = WebviewWindowBuilder::new(app, "main", url)
-                .title("DliteLoom")
+                .title(NAME)
                 .decorations(cfg!(target_os = "macos"))
                 .inner_size(width as f64, height as f64)
                 .min_inner_size(360.0, 480.0)
@@ -238,7 +242,7 @@ pub fn run() {
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &quit])?;
             let mut tray = TrayIconBuilder::with_id("main")
-                .tooltip("DliteLoom")
+                .tooltip(NAME)
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id().as_ref() {
@@ -268,7 +272,7 @@ pub fn run() {
             }
         })
         .invoke_handler(app_commands!(tauri::generate_handler))
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|app, event| match event {
             // The window only ever hides, so an exit without a code comes from the system or the

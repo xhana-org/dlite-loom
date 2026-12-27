@@ -5,13 +5,9 @@ import { vanillaExtractPlugin } from "@vanilla-extract/vite-plugin";
 import manifest from "./ui/shell/manifest.json" with { type: "json" };
 import { splashBackground } from "./ui/shared/tokens/startup.ts";
 
-const manifestSource = JSON.stringify({
-  ...manifest, background_color: splashBackground, theme_color: splashBackground,
-});
-
 const host = process.env.TAURI_DEV_HOST;
 /** The host (app/host) the dev page talks to. The Host header is kept so the host sees a loopback page. */
-const target = `http://127.0.0.1:${process.env.LOOM_HOST_PORT || 47831}`;
+const target = `http://127.0.0.1:${process.env.LOOM_HOST_PORT || 47841}`;
 
 /** Wraps `:hover` rules in `@media (hover: hover) and (pointer: fine)` so touch devices never get stuck in hover state after tapping. */
 function hoverOnlyWhenSupported() {
@@ -37,7 +33,13 @@ function hoverOnlyWhenSupported() {
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ command }) => {
+// The dev server's page, and the site Cloudflare builds from `dev`, say they are the development app.
+const name = command === "serve" || process.env.WORKERS_CI_BRANCH === "dev" ? "DliteLoom Dev" : "DliteLoom";
+const manifestSource = JSON.stringify({
+  ...manifest, name, short_name: name, background_color: splashBackground, theme_color: splashBackground,
+});
+return {
   css: {
     postcss: {
       plugins: [hoverOnlyWhenSupported()],
@@ -45,7 +47,7 @@ export default defineConfig({
   },
   plugins: [solid(), vanillaExtractPlugin(), {
     name: "loom-app-colors",
-    transformIndexHtml: html => html.replaceAll("%LOOM_BACKGROUND%", splashBackground),
+    transformIndexHtml: html => html.replaceAll("%LOOM_BACKGROUND%", splashBackground).replaceAll("%LOOM_NAME%", name),
     configureServer(server) {
       server.middlewares.use("/manifest.webmanifest", (_, res) => {
         res.setHeader("Content-Type", "application/manifest+json");
@@ -77,4 +79,5 @@ export default defineConfig({
     minify: process.env.TAURI_ENV_DEBUG ? false : "oxc",
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
   },
+};
 });
