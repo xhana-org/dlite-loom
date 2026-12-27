@@ -136,7 +136,9 @@ export function ScreenNav(props: {
     const origin = groupEl.getBoundingClientRect();
     const cs = getComputedStyle(toBtn);
     const font = `700 ${cs.fontSize} ${cs.fontFamily}`;
-    const color = cs.color;
+    // Read from canvas rather than toBtn: toBtn has a 200ms color transition, so without
+    // prior :hover (touch/keyboard) its computed color at t=0 is still textMuted.
+    const color = getComputedStyle(canvasEl).color;
 
     const fromPts = sortByHorizontalLanes(sampleTextPixels(fromItem.label, fromBtn, origin, font));
     const toPts = sortByHorizontalLanes(sampleTextPixels(toItem.label, toBtn, origin, font));

@@ -2,8 +2,12 @@ import { dragSource, dropZone } from "../../../shared/interactions/drag";
 import ArrowLeft from "@lucide/solid/icons/arrow-left";
 import ArrowRight from "@lucide/solid/icons/arrow-right";
 import ChevronsRight from "@lucide/solid/icons/chevrons-right";
+import FileDiff from "@lucide/solid/icons/file-diff";
+import Folder from "@lucide/solid/icons/folder";
+import Globe from "@lucide/solid/icons/globe";
 import House from "@lucide/solid/icons/house";
 import Plus from "@lucide/solid/icons/plus";
+import Puzzle from "@lucide/solid/icons/puzzle";
 import RotateCw from "@lucide/solid/icons/rotate-cw";
 import Search from "@lucide/solid/icons/search";
 import Undo2 from "@lucide/solid/icons/undo-2";
@@ -18,14 +22,13 @@ import { buildViewMenu } from "../../../shared/interactions/menus";
 import { isPinnedOnHome, toggleHomeItem } from "../state/bookmarks";
 import { addressOf, titleOf, webGuess, type PreviewView } from "../state/previewView";
 import type { PaneSide } from "../../../services/workspaces";
-import { canPin, canStep, close, navigate, reload, step, viewOf, type SessionPreviews } from "../state/views";
+import { canPin, canStep, close, reload, step, viewOf, type SessionPreviews } from "../state/views";
 import { createTimeline } from "./DiffTimeline";
+import { LauncherView } from "./LauncherView";
 import { TabCount } from "./TabCount";
 import { ViewBody } from "./ViewBody";
 import { operable, PluginButton, ViewIcon } from "./ViewLabel";
 import * as css from "./PreviewPane.css";
-
-const BLANK: PreviewView = { kind: "blank" };
 
 /** A session's preview tabs, under one address bar. In the compact layout the shown tab takes the
  * whole screen without a tab strip; the tab-count button opens the list of tabs. */
@@ -49,6 +52,12 @@ export function PreviewPane(props: {
 
   /** Compact: the list of tabs is up. */
   const [listing, setListing] = createSignal(false);
+  /** The transient new-tab screen is up (not a tab in the view list, so empty tabs never pile up). */
+  const [creating, setCreating] = createSignal(false);
+  const newTab = () => !active() && creating();
+  createEffect(() => active()?.id, id => {
+    if (id) setCreating(() => false);
+  });
   function back() {
     if (listing()) {
       setListing(() => false);
@@ -84,18 +93,22 @@ export function PreviewPane(props: {
     const tab = active();
     if (tab) step(tab.id, direction);
   }
-  function openBlank() {
-    previews.open(BLANK);
+  function openNew() {
+    setCreating(() => true);
+    previews.home();
     setListing(() => false);
     requestAnimationFrame(() => addressInput?.focus());
   }
   function openHome() {
-    const tab = active();
-    if (!tab) previews.open(BLANK);
-    else if (tab.view.kind !== "blank") navigate(tab.id, BLANK);
+    setCreating(() => false);
+    previews.home();
     setListing(() => false);
   }
-  function toggleTabStar(view: PreviewView) {
+  function selectTab(id: string) {
+    setCreating(() => false);
+    previews.select(id);
+  }
+  function toggleTabStar(view?: PreviewView) {
     const target = addressOf(view);
     if (target) void toggleHomeItem({ title: titleOf(view), address: target });
   }
@@ -149,7 +162,7 @@ export function PreviewPane(props: {
     }));
   }
   function pick(id: string) {
-    previews.select(id);
+    selectTab(id);
     setListing(() => false);
   }
 
@@ -159,7 +172,7 @@ export function PreviewPane(props: {
       <div class={css.chrome}>
         <div class={css.toolbar}>
           <button type="button" class={`${css.tool} ${css.strong}`} aria-label="홈" data-tip="홈"
-            onClick={openHome}>
+            aria-pressed={!active() && !newTab() ? "true" : "false"} onClick={openHome}>
             <House aria-hidden="true" />
           </button>
           <form class={css.addressBar} data-invalid={invalid() ? "yes" : undefined} onSubmit={e => void submit(e)}>
@@ -180,7 +193,7 @@ export function PreviewPane(props: {
               </button>
               <span class={css.addressDivider} data-history aria-hidden="true" />
               <button type="button" class={css.addressTool} aria-label="새로 고침" data-tip="새로 고침"
-                disabled={!previews.active() || previews.active()?.view.kind === "blank"} onClick={() => { const tab = active(); if (tab) void reload(tab.id); }}>
+                disabled={!active()} onClick={() => { const tab = active(); if (tab) void reload(tab.id); }}>
                 <RotateCw aria-hidden="true" />
               </button>
             </div>
@@ -194,7 +207,7 @@ export function PreviewPane(props: {
           {/* Compact: the tab count opens the list of tabs; the back button takes the spot the count had on the session. */}
           <Show when={props.compact}>
             <Show when={previews.tabs().length} fallback={
-              <button type="button" class={css.tool} aria-label="새 탭" onClick={openBlank}><Plus aria-hidden="true" /></button>
+              <button type="button" class={css.tool} aria-label="새 탭" onClick={openNew}><Plus aria-hidden="true" /></button>
             }>{count =>
               <TabCount small count={count()} label={`열린 탭 ${count()}개 보기`} onClick={() => setListing(() => true)} />}
             </Show>
@@ -207,13 +220,13 @@ export function PreviewPane(props: {
           <div class={css.tabStrip}>
             <div ref={el => tabZone(el, "x")} class={css.tabs} role="tablist" aria-label="열린 탭">
               <For each={ids()}>{id => {
-                const view = () => viewOf(id)?.view ?? BLANK;
+                const view = () => viewOf(id)?.view;
                 return <div class={css.tab} data-drag-id={id} data-active={id === previews.active()?.id ? "yes" : undefined}>
                   <Show when={operable(view())}>{name => <PluginButton name={name()} />}</Show>
                   <button type="button" class={css.tabLabel} onPointerDown={e => dragTab(e, id)} role="tab" data-tip={addressOf(view()) || titleOf(view())}
                     onContextMenu={e => { e.preventDefault(); tabMenu(id, e.clientX, e.clientY); }}
                     aria-selected={id === previews.active()?.id ? "true" : "false"}
-                    onClick={() => previews.select(id)}
+                    onClick={() => selectTab(id)}
                     onAuxClick={e => { if (e.button === 1) close(id); }}>
                     <Show when={!operable(view())}><ViewIcon view={view()} /></Show>
                     <span>{titleOf(view())}</span>
@@ -233,15 +246,76 @@ export function PreviewPane(props: {
                   </button>
                 </div>;
               }}</For>
-              <button type="button" class={css.newTab} aria-label="새 탭" data-tip="새 탭" onClick={openBlank}>
+              <Show when={newTab()}>
+                <div class={css.tab} data-active="yes">
+                  <button type="button" class={css.tabLabel} role="tab" aria-selected="true"
+                    onClick={() => addressInput?.focus()}>
+                    <Globe aria-hidden="true" />
+                    <span>새 탭</span>
+                  </button>
+                  <button type="button" class={css.tabClose} aria-label="새 탭 닫기"
+                    onClick={() => setCreating(() => false)}>
+                    <X aria-hidden="true" />
+                  </button>
+                </div>
+              </Show>
+              <button type="button" class={css.newTab} aria-label="새 탭" data-tip="새 탭" onClick={openNew}>
                 <Plus aria-hidden="true" />
               </button>
             </div>
           </div>
         </Show>
       </div>
-      <Show when={active()?.id} keyed fallback={<ViewBody id={null} shown={false} running={false} timeline={timeline} previews={previews} />}>{id =>
-        <ViewBody id={id} shown={props.shown} running={props.shown} timeline={timeline} previews={previews} onAddWorkspace={props.onAddWorkspace} />}
+      <Show when={active()?.id} keyed fallback={
+        <Show when={newTab()} fallback={
+          <LauncherView onOpen={target => { void previews.go(target, { picked: true }).catch(() => {}); }} />
+        }>
+          <section class={css.guide} aria-label="새 탭 안내">
+            <div class={css.guideInner}>
+              <strong class={css.guideTitle}>주소창에 입력해서 바로 열 수 있어요</strong>
+              <ul class={css.guideList}>
+                <li>
+                  <button type="button" class={css.guideItem} onClick={() => { setDraft(() => "http://localhost:"); addressInput?.focus(); }}>
+                    <Globe aria-hidden="true" />
+                    <span class={css.guideText}>
+                      <strong>웹 페이지 · 로컬 개발 서버</strong>
+                      <small>https://... · localhost:3000</small>
+                    </span>
+                  </button>
+                </li>
+                <li>
+                  <button type="button" class={css.guideItem} onClick={() => { void previews.go("files", { picked: true }).catch(() => {}); }}>
+                    <Folder aria-hidden="true" />
+                    <span class={css.guideText}>
+                      <strong>파일 · 폴더 탐색</strong>
+                      <small>파일 경로 또는 files</small>
+                    </span>
+                  </button>
+                </li>
+                <li>
+                  <button type="button" class={css.guideItem} onClick={() => { void previews.go("diff", { picked: true }).catch(() => {}); }}>
+                    <FileDiff aria-hidden="true" />
+                    <span class={css.guideText}>
+                      <strong>RT Diff</strong>
+                      <small>diff</small>
+                    </span>
+                  </button>
+                </li>
+                <li>
+                  <button type="button" class={css.guideItem} onClick={() => { void previews.go("plugin/", { picked: true }).catch(() => {}); }}>
+                    <Puzzle aria-hidden="true" />
+                    <span class={css.guideText}>
+                      <strong>플러그인</strong>
+                      <small>plugin/이름</small>
+                    </span>
+                  </button>
+                </li>
+              </ul>
+            </div>
+          </section>
+        </Show>
+      }>{id =>
+        <ViewBody id={id} shown={props.shown} running timeline={timeline} previews={previews} onAddWorkspace={props.onAddWorkspace} />}
       </Show>
     </aside>
     <Show when={props.compact && props.shown && listing()}>
@@ -253,14 +327,14 @@ export function PreviewPane(props: {
               <Undo2 aria-hidden="true" />실행 취소 {count()}
             </button>}
           </Show>
-          <button type="button" class={css.tool} aria-label="새 탭" onClick={openBlank}><Plus aria-hidden="true" /></button>
+          <button type="button" class={css.tool} aria-label="새 탭" onClick={openNew}><Plus aria-hidden="true" /></button>
           <button type="button" class={`${css.back} ${css.strong}`} aria-label="돌아가기" onClick={back}>
             <ArrowLeft aria-hidden="true" />
           </button>
         </header>
         <ul ref={el => tabZone(el, "y")} class={css.cards}>
           <For each={ids()}>{id => {
-            const view = () => viewOf(id)?.view ?? BLANK;
+            const view = () => viewOf(id)?.view;
             return <li class={css.card} data-drag-id={id} data-active={id === previews.active()?.id ? "yes" : undefined}
               onTouchStart={e => beginSwipe(e, id, e.currentTarget)} onTouchMove={e => swipe?.move(e)}
               onTouchEnd={endSwipe} onTouchCancel={endSwipe}>
@@ -269,7 +343,7 @@ export function PreviewPane(props: {
                 <Show when={!operable(view())}><ViewIcon view={view()} /></Show>
                 <span class={css.cardText}>
                   <strong>{titleOf(view())}</strong>
-                  <small>{addressOf(view()) || (view().kind === "folder" ? "내 PC" : "주소 없음")}</small>
+                  <small>{addressOf(view()) || (view()?.kind === "folder" ? "내 PC" : "주소 없음")}</small>
                 </span>
               </button>
               <Show when={addressOf(view())}>{addr =>

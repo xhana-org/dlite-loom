@@ -16,13 +16,13 @@ import { pluginStateOf, togglePlugin } from "../state/pluginScripts";
 import type { PreviewView } from "../state/previewView";
 import * as css from "./ViewLabel.css";
 
-export function ViewIcon(props: { view: PreviewView }) {
-  const kind = () => props.view.kind === "file" ? props.view.source.kind ?? "text" : props.view.kind;
+export function ViewIcon(props: { view?: PreviewView | null }) {
+  const kind = () => !props.view ? "" : props.view.kind === "file" ? props.view.source.kind ?? "text" : props.view.kind;
   return <Switch fallback={<FileCode aria-hidden="true" />}>
     <Match when={kind() === "diff"}><FileDiff aria-hidden="true" /></Match>
     <Match when={kind() === "plugin"}><Puzzle aria-hidden="true" /></Match>
     <Match when={kind() === "folder"}><FolderIcon aria-hidden="true" /></Match>
-    <Match when={kind() === "blank" || kind() === "web"}><Globe aria-hidden="true" /></Match>
+    <Match when={kind() === "web"}><Globe aria-hidden="true" /></Match>
     <Match when={kind() === "none"}><FileX aria-hidden="true" /></Match>
     <Match when={kind() === "image"}><ImageIcon aria-hidden="true" /></Match>
     <Match when={kind() === "model"}><Box aria-hidden="true" /></Match>
@@ -32,7 +32,8 @@ export function ViewIcon(props: { view: PreviewView }) {
 }
 
 /** The plugin a view shows, when it has scripts to start or stop, or is new to the user. */
-export const operable = (view: PreviewView) => {
+export const operable = (view?: PreviewView | null) => {
+  if (!view) return null;
   const state = view.kind === "plugin" && view.name ? pluginStateOf(view.name) : undefined;
   return view.kind === "plugin" && state && (!state.known || state.scripts.some(s => s.while !== "call")) ? view.name : null;
 };

@@ -1,5 +1,7 @@
+import Eraser from "@lucide/solid/icons/eraser";
+import FileDiff from "@lucide/solid/icons/file-diff";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import { gitTimeline, type TimelineEntry } from "../../../services/git";
+import { gitTimeline, type GitPatch, type TimelineEntry } from "../../../services/git";
 import { Diff } from "../../../shared/components/Diff";
 import { asProblem, CHANGE, problemText } from "../../../shared/gitFormat";
 import { TimelineWindow } from "../state/timelineWindow";
@@ -49,8 +51,8 @@ export function createTimeline(source: () => string | null) {
         if (stopped) return;
         const p = asProblem(e);
         setStatus(() => e === "OFFLINE" ? "연결을 기다리는 중…" :
-          e === "DENIED" ? "변경 내역을 볼 권한이 없어요." :
-          p.code === "GIT_WATCH_LIMIT" ? "열린 변경 내역 탭이 너무 많아요." : problemText(p));
+          e === "DENIED" ? "RT Diff를 볼 권한이 없어요." :
+          p.code === "GIT_WATCH_LIMIT" ? "열린 RT Diff 탭이 너무 많아요." : problemText(p));
         delay = 5000;
       } finally {
         busy = false;
@@ -67,19 +69,48 @@ export function createTimeline(source: () => string | null) {
       if (!busy) close();
     };
   });
-  return { entries, status, gap, trimmed, initial, get history() { return history; }, refresh: () => refresh() };
+  function clear() {
+    history = new TimelineWindow();
+    setEntries(() => []);
+    setGap(() => false);
+    setTrimmed(() => false);
+  }
+  return { folder, entries, status, gap, trimmed, initial, get history() { return history; }, refresh: () => refresh(), clear };
 }
 
 export type Timeline = ReturnType<typeof createTimeline>;
 
 const clock = new Intl.DateTimeFormat("ko-KR", {hourCycle:"h23", hour:"2-digit", minute:"2-digit", second:"2-digit"});
+const rootName = (path: string | null) => path ? path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path : null;
+
+/** Counts added and removed diff lines in a structured git patch. */
+function patchStats(patch: GitPatch | null | undefined): { added: number; removed: number } {
+  if (!patch) return { added: 0, removed: 0 };
+  let added = 0, removed = 0;
+  for (const hunk of patch.hunks) {
+    for (const line of hunk.lines) {
+      if (line.kind === "added") added++;
+      else if (line.kind === "removed") removed++;
+    }
+  }
+  return { added, removed };
+}
 
 export function DiffTimeline(props: {timeline: Timeline}) {
   const feed = props.timeline;
   let viewport!: HTMLDivElement, content!: HTMLDivElement;
   // Hold a single bounded snapshot while reading. Eviction cannot move the visible rows.
   const [held, setHeld] = createSignal<TimelineEntry[] | null>(feed.history.held);
-  const shown = createMemo(() => held() ?? feed.entries());
+  const shown = createMemo(() => held() ?? feed.entries(), { name: "DiffTimeline.shown" });
+  const totals = createMemo(() => {
+    let added = 0, removed = 0;
+    for (const row of shown()) {
+      const s = patchStats(row.patch);
+      added += s.added;
+      removed += s.removed;
+    }
+    return { added, removed };
+  }, { name: "DiffTimeline.totals" });
   function bottom() {
     feed.history.follow(viewport);
   }
@@ -109,35 +140,76 @@ export function DiffTimeline(props: {timeline: Timeline}) {
     return () => cancelAnimationFrame(frame);
   });
 
-  return <section class={css.timeline} aria-label="실시간 변경 내역">
+  const live = () => !feed.status();
+  const folderName = () => rootName(feed.folder());
+
+  return <section class={css.timeline} aria-label="RT Diff">
     <div class={css.bar}>
-      <span>{feed.status() || "실시간 변경 내역"}</span>
+      <div class={css.barTitle}>
+        <span class={css.dot} data-live={live() ? "yes" : undefined} aria-hidden="true" />
+        <strong class={css.name}>RT Diff</strong>
+        <span class={css.status} title={feed.folder() ?? undefined}>
+          {feed.status() || (folderName() ? `${folderName()} · 실시간 감지 중…` : "실시간 감지 중…")}
+        </span>
+      </div>
+      <Show when={shown().length}>
+        <div class={css.barRight}>
+          <span class={css.count}>{shown().length}건</span>
+          <Show when={totals().added || totals().removed}>
+            <span class={css.stats}>
+              <Show when={totals().added}><span class={css.added}>+{totals().added}</span></Show>
+              <Show when={totals().removed}><span class={css.removed}>-{totals().removed}</span></Show>
+            </span>
+          </Show>
+        </div>
+      </Show>
+    </div>
+    <div class={css.stage}>
+      <div ref={viewport} class={css.viewport} data-text-region="" onScroll={scroll} tabindex={0}>
+        <div ref={content} class={css.content} data-empty={!shown().length ? "yes" : undefined}>
+          <For each={shown()} fallback={
+            <div class={css.empty}>
+              <div class={css.heroIcon} aria-hidden="true"><FileDiff /></div>
+              <strong class={css.heroTitle}>RT Diff</strong>
+              <Show when={feed.folder()}>{path => <code class={css.heroPath}>{path()}</code>}</Show>
+              <p class={css.heroDesc}>파일 변경을 실시간으로 추적합니다.</p>
+              <Show when={feed.initial()}>
+                <p class={css.initialNote}>시작 전 변경 파일 {feed.initial()}개는 Git 화면에서 볼 수 있어요.</p>
+              </Show>
+            </div>
+          }>{row => {
+            const stats = patchStats(row.patch);
+            return <article class={css.entry}>
+              <header class={css.file}>
+                <time class={css.time}>{clock.format(row.time)}</time>
+                <strong class={css.path} title={row.path}>{row.path}</strong>
+                <Show when={stats.added || stats.removed}>
+                  <span class={css.stats}>
+                    <Show when={stats.added}><span class={css.added}>+{stats.added}</span></Show>
+                    <Show when={stats.removed}><span class={css.removed}>-{stats.removed}</span></Show>
+                  </span>
+                </Show>
+                <span class={css.change}>{CHANGE[row.change][1]}</span>
+              </header>
+              <Show when={row.patch} fallback={<p class={css.note}>파일이 크거나 텍스트를 비교할 수 없어요.</p>}>
+                {patch => <Diff patch={patch()} path={row.path} />}
+              </Show>
+            </article>;
+          }}</For>
+        </div>
+      </div>
       <Show when={held()}>
         <button type="button" class={css.latest} onClick={resume}>
           {held()?.at(-1) !== feed.entries().at(-1) ? "새 변경 보기 ↓" : "최신으로 ↓"}
         </button>
       </Show>
-    </div>
-    <div ref={viewport} class={css.viewport} data-text-region="" onScroll={scroll} tabindex={0}>
-      <div ref={content}>
-        <Show when={feed.initial()}>
-          <p class={css.note}>시작 전 변경 파일 {feed.initial()}개는 Git 화면에서 볼 수 있어요.</p>
-        </Show>
-        <For each={shown()} fallback={<Show when={!feed.status()}>
-          <p class={css.note}>파일을 저장하면 변경된 줄이 여기에 쌓입니다.</p>
-        </Show>}>{row =>
-          <article>
-            <header class={css.file}>
-              <time>{clock.format(row.time)}</time>
-              <strong class={css.path} title={row.path}>{row.path}</strong>
-              <span>{CHANGE[row.change][1]}</span>
-            </header>
-            <Show when={row.patch} fallback={<p class={css.note}>파일이 크거나 텍스트를 비교할 수 없어요.</p>}>
-              {patch => <Diff patch={patch()} path={row.path} />}
-            </Show>
-          </article>}
-        </For>
-      </div>
+      <Show when={shown().length}>
+        <button type="button" class={css.clear} aria-label="타임라인 비우기" data-tip="타임라인 비우기"
+          onClick={() => { feed.clear(); resume(); }}>
+          <Eraser aria-hidden="true" />
+          <span>Clear</span>
+        </button>
+      </Show>
     </div>
     <Show when={feed.gap() || feed.trimmed()}><div class={css.note}>{feed.gap()
       ? "일부 변경을 놓쳤을 수 있어요. Git 화면에서 확인하세요." : "최근 변경 내역만 표시합니다."}</div></Show>

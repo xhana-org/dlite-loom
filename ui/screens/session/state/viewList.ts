@@ -7,9 +7,9 @@ import type { PreviewView } from "./previewView";
 
 /** The sides a view shows at. */
 export const SIDES = ["header", "footer", "composer", "sidebar_right"] as const satisfies readonly PaneSide[];
-/** A view is a tab in a session's preview, or pinned to a side for an audience. */
+/** A view is a tab in the global preview, or pinned to a side for an audience. */
 export type Pin = Audience & { side: PaneSide; end?: boolean };
-export type Place = { session: string } | Pin;
+export type Place = "tab" | Pin;
 
 /** An open view and the views it went through: `back` newest last, `forward` the ones stepped back from. */
 export interface OpenView {
@@ -24,21 +24,21 @@ export interface OpenView {
   weight: number;
 }
 
-/** A session's preview: which tab shows, and whether the pane is up. Folded, its tabs stay. */
+/** The global preview: which tab shows, and whether the pane is up. Folded, its tabs stay. */
 export interface Room { active: string | null; visible: boolean }
 
 export interface Views {
   list: readonly OpenView[];
   /** The pins with no view open here: turned off, or in the background, or of a kind this device cannot show. */
   rest: readonly KeptPin[];
-  rooms: Readonly<Record<string, Room>>;
+  room: Room;
 }
 
 const CLOSED: Room = { active: null, visible: false };
-export const EMPTY: Views = { list: [], rest: [], rooms: {} };
+export const EMPTY: Views = { list: [], rest: [], room: CLOSED };
 
-export const tabsOf = (views: Views, session: string) => views.list.filter(v => "session" in v.place && v.place.session === session);
-const pinOf = (view: OpenView): Pin | null => "side" in view.place ? view.place : null;
+export const tabsOf = (views: Views) => views.list.filter(v => v.place === "tab");
+const pinOf = (view: OpenView): Pin | null => view.place === "tab" ? null : view.place;
 
 /** A pinned view as it is kept: a file by its path, read again where it shows. */
 const keptAs = ({ view, weight }: OpenView, pin: Pin, on = true): KeptPin => ({ ...pin, on, weight,
@@ -78,9 +78,8 @@ export function turnOff(views: Views, id: string, home: Home): Views {
   const next = claim(views, id, off, home);
   return { ...next, rest: [...next.rest, off] };
 }
-export const roomOf = (views: Views, session: string) => views.rooms[session] ?? CLOSED;
-export const setRoom = (views: Views, session: string, room: Partial<Room>): Views =>
-  ({ ...views, rooms: { ...views.rooms, [session]: { ...roomOf(views, session), ...room } } });
+export const setRoom = (views: Views, room: Partial<Room>): Views =>
+  ({ ...views, room: { ...views.room, ...room } });
 export const change = (views: Views, id: string, next: (view: OpenView) => OpenView): Views =>
   ({ ...views, list: views.list.map(v => v.id === id ? next(v) : v) });
 
@@ -92,44 +91,41 @@ export function add(views: Views, view: OpenView, before?: string): Views {
   return { ...views, list };
 }
 
-/** Takes a view out. A session whose shown tab goes shows its right neighbour, or the left one at
- * the end; with none left its pane folds. */
+/** Takes a view out. If the shown tab goes, shows its right neighbour, or the left one at the end;
+ * with none left the preview stays open on its home screen (`active: null`). */
 export function remove(views: Views, id: string): Views {
   const view = views.list.find(v => v.id === id);
   if (!view) return views;
   const next = { ...views, list: views.list.filter(v => v !== view) };
-  if (!("session" in view.place)) return next;
-  const { session } = view.place;
-  const at = tabsOf(views, session).indexOf(view);
-  const left = tabsOf(next, session);
-  const room = roomOf(views, session);
-  return setRoom(next, session, {
+  if (view.place !== "tab") return next;
+  const at = tabsOf(views).indexOf(view);
+  const left = tabsOf(next);
+  const { room } = views;
+  return setRoom(next, {
     active: room.active === id ? left[Math.min(at, left.length - 1)]?.id ?? null : room.active,
-    visible: room.visible && left.length > 0,
   });
 }
 
-/** Puts a tab taken out back where it was, `at` among its session's, shown again if it was. The pane stays up. */
+/** Puts a tab taken out back where it was, `at` among the tabs, shown again if it was. The pane stays up. */
 export function putBack(views: Views, { view, at, active }: { view: OpenView; at: number; active: boolean }): Views {
-  if (!("session" in view.place) || views.list.some(v => v.id === view.id)) return views;
-  const { session } = view.place;
-  const next = add(views, view, tabsOf(views, session)[at]?.id);
-  return setRoom(next, session, { active: active ? view.id : roomOf(views, session).active ?? view.id });
+  if (view.place !== "tab" || views.list.some(v => v.id === view.id)) return views;
+  const next = add(views, view, tabsOf(views)[at]?.id);
+  return setRoom(next, { active: active ? view.id : views.room.active ?? view.id });
 }
 
-/** Moves a view to `session`'s tabs, at `at` among them, and shows it if it was not one of them. */
-export function toTab(views: Views, id: string, session: string, at = Infinity): Views {
+/** Moves a view to the preview's tabs, at `at` among them, and shows it if it was not one of them. */
+export function toTab(views: Views, id: string, at = Infinity): Views {
   const view = views.list.find(v => v.id === id);
   if (!view) return views;
-  const own = "session" in view.place && view.place.session === session;
-  if (own && tabsOf(views, session)[at] === view) return views;
+  const own = view.place === "tab";
+  if (own && tabsOf(views)[at] === view) return views;
   const rest = own ? { ...views, list: views.list.filter(v => v !== view) } : remove(views, id);
-  const next = add(rest, { ...view, place: { session } }, tabsOf(rest, session)[at]?.id);
-  return own ? next : setRoom(next, session, { active: id, visible: true });
+  const next = add(rest, { ...view, place: "tab" }, tabsOf(rest)[at]?.id);
+  return own ? next : setRoom(next, { active: id, visible: true });
 }
 
 /** Pins a view, so that `scene` shows it there. Where one fits, those that would hide it or be on the
- * same terms go: to the side the newcomer leaves if that holds one too, or else to the scene's tabs.
+ * same terms go: to the side the newcomer leaves if that holds one too, or else to the preview tabs.
  * One pinned for more stays under it, for the other sessions. It goes before the view `before`, or last of all (null). */
 export function toPin(all: Views, id: string, pin: Pin, scene: Here, home: Home, before?: string | null): Views {
   const view = all.list.find(v => v.id === id);
@@ -145,11 +141,9 @@ export function toPin(all: Views, id: string, pin: Pin, scene: Here, home: Home,
     const own = pinOf(other);
     if (other.id === id || own?.side !== pin.side || !holds(own, scene) || width(own) > width(pin)) continue;
     if (free) next = change(next, other.id, v => ({ ...v, place: { ...own, side: free } }));
-    else if (scene.session === null) return all;
     else {
-      const { session } = scene;
-      next = add(remove(next, other.id), { ...other, place: { session } });
-      if (roomOf(next, session).active === null) next = setRoom(next, session, { active: other.id });
+      next = add(remove(next, other.id), { ...other, place: "tab" });
+      if (next.room.active === null) next = setRoom(next, { active: other.id });
     }
   }
   return next;
@@ -160,10 +154,4 @@ export function prune(views: Views, exists: (scope: Exclude<Scope, "all">) => bo
   const stays = (pin: Audience | null) => !pin || pin.scope === "all" || exists(pin.scope);
   const list = views.list.filter(v => stays(pinOf(v))), rest = views.rest.filter(stays);
   return list.length === views.list.length && rest.length === views.rest.length ? views : { ...views, list, rest };
-}
-
-/** A session closed: its tabs go with it. */
-export function closeRoom(views: Views, session: string): Views {
-  const { [session]: _, ...rooms } = views.rooms;
-  return { ...views, list: views.list.filter(v => !("session" in v.place) || v.place.session !== session), rooms };
 }

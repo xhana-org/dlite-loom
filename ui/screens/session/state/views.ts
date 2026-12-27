@@ -10,7 +10,7 @@ import { homeOf, keepHomes, keepPins } from "../../../shared/state/pins";
 import { meetPlugins, showPlugin, usedByAgents } from "./pluginScripts";
 import { isFilesAddress, previewAddress } from "./previewAddress";
 import { addressOf, isWeb, type PreviewView } from "./previewView";
-import { add, change, closeRoom, EMPTY, pinChanges, pinned as pinnedIn, prune, putBack, record, remove, roomOf, setRoom, SIDES, tabsOf, toPin, toTab, turnOff, type OpenView, type Place, type Room, type Views } from "./viewList";
+import { add, change, EMPTY, pinChanges, pinned as pinnedIn, prune, putBack, record, remove, setRoom, SIDES, tabsOf, toPin, toTab, turnOff, type OpenView, type Place, type Room, type Views } from "./viewList";
 import { closeWeb, watchOverlays, webMoved } from "./webViews";
 
 // Every open view of the app in one list: the sessions' preview tabs and the views pinned around
@@ -25,10 +25,12 @@ const HISTORY = 50;
 // `latest` is the same value outside signals, so changes chain without reading back (UI 4-2).
 let latest: Views = EMPTY;
 const [views, publish] = createSignal<Views>(latest);
-// What the stage shows, which decides the pinned views to see.
-const emptyScene: Here = { workspace: null, session: null };
-let sceneSource: (() => Here) | undefined;
+// What the stage shows, which decides the pinned views to see and the default root for file/folder views.
+export type Scene = Here & { folder?: string | null };
+const emptyScene: Scene = { workspace: null, session: null, folder: null };
+let sceneSource: (() => Scene) | undefined;
 const shownScene = () => sceneSource?.() ?? emptyScene;
+const shownFolder = () => shownScene().folder ?? null;
 let nextId = 1;
 
 function commit(next: Views) {
@@ -69,12 +71,12 @@ export const shownSessionId = () => shownScene().session;
 /** The pinned views the scene shows on a side. */
 export const pinned = (side: PaneSide) => pinnedIn(views(), side, shownScene());
 /** Every pinned view, the ones of other scenes too: they go on running. */
-export const allPins = () => views().list.filter(v => "side" in v.place);
+export const allPins = () => views().list.filter(v => v.place !== "tab");
 /** Whether a view in the footer is lined up to its right end. */
 export const atEnd = (id: string) => !!pinAt(viewOf(id))?.end;
 /** Says where every pane is; differs whenever one of them moved. */
 export const arrangement = () => {
-  return JSON.stringify([SIDES.map(side => pinned(side).map(v => [v.id, v.weight, !!pinAt(v)?.end])), views().rooms]);
+  return JSON.stringify([SIDES.map(side => pinned(side).map(v => [v.id, v.weight, !!pinAt(v)?.end])), views().room]);
 };
 
 // Changing a view, wherever it is.
@@ -128,9 +130,9 @@ const read = (found: SourcePreview | null): PreviewView | null =>
 // Pinned views.
 
 /** A web page shows only on the desktop, so only there is it worth a place of its own. */
-export const canPin = (view: PreviewView) => view.kind !== "blank" && (view.kind !== "web" || localDesktop);
+export const canPin = (view: PreviewView) => view.kind !== "web" || localDesktop;
 
-export function bindScene(source: () => Here) {
+export function bindScene(source: () => Scene) {
   sceneSource = source;
   onCleanup(() => { if (sceneSource === source) sceneSource = undefined; });
 }
@@ -143,7 +145,7 @@ function firstFor(view: PreviewView, scene: Here): Audience {
   if (used && role === undefined && session !== null) return { scope: { session }, since: Date.now() };
   return { scope: workspace === null ? "all" : { workspace }, role: used ? role : undefined };
 }
-const pinAt = (open: OpenView | undefined) => open && "side" in open.place ? open.place : null;
+const pinAt = (open: OpenView | undefined) => open && open.place !== "tab" ? open.place : null;
 const find = (id: string) => latest.list.find(v => v.id === id);
 
 /** Pins a view to a side, or moves a pinned one there as it is; `at` counts among the others of a side that
@@ -154,10 +156,10 @@ export function pin(id: string, side: PaneSide, at?: number, end?: boolean) {
   const scene = shownScene();
   const others = pinnedIn(latest, side, scene).filter(v => v.id !== id && (side !== "footer" || !!pinAt(v)?.end === !!end));
   const next = toPin(latest, id, { ...(pinAt(open) ?? firstFor(open.view, scene)), side, end: end || undefined }, scene, homeOf, at === undefined ? undefined : others[at]?.id ?? null);
-  commit(side === "sidebar_right" && scene.session !== null ? setRoom(next, scene.session, { visible: false }) : next);
+  commit(side === "sidebar_right" ? setRoom(next, { visible: false }) : next);
 }
-/** Puts a pinned view back among a session's tabs. */
-export const unpin = (id: string, session: string, at?: number) => commit(toTab(turnOff(latest, id, homeOf), id, session, at));
+/** Puts a pinned view back among the preview's tabs. */
+export const unpin = (id: string, at?: number) => commit(toTab(turnOff(latest, id, homeOf), id, at));
 export const close = (id: string) => commit(remove(turnOff(latest, id, homeOf), id));
 
 /** For whom a view can be pinned, by the narrowest first. */
@@ -243,99 +245,101 @@ function made(view: PreviewView, place: Place): OpenView {
   return { id: "v" + nextId++, place, view, back: [], forward: [], loads: 0, weight: 1 };
 }
 
-// A session's tabs.
+// Global preview tabs.
 
-/** The tabs a session has open in its preview, and which one shows. `resolve` reads a link from the
- * session's output (only what the output shows): null when there is nothing to show here (a web page
- * went to the browser). A path the user picks or types is read directly, a relative one from `base`. */
-export function sessionPreviews(session: string, options: {
-  resolve: (target: string) => Promise<SourcePreview | null>;
-  base: () => string | null;
-}) {
-  const place = { session };
-  const set = (room: Partial<Room>) => commit(setRoom(latest, session, room));
-  const [dropped, setDropped] = createSignal<readonly Parameters<typeof putBack>[1][]>([]);
+const [dropped, setDropped] = createSignal<readonly Parameters<typeof putBack>[1][]>([]);
+const set = (room: Partial<Room>) => commit(setRoom(latest, room));
 
-  /** An already open file takes the new position in its own tab. */
-  function open(view: PreviewView) {
-    const same = view.kind === "file"
-      ? tabsOf(latest, session).find(t => t.view.kind === "file" && addressOf(t.view) === addressOf(view)) : undefined;
-    const tab = same ?? made(view, place);
-    commit(setRoom(same ? change(latest, same.id, t => ({ ...t, view })) : add(latest, tab), session, { active: tab.id, visible: true }));
-  }
+/** An already open file takes the new position in its own tab. */
+function open(view: PreviewView) {
+  const same = view.kind === "file"
+    ? tabsOf(latest).find(t => t.view.kind === "file" && addressOf(t.view) === addressOf(view)) : undefined;
+  const tab = same ?? made(view, "tab");
+  commit(setRoom(same ? change(latest, same.id, t => ({ ...t, view })) : add(latest, tab), { active: tab.id, visible: true }));
+}
 
-  /** Opens `target` in tab `into`, or in a tab of its own. A web address opens in a web tab, or in
-   * the system browser with `browser`. `picked`: the user chose `target` here (folder, address bar,
-   * bookmark), not from the session's output. False when there was nothing to show here. */
-  async function go(target: string, how: { into?: string; browser?: boolean; picked?: boolean } = {}) {
-    const { into, browser = false, picked = false } = how;
-    let view: PreviewView | null;
-    const trimmed = target.trim();
-    const reserved = picked ? previewAddress(trimmed) : null;
-    if (picked && isFilesAddress(trimmed)) view = { kind: "folder", path: options.base() };
-    else if (reserved) view = reserved;
-    else if (isWeb(trimmed) && !browser) view = { kind: "web", url: trimmed, title: "" };
-    else if (isWeb(trimmed) && !localDesktop) {
-      // A remote device's browser is its own; the host's would open on the PC.
-      window.open(trimmed, "_blank", "noopener,noreferrer");
-      return false;
-    } else if (picked && !isWeb(trimmed)) view = await readPath(trimmed, options.base());
-    else view = read(await options.resolve(target));
-    if (!view) return false;
-    if (into !== undefined && latest.list.some(t => t.id === into)) navigate(into, view);
-    else open(view);
-    return true;
-  }
+/** Opens `target` in tab `into`, or in a tab of its own. A web address opens in a web tab, or in
+ * the system browser with `browser`. `picked`: the user chose `target` here (folder, address bar,
+ * bookmark), not from a session's output. Relative paths and `files` use `base` (defaults to the
+ * shown scene's folder). False when there was nothing to show here. */
+async function go(target: string, how: {
+  into?: string; browser?: boolean; picked?: boolean;
+  resolve?: (target: string) => Promise<SourcePreview | null>;
+  base?: string | null;
+} = {}) {
+  const { into, browser = false, picked = false, resolve, base = shownFolder() } = how;
+  let view: PreviewView | null;
+  const trimmed = target.trim();
+  const reserved = picked ? previewAddress(trimmed) : null;
+  if (picked && isFilesAddress(trimmed)) view = { kind: "folder", path: base };
+  else if (reserved) view = reserved;
+  else if (isWeb(trimmed) && !browser) view = { kind: "web", url: trimmed, title: "" };
+  else if (isWeb(trimmed) && !localDesktop) {
+    // A remote device's browser is its own; the host's would open on the PC.
+    window.open(trimmed, "_blank", "noopener,noreferrer");
+    return false;
+  } else if (picked && !isWeb(trimmed)) view = await readPath(trimmed, base);
+  else view = resolve ? read(await resolve(target)) : null;
+  if (!view) return false;
+  if (into !== undefined && latest.list.some(t => t.id === into)) navigate(into, view);
+  else open(view);
+  return true;
+}
 
+/** The app's single global preview: shared across sessions so idle sessions never hold hidden tabs. */
+export const globalPreviews = {
+  tabs: () => tabsOf(views()),
+  active: () => { const id = views().room.active; return views().list.find(t => t.id === id) ?? null; },
+  visible: () => views().room.visible,
+  show: () => set({ visible: true }),
+  hide: () => set({ visible: false }),
+  home: () => set({ active: null }),
+  select: (id: string | null) => set({ active: id }),
+  move: (id: string, at: number) => commit(toTab(latest, id, at)),
+  open,
+  go,
+  /** A file picked in a folder: one with no preview (or that cannot be read) still opens, saying
+   * why, instead of failing out of sight. */
+  async openPicked(path: string) {
+    try { await go(path, { picked: true }); }
+    catch (e) { open({ kind: "none", path, reason: String(e) }); }
+  },
+  /** Closes a tab from the list of tabs, which stays up with the pane even after the last one. */
+  drop(id: string) {
+    const tabs = tabsOf(latest), at = tabs.findIndex(t => t.id === id);
+    if (at < 0) return;
+    const gone = { view: tabs[at]!, at, active: latest.room.active === id };
+    setDropped(list => [...list, gone].slice(-UNDO));
+    commit(setRoom(remove(latest, id), { visible: true }));
+  },
+  /** How many of the tabs dropped last can come back. */
+  undoable: () => dropped().length,
+  /** The tab dropped last comes back. */
+  undrop() {
+    const last = dropped().at(-1);
+    if (!last) return;
+    setDropped(list => list.slice(0, -1));
+    commit(putBack(latest, last));
+  },
+};
+
+export type SessionPreviews = typeof globalPreviews;
+
+/** Binds a session's own link resolver to the global preview (for links clicked inside a chat or terminal). */
+export function sessionLinkPreviews(resolve: (target: string) => Promise<SourcePreview | null>): SessionPreviews {
   return {
-    session,
-    tabs: () => tabsOf(views(), session),
-    active: () => { const id = roomOf(views(), session).active; return views().list.find(t => t.id === id) ?? null; },
-    visible: () => roomOf(views(), session).visible,
-    show: () => set({ visible: true }),
-    hide: () => set({ visible: false }),
-    select: (id: string) => set({ active: id }),
-    move: (id: string, at: number) => commit(toTab(latest, id, session, at)),
-    open,
-    go,
-    /** A file picked in a folder: one with no preview (or that cannot be read) still opens, saying
-     * why, instead of failing out of sight. */
-    async openPicked(path: string) {
-      try { await go(path, { picked: true }); }
-      catch (e) { open({ kind: "none", path, reason: String(e) }); }
-    },
-    /** Closes a tab from the list of tabs, which stays up with the pane even after the last one. */
-    drop(id: string) {
-      const tabs = tabsOf(latest, session), at = tabs.findIndex(t => t.id === id);
-      if (at < 0) return;
-      const gone = { view: tabs[at]!, at, active: roomOf(latest, session).active === id };
-      setDropped(list => [...list, gone].slice(-UNDO));
-      commit(setRoom(remove(latest, id), session, { visible: true }));
-    },
-    /** How many of the tabs dropped last can come back. */
-    undoable: () => dropped().length,
-    /** The tab dropped last comes back. */
-    undrop() {
-      const last = dropped().at(-1);
-      if (!last) return;
-      setDropped(list => list.slice(0, -1));
-      commit(putBack(latest, last));
-    },
-    /** The session is gone, and its tabs with it. */
-    end: () => commit(closeRoom(latest, session)),
+    ...globalPreviews,
+    go: (target, how = {}) => globalPreviews.go(target, { resolve, ...how }),
   };
 }
 
-export type SessionPreviews = ReturnType<typeof sessionPreviews>;
-
 /** Opens what a plugin asks for: one of the app's windows or screens (`app/<name>`), or any address the preview's address
- * bar takes, beside `session`. Answers why it could not, or null. */
-export async function openAddress(address: string, session: string | null): Promise<string | null> {
+ * bar takes. Answers why it could not, or null. */
+export async function openAddress(address: string): Promise<string | null> {
   const app = /^app\/(.*)$/i.exec(address.trim());
   if (app) return openAppWindow(app[1]!.trim()) ? null : "UNKNOWN_WINDOW";
-  if (session === null) return "NO_SESSION";
   try {
-    const shown = await sessionPreviews(session, { resolve: async () => null, base: () => null }).go(address, { picked: true });
+    const shown = await globalPreviews.go(address, { picked: true });
     // The footer is under every screen, and the preview on one.
     if (shown) openAppWindow("session");
     return null;

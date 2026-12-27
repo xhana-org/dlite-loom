@@ -136,6 +136,7 @@ export const themeClass = createTheme(vars, {
 });
 
 globalStyle(":root", { colorScheme: vars.scheme });
+globalStyle(":where(svg.lucide)", { strokeWidth: 1.5 });
 
 const gray = (color: string) => "hsl(from " + color + " h 0% l)";
 /** Gray (hue-free) text for long-form reading surfaces: document body, inspector fields, divider handles. */

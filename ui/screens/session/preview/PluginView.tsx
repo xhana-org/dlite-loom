@@ -187,7 +187,7 @@ function Frame(props: { name: string; session: string | null; workspace: string 
   /** Only right after the user pressed something in the view: it opens nothing by itself. */
   async function open(address: string) {
     const pressed = document.activeElement === frame && (navigator.userActivation?.isActive ?? true);
-    const error = pressed ? await openAddress(address, props.session) : "NOT_PRESSED";
+    const error = pressed ? await openAddress(address) : "NOT_PRESSED";
     channel.port1.postMessage({ kind: "opened", address, error });
   }
   onSettled(() => {

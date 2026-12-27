@@ -24,7 +24,7 @@ export function homeItemTitle(mark: Pick<Bookmark, "title" | "address">): string
   const raw = mark.title.trim();
   if (isFilesAddress(addr) && (!raw || isFilesAddress(raw))) return "파일";
   const reserved = previewAddress(addr);
-  if (reserved?.kind === "diff" && (!raw || /^diff$/i.test(raw))) return "변경 내역";
+  if (reserved?.kind === "diff" && (!raw || /^diff$/i.test(raw) || raw === "변경 내역" || raw === "실시간 Diff")) return "RT Diff";
   if (reserved?.kind === "plugin" && !reserved.name && (!raw || /^plugin\/$/i.test(raw))) return "플러그인";
   return raw || addr;
 }

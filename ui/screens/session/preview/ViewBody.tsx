@@ -7,7 +7,6 @@ import { navigate, shownSessionId, shownWorkspaceId, viewOf, type SessionPreview
 import { SourceView } from "../SourcePreview";
 import { DiffTimeline, type Timeline } from "./DiffTimeline";
 import { FolderView } from "./FolderView";
-import { LauncherView } from "./LauncherView";
 import { beside, isAbsolute } from "./markdownFile";
 import { PluginView } from "./PluginView";
 import { WebView } from "./WebView";
@@ -22,19 +21,19 @@ const NONE_REASON: Record<string, string> = {
   DENIED: "이 기기에는 파일을 열 권한이 없습니다.",
 };
 
-/** What an open view shows, in the preview or pinned beside the chat alike. */
+/** What an open view shows, in a preview tab or pinned beside the chat alike. */
 export function ViewBody(props: {
-  id: string | null;
+  id: string;
   /** On screen, with nothing over it. */
   shown: boolean;
   /** A plugin's frame runs, shown or not. */
   running: boolean;
   timeline: Timeline;
-  /** The shown session's tabs: where a file picked here opens, and whose values a plugin shows (none: the shown one). */
+  /** The preview controller: where a file picked here opens. */
   previews: SessionPreviews | null;
   onAddWorkspace?: (path: string, name: string) => void;
 }) {
-  const open = createMemo(() => (props.id ? viewOf(props.id) : undefined), { name: "ViewBody.open" });
+  const open = createMemo(() => viewOf(props.id), { name: "ViewBody.open" });
   const view = createMemo(() => open()?.view ?? null, { name: "ViewBody.view" });
   const loads = createMemo(() => open()?.loads ?? 0, { name: "ViewBody.loads" });
   /** A plugin's frame starts over with its name and each reload. */
@@ -42,7 +41,7 @@ export function ViewBody(props: {
   const file = () => { const v = view(); return v?.kind === "file" ? v.source : null; };
   const web = () => { const v = view(); return v?.kind === "web" ? v : null; };
   const none = () => { const v = view(); return v?.kind === "none" ? v : null; };
-  const kind = () => view()?.kind ?? "blank";
+  const kind = () => view()?.kind ?? null;
   /** A link in a file: a path as it lies by the file, else as the project has it. */
   async function follow(from: string, target: string) {
     const { previews } = props;
@@ -61,23 +60,16 @@ export function ViewBody(props: {
 
   return <div class={css.body}>
     <Show when={plugin()} keyed>{key =>
-      <PluginView name={key.slice(key.indexOf("/") + 1)} session={props.previews?.session ?? shownSessionId()} workspace={shownWorkspaceId()} active={props.running}
+      <PluginView name={key.slice(key.indexOf("/") + 1)} session={shownSessionId()} workspace={shownWorkspaceId()} active={props.running}
         onOpen={name => { if (props.id) navigate(props.id, { kind: "plugin", name }); }} />}
     </Show>
     <Show when={kind() === "diff"}><DiffTimeline timeline={props.timeline} /></Show>
     <Show when={file()} keyed>{source => <SourceView source={source} onOpen={target => void follow(source.path, target)} />}</Show>
-    <Show when={kind() === "folder" && props.id}>{id =>
-      <Folder id={id()} loads={loads()} previews={props.previews} onAddWorkspace={props.onAddWorkspace} />}
+    <Show when={kind() === "folder"}>
+      <Folder id={props.id} loads={loads()} previews={props.previews} onAddWorkspace={props.onAddWorkspace} />
     </Show>
-    <Show when={kind() === "web" && props.id}>{id =>
-      <WebView id={id()} url={web()?.url ?? ""} title={titleOf(web() ?? { kind: "blank" })} shown={props.shown} />}
-    </Show>
-    <Show when={kind() === "blank"}>
-      <LauncherView onOpen={target => {
-        const previews = props.previews;
-        if (!previews) return;
-        void previews.go(target, { into: props.id ?? undefined, picked: true }).catch(() => {});
-      }} />
+    <Show when={kind() === "web" && props.id} keyed>{id =>
+      <WebView id={id} url={web()?.url ?? ""} title={titleOf(web())} shown={props.shown} />}
     </Show>
     <Show when={none()}>{lost =>
       <div class={css.blank}>

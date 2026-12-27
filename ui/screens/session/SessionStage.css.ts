@@ -45,6 +45,7 @@ export const box = style({
       selectors: {
         [`${stage}[data-resizing] > &`]: { transition: "none" },
         "&[data-page=preview]": {
+          zIndex: zIndex.raised,
           transform: "translateX(100%)",
           visibility: "hidden",
           pointerEvents: "none",
@@ -54,6 +55,7 @@ export const box = style({
           transform: "translateX(0)",
           visibility: "visible",
           pointerEvents: "auto",
+          boxShadow: shadow.float,
         },
       },
     },
@@ -120,7 +122,7 @@ globalStyle(`${resizeHandle}:is(:hover, :focus-visible, [data-resizing])::before
 /** Compact, on the session: placed and sized as the drawer button on the other side (MainShell drawerTrigger). */
 export const badge = style({ position: "absolute", top: space[2.5], right: space[2.5], zIndex: zIndex.above });
 
-/** Desktop: a tall, docked edge handle on the chat's right edge to toggle the preview pane. */
+/** Desktop: a tall, docked edge handle on the stage's right edge (or the preview's left edge when open). */
 export const reopen = style({});
 globalStyle(`button.${reopen}${reopen}`, {
   position: "absolute",
@@ -133,10 +135,11 @@ globalStyle(`button.${reopen}${reopen}`, {
   alignItems: "center",
   justifyContent: "center",
   gap: space[1],
-  width: size[5.5],
-  height: "40%",
+  width: size[4.5],
+  height: "60%",
   minHeight: "120px",
   padding: 0,
+  marginLeft: 10,
   overflow: "hidden",
   whiteSpace: "nowrap",
   border: `${stroke[1]} solid ${color.border}`,
@@ -149,8 +152,10 @@ globalStyle(`button.${reopen}${reopen}`, {
   fontVariantNumeric: "tabular-nums",
   boxShadow: shadow.float,
   cursor: "pointer",
-  transition: `background ${ease}, color ${ease}`,
+  transition: `right ${motion.duration.base} ${motion.ease.out}, background ${ease}, color ${ease}`,
+  "@media": { [responsive.reducedMotion]: { transition: "none" } },
 });
+globalStyle(`${stage}[data-resizing] > button.${reopen}${reopen}`, { transition: "none" });
 globalStyle(`button.${reopen}${reopen}:hover`, { background: color.hover, color: color.text });
 globalStyle(`button.${reopen}${reopen}[aria-label] > svg.lucide`, {
   width: icon.md,

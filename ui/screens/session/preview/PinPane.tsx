@@ -33,8 +33,8 @@ export function PinPane(props: {
 }) {
   let pane!: HTMLElement;
   const open = createMemo(() => viewOf(props.id), { name: "PinPane.open" });
-  const view = () => open()?.view ?? { kind: "blank" as const };
-  const timeline = createTimeline(() => view().kind === "diff" ? props.home : null);
+  const view = () => open()?.view;
+  const timeline = createTimeline(() => view()?.kind === "diff" ? props.home : null);
 
   /** The one below in the right column, whose height the lower edge trades with. */
   const below = createMemo(() => {
@@ -92,7 +92,7 @@ export function PinPane(props: {
     const at = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const id = props.id;
     openMenu(at.left, at.bottom, buildViewMenu({
-      pinned: true, pinnable: canPin(view()), hasSession: shownSessionId() !== null,
+      pinned: true, pinnable: !!view() && canPin(view()!), hasSession: shownSessionId() !== null,
       handlers: { pin() {}, unpin: () => props.onUnpin(id), close: () => close(id) },
     }));
   }

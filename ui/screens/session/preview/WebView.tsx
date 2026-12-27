@@ -1,6 +1,6 @@
 import ExternalLink from "@lucide/solid/icons/external-link";
 import Globe from "@lucide/solid/icons/globe";
-import { createEffect, onSettled, Show } from "solid-js";
+import { createEffect, Show } from "solid-js";
 import { localDesktop } from "../../../services/host";
 import { carried } from "../../../shared/interactions/drag";
 import { composerSlot } from "../state/composerSlot";
@@ -19,25 +19,32 @@ export function WebView(props: { id: string; url: string; title: string; shown: 
   const visible = () => props.shown && !overlaid() && !carried();
 
   if (localDesktop) {
-    createEffect(() => [props.url, visible()] as const, ([url, show]) => {
-      if (show) placeWeb(props.id, url, bounds());
-      else hideWeb(props.id);
+    createEffect(() => [props.id, props.url, visible()] as const, ([id, url, show]) => {
+      if (show) placeWeb(id, url, bounds());
+      else hideWeb(id);
     });
     // The box also moves without a new size, as the panes around it change.
-    createEffect(() => arrangement() + JSON.stringify([sizes(), composerSlot()]), () => {
-      const frame = requestAnimationFrame(() => { if (visible()) moveWeb(props.id, bounds()); });
+    createEffect(() => [props.id, visible(), arrangement(), JSON.stringify([sizes(), composerSlot()])] as const, ([id, show]) => {
+      if (!show) return;
+      const frame = requestAnimationFrame(() => { moveWeb(id, bounds()); });
       return () => cancelAnimationFrame(frame);
     });
-    onSettled(() => {
-      const follow = () => { if (visible()) moveWeb(props.id, bounds()); };
+    createEffect(() => [props.id, visible()] as const, ([id, show]) => {
+      if (!show) return;
+      const follow = () => { moveWeb(id, bounds()); };
       const observer = new ResizeObserver(follow);
       observer.observe(box);
       window.addEventListener("resize", follow);
+      const page = box.closest("[data-page]");
+      page?.addEventListener("transitionend", follow);
       return () => {
         observer.disconnect();
         window.removeEventListener("resize", follow);
-        hideWeb(props.id);
+        page?.removeEventListener("transitionend", follow);
       };
+    });
+    createEffect(() => props.id, id => {
+      return () => { hideWeb(id); };
     });
   }
 

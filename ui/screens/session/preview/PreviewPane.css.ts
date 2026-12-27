@@ -394,3 +394,60 @@ globalStyle(`button.${fold}${fold}[aria-label] > svg.lucide`, { width: icon.md, 
 /** A plugin's button takes the tab icon's place, and its margins. */
 globalStyle(`${tab} > [data-plugin-button]`, { marginLeft: space[1.5] });
 globalStyle(`[data-plugin-button] + button.${tabLabel}${tabLabel}`, { paddingLeft: space[1] });
+
+/** New-tab guide screen: tells what the address bar can open without creating an empty tab. */
+export const guide = style({
+  flex: 1,
+  minHeight: 0,
+  overflowY: "auto",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  padding: space[6],
+});
+
+export const guideInner = style({
+  width: "100%",
+  maxWidth: vars.container.sm,
+  display: "flex",
+  flexDirection: "column",
+  gap: space[4],
+});
+
+export const guideTitle = style({
+  fontSize: font.size.sm,
+  fontWeight: font.weight.medium,
+  color: color.textMuted,
+  textAlign: "center",
+});
+
+export const guideList = style({
+  margin: 0,
+  padding: 0,
+  listStyle: "none",
+  display: "flex",
+  flexDirection: "column",
+  gap: space[2],
+});
+
+export const guideItem = style({});
+globalStyle(`button.${guideItem}${guideItem}`, {
+  width: "100%",
+  display: "flex",
+  alignItems: "center",
+  gap: space[3],
+  padding: `${space[2.5]} ${space[3]}`,
+  border: `${stroke[1]} solid ${color.border}`,
+  borderRadius: radius.xl,
+  background: color.surface,
+  color: color.text,
+  textAlign: "left",
+  cursor: "pointer",
+  transition: `background ${ease}, border-color ${ease}`,
+});
+globalStyle(`button.${guideItem}${guideItem}:hover`, { background: color.hover, borderColor: tint(color.text, 24) });
+globalStyle(`button.${guideItem}${guideItem} > svg.lucide`, { width: icon.md, height: icon.md, flexShrink: 0, color: color.textMuted });
+
+export const guideText = style({ display: "flex", flexDirection: "column", minWidth: 0, gap: space[0.5] });
+globalStyle(`${guideText} > strong`, { fontSize: font.size.sm, fontWeight: font.weight.medium, color: color.text });
+globalStyle(`${guideText} > small`, { fontSize: font.size.xs, color: color.textMuted, fontFamily: font.family.mono });

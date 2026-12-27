@@ -17,7 +17,8 @@ import { takeBack } from "./state/terminalBack";
 import { headerInset } from "./state/stageInsets";
 import type { PaneSide, StageSide } from "../../services/workspaces";
 import { pins } from "../../shared/state/pins";
-import { allPins, bindScene, canPin, keepPinsFor, pin, pinned, sessionPreviews, showPins, startViews, unpin, viewOf, type SessionPreviews } from "./state/views";
+import { vars } from "../../shared/tokens/theme.css";
+import { allPins, bindScene, canPin, globalPreviews, keepPinsFor, pin, pinned, sessionLinkPreviews, showPins, startViews, unpin, viewOf, type SessionPreviews } from "./state/views";
 import * as css from "./SessionStage.css";
 
 /** A width this near the even split (in %) lands on it. */
@@ -37,7 +38,6 @@ const NEAR = 12;
 /** How far (px) an upward pull at the bottom of the chat is absorbed before the column follows. */
 const COLUMN_PULL = 92;
 
-type StageRoom = SessionPreviews & { back: () => void };
 type Page = "chat" | "column" | "preview";
 /** `tabs`: back among the preview's tabs. */
 type Landing = { side: PaneSide | "tabs"; at: number; box: DOMRect };
@@ -68,19 +68,22 @@ export function SessionStage(props: {
 }) {
   let root!: HTMLDivElement;
   onSettled(startViews);
+  const home = () => props.shown === null ? null : props.folderOf(props.shown);
   bindScene(createMemo(() => {
     const session = props.shown;
-    return { workspace: props.workspace, session, role: session === null ? undefined : props.roleOf(session) };
+    return {
+      workspace: props.workspace,
+      session,
+      role: session === null ? undefined : props.roleOf(session),
+      folder: home(),
+    };
   }, { name: "SessionStage.shownScene" }));
   createEffect(() => props.workspaces, all => { if (all) keepPinsFor(all); });
   createEffect(() => ({ kept: pins(), manage: can("manage") }), ({ kept, manage }) => {
     showPins(kept, manage);
   });
 
-  const rooms = new Map<string, StageRoom>();
-  const [known, setKnown] = createSignal(0);
-  /** The shown session's tabs. */
-  const previews = () => { known(); return props.shown === null ? null : rooms.get(props.shown) ?? null; };
+  let previewBack = globalPreviews.hide;
   /** A tab was carried out of the preview: it makes way until the drag ends or comes to the right end. */
   const [aside, setAside] = createSignal(false);
   /** The drag itself opened the preview, at the right end: it folds again unless something was dropped in. */
@@ -88,14 +91,14 @@ export function SessionStage(props: {
   createEffect(lifted, item => {
     if (item) return;
     setAside(() => false);
-    if (opened) previews()?.hide();
+    if (opened) globalPreviews.hide();
     opened = false;
   });
-  const previewUp = () => !aside() && (previews()?.visible() ?? false);
+  const previewUp = () => !aside() && globalPreviews.visible();
 
   const column = createMemo(() => pinned("sidebar_right").map(v => v.id), { name: "SessionStage.column" });
   // In the order they were made, not where they are: a pane that moves must not move in the document.
-  const panes = createMemo(() => allPins().filter(v => !("side" in v.place && v.place.side === "footer")).map(v => v.id)
+  const panes = createMemo(() => allPins().filter(v => v.place !== "tab" && v.place.side !== "footer").map(v => v.id)
     .sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))), { name: "SessionStage.panes" });
 
   // Compact pages.
@@ -107,15 +110,16 @@ export function SessionStage(props: {
   props.bindBack(() => {
     if (!props.active) return false;
     if (barred()) focusPin(null);
-    else if (previewUp()) previews()?.back();
+    else if (previewUp()) previewBack();
     else if (columnUp()) setTurned(() => false);
     else return takeBack();
     return true;
   });
 
-  // Insets: top right bottom left.
-  const right = () => props.compact ? "0%" : previewUp() ? `${sizes().preview}%` : column().length ? `${sizes().sidebar_right}%` : "0%";
-  const chatInset = () => `${headerInset()} ${right()} 0% 0%`;
+  // Insets: top right bottom left. With a pinned right column, the preview overlays it instead of shifting the chat.
+  const chatRight = () => props.compact ? "0%" : column().length ? `${sizes().sidebar_right}%` : previewUp() ? `${sizes().preview}%` : "0%";
+  const dividerAt = () => previewUp() ? `${sizes().preview}%` : `${sizes().sidebar_right}%`;
+  const chatInset = () => `${headerInset()} ${chatRight()} 0% 0%`;
   /** The line above the composer (px in the stage), when `x`, `y` is on it or a little off it. */
   function composerLine(x: number, y: number) {
     const slot = composerSlot(), chat = root.querySelector<HTMLElement>(":scope > [data-page=chat]:not([hidden], :has([data-pin]))");
@@ -125,8 +129,8 @@ export function SessionStage(props: {
   }
   function pinInset(id: string): string {
     const place = viewOf(id)?.place;
-    if (!place || !("side" in place)) return "0%";
-    if (place.side === "header") return `0% ${right()} calc(100% - ${headerInset()}) 0%`;
+    if (!place || place === "tab") return "0%";
+    if (place.side === "header") return `0% ${chatRight()} calc(100% - ${headerInset()}) 0%`;
     if (place.side === "composer") {
       const slot = composerSlot();
       return slot ? `calc(${headerInset()} + ${slot.y}px) calc(100% - ${slot.x + slot.width}px) calc(100% - ${headerInset()} - ${slot.y + slot.height}px) ${slot.x}px` : "0%";
@@ -136,7 +140,8 @@ export function SessionStage(props: {
     const index = views.findIndex(v => v.id === id);
     if (index < 0) return "0%";
     const above = views.slice(0, index).reduce((sum, v) => sum + v.weight, 0) / all;
-    return `${100 * above}% 0% ${100 * (1 - above - views[index]!.weight / all)}% ${props.compact ? 0 : 100 - sizes().sidebar_right}%`;
+    const columnRight = !props.compact ? vars.size[4.5] : "0%";
+    return `${100 * above}% ${columnRight} ${100 * (1 - above - views[index]!.weight / all)}% ${props.compact ? 0 : 100 - sizes().sidebar_right}%`;
   }
 
   // A pane that went out of sight has no user in it.
@@ -147,11 +152,11 @@ export function SessionStage(props: {
     pin(id, side, at);
     if (!props.compact) return;
     // Show the page it went to.
-    previews()?.hide();
+    globalPreviews.hide();
     setTurned(() => side === "sidebar_right");
   }
   function unpinTo(id: string, at?: number) {
-    if (props.shown !== null) unpin(id, props.shown, at);
+    unpin(id, at);
   }
 
   // Dragging a view over the stage.
@@ -162,14 +167,14 @@ export function SessionStage(props: {
     const part = (left: number, top: number, width: number, height: number) => new DOMRect(box.left + left, box.top + top, width, height);
     const across = (x - box.left) / box.width, down = (y - box.top) / box.height;
     if (across < 0 || across > 1 || down < 0 || down > 1) return null;
-    if (!props.compact && !previewUp() && previews() && box.right - x <= BACK) {
+    if (!props.compact && !previewUp() && box.right - x <= BACK) {
       if (aside()) setAside(() => false);
-      else { opened = true; previews()!.show(); }
+      else { opened = true; globalPreviews.show(); }
       return null;
     }
     if (previewUp()) {
       // The preview's own area is the preview: its tabs stay in it, a pinned view joins them.
-      const own = "session" in open.place;
+      const own = open.place === "tab";
       const edge = props.compact ? 0 : 1 - sizes().preview / 100;
       if (across >= edge) return own ? null : { side: "tabs", at: Infinity, box: part(edge * box.width, 0, (1 - edge) * box.width, box.height) };
       if (own || opened) {
@@ -191,7 +196,7 @@ export function SessionStage(props: {
     }
     const line = composerLine(x - box.left, y - box.top);
     if (line) return { side: "composer", at: 0, box: part(line.x, line.y, line.width, line.height) };
-    if (down < EDGE) return { side: "header", at: 0, box: part(0, 0, box.width * (1 - parseFloat(right()) / 100), Math.min(sizes().header, box.height * 0.4)) };
+    if (down < EDGE) return { side: "header", at: 0, box: part(0, 0, box.width * (1 - parseFloat(chatRight()) / 100), Math.min(sizes().header, box.height * 0.4)) };
     return null;
   }
   const area = {
@@ -294,7 +299,7 @@ export function SessionStage(props: {
   }
   function beginDrag(e: TouchEvent) {
     endDrag(e);
-    if (!props.compact || !props.active || !previews() || !(e.target instanceof Element)) return;
+    if (!props.compact || !props.active || !(e.target instanceof Element)) return;
     const from = page();
     if (from === "chat" && terminal()) return;
     const surface = e.target.closest(`[data-page=${from}]`);
@@ -322,8 +327,8 @@ export function SessionStage(props: {
         slide.cancel();
         for (const el of moving) delete el.dataset.sliding;
         const open = settlesOpen(progress, -speed);
-        if (open) previews()?.show();
-        else previews()?.hide();
+        if (open) globalPreviews.show();
+        else globalPreviews.hide();
       },
     });
   }
@@ -333,31 +338,40 @@ export function SessionStage(props: {
     data-column={columnUp() ? "" : undefined} data-preview={props.compact && previewUp() ? "" : undefined}
     onTouchStart={beginDrag} onTouchMove={moveDrag} onTouchEnd={endDrag} onTouchCancel={endDrag}>
     <For each={props.tabs}>{tab =>
-      <Room tab={tab} compact={props.compact} shown={tab === props.shown} active={props.active} page={page()} aside={aside()}
-        isTerminal={props.isTerminal(tab)} home={props.folderOf(tab)} chatInset={chatInset()}
-        enter={room => { rooms.set(tab, room); setKnown(n => n + 1); }}
-        leave={() => { rooms.delete(tab); }}
-        onPin={pinTo} onAddWorkspace={props.onAddWorkspace}>
+      <Room tab={tab} compact={props.compact} shown={tab === props.shown} page={page()}
+        isTerminal={props.isTerminal(tab)} chatInset={chatInset()}>
         {room => props.children(tab, room)}
       </Room>}
     </For>
     <Show when={props.shown === null}><Box page="chat" inset={chatInset()}>{props.empty}</Box></Show>
+    <PreviewBox compact={props.compact} covered={aside()} open={previewUp()} inert={!previewUp()}>
+      <PreviewPane compact={props.compact} previews={globalPreviews} home={home()} shown={props.active && globalPreviews.visible()}
+        bindBack={handler => { previewBack = handler; }}
+        onPin={pinTo} onAddWorkspace={props.onAddWorkspace} />
+    </PreviewBox>
     <For each={panes()}>{id => {
-      const side = createMemo((): StageSide => { const place = viewOf(id)?.place; return place && "side" in place && place.side !== "footer" ? place.side : "sidebar_right"; });
+      const side = createMemo((): StageSide => { const place = viewOf(id)?.place; return place && place !== "tab" && place.side !== "footer" ? place.side : "sidebar_right"; });
       const on = (): Page => side() === "sidebar_right" ? "column" : "chat";
-      const covered = () => !props.compact && side() === "sidebar_right" && previewUp();
+      const underPreview = () => !props.compact && previewUp() && (side() === "sidebar_right" || (column().length > 0 && sizes().preview > sizes().sidebar_right));
       /** Pinned for another scene or under another view, or no chat on screen has the line it stands in. */
       const nowhere = () => !pinned(side()).some(v => v.id === id) || (side() === "composer" && !composerSlot());
       const away = () => nowhere() || props.compact && page() !== on();
-      return <Box page={on()} inset={pinInset(id)} covered={covered() || nowhere()} inert={away()}>
+      return <Box page={on()} inset={pinInset(id)} covered={nowhere()} inert={away() || (side() === "sidebar_right" && underPreview())}>
         <Firewall label="고정 패널">
-          <PinPane id={id} side={side()} shown={props.active && !covered() && !away()} home={props.shown === null ? null : props.folderOf(props.shown)}
-            previews={previews()} onUnpin={id => unpinTo(id)} onAddWorkspace={props.onAddWorkspace} />
+          <PinPane id={id} side={side()} shown={props.active && !underPreview() && !away()} home={home()}
+            previews={globalPreviews} onUnpin={id => unpinTo(id)} onAddWorkspace={props.onAddWorkspace} />
         </Firewall>
       </Box>;
     }}</For>
+    <Show when={!props.compact}>
+      <ReopenHandle
+        at={previewUp() ? `${sizes().preview}%` : "0%"}
+        open={previewUp()}
+        label={`미리보기 펼치기, 열린 탭 ${globalPreviews.tabs().length}개`}
+        onToggle={() => { if (previewUp()) globalPreviews.hide(); else globalPreviews.show(); }} />
+    </Show>
     <Show when={!props.compact && (previewUp() || column().length)}>
-      <Divider at={right()} label={previewUp() ? "미리보기 너비 조정" : "오른쪽 패널 너비 조정"} value={sizes()[wide()]} limits={LIMITS[wide()]} resizing={resizing()}
+      <Divider at={dividerAt()} label={previewUp() ? "미리보기 너비 조정" : "오른쪽 패널 너비 조정"} value={sizes()[wide()]} limits={LIMITS[wide()]} resizing={resizing()}
         onPointerDown={startResize} onPointerMove={moveResize} onPointerEnd={endResize}
         onLevel={() => { resize(wide(), firstSize(wide())); keepSizes(); }} onKeyDown={resizeKeyDown} />
     </Show>
@@ -390,55 +404,40 @@ function Divider(props: {
     onDblClick={() => props.onLevel()} onKeyDown={e => props.onKeyDown(e)} />;
 }
 
-/** A session tab: its chat or terminal, and its preview. */
+/** A session tab: its chat or terminal. */
 function Room(props: {
-  tab: string; compact: boolean; shown: boolean; active: boolean; page: Page; isTerminal: boolean;
-  home: string | null; chatInset: string;
-  /** The preview is out of the way of a drag. */
-  aside: boolean;
-  enter: (room: StageRoom) => void; leave: () => void;
-  onPin: (id: string, side: PaneSide) => void;
-  onAddWorkspace?: (path: string, name: string) => void;
+  tab: string; compact: boolean; shown: boolean; page: Page; isTerminal: boolean;
+  chatInset: string;
   children: (room: SessionPreviews) => JSX.Element;
 }) {
   const tab = props.tab;
-  const room = sessionPreviews(tab, {
-    resolve: target => props.isTerminal ? openTarget(tab, target) : openAgentLink(tab, target),
-    base: () => props.home,
-  });
-  let back = room.hide;
-  onSettled(() => {
-    props.enter({ ...room, back: () => back() });
-    return () => { props.leave(); room.end(); };
-  });
-  const up = room.visible;
-  const open = () => !props.aside && up();
-  const count = () => room.tabs().length;
+  const room = sessionLinkPreviews(target => props.isTerminal ? openTarget(tab, target) : openAgentLink(tab, target));
+  const count = () => globalPreviews.tabs().length;
   const label = () => `미리보기 펼치기, 열린 탭 ${count()}개`;
 
-  return <>
-    <Box page="chat" inset={props.chatInset} hidden={!props.shown} inert={props.compact && props.page !== "chat"}>
-      <div class={css.chat}>{props.children(room)}</div>
-      <Show when={props.compact} fallback={
-        <button type="button" class={css.reopen} data-open={open() ? "" : undefined} data-count={count() ? "yes" : undefined}
-          aria-expanded={open() ? "true" : "false"}
-          aria-label={open() ? "미리보기 접기" : label()}
-          data-tip={open() ? "미리보기 접기" : "미리보기 펼치기"}
-          onClick={() => { if (open()) room.hide(); else room.show(); }}>
-          <ChevronLeft aria-hidden="true" />
-          <Show when={count()}>{n => <span>{n()}</span>}</Show>
-        </button>}>
-        <div class={css.badge}><TabCount count={count()} label={label()} onClick={room.show} /></div>
-      </Show>
-    </Box>
-    <PreviewBox compact={props.compact} hidden={!props.shown} covered={props.aside} open={open()} inert={!open()}>
-      <PreviewPane compact={props.compact} previews={room} home={props.home} shown={props.shown && props.active && up()}
-        bindBack={handler => { back = handler; }}
-        onPin={props.onPin} onAddWorkspace={props.onAddWorkspace} />
-    </PreviewBox>
-  </>;
+  return <Box page="chat" inset={props.chatInset} hidden={!props.shown} inert={props.compact && props.page !== "chat"}>
+    <div class={css.chat}>{props.children(room)}</div>
+    <Show when={props.compact}>
+      <div class={css.badge}><TabCount count={count()} label={label()} onClick={globalPreviews.show} /></div>
+    </Show>
+  </Box>;
 }
 
-function PreviewBox(props: { compact: boolean; hidden: boolean; covered: boolean; open: boolean; inert: boolean; children: JSX.Element }) {
-  return <Box page="preview" inset={props.compact ? "0px" : `0% 0% 0% ${100 - sizes().preview}%`} hidden={props.hidden} covered={props.covered} open={props.open} inert={props.inert}>{props.children}</Box>;
+function ReopenHandle(props: {
+  at: string; open: boolean; label: string; onToggle: () => void;
+}) {
+  let button!: HTMLButtonElement;
+  createEffect(() => props.at, at => { button.style.right = at; });
+  return <button ref={button} type="button" class={css.reopen}
+    data-open={props.open ? "" : undefined}
+    aria-expanded={props.open ? "true" : "false"}
+    aria-label={props.open ? "미리보기 접기" : props.label}
+    data-tip={props.open ? "미리보기 접기" : "미리보기 펼치기"}
+    onClick={() => props.onToggle()}>
+    <ChevronLeft aria-hidden="true" />
+  </button>;
+}
+
+function PreviewBox(props: { compact: boolean; covered: boolean; open: boolean; inert: boolean; children: JSX.Element }) {
+  return <Box page="preview" inset={props.compact ? "0px" : `0% 0% 0% ${100 - sizes().preview}%`} covered={props.covered} open={props.open} inert={props.inert}>{props.children}</Box>;
 }

@@ -1,6 +1,6 @@
 import { createEffect, createMemo, For, onSettled, Show } from "solid-js";
 import { PinPane } from "../../screens/session/preview/PinPane";
-import { atEnd, pin, pinned, shownSessionId, showUsage, unpin, usageShown, viewOf, widen } from "../../screens/session/state/views";
+import { atEnd, pin, pinned, showUsage, unpin, usageShown, viewOf, widen } from "../../screens/session/state/views";
 import { can } from "../../services/host";
 import { accountParts } from "../../shared/accounts";
 import { ProviderIcon } from "../../shared/components/ProviderIcon";
@@ -41,7 +41,7 @@ function Item(props: { id: string; end: boolean }) {
   const grow = () => props.end ? -1 : 1;
   return <div ref={item} class={css.item} data-drag-id={props.id}>
       <Show when={usage()} fallback={<div class={css.view}>
-        <PinPane id={props.id} side="footer" shown home={null} previews={null} onUnpin={id => { const session = shownSessionId(); if (session !== null) unpin(id, session); }} />
+        <PinPane id={props.id} side="footer" shown home={null} previews={null} onUnpin={id => unpin(id)} />
       </div>}><Usage id={props.id} /></Show>
       <div class={css.separator} role="separator" aria-orientation="vertical" aria-label="너비 조정" tabindex={0} onDblClick={() => widen(props.id, 1)}
         onPointerDown={e => { const from = item.offsetWidth, kept = weight(); press(e, { start() {}, move: (_, dx) => resize(from + dx * grow()), end: done => { if (!done) widen(props.id, kept); } }); }}

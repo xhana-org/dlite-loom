@@ -39,7 +39,7 @@ import * as css from "./LauncherView.css";
 const LABEL_BUDGET = 52;
 const BUILTIN_APPS = [
   { title: "파일", address: DEFAULT_FILES_ADDRESS },
-  { title: "변경 내역", address: "diff" },
+  { title: "RT Diff", address: "diff" },
   { title: "플러그인 목록", address: "plugin/" },
 ] as const;
 

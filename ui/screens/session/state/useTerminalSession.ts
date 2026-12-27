@@ -65,8 +65,8 @@ export function useTerminalSession(options: TerminalSessionOptions) {
   const { previews } = options;
   // The last preview tab closed: back to typing.
   let previewed = 0;
-  createEffect(() => previews.tabs().length, count => {
-    if (previewed && !count) requestAnimationFrame(requestFocus);
+  createEffect(() => [previews.tabs().length, options.active()] as const, ([count, active]) => {
+    if (previewed && !count && active) requestAnimationFrame(requestFocus);
     previewed = count;
   });
 
