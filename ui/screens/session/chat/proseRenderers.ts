@@ -1,12 +1,13 @@
 import { highlightLines } from "../../../shared/codeHighlight";
 
-type Renderer = (source: string, element: HTMLElement) => Promise<Node | null>;
+type Cancelled = () => boolean;
+type Renderer = (source: string, element: HTMLElement, cancelled: Cancelled) => Promise<Node | null>;
 
-const code: Renderer = async (source, element) => {
+const code: Renderer = async (source, element, cancelled) => {
   const lang = element.className.match(/\blanguage-([\w+-]+)/)?.[1];
   if (!lang) return null;
   const lines = await highlightLines(source, lang);
-  if (!lines) return null;
+  if (!lines || cancelled()) return null;
   const fragment = document.createDocumentFragment();
   lines.forEach((line, index) => {
     if (index) fragment.append("\n");
@@ -20,8 +21,9 @@ const code: Renderer = async (source, element) => {
   return fragment;
 };
 
-const math: Renderer = async (source, element) => {
+const math: Renderer = async (source, element, cancelled) => {
   const [{ default: katex }] = await Promise.all([import("katex"), import("katex/dist/katex.min.css")]);
+  if (cancelled()) return null;
   const trim = Number(element.dataset.trim);
   const output = document.createElement("span");
   katex.render(trim ? source.slice(trim, -trim) : source, output, {
@@ -31,10 +33,12 @@ const math: Renderer = async (source, element) => {
   return output;
 };
 
-const diagram: Renderer = async source => {
+const diagram: Renderer = async (source, _element, cancelled) => {
   const { render } = await import("mermaid");
+  if (cancelled()) return null;
   // An image keeps diagram styles, links and IDs outside the app's DOM.
   const { svg, width } = await render("diagram", source);
+  if (cancelled()) return null;
   const image = new Image();
   image.width = Math.ceil(width);
   image.alt = source;
@@ -51,18 +55,34 @@ const regions: readonly { selector: string; render: Renderer; limit: number }[] 
 ];
 const targets = regions.map(region => region.selector).join(", ");
 
-export async function enhanceProse(root: HTMLElement, cancelled: () => boolean) {
+// Load independent engines concurrently, with just one active render per engine in this view.
+export async function enhanceProse(root: HTMLElement, cancelled: Cancelled) {
+  const groups = new Map<typeof regions[number], HTMLElement[]>();
   for (const element of root.querySelectorAll<HTMLElement>(targets)) {
-    if (cancelled()) return;
     const region = regions.find(({ selector }) => element.matches(selector))!;
-    const source = element.textContent ?? "";
-    if (!source || source.length > region.limit) continue;
-    try {
-      const result = await region.render(source, element);
-      if (cancelled() || !root.contains(element)) return;
-      if (result) element.replaceChildren(result);
-    } catch {
-      // Keep escaped source for an invalid expression, diagram or unavailable chunk.
-    }
+    const group = groups.get(region);
+    if (group) group.push(element);
+    else groups.set(region, [element]);
   }
+
+  await Promise.all(Array.from(groups, async ([{ render, limit }, elements]) => {
+    let start = performance.now();
+    for (const element of elements) {
+      // Cached imports resolve as microtasks. Yield between batches so scrolling can proceed.
+      if (performance.now() - start >= 8) {
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+        start = performance.now();
+      }
+      if (cancelled() || !root.contains(element)) return;
+      const source = element.textContent ?? "";
+      if (!source || source.length > limit) continue;
+      try {
+        const result = await render(source, element, cancelled);
+        if (cancelled() || !root.contains(element)) return;
+        if (result) element.replaceChildren(result);
+      } catch {
+        // Keep escaped source for an invalid expression, diagram or unavailable chunk.
+      }
+    }
+  }));
 }
