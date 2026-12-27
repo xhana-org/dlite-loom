@@ -37,7 +37,7 @@ export const shade = style({
     "[data-drawer=open] > &": { opacity: 1, pointerEvents: "auto" },
     "[data-pull] > &": { opacity: pull, transition: "none", willChange: "opacity" },
   },
-  "@media": { [responsive.mediumUp]: { display: "none" } },
+  "@media": { [responsive.expanded]: { display: "none" } },
 });
 /** How far the pane pinned above the chat pushes the drawer button down, set from the stage (MainShell.tsx). */
 export const triggerInset = "--trigger-inset";
@@ -51,7 +51,7 @@ export const drawerTrigger = style({
   width: size[12],
   height: size[12],
   color: color.text,
-  "@media": { [responsive.mediumUp]: { display: "none" } },
+  "@media": { [responsive.expanded]: { display: "none" } },
 });
 export const noTab = style({
   height: "100%",

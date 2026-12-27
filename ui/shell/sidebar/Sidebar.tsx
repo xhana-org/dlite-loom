@@ -8,9 +8,10 @@ import { presetEntry, presetName, presetOf } from "../../shared/state/presets";
 import { useAgentTabs } from "../../shared/state/agentTabs";
 import { registry } from "../../shared/state/agentRegistry";
 import { ProviderIcon } from "../../shared/components/ProviderIcon";
+import { BRAND_LOGO_PATHS, BRAND_LOGO_VIEWBOX } from "../../shared/icons/brandLogo";
 import { activeHost, can } from "../../services/host";
 import { desktop, nativeWindowControls } from "../../services/native";
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { pickWorkspaceFolder } from "../../shared/components/FolderPicker";
 import type { Layout, Tab, TabKind, WorkspaceEntry } from "../../services/workspaces";
@@ -23,6 +24,9 @@ import { shellNotices } from "../notices";
 import { dragSource, dropZone, type DragItem } from "../../shared/interactions/drag";
 import { buildSidebarMenu, buildTabMenu, buildWorkspaceMenu, type SidebarMenuHandlers } from "../../shared/interactions/menus";
 import * as ops from "./workspaces";
+import catImg from "../xhanaRule/cat.webp";
+import popImg from "../xhanaRule/pop.webp";
+import popSound from "../xhanaRule/pop.mp3";
 import * as css from "./Sidebar.css";
 
 import Box from "@lucide/solid/icons/box";
@@ -40,7 +44,7 @@ const WARN_AFTER_MS = 5 * 60_000;
 const STALE_AFTER_MS = 60 * 60_000;
 const WIDTH_SCALE_KEY = "loom.sidebarScale";
 const MIN_SCALE = 1;
-const MAX_SCALE = 1.3;
+const MAX_SCALE = 1.5;
 
 function clampScale(value: number): number {
   return Math.min(MAX_SCALE, Math.max(MIN_SCALE, Math.round(value * 1000) / 1000));
@@ -301,14 +305,108 @@ export function Sidebar(props:{
     props.change(l => ops.moveWorkspace(l, id, toIndex));
   }
 
+  // ── Hidden Popcat easter egg on top-right logo (5 clicks to summon, click to pop, 5s idle to hide) ──
+  const [popcatShown, setPopcatShown] = createSignal(false);
+  const [popcatOpen, setPopcatOpen] = createSignal(false);
+  let logoClicks = 0;
+  let popcatVisible = false;
+  let logoHolding = false;
+  let popAudio: HTMLAudioElement | undefined;
+  let streakTimer: number | undefined;
+  let hideTimer: number | undefined;
+  let mouthTimer: number | undefined;
+
+  function playPop() {
+    popAudio ??= new Audio(popSound);
+    popAudio.currentTime = 0;
+    void popAudio.play().catch(() => {});
+  }
+
+  function clearPopcatTimers() {
+    if (streakTimer !== undefined) { window.clearTimeout(streakTimer); streakTimer = undefined; }
+    if (hideTimer !== undefined) { window.clearTimeout(hideTimer); hideTimer = undefined; }
+    if (mouthTimer !== undefined) { window.clearTimeout(mouthTimer); mouthTimer = undefined; }
+    window.removeEventListener("pointerup", releaseLogo, true);
+    window.removeEventListener("pointercancel", releaseLogo, true);
+  }
+  onCleanup(clearPopcatTimers);
+
+  function armPopcatHide() {
+    if (hideTimer !== undefined) window.clearTimeout(hideTimer);
+    hideTimer = window.setTimeout(() => {
+      hideTimer = undefined;
+      if (mouthTimer !== undefined) window.clearTimeout(mouthTimer);
+      // 뻐끔뻐끔 170ms 간격으로 2번 후 하강
+      let step = 0;
+      const chatter = () => {
+        if (step < 4) {
+          const open = step % 2 === 0;
+          setPopcatOpen(() => open);
+          if (open) playPop();
+          step += 1;
+          mouthTimer = window.setTimeout(chatter, 170);
+          return;
+        }
+        mouthTimer = undefined;
+        popcatVisible = false;
+        logoClicks = 0;
+        setPopcatOpen(() => false);
+        setPopcatShown(() => false);
+      };
+      chatter();
+    }, 5_000);
+  }
+
+  function releaseLogo() {
+    if (!logoHolding) return;
+    logoHolding = false;
+    window.removeEventListener("pointerup", releaseLogo, true);
+    window.removeEventListener("pointercancel", releaseLogo, true);
+    setPopcatOpen(() => false);
+    if (popcatVisible) armPopcatHide();
+  }
+
+  function pressLogo(e: PointerEvent) {
+    if (e.button !== 0) return;
+    if (popcatVisible) {
+      if (mouthTimer !== undefined) { window.clearTimeout(mouthTimer); mouthTimer = undefined; }
+      if (hideTimer !== undefined) { window.clearTimeout(hideTimer); hideTimer = undefined; }
+      logoHolding = true;
+      setPopcatOpen(() => true);
+      playPop();
+      window.addEventListener("pointerup", releaseLogo, true);
+      window.addEventListener("pointercancel", releaseLogo, true);
+      return;
+    }
+    logoClicks += 1;
+    if (streakTimer !== undefined) window.clearTimeout(streakTimer);
+    if (logoClicks >= 5) {
+      logoClicks = 0;
+      streakTimer = undefined;
+      popcatVisible = true;
+      setPopcatShown(() => true);
+      setPopcatOpen(() => false);
+      armPopcatHide();
+    } else {
+      streakTimer = window.setTimeout(() => {
+        streakTimer = undefined;
+        logoClicks = 0;
+      }, 2_000);
+    }
+  }
+
   return <>
     <aside ref={el => { aside = el; el.style.setProperty("--sidebar-scale", String(currentScale)); }}
       id="workspace-list" class={css.sidebar} data-appearance="" aria-label="워크스페이스" onContextMenu={emptyMenu}>
+    <svg class={css.logoMark} viewBox={BRAND_LOGO_VIEWBOX} aria-hidden="true">
+      <path d={BRAND_LOGO_PATHS[0]} onPointerDown={pressLogo} />
+      <path d={BRAND_LOGO_PATHS[1]} onPointerDown={pressLogo} />
+    </svg>
     <Show when={desktop}>
       <div data-tauri-drag-region class={css.windowTop} data-native-controls={nativeWindowControls ? "" : undefined} />
     </Show>
     <Show when={nav()}>
-      {content => <div data-tauri-drag-region class={css.navRow}>{content()}</div>}
+      {content => <div class={css.navRow}>{content()}</div>}
     </Show>
     <header class={css.title}>
       <h2><HostPicker /></h2>
@@ -495,9 +593,12 @@ export function Sidebar(props:{
     <Show when={footer()}>
       {content => <footer class={css.footer}>{content()}</footer>}
     </Show>
+    <div class={css.popcat} data-shown={popcatShown() ? "" : undefined} aria-hidden="true">
+      <img class={css.popcatImg} src={popcatOpen() ? popImg : catImg} alt="" draggable={false} />
+    </div>
   </aside>
   <button type="button" class={css.resizeHandle} role="separator" aria-orientation="vertical"
-    aria-label="사이드바 너비 조정" aria-valuemin={100} aria-valuemax={130} aria-valuenow={Math.round(widthScale() * 100)}
+    aria-label="사이드바 너비 조정" aria-valuemin={Math.round(MIN_SCALE * 100)} aria-valuemax={Math.round(MAX_SCALE * 100)} aria-valuenow={Math.round(widthScale() * 100)}
     data-resizing={resizing() ? "" : undefined}
     onPointerDown={startResize} onPointerMove={moveResize} onPointerUp={e => endResize(e)}
     onPointerCancel={e => endResize(e, true)} onLostPointerCapture={e => endResize(e, true)}

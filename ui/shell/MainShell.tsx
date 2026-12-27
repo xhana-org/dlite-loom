@@ -68,6 +68,8 @@ export function MainShell(props: { splash: JSX.Element }) {
   const [screen, setScreen] = createSignal<Screen>("session");
   const compact = window.matchMedia(responsive.compact);
   const [mobile, setMobile] = createSignal(compact.matches);
+  const drawerQuery = window.matchMedia(responsive.drawer);
+  const [drawerMode, setDrawerMode] = createSignal(drawerQuery.matches);
   const [layout, setLayout] = createSignal<Layout | null>(null);
   const presetOfTab = (tab: string) => { const l = layout(); return presetOf(l ? tabs.ownerOf(l, tab)?.id : undefined); };
   startPresets();
@@ -77,7 +79,7 @@ export function MainShell(props: { splash: JSX.Element }) {
     report(tab, now.waiting ? "choice" : now.busy ? "busy" : null);
     noteAnswered(tab, now.answered_ms);
   });
-  const drawer = createSidebarDrawer(mobile);
+  const drawer = createSidebarDrawer(drawerMode);
   const { dismiss } = drawer;
   let sessionBack: (() => boolean) | undefined;
   let gitBack: (() => boolean) | undefined;
@@ -107,12 +109,19 @@ export function MainShell(props: { splash: JSX.Element }) {
   });
 
   onSettled(() => {
-    const resize = () => {
+    const resizeCompact = () => {
       setMobile(() => compact.matches);
+    };
+    const resizeDrawer = () => {
+      setDrawerMode(() => drawerQuery.matches);
       dismiss();
     };
-    compact.addEventListener("change", resize);
-    return () => compact.removeEventListener("change", resize);
+    compact.addEventListener("change", resizeCompact);
+    drawerQuery.addEventListener("change", resizeDrawer);
+    return () => {
+      compact.removeEventListener("change", resizeCompact);
+      drawerQuery.removeEventListener("change", resizeDrawer);
+    };
   });
 
   // Sidebar layout. `latest` is the same value outside signals, so edits chain without reading back (UI 4-2).
@@ -415,7 +424,7 @@ export function MainShell(props: { splash: JSX.Element }) {
       onTouchStart={drawer.begin} onTouchMove={drawer.move} onTouchEnd={drawer.end} onTouchCancel={drawer.end}>
       <div ref={drawer.shadeRef} class={css.shade} onClick={dismiss} />
       <Show when={layout()}>{current =>
-        <Firewall label="워크스페이스"><Sidebar screen={screen()} mobile={mobile()} drawerOpen={drawer.open()} layout={current()} change={change} openTab={openTab}
+        <Firewall label="워크스페이스"><Sidebar screen={screen()} mobile={drawerMode()} drawerOpen={drawer.open()} layout={current()} change={change} openTab={openTab}
           nav={<ScreenNav screen={screen()} select={value => { setScreen(() => value); }} />}
           footer={<>
             <Show when={hostStatus().principal.kind === "local"}>
@@ -430,7 +439,7 @@ export function MainShell(props: { splash: JSX.Element }) {
           <TitleBar />
         </Show>
         <div class={css.stage}>
-          <Show when={mobile() && !drawer.open()}>
+          <Show when={drawerMode() && !drawer.open()}>
             <button type="button" class={css.drawerTrigger} aria-label="워크스페이스" aria-expanded="false"
               aria-controls="workspace-list" onClick={drawer.show}><Menu /></button>
           </Show>

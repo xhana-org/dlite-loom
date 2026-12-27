@@ -35,7 +35,7 @@ export const sidebar = style({
   fontSize: font.size.xs,
   userSelect: "none",
   "@media": {
-    [responsive.compact]: {
+    [responsive.drawer]: {
       position: "absolute",
       insetBlock: 0,
       left: 0,
@@ -51,10 +51,6 @@ export const sidebar = style({
         "[data-drawer=open] &": { visibility: "visible", transform: "translateX(0)", pointerEvents: "auto" },
         "[data-pull] &": { visibility: "visible", transform: `translateX(calc((${pull} - 1) * 100%))`, transition: "none", willChange: "transform" },
       },
-    },
-    [responsive.medium]: {
-      width: `calc(${layout.sidebarMedium} * ${scale})`,
-      flexBasis: `calc(${layout.sidebarMedium} * ${scale})`,
     },
   },
 });
@@ -79,8 +75,27 @@ globalStyle(`${sidebar}${sidebar} :focus-visible`, { outline: "none" });
 
 // ── 상단 헤더 / 하단 푸터 ─────────────────────────────────────────
 
+/** Background watermark clipped into the top-right header corner; paths accept clicks for the Popcat easter egg. */
+export const logoMark = style({
+  position: "absolute",
+  top: `calc(${space[12]} * -1.5)`,
+  right: `calc(${space[12]} * -1.1)`,
+  zIndex: zIndex.raised,
+  width: `calc(${size[12]} * 4.2)`,
+  height: `calc(${size[12]} * 4.2)`,
+  fill: color.text,
+  opacity: 0.03,
+  pointerEvents: "none",
+  userSelect: "none",
+});
+globalStyle(`${logoMark} path`, {
+  pointerEvents: "visiblePainted",
+});
+
 /** Top drag strip aligned with the main title bar (and reserving macOS traffic-light space). */
 export const windowTop = style({
+  position: "relative",
+  zIndex: zIndex.above,
   height: "36px",
   flexShrink: 0,
   selectors: {
@@ -576,7 +591,7 @@ export const resizeHandle = style({
   marginInline: `calc(${size[2]} / -2)`,
   touchAction: "none",
   userSelect: "none",
-  "@media": { [responsive.compact]: { display: "none" } },
+  "@media": { [responsive.drawer]: { display: "none" } },
 });
 globalStyle(`button.${resizeHandle}${resizeHandle}`, {
   padding: 0,
@@ -599,6 +614,37 @@ globalStyle(`${resizeHandle}::before`, {
 });
 globalStyle(`${resizeHandle}:is(:hover, :focus-visible, [data-resizing])::before`, {
   background: neutral.muted,
+});
+
+// ── 숨겨진 Popcat 오버레이 ───────────────────────────────────────
+
+export const popcat = style({
+  position: "absolute",
+  left: 0,
+  right: 0,
+  bottom: 0,
+  zIndex: zIndex.above,
+  display: "flex",
+  justifyContent: "flex-start",
+  paddingLeft: space[2],
+  pointerEvents: "none",
+  userSelect: "none",
+  transform: "translateY(100%)",
+  transition: "transform 1.5s linear",
+  selectors: {
+    "&[data-shown]": { transform: "translateY(0)" },
+  },
+  "@media": {
+    [responsive.reducedMotion]: { transition: "none" },
+  },
+});
+
+export const popcatImg = style({
+  display: "block",
+  width: "75%",
+  maxWidth: `calc(${size[12]} * 4)`,
+  height: "auto",
+  objectFit: "contain",
 });
 
 // ── 끌어 옮기기 — 모양은 공용 drag.css 한 벌, 여기는 떠오른 행의 바탕만 ────

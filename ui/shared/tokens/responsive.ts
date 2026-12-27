@@ -5,6 +5,8 @@ const { medium, expanded } = breakpoint;
 export const responsive = {
   compact: `(width < ${medium}px)`,
   medium: `(${medium}px <= width < ${expanded}px)`,
+  /** Compact + tablet: sidebar collapses into the overlay drawer so split-screen layouts keep their width. */
+  drawer: `(width < ${expanded}px)`,
   expanded: `(width >= ${expanded}px)`,
   mediumUp: `(width >= ${medium}px)`,
   touch: "(pointer: coarse)",

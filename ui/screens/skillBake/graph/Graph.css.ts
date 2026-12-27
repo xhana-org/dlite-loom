@@ -9,6 +9,9 @@ const { color, font, space, motion, icon, radius, shadow, size, zIndex } = vars;
 // 그래프 툴바. 폰에서는 바탕 없이 서랍 버튼(MainShell drawerTrigger)과 같은 줄에 아이콘만 놓는다.
 export const toolbar = style({
   "@media": {
+    [responsive.medium]: {
+      paddingInlineStart: `calc(${size[12]} + ${space[3]})`,
+    },
     [responsive.compact]: {
       background: "transparent",
       borderBottom: "none",

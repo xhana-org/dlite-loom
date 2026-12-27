@@ -74,6 +74,11 @@ export const bar = style({
   minHeight: size[9],
   fontSize: font.size.sm,
   "@media": {
+    [responsive.medium]: {
+      minHeight: size[12],
+      // Align with the floating drawer trigger (size[12] at left space[2.5]) when sidebar is collapsed.
+      paddingInlineStart: `calc(${size[12]} - ${space[2]})`,
+    },
     [compact]: {
       minHeight: size[12],
       gap: space[1.5],

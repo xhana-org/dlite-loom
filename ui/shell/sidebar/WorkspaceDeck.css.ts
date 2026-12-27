@@ -235,62 +235,47 @@ export const mobileWrap = style({
   touchAction: "pan-y",
 });
 
-/** Smoothly animates height between 1-row swipe card and 3-row DnD list on mobile. */
+/** Collapses to 1-row swipe card; expands via long-press into a scrollable 5-row DnD list (scrollbar hidden). */
 export const mobileStage = style({
   position: "relative",
   overflow: "hidden",
-  height: `calc(${size[12]} + ${space[2]})`,
-  transition: `height ${motion.duration.base} ${motion.ease.out}`,
   selectors: {
     "&[data-reordering]": {
-      height: `calc(3 * ${deckRowHeight} + 2 * ${deckGap})`,
+      maxHeight: `calc(5 * ${deckRowHeight} + 4 * ${deckGap})`,
+      overflowY: "auto",
+      overscrollBehavior: "contain",
+      scrollbarWidth: "none",
     },
   },
-  "@media": {
-    [responsive.reducedMotion]: { transition: "none" },
-  },
+});
+globalStyle(`${mobileStage}::-webkit-scrollbar`, { display: "none" });
+
+export const mobileList = style({
+  listStyle: "none",
+  margin: 0,
+  padding: 0,
+  display: "flex",
+  flexDirection: "column",
+  gap: deckGap,
+});
+
+export const dragHint = style({
+  display: "grid",
+  placeItems: "center",
+  flexShrink: 0,
+  color: color.textMuted,
+  opacity: 0.65,
+});
+globalStyle(`${dragHint} > svg.lucide`, {
+  width: vars.icon.sm,
+  height: vars.icon.sm,
 });
 
 export const mobileBar = style({
   display: "flex",
   alignItems: "center",
-  justifyContent: "space-between",
-  gap: space[2],
+  justifyContent: "center",
   paddingTop: space[1.5],
-  minHeight: size[5.5],
-});
-
-export const reorderToggle = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: space[1],
-  height: size[5.5],
-  padding: `0 ${space[2]}`,
-  margin: 0,
-  border: `${stroke[1]} solid ${color.border}`,
-  borderRadius: radius.full,
-  background: tint(color.text, 5),
-  color: color.textMuted,
-  font: "inherit",
-  fontSize: font.size.xs,
-  fontWeight: font.weight.medium,
-  cursor: "pointer",
-  outline: "none",
-  transition: `background ${ease}, color ${ease}, border-color ${ease}`,
-  selectors: {
-    "&:hover": { background: tint(color.text, 9), color: color.text },
-    "&[aria-pressed=true]": {
-      background: tint(color.accent, 18),
-      borderColor: tint(color.accent, 45),
-      color: color.accent,
-      fontWeight: font.weight.semibold,
-    },
-    "&:focus-visible": { boxShadow: `inset 0 0 0 ${stroke[1]} ${color.accent}` },
-  },
-});
-globalStyle(`${reorderToggle} > svg.lucide`, {
-  width: vars.icon.sm,
-  height: vars.icon.sm,
 });
 
 export const mobileTrack = style({
@@ -408,12 +393,15 @@ export const dot = style({
   height: size[1.5],
   borderRadius: radius.full,
   background: tint(color.text, 18),
-  transition: `background ${ease}, transform ${ease}`,
+  transition: `width ${motion.duration.base} ${motion.ease.out}, background ${ease}`,
   selectors: {
     "&[data-active]": {
+      width: size[4.5],
       background: color.accent,
-      transform: "scale(1.25)",
     },
+  },
+  "@media": {
+    [responsive.reducedMotion]: { transition: "none" },
   },
 });
 

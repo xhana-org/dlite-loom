@@ -1,16 +1,16 @@
 import ArrowUpDown from "@lucide/solid/icons/arrow-up-down";
 import Box from "@lucide/solid/icons/box";
-import Check from "@lucide/solid/icons/check";
 import ChevronDown from "@lucide/solid/icons/chevron-down";
+import ChevronLeft from "@lucide/solid/icons/chevron-left";
+import ChevronRight from "@lucide/solid/icons/chevron-right";
 import ChevronUp from "@lucide/solid/icons/chevron-up";
-import ChevronsUpDown from "@lucide/solid/icons/chevrons-up-down";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import type { WorkspaceEntry } from "../../services/workspaces";
-import { activeHost, can } from "../../services/host";
+import { activeHost } from "../../services/host";
 import { WheelPicker, type WheelColumn } from "../../shared/components/WheelPicker";
 import { dragSource, dropZone } from "../../shared/interactions/drag";
-import { press } from "../../shared/interactions/press";
+import { PRESS } from "../../shared/interactions/press";
 import * as ops from "./workspaces";
 import * as css from "./WorkspaceDeck.css";
 
@@ -59,9 +59,9 @@ export function WorkspaceDeck(props: {
     if (!isMobile || count <= 1) setMobileReorder(() => false);
   });
 
-  // Keep the active workspace inside the 3-row window (desktop or mobile reorder mode).
-  createEffect(() => [props.mobile, mobileReorder(), activeIndex(), maxStart()] as const, ([isMobile, reordering, idx, max]) => {
-    if (isMobile && !reordering) return;
+  // Keep the active workspace inside the 3-row window on desktop.
+  createEffect(() => [props.mobile, activeIndex(), maxStart()] as const, ([isMobile, idx, max]) => {
+    if (isMobile) return;
     setWindowStart(cur => {
       const bounded = Math.min(cur, max);
       if (idx < bounded) return idx;
@@ -70,7 +70,7 @@ export function WorkspaceDeck(props: {
     });
   });
 
-  createEffect(() => [windowStart(), mobileReorder(), props.mobile] as const, ([step]) => {
+  createEffect(() => [windowStart(), props.mobile] as const, ([step]) => {
     trackEl?.style.setProperty("--deck-step", String(step));
   });
 
@@ -97,8 +97,10 @@ export function WorkspaceDeck(props: {
   let axis: "none" | "x" | "y" = "none";
   let swiped = false;
   let pendingStep: { delta: 1 | -1; timer: number } | undefined;
+  let cardHoldCancel: (() => void) | undefined;
   onSettled(() => () => {
     if (pendingStep) window.clearTimeout(pendingStep.timer);
+    cardHoldCancel?.();
   });
 
   const prevWorkspace = createMemo(() => {
@@ -216,14 +218,48 @@ export function WorkspaceDeck(props: {
     });
   }
 
-  function beginMobileHold(e: PointerEvent, workspaceId: string) {
-    if (!activeHost.canNow("manage") || !e.isPrimary || e.pointerType !== "touch") return;
-    press(e, {
-      hold: (x, y) => {
-        finishSwipe(true);
-        props.onHold?.(x, y, workspaceId);
-      },
-    });
+  /** Long-press on the collapsed card (touch or mouse) expands the scrollable 5-row DnD list. */
+  function beginMobileHold(e: PointerEvent) {
+    if (!e.isPrimary || props.workspaces.length <= 1) return;
+    if (e.pointerType !== "touch" && e.button !== 0) return;
+    cardHoldCancel?.();
+    const { pointerId, clientX: x, clientY: y, pointerType } = e;
+    const isTouch = pointerType === "touch";
+    const timer = window.setTimeout(() => {
+      cleanup();
+      finishSwipe(true);
+      swiped = true;
+      // Swallow the release click so lifting the finger doesn't select a newly expanded row underneath.
+      const swallow = (ev: Event) => { ev.preventDefault(); ev.stopPropagation(); stopSwallow(); };
+      const stopSwallow = () => { window.clearTimeout(swallowTimer); window.removeEventListener("click", swallow, true); };
+      const swallowTimer = window.setTimeout(stopSwallow, isTouch ? 400 : 80);
+      window.addEventListener("click", swallow, true);
+      navigator.vibrate?.(PRESS.hapticMs);
+      setMobileReorder(() => true);
+    }, PRESS.holdMs);
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId === pointerId && Math.hypot(ev.clientX - x, ev.clientY - y) > PRESS.slop) cleanup();
+    };
+    const onEnd = (ev: PointerEvent) => {
+      if (ev.pointerId === pointerId) cleanup();
+    };
+    const onMenu = (ev: Event) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    };
+    function cleanup() {
+      window.clearTimeout(timer);
+      window.removeEventListener("pointermove", onMove, true);
+      window.removeEventListener("pointerup", onEnd, true);
+      window.removeEventListener("pointercancel", onEnd, true);
+      if (isTouch) window.removeEventListener("contextmenu", onMenu, true);
+      cardHoldCancel = undefined;
+    }
+    window.addEventListener("pointermove", onMove, true);
+    window.addEventListener("pointerup", onEnd, true);
+    window.addEventListener("pointercancel", onEnd, true);
+    if (isTouch) window.addEventListener("contextmenu", onMenu, true);
+    cardHoldCancel = cleanup;
   }
 
   const wheelColumns = createMemo<readonly WheelColumn[]>(() => [{
@@ -235,15 +271,15 @@ export function WorkspaceDeck(props: {
     })),
   }]);
 
-  const renderThreeRowList = () => (
+  const renderWorkspaceList = (scrollable: boolean) => (
     <ul
       ref={el => {
-        trackEl = el;
+        if (!scrollable) trackEl = el;
         dropZone(el, "workspaceList", {
           onDrop: (item, at) => props.onMove?.(item.id, at),
         });
       }}
-      class={css.track}
+      class={scrollable ? css.mobileList : css.track}
       role="listbox"
       aria-label="워크스페이스 목록"
     >
@@ -264,7 +300,10 @@ export function WorkspaceDeck(props: {
               type="button"
               class={css.itemButton}
               title={w().folder ?? "홈 폴더"}
-              onClick={() => props.onSelect(w().id)}
+              onClick={() => {
+                props.onSelect(w().id);
+                if (scrollable) setMobileReorder(() => false);
+              }}
             >
               <span class={css.glyph} aria-hidden="true"><Box /></span>
               <span class={css.body}>
@@ -276,6 +315,9 @@ export function WorkspaceDeck(props: {
                   <span class={css.subText}>{props.subtitle(w())}</span>
                 </span>
               </span>
+              <Show when={scrollable}>
+                <span class={css.dragHint} aria-hidden="true"><ArrowUpDown /></span>
+              </Show>
             </button>
           </li>
         );
@@ -289,7 +331,7 @@ export function WorkspaceDeck(props: {
         <Show when={activeWorkspace()}>{ws => (
           <div class={css.mobileWrap} data-gesture="">
             <div class={css.mobileStage} data-reordering={mobileReorder() ? "" : undefined}>
-              <Show when={!mobileReorder()} fallback={renderThreeRowList()}>
+              <Show when={!mobileReorder()} fallback={renderWorkspaceList(true)}>
                 <WheelPicker
                   title="워크스페이스"
                   icon={<Box aria-hidden="true" />}
@@ -316,8 +358,9 @@ export function WorkspaceDeck(props: {
                         <Show when={props.workspaces.length > 1}>
                           <span class={css.mobileMeta}>
                             <span class={css.mobileHint}>
+                              <ChevronLeft aria-hidden="true" />
                               <span>{idxNum}/{props.workspaces.length}</span>
-                              <ChevronsUpDown aria-hidden="true" />
+                              <ChevronRight aria-hidden="true" />
                             </span>
                           </span>
                         </Show>
@@ -351,7 +394,7 @@ export function WorkspaceDeck(props: {
                           data-gesture=""
                           aria-haspopup="dialog"
                           aria-label={`${ops.workspaceName(ws())} 워크스페이스 선택`}
-                          onPointerDown={e => { const id = activeWorkspace()?.id; if (id) beginMobileHold(e, id); }}
+                          onPointerDown={e => beginMobileHold(e)}
                           onContextMenu={e => { const id = activeWorkspace()?.id; if (id) props.onContextMenu?.(e, id); }}
                           onClick={() => {
                             if (swiped) { swiped = false; return; }
@@ -371,50 +414,20 @@ export function WorkspaceDeck(props: {
                 />
               </Show>
             </div>
-            <Show when={props.workspaces.length > 1}>
+            <Show when={!mobileReorder() && props.workspaces.length > 1 && props.workspaces.length <= 8}>
               <div class={css.mobileBar}>
-                <Show when={mobileReorder()} fallback={
-                  <Show when={props.workspaces.length <= 8} fallback={<span />}>
-                    <div class={css.dots} aria-hidden="true">
-                      <For each={props.workspaces} keyed={w => w.id}>{w =>
-                        <span class={css.dot} data-active={w().id === props.activeId ? "" : undefined} />
-                      }</For>
-                    </div>
-                  </Show>
-                }>
-                  <Show when={maxStart() > 0} fallback={<span />}>
-                    <span class={css.pagerArrows}>
-                      <button type="button" class={css.stepBtn} aria-label="이전 워크스페이스"
-                        disabled={windowStart() <= 0} onClick={() => setStep(windowStart() - 1)}>
-                        <ChevronUp aria-hidden="true" />
-                      </button>
-                      <button type="button" class={css.stepBtn} aria-label="다음 워크스페이스"
-                        disabled={windowStart() >= maxStart()} onClick={() => setStep(windowStart() + 1)}>
-                        <ChevronDown aria-hidden="true" />
-                      </button>
-                    </span>
-                  </Show>
-                </Show>
-                <Show when={can("manage")}>
-                  <button
-                    type="button"
-                    class={css.reorderToggle}
-                    aria-pressed={mobileReorder() ? "true" : "false"}
-                    aria-label={mobileReorder() ? "순서 변경 완료" : "워크스페이스 순서 변경"}
-                    onClick={() => setMobileReorder(v => !v)}
-                  >
-                    <Show when={mobileReorder()} fallback={<><ArrowUpDown aria-hidden="true" /><span>순서</span></>}>
-                      <Check aria-hidden="true" /><span>완료</span>
-                    </Show>
-                  </button>
-                </Show>
+                <div class={css.dots} aria-hidden="true">
+                  <For each={props.workspaces} keyed={w => w.id}>{w =>
+                    <span class={css.dot} data-active={w().id === props.activeId ? "" : undefined} />
+                  }</For>
+                </div>
               </div>
             </Show>
           </div>
         )}</Show>
       }>
         <div class={css.viewportClip} onWheel={onWheel}>
-          {renderThreeRowList()}
+          {renderWorkspaceList(false)}
         </div>
         <Show when={maxStart() > 0}>
           <div class={css.pager}>
