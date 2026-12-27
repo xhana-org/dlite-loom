@@ -14,108 +14,110 @@ interface SharedFeed {
   trimmed: () => boolean;
   initial: () => number;
   refresh: () => void;
-  refs: number;
-  stop: () => void;
+  /** Polls while at least one view holds the feed; the result lets go. */
+  hold: () => () => void;
 }
 
 /** One polling subscription per folder, shared across every RT Diff view watching that folder. */
 const sharedFeeds = new Map<string, SharedFeed>();
 
-function acquireFeed(path: string): SharedFeed {
+/** The folder's feed, idle until a view holds it, so a memo can look it up. */
+function feedOf(path: string): SharedFeed {
   const existing = sharedFeeds.get(path);
-  if (existing) {
-    existing.refs++;
-    return existing;
-  }
+  if (existing) return existing;
   const [entries, setEntries] = createSignal<TimelineEntry[]>([]);
   const [status, setStatus] = createSignal("작업 폴더 확인 중…");
   const [gap, setGap] = createSignal(false);
   const [trimmed, setTrimmed] = createSignal(false);
   const [initial, setInitial] = createSignal(0);
   const window_ = new TimelineWindow();
-  const client = crypto.getRandomValues(new Uint32Array(4)).join("-");
-  let stopped = false, busy = false, timer = 0, cursor = 0;
-  const close = () => void gitTimeline(path, client, cursor, true).catch(() => {});
+  let refs = 0;
+  let poll = () => {};
 
-  async function poll() {
-    if (busy || stopped) return;
-    busy = true;
-    clearTimeout(timer);
-    let delay = 650;
-    try {
-      const page = await gitTimeline(path, client, cursor);
-      if (stopped) return;
-      setStatus(() => page.ready ? "" : "작업 폴더 확인 중…");
-      if (page.gap) setGap(() => true);
-      setInitial(() => page.initial);
-      cursor = page.after;
-      if (page.more) delay = 50;
-      if (page.entries.length) {
-        window_.append(page.entries);
-        if (window_.trimmed) setTrimmed(() => true);
-        const next = window_.live;
-        setEntries(() => next);
+  /** One polling run under its own client ID, so a late answer of a stopped run changes nothing. */
+  function start() {
+    const client = crypto.getRandomValues(new Uint32Array(4)).join("-");
+    let stopped = false, busy = false, timer = 0, cursor = 0;
+    const close = () => void gitTimeline(path, client, cursor, true).catch(() => {});
+
+    async function run() {
+      if (busy || stopped) return;
+      busy = true;
+      clearTimeout(timer);
+      let delay = 650;
+      try {
+        const page = await gitTimeline(path, client, cursor);
+        if (stopped) return;
+        setStatus(() => page.ready ? "" : "작업 폴더 확인 중…");
+        if (page.gap) setGap(() => true);
+        setInitial(() => page.initial);
+        cursor = page.after;
+        if (page.more) delay = 50;
+        if (page.entries.length) {
+          window_.append(page.entries);
+          if (window_.trimmed) setTrimmed(() => true);
+          const next = window_.live;
+          setEntries(() => next);
+        }
+      } catch (e) {
+        if (stopped) return;
+        const p = asProblem(e);
+        setStatus(() => e === "OFFLINE" ? "연결을 기다리는 중…" :
+          e === "DENIED" ? "RT Diff를 볼 권한이 없어요." :
+          p.code === "GIT_WATCH_LIMIT" ? "열린 RT Diff 탭이 너무 많아요." : problemText(p));
+        delay = 5000;
+      } finally {
+        busy = false;
+        if (stopped) close();
+        else timer = window.setTimeout(run, delay);
       }
-    } catch (e) {
-      if (stopped) return;
-      const p = asProblem(e);
-      setStatus(() => e === "OFFLINE" ? "연결을 기다리는 중…" :
-        e === "DENIED" ? "RT Diff를 볼 권한이 없어요." :
-        p.code === "GIT_WATCH_LIMIT" ? "열린 RT Diff 탭이 너무 많아요." : problemText(p));
-      delay = 5000;
-    } finally {
-      busy = false;
-      if (stopped) close();
-      else timer = window.setTimeout(poll, delay);
     }
+    poll = () => void run();
+    poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      if (!busy) close();
+    };
   }
 
+  let stop = () => {};
   const feed: SharedFeed = {
     entries,
     status,
     gap,
     trimmed,
     initial,
-    refresh: () => void poll(),
-    refs: 1,
-    stop() {
-      stopped = true;
-      clearTimeout(timer);
-      if (!busy) close();
+    refresh: () => poll(),
+    hold() {
+      // Another view may have let go in this same flush: polling starts again.
+      if (refs++ === 0) { sharedFeeds.set(path, feed); stop = start(); }
+      return () => {
+        if (--refs > 0) return;
+        if (sharedFeeds.get(path) === feed) sharedFeeds.delete(path);
+        stop();
+      };
     },
   };
   sharedFeeds.set(path, feed);
-  void poll();
   return feed;
-}
-
-function releaseFeed(path: string, feed: SharedFeed) {
-  feed.refs--;
-  if (feed.refs <= 0 && sharedFeeds.get(path) === feed) {
-    sharedFeeds.delete(path);
-    feed.stop();
-  }
 }
 
 /** One view's handle onto the folder's shared timeline feed, with its own scroll hold and Clear mark. */
 export function createTimeline(source: () => string | null) {
   const folder = createMemo(source, { name: "DiffTimeline.folder" });
-  const [feed, setFeed] = createSignal<SharedFeed | null>(null);
-  const [clearedAfter, setClearedAfter] = createSignal(0);
+  /** Computed with the folder, so its name never shows beside another folder's status (UI 4-7). */
+  const feed = createMemo(() => {
+    const path = folder();
+    return path ? feedOf(path) : null;
+  }, { name: "DiffTimeline.feed" });
+  /** Set by Clear; another folder starts from nothing cleared. */
+  const [clearedAfter, setClearedAfter] = createSignal<number>(() => { folder(); return 0; }, { name: "DiffTimeline.clearedAfter" });
   let history = new TimelineWindow();
 
-  createEffect(folder, path => {
+  createEffect(feed, shared => {
     history = new TimelineWindow();
-    setClearedAfter(() => 0);
-    if (!path) {
-      setFeed(() => null);
-      return;
-    }
-    const shared = acquireFeed(path);
-    setFeed(() => shared);
-    return () => {
-      releaseFeed(path, shared);
-    };
+    return shared?.hold();
   });
 
   const entries = createMemo(() => {

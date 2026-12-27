@@ -122,13 +122,55 @@ export function GitGraph(props: {
         }>
           {_ => {
             let stage: HTMLDivElement | undefined;
-            // Only the rows present when the repository mounts take part in the intro.
+            // Replay commit history chronologically upward from the bottom edge of the viewport.
             onSettled(() => {
-              if (!stage) return;
+              if (!stage || shouldReduceMotion()) return;
               scroll.scrollTop = 0;
-              for (const el of stage.querySelectorAll<HTMLElement | SVGElement>("[data-delay]")) {
-                el.style.setProperty("--grow-delay", el.dataset.delay + "ms");
-                el.dataset.intro = "";
+              const viewH = scroll.clientHeight || stage.scrollHeight || 1;
+              const rowEls = stage.querySelectorAll<HTMLElement>("div[data-row-index]");
+              let bottomVisible = rowEls.length - 1;
+              for (let i = 0; i < rowEls.length; i++) {
+                if (rowEls[i]!.offsetTop < viewH) bottomVisible = i;
+                else break;
+              }
+              const step = bottomVisible > 0 ? Math.min(48, 550 / bottomVisible) : 0;
+              const timeOf = (idx: number) => Math.round(Math.max(0, bottomVisible - idx) * step);
+
+              for (const el of stage.querySelectorAll<SVGPathElement>("[data-edge-parent]")) {
+                const parentIdx = Number(el.dataset.edgeParent);
+                const childIdx = Number(el.dataset.edgeChild);
+                if (childIdx > bottomVisible) continue;
+                const len = el.getTotalLength();
+                if (len <= 0) continue;
+                const startMs = timeOf(Math.min(parentIdx, bottomVisible));
+                const endMs = timeOf(childIdx);
+                const span = Math.max(1, parentIdx - childIdx);
+                const visibleFrac = parentIdx > bottomVisible ? (bottomVisible - childIdx) / span : 1;
+                el.style.strokeDasharray = `${len} ${len}`;
+                const anim = el.animate(
+                  [{ strokeDashoffset: -len * visibleFrac }, { strokeDashoffset: 0 }],
+                  { duration: Math.max(70, endMs - startMs), delay: startMs, easing: "linear", fill: "backwards" },
+                );
+                anim.onfinish = () => { el.style.strokeDasharray = ""; };
+              }
+              for (const el of stage.querySelectorAll<SVGPathElement>("[data-work-stem]")) {
+                const headIdx = Number(el.dataset.workHead);
+                const startMs = timeOf(Math.min(headIdx, bottomVisible));
+                const endMs = timeOf(0);
+                el.animate(
+                  [
+                    { clipPath: "inset(100% 0 0 0)", opacity: 0.45 },
+                    { clipPath: "inset(0% 0 0 0)", opacity: 0.85 },
+                  ],
+                  { duration: Math.max(110, endMs - startMs), delay: startMs, easing: "cubic-bezier(.22,.8,.22,1)", fill: "backwards" },
+                );
+              }
+              for (const el of stage.querySelectorAll<HTMLElement | SVGElement>("[data-row-index]")) {
+                const idx = Number(el.dataset.rowIndex);
+                if (idx <= bottomVisible) {
+                  el.style.setProperty("--grow-delay", timeOf(idx) + "ms");
+                  el.dataset.intro = "";
+                }
               }
             });
             return <Show when={graph()}>{tree => (
@@ -141,23 +183,37 @@ export function GitGraph(props: {
                     viewBox={`0 0 ${tree().width} ${tree().height}`}
                     aria-hidden="true"
                   >
-                    <path class={css.trunkGlow} d={tree().trunkD} pathLength={1} />
-                    <path class={css.trunkPath} d={tree().trunkD} pathLength={1} />
+                    <For each={tree().trunkEdges} keyed={edge => edge.id}>{e => (
+                      <path
+                        data-edge-parent={e().parentIdx}
+                        data-edge-child={e().childIdx}
+                        class={css.trunkGlow}
+                        d={e().d}
+                      />
+                    )}</For>
+                    <For each={tree().trunkEdges} keyed={edge => edge.id}>{e => (
+                      <path
+                        data-edge-parent={e().parentIdx}
+                        data-edge-child={e().childIdx}
+                        class={css.trunkPath}
+                        d={e().d}
+                      />
+                    )}</For>
                     <Show when={tree().workD} keyed>{d =>
-                      <path class={css.workStem} d={d} />
+                      <path data-work-stem="" data-work-head={tree().headIdx} class={css.workStem} d={d} />
                     }</Show>
                     <For each={tree().branches} keyed={edge => edge.id}>{b => (
                       <path
-                        data-delay={b().delayMs}
+                        data-edge-parent={b().parentIdx}
+                        data-edge-child={b().childIdx}
                         class={css.branchPath}
                         data-tone={String(b().tone)}
                         d={b().d}
-                        pathLength={1}
                       />
                     )}</For>
-                    <For each={tree().nodes} keyed={node => node.id}>{n => (
+                    <For each={tree().nodes} keyed={node => node.id}>{(n, idx) => (
                       <g
-                        data-delay={n().delayMs}
+                        data-row-index={idx()}
                         class={css.nodeGroup}
                       >
                         <Show when={n().kind === "head" || n().kind === "staged"}>
@@ -175,9 +231,9 @@ export function GitGraph(props: {
                     )}</For>
                   </svg>
                   <div class={css.rows}>
-                    <For each={tree().nodes} keyed={node => node.id}>{n => (
+                    <For each={tree().nodes} keyed={node => node.id}>{(n, idx) => (
                       <div
-                        data-delay={n().delayMs}
+                        data-row-index={idx()}
                         role={n().layerKey ? "button" : undefined}
                         tabindex={n().layerKey ? 0 : undefined}
                         class={css.row}

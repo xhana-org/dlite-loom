@@ -1,10 +1,12 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { tint } from "../../shared/tokens/color";
+import { glassSurface } from "../../shared/tokens/glass";
 import { responsive } from "../../shared/tokens/responsive";
 import { vars } from "../../shared/tokens/theme.css";
 
-const { color, font, icon, radius, shadow, size, space, stroke } = vars;
+const { color, font, icon, motion, radius, size, space, stroke } = vars;
 const { compact, touch } = responsive;
+const ease = `${motion.duration.fast} ${motion.ease.standard}`;
 
 export const screen = style({
   display: "flex",
@@ -14,95 +16,126 @@ export const screen = style({
   background: color.bg,
 });
 
-/** Non-scrolling frame holding the top bar above the independently scrolling list and diff panes. */
+/** Non-scrolling frame holding the flat top bar above the split list and diff panes. */
 export const body = style({
+  position: "relative",
   flex: 1,
   minHeight: 0,
   overflow: "hidden",
   display: "flex",
   flexDirection: "column",
-  gap: space[2],
-  padding: `0 3%`,
-  "@media": { [compact]: { padding: `0 ${space[3]}` } },
+  paddingInline: space[4],
+  "@media": { [compact]: { paddingInline: 0 } },
 });
 
-/** The bar and the new-branch row pinned above the split list/diff stage. */
+/** Flat header strip pinned above the split list/diff stage. */
 export const header = style({
   flex: "none",
   zIndex: vars.zIndex.raised,
   display: "grid",
   gap: space[2],
-  paddingTop: space[3],
-  paddingBottom: space[0.5],
+  padding: `${space[2]} ${space[3]}`,
+  borderBottom: `${stroke[1]} solid ${color.border}`,
   background: color.bg,
-  "@media": { [compact]: { paddingTop: space[2.5] } },
+  "@media": { [compact]: { padding: `${space[2.5]} ${space[2.5]} ${space[2]}` } },
 });
 
-/** Project, branch and tools in one pill, like the preview's address bar. */
+/** Branch picker, flat commit bar, and tools in one clean strip. */
 export const bar = style({
   display: "flex",
   alignItems: "center",
-  gap: space[1],
+  gap: space[2],
   minWidth: 0,
-  height: size[12],
-  padding: `${space[1]} ${space[1]} ${space[1]} ${space[3]}`,
-  border: `${stroke[1]} solid ${color.border}`,
-  borderRadius: radius.full,
-  background: color.surface,
-  boxShadow: shadow.float,
+  minHeight: size[9],
   fontSize: font.size.sm,
-  // A phone puts the commit capsule on its own line under the project and branch.
-  "@media": { [compact]: {
-    flexWrap: "wrap", height: "auto", minHeight: size[12], rowGap: space[1.5], borderRadius: radius["3xl"],
-    // The bar takes in the drawer button: its left edge meets the button's, and the project starts past it.
-    marginInlineStart: `calc(${space[2.5]} - ${space[3]})`,
-    paddingInlineStart: `calc(${size[12]} + ${space[2]})`,
-  } },
+  "@media": {
+    [compact]: {
+      minHeight: size[12],
+      gap: space[1.5],
+      // Align with the floating mobile drawer trigger (size[12] at top/left space[2.5]).
+      paddingInlineStart: `calc(${size[12]} + ${space[1]})`,
+    },
+  },
 });
-globalStyle(`${bar} svg.lucide`, { width: icon.lg, height: icon.lg, flex: "none" });
+globalStyle(`${bar} svg.lucide`, {
+  width: icon.md,
+  height: icon.md,
+  flex: "none",
+  "@media": { [compact]: { width: icon.lg, height: icon.lg } },
+});
 
-// The branch picker reads as the bar's text: same size, no field box.
+// The branch picker reads as flat inline chrome.
 export const branch = style({});
 globalStyle(`${bar} :is(select, button)${branch}[data-dropdown]`, {
   flex: "0 1 auto",
   minWidth: 0,
   fontSize: font.size.sm,
   fontWeight: font.weight.semibold,
-  minHeight: size[8],
-  paddingBlock: space[1],
-  "@media": { [touch]: { fontSize: font.size.sm, minHeight: size[8] } },
+  height: size[9],
+  minHeight: size[9],
+  paddingBlock: 0,
+  borderRadius: radius.full,
+  "@media": {
+    [touch]: { fontSize: font.size.sm, height: size[9], minHeight: size[9] },
+    [compact]: { fontSize: font.size.base, height: size[10], minHeight: size[10] },
+  },
 });
 
 export const sync = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: space[1.5],
+  height: size[5.5],
+  padding: `0 ${space[2]}`,
+  borderRadius: radius.full,
+  background: tint(color.text, 7),
   color: color.textMuted,
+  fontFamily: font.family.mono,
   fontSize: font.size.xs,
   fontVariantNumeric: "tabular-nums",
   whiteSpace: "nowrap",
   flex: "none",
 });
 
-/** The commit message and its Commit button, one capsule inside the bar. */
+/** Borderless capsule commit input + pill Commit button. */
 export const commit = style({
   flex: "1 1 14em",
   display: "flex",
   alignItems: "center",
-  gap: space[1],
+  gap: space[1.5],
   minWidth: 0,
-  alignSelf: "stretch",
-  marginInline: space[2],
-  padding: `${space[0.5]} ${space[0.5]} ${space[0.5]} ${space[3]}`,
-  border: `${stroke[1]} solid transparent`,
+  height: size[9],
+  padding: `${space[1]} ${space[1]} ${space[1]} ${space[3.5]}`,
+  border: "none",
   borderRadius: radius.full,
-  background: color.bg,
-  boxShadow: `inset 0 1px 2px rgb(0 0 0 / .22), inset 0 -1px 0 ${tint(color.text, 3)}`,
-  transition: `border-color ${vars.motion.duration.fast} ${vars.motion.ease.standard}`,
-  selectors: { "&:focus-within": { borderColor: color.border } },
-  // On a phone the capsule's own line spans the bar, under the drawer button too.
-  "@media": { [compact]: {
-    order: 1, flexBasis: "100%", minHeight: size[10],
-    marginInline: `calc(${space[3]} - ${size[12]} - ${space[2]}) 0`,
-  } },
+  background: color.surface,
+  transition: `background ${ease}`,
+  selectors: {
+    "&:focus-within": { background: color.raised },
+  },
+  "@media": {
+    [compact]: {
+      flex: "1 1 auto",
+      height: size[10],
+      pointerEvents: "auto",
+      ...glassSurface(),
+    },
+  },
 });
+
+export const mobileCommitBar = style({
+  position: "absolute",
+  insetInline: 0,
+  bottom: 0,
+  zIndex: vars.zIndex.above,
+  display: "flex",
+  alignItems: "center",
+  padding: `${space[2]} ${space[3]} calc(${space[3]} + env(safe-area-inset-bottom, 0px))`,
+  borderTop: "none",
+  background: "transparent",
+  pointerEvents: "none",
+});
+
 export const message = style({});
 globalStyle(`input.${message}${message}`, {
   flex: 1,
@@ -118,6 +151,7 @@ globalStyle(`input.${message}${message}`, {
   "@media": { [touch]: { fontSize: `max(16px, ${font.size.sm})` } },
 });
 globalStyle(`input.${message}${message}::placeholder`, { color: color.textMuted });
+
 export const commitButton = style({});
 globalStyle(`button.${commitButton}${commitButton}`, {
   flex: "none",
@@ -130,30 +164,21 @@ globalStyle(`button.${commitButton}${commitButton}`, {
   fontSize: font.size.xs,
   fontWeight: font.weight.semibold,
   cursor: "pointer",
+  transition: `filter ${ease}, background ${ease}, color ${ease}`,
 });
 globalStyle(`button.${commitButton}${commitButton}:enabled:hover`, { filter: "brightness(1.08)" });
 globalStyle(`button.${commitButton}${commitButton}:disabled`, {
-  background: tint(color.text, 8),
+  background: tint(color.text, 7),
   color: color.textMuted,
   cursor: "default",
 });
 
-/** The round tool chip at the bar's end. */
-/** The bar's inner height: its height less its edge and inset. The tool chip and its round buttons
- * take it as a fixed length, so the chip's width is known before layout and the buttons fit it. On a
- * phone it also sets the bar's first line, so the drawer button, the project and branch, and the
- * chip share one centre line, and the chip sits the same inset from the corner as the commit capsule. */
-const inner = `calc(${size[12]} - 2 * ${space[1]} - 2 * ${stroke[1]})`;
+/** Flat icon actions at the bar's end. */
 export const tools = style({
   display: "flex",
   alignItems: "center",
-  height: inner,
-  marginInlineStart: "auto",
-  // The same inset on every side, so each round button is concentric with the chip's round ends.
-  padding: stroke[2],
   gap: space[1],
-  borderRadius: radius.full,
-  background: tint(color.text, 6),
+  marginInlineStart: "auto",
   flex: "none",
 });
 
@@ -161,10 +186,8 @@ export const tool = style({});
 globalStyle(`button.${tool}${tool}`, {
   display: "grid",
   placeItems: "center",
-  // Round: as wide as it is tall, whatever height its row gives it.
-  width: "auto",
+  width: size[8],
   height: size[8],
-  aspectRatio: "1",
   padding: 0,
   border: "none",
   borderRadius: radius.full,
@@ -172,13 +195,17 @@ globalStyle(`button.${tool}${tool}`, {
   color: color.textMuted,
   cursor: "pointer",
   flex: "none",
+  transition: `background ${ease}, color ${ease}`,
+  "@media": { [compact]: { width: size[10], height: size[10] } },
 });
-const toolSize = `calc(${inner} - 2 * ${stroke[2]})`;
-globalStyle(`${tools} > button.${tool}${tool}`, { width: toolSize, height: toolSize });
-globalStyle(`button.${tool}${tool}:hover:enabled`, { background: tint(color.text, 8), color: color.text });
-globalStyle(`button.${tool}${tool}[aria-pressed=true]`, { color: color.accent });
+globalStyle(`button.${tool}${tool}:hover:enabled`, { background: color.hover, color: color.text });
+globalStyle(`button.${tool}${tool}[aria-pressed=true]`, { background: tint(color.accent, 14), color: color.accent });
 globalStyle(`button.${tool}${tool}:disabled`, { opacity: 0.35, cursor: "default" });
-globalStyle(`${tool} svg.lucide`, { width: icon.lg, height: icon.lg });
+globalStyle(`${tool} svg.lucide`, {
+  width: icon.md,
+  height: icon.md,
+  "@media": { [compact]: { width: icon.lg, height: icon.lg } },
+});
 export const refreshTool = style({});
 globalStyle(`button.${tool}.${refreshTool}`, { "@media": { [compact]: { display: "none" } } });
 
@@ -188,34 +215,34 @@ export const spinning = style({
   "@media": { [responsive.reducedMotion]: { animation: "none" } },
 });
 
-/** New branch: a name, where it starts, and confirm. */
+/** Flat new-branch row below the main bar. */
 export const create = style({
   display: "flex",
   alignItems: "center",
-  gap: space[1],
+  gap: space[1.5],
   minWidth: 0,
-  padding: `${space[1]} ${space[1]} ${space[1]} ${space[3]}`,
-  border: `${stroke[1]} solid ${color.border}`,
-  borderRadius: radius.full,
-  background: color.surface,
-  boxShadow: shadow.float,
+  paddingTop: space[2],
+  borderTop: `${stroke[1]} solid ${color.border}`,
   fontSize: font.size.sm,
-  "@media": { [compact]: { flexWrap: "wrap", borderRadius: radius["2xl"] } },
+  "@media": { [compact]: { flexWrap: "wrap" } },
 });
 export const name = style({});
 globalStyle(`input.${name}${name}`, {
   flex: "1 1 10em",
   minWidth: 0,
   height: size[8],
-  padding: 0,
+  padding: `0 ${space[3.5]}`,
   border: "none",
-  background: "transparent",
+  borderRadius: radius.full,
+  background: color.surface,
   color: color.text,
   fontFamily: font.family.mono,
   fontSize: font.size.sm,
   outline: "none",
+  transition: `background ${ease}`,
   "@media": { [touch]: { fontSize: `max(16px, ${font.size.sm})` } },
 });
+globalStyle(`input.${name}${name}:focus`, { background: color.raised });
 globalStyle(`${create} :is(select, button)[data-dropdown]`, {
   flex: "0 1 auto",
   color: color.textMuted,
@@ -235,12 +262,13 @@ globalStyle(`button.${confirm}${confirm}`, {
   flex: "none",
 });
 globalStyle(`button.${confirm}${confirm}:disabled`, { opacity: 0.35, cursor: "default" });
-globalStyle(`${confirm} svg.lucide`, { width: icon.lg, height: icon.lg });
+globalStyle(`${confirm} svg.lucide`, { width: icon.md, height: icon.md });
 
 export const notice = style({
-  padding: `${space[1]} ${space[1]} ${space[1]} ${space[3]}`,
+  margin: `${space[2]} ${space[3]} 0`,
+  padding: `${space[1.5]} ${space[2.5]}`,
   border: `${stroke[1]} solid ${tint(color.danger, 50)}`,
-  borderRadius: radius.xl,
+  borderRadius: radius.md,
   color: color.danger,
   whiteSpace: "pre-wrap",
   fontFamily: font.family.mono,

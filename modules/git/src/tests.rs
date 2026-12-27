@@ -94,7 +94,7 @@ fn stack_is_worktree_index_then_commits_newest_first() {
     assert_eq!(keys, [LayerKey::Unstaged, LayerKey::Staged, LayerKey::Commit { oid: "c0".into() }, LayerKey::Commit { oid: "c1".into() }]);
     assert_eq!(o.base.as_deref(), Some("origin/feat"));
     assert!(!o.base_chosen);
-    assert_eq!(o.history_base.as_deref(), Some("origin/feat"));
+    assert!(o.history_base.is_none());
     assert_eq!(o.layers[0].files.as_ref().unwrap()[1].change, "untracked");
     assert!(o.layers[2].files.is_none());
 }

@@ -1,17 +1,23 @@
-import { globalStyle, style } from "@vanilla-extract/css";
+import { createGlobalVar, globalStyle, style } from "@vanilla-extract/css";
+import { tint } from "../tokens/color";
+import { responsive } from "../tokens/responsive";
 import { syntaxColors } from "../tokens/syntax";
 import { vars } from "../tokens/theme.css";
 
-const { color, font, git, icon, motion, radius, space, stroke } = vars;
+const { color, font, git, icon, motion, space, stroke } = vars;
+const { compact } = responsive;
+const slide = `transform ${motion.duration.base} ${motion.ease.out}`;
+
+/** Live horizontal drag offset for the mobile right-side line-number gutter, set imperatively in px. */
+export const numsShift = createGlobalVar("diff-nums-shift", { syntax: "<length>", inherits: true, initialValue: "0px" });
 
 export const diff = style({
-  border: `${stroke[1]} solid ${color.border}`,
-  borderRadius: radius.md,
+  position: "relative",
   background: color.bg,
   overflow: "hidden",
   fontFamily: font.family.mono,
-  fontSize: font.size.xs,
-  lineHeight: 1.5,
+  fontSize: font.size.sm,
+  lineHeight: 1.55,
 });
 for (const [token, tone] of Object.entries(syntaxColors)) {
   globalStyle(`${diff} [data-syntax="${token}"]`, { color: tone });
@@ -25,15 +31,15 @@ globalStyle(`button.${hunk}${hunk}`, {
   gap: space[2],
   width: "100%",
   minWidth: 0,
-  padding: `${space[1]} ${space[2]}`,
+  padding: `${space[1.5]} ${space[2.5]}`,
   border: "none",
-  borderBlock: `${stroke[1]} solid ${color.border}`,
+  borderBlock: `${stroke[1]} solid ${tint(color.border, 55)}`,
   borderRadius: 0,
   marginTop: `-${stroke[1]}`,
-  background: color.surface,
+  background: color.surfaceLight,
   color: color.textMuted,
   fontFamily: "inherit",
-  fontSize: "inherit",
+  fontSize: font.size.xs,
   fontWeight: font.weight.normal,
   textAlign: "left",
   cursor: "pointer",
@@ -55,15 +61,52 @@ export const section = style({
   color: color.text,
 });
 
-/** Unified vertical row: old number, new number, sign, code. */
+/** Unified vertical row: old number, new number, sign, code (mobile hides leading numbers until swiped in from right). */
 export const row = style({
+  position: "relative",
   display: "grid",
   gridTemplateColumns: "3.25em 3.25em 1.25em minmax(0,1fr)",
   selectors: {
     '&[data-kind="added"]': { background: git.addedBg },
     '&[data-kind="removed"]': { background: git.removedBg },
   },
+  "@media": {
+    [compact]: {
+      gridTemplateColumns: "1.25em minmax(0,1fr)",
+    },
+  },
 });
+
+/** Desktop: transparent grid wrapper (`display: contents`). Mobile: right-side swipe-in drawer per row. */
+export const gutter = style({
+  display: "contents",
+  "@media": {
+    [compact]: {
+      position: "absolute",
+      insetBlock: 0,
+      right: 0,
+      width: "6.5em",
+      display: "grid",
+      gridTemplateColumns: "1fr 1fr",
+      alignItems: "baseline",
+      background: color.surface,
+      borderLeft: `${stroke[1]} solid ${color.border}`,
+      transform: "translateX(100%)",
+      transition: slide,
+      pointerEvents: "none",
+      selectors: {
+        [`${diff}[data-nums-open] &`]: { transform: "translateX(0)" },
+        [`${diff}[data-nums-sliding] &`]: {
+          transform: `translateX(${numsShift})`,
+          transition: "none",
+          willChange: "transform",
+        },
+      },
+    },
+    [responsive.reducedMotion]: { transition: "none" },
+  },
+});
+
 export const number = style({
   paddingRight: space[1.5],
   textAlign: "right",
@@ -90,6 +133,7 @@ export const text = style({
 export const muted = style({ color: color.textMuted, fontStyle: "italic" });
 export const note = style({
   color: color.textMuted,
-  padding: `${space[1]} ${space[3]}`,
+  padding: `${space[1.5]} ${space[3]}`,
   fontFamily: font.family.ui,
+  fontSize: font.size.sm,
 });

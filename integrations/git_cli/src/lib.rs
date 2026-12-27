@@ -175,13 +175,17 @@ impl Repository<Path> for GitCli {
         if layer == Layer::Unstaged {
             let mut others = git(root);
             others.args(["ls-files", "--others", "--exclude-standard", "-z"]);
-            files.extend(fields(&listing(others)?).into_iter().map(|path| FileChange {
-                path: text(path),
-                from: None,
-                change: Change::Untracked,
-                added: None,
-                removed: None,
-                binary: false,
+            files.extend(fields(&listing(others)?).into_iter().map(|path| {
+                let rel = text(path);
+                let (added, removed, binary) = count_untracked(&root.join(&rel));
+                FileChange {
+                    path: rel,
+                    from: None,
+                    change: Change::Untracked,
+                    added,
+                    removed,
+                    binary,
+                }
             }));
         }
         Ok(files)
@@ -446,6 +450,25 @@ fn parse_hunks(bytes: &[u8], max_lines: usize) -> (Vec<Hunk<String, Vec<DiffLine
         hunk.lines.push(DiffLine { kind, text, old: old_no, new: new_no });
     }
     (hunks, false)
+}
+
+/// Cap on reading an untracked file to compute its line count for the Changes list.
+const MAX_UNTRACKED_STATS_BYTES: u64 = 1024 * 1024;
+const BINARY_PROBE_BYTES: usize = 8000;
+
+fn count_untracked(path: &Path) -> (Option<u32>, Option<u32>, bool) {
+    let Ok(meta) = std::fs::metadata(path) else { return (None, None, false) };
+    if !meta.is_file() || meta.len() > MAX_UNTRACKED_STATS_BYTES {
+        return (None, None, false);
+    }
+    let Ok(bytes) = std::fs::read(path) else { return (None, None, false) };
+    let probe = &bytes[..bytes.len().min(BINARY_PROBE_BYTES)];
+    if probe.contains(&0) {
+        return (None, None, true);
+    }
+    let lines = bytes.iter().filter(|&&b| b == b'\n').count()
+        + usize::from(!bytes.is_empty() && !bytes.ends_with(b"\n"));
+    (Some(lines.min(u32::MAX as usize) as u32), Some(0), false)
 }
 
 #[cfg(test)]

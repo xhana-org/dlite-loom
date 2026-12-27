@@ -1,7 +1,9 @@
 import ChevronRight from "@lucide/solid/icons/chevron-right";
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import type { GitHunk, GitLine, GitPatch } from "../../services/git";
 import { highlightLines, type ThemedToken } from "../codeHighlight";
+import { canPullFrom, followHorizontalDrag, framePull, settlesOpen } from "../interactions/horizontalPull";
+import { responsive } from "../tokens/responsive";
 import * as css from "./Diff.css";
 
 type Tokens = ThemedToken[] | null;
@@ -51,13 +53,66 @@ function Code(props:{drawn:Drawn}) {
   </span>;
 }
 
-/** A file's unified vertical patch; each hunk folds on its header. */
+/** A file's unified vertical patch; each hunk folds on its header. On compact screens, line numbers slide in from the right on left-swipe. */
 export function Diff(props:{patch:GitPatch; path:string}) {
   const drawn = useTokens(()=>props.patch, ()=>props.path);
   const [folded,setFolded] = createSignal<number[]>([]);
+  const [numsOpen,setNumsOpen] = createSignal(false);
   const fold = (i:number) => setFolded(list=>list.includes(i) ? list.filter(x=>x!==i) : [...list,i]);
 
-  return <div class={css.diff}>
+  let rootEl!: HTMLDivElement;
+  const slide = framePull();
+  onSettled(() => () => slide.cancel());
+  let drag: ReturnType<typeof followHorizontalDrag> | undefined;
+
+  /** A memo, so a refreshed patch of the same file keeps the line numbers open. */
+  const path = createMemo(() => props.path, { name: "Diff.path" });
+  createEffect(path, () => { setNumsOpen(() => false); });
+
+  function endDrag(e: TouchEvent) {
+    drag?.end(e);
+    drag = undefined;
+  }
+
+  function beginDrag(e: TouchEvent) {
+    endDrag(e);
+    if (!window.matchMedia(responsive.compact).matches) return;
+    if (!canPullFrom(e, rootEl)) return;
+    const isOpen = numsOpen();
+    let width = 0, start = 0, progress = 0;
+    const paint = () => {
+      rootEl.style.setProperty("--diff-nums-shift", `${(1 - progress) * width}px`);
+    };
+    drag = followHorizontalDrag(e, isOpen ? 1 : -1, {
+      move(offset) {
+        if (!width) {
+          const sample = rootEl.querySelector<HTMLElement>("[data-diff-gutter]");
+          width = sample?.offsetWidth || 84;
+          start = isOpen ? 1 : 0;
+          rootEl.dataset.numsSliding = "";
+        }
+        progress = Math.min(1, Math.max(0, start - offset / width));
+        slide.schedule(paint);
+      },
+      release(speed) {
+        slide.cancel();
+        delete rootEl.dataset.numsSliding;
+        rootEl.style.removeProperty("--diff-nums-shift");
+        setNumsOpen(() => settlesOpen(progress, -speed));
+      },
+    });
+  }
+
+  return <div
+    ref={el => { rootEl = el; }}
+    class={css.diff}
+    data-nums-open={numsOpen() ? "" : undefined}
+    data-gesture={numsOpen() ? "" : undefined}
+    onTouchStart={beginDrag}
+    onTouchMove={e => drag?.move(e)}
+    onTouchEnd={endDrag}
+    onTouchCancel={endDrag}
+  >
     <For each={props.patch.hunks} keyed={false} fallback={<div class={css.note}>보여줄 줄이 없어요.</div>}>{(h,i)=>{
       const open = () => !folded().includes(i);
       const lines = () => drawn()[i] ?? [];
@@ -70,8 +125,10 @@ export function Diff(props:{patch:GitPatch; path:string}) {
         <Show when={open()}>
           <For each={lines()} keyed={false}>{d=>
             <div class={css.row} data-kind={d().line.kind}>
-              <span class={css.number}>{d().line.old ?? ""}</span>
-              <span class={css.number}>{d().line.new ?? ""}</span>
+              <span class={css.gutter} data-diff-gutter="">
+                <span class={css.number}>{d().line.old ?? ""}</span>
+                <span class={css.number}>{d().line.new ?? ""}</span>
+              </span>
               <span class={css.sign}>{SIGN[d().line.kind]}</span>
               <Code drawn={d()}/>
             </div>}

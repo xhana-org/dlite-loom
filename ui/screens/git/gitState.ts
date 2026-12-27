@@ -162,6 +162,10 @@ export function setActiveGitLayer(root: string, key: LayerKey) {
   setActiveLayer(() => ({ root, key }));
 }
 
+export function clearActiveGitLayer() {
+  setActiveLayer(() => null);
+}
+
 export function requestBranchFrom(root: string, start: string) {
   setBranchFrom(() => ({ root, start, seq: ++branchSeq }));
 }

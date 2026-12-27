@@ -109,6 +109,7 @@ fn real_repository_layers_and_branches() {
     let unstaged = cli.files(&root, Layer::Unstaged).unwrap();
     assert_eq!(unstaged.len(), 2);
     assert_eq!(unstaged[1].change, Change::Untracked);
+    assert_eq!((unstaged[1].added, unstaged[1].removed, unstaged[1].binary), (Some(1), Some(0), false));
 
     let (hunks, cut) = cli.hunks(&root, Layer::Unstaged, "a.txt", None, false, 100).unwrap();
     assert!(!cut);

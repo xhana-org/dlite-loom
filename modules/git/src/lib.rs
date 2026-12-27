@@ -276,7 +276,7 @@ impl<R: Repository<Path>> Workbench<R> {
         let worktrees = self.trees(&root)?.into_iter().skip(1).collect();
         let chosen = view.base(&root).map(str::to_owned);
         let base_chosen = chosen.is_some();
-        let base = chosen.or_else(|| head.upstream.clone());
+        let base = chosen.clone().or_else(|| head.upstream.clone());
 
         let mut layers = Vec::new();
         for key in [LayerKey::Unstaged, LayerKey::Staged] {
@@ -290,16 +290,14 @@ impl<R: Repository<Path>> Workbench<R> {
         let mut base_problem = None;
         if let Some(tip) = head.oid.as_deref() {
             let first = (|| -> Result<CommitPage> {
-                if let Some(base) = base.as_deref() {
+                if let Some(base) = chosen.as_deref() {
                     let oid = match branches.iter().find(|b| b.name == base) {
                         Some(branch) => branch.oid.clone(),
                         None => owned(&self.repo.resolve_commit(&root, name(base)?)?),
                     };
                     let page = self.history(&root, tip, Some(&oid), 0, COMMIT_LIMIT)?;
-                    if base_chosen || !page.layers.is_empty() {
-                        history_base = Some(oid);
-                        return Ok(page);
-                    }
+                    history_base = Some(oid);
+                    return Ok(page);
                 }
                 self.history(&root, tip, None, 0, COMMIT_LIMIT)
             })();

@@ -37,14 +37,20 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
     const path = folder();
     return path ? gitOverviews()[path] ?? null : null;
   }, { name: "Git.overview" });
+  /** The folder's first answer is still out: neither a repository nor "not one" yet. */
+  const unread = () => { const path = folder(); return !!path && gitOverviews()[path] === undefined; };
   const [revision,setRevision] = createSignal(0);
   const [busy,setBusy] = createSignal(false);
+  const [moving,setMoving] = createSignal<{ to:"stage"|"unstage"; paths:string[] }|null>(null);
   const [creating,setCreating] = createSignal(false);
   const [name,setName] = createSignal("");
   const [start,setStart] = createSignal("");
   const [message,setMessage] = createSignal("");
   // A latch read in the same tick as it is set, so it lives outside signals (SUI 1.1).
   let working = false;
+  /** The quiet read in flight, which a user's request waits for instead of being dropped. */
+  let reading: Promise<unknown> | null = null;
+  let waiting = false;
   let target: string | null = null;
   let generation = 0;
   let again = false;
@@ -74,9 +80,21 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
 
   /** Serialize writes and refreshes. A queued refresh always reads the latest folder. */
   async function act(request: () => Promise<GitOverview | null>, quiet = false): Promise<"ok"|"err"|"busy"> {
-    if (working) return "busy";
     const path = target, ticket = generation;
     if (!path) return "err";
+    if (working) {
+      if (quiet || !reading || waiting) return "busy";
+      waiting = true;
+      setBusy(() => true);
+      await reading;
+      waiting = false;
+      // The folder it was asked for is gone: leave the shown one alone.
+      if (ticket !== generation) {
+        setBusy(() => false);
+        if (again) { again = false; void refresh(true); }
+        return "err";
+      }
+    }
     working = true;
     if (!quiet) setBusy(() => true);
     try {
@@ -94,8 +112,8 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
       return "err";
     } finally {
       working = false;
-      setBusy(() => false);
-      if (again) { again = false; void refresh(); }
+      if (!quiet) setBusy(() => false);
+      if (again && !waiting) { again = false; void refresh(); }
     }
   }
 
@@ -103,14 +121,18 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
     const path = target;
     if (!path) return;
     if (working) { again = true; return; }
-    await act(() => readGitOverview(path), quiet);
+    const run = act(() => readGitOverview(path), quiet);
+    if (quiet) reading = run;
+    await run;
+    if (reading === run) reading = null;
   }
 
   createEffect(() => props.active && can("view") ? folder() : null, path => {
     target = path;
     again = false;
     if (!path) return;
-    void refresh();
+    // Quiet like the poll: `busy` is for what the user asked for, not for showing another folder (UI 4-7).
+    void refresh(true);
     const release = registerPullRefresh(() => refresh());
     const clock = window.setInterval(() => {
       if (document.visibilityState === "visible") void refresh(true);
@@ -133,10 +155,6 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
     const r = root();
     if(r && branch && branch!==head()?.branch)void act(()=>switchBranch(r,branch));
   }
-  function chooseBase(value:string) {
-    const r = root();
-    if(r && manage())void act(()=>setGitBase(r,value||null));
-  }
 
   let handledBranchSeq = 0;
   createEffect(() => ({ req: branchFromRequest(), curRoot: root(), canManage: manage() }), ({ req, curRoot, canManage }) => {
@@ -155,9 +173,15 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
     else if (req.kind === "checkout") void act(() => checkoutCommit(curRoot, req.oid));
   });
   const staged = () => overview()?.layers.some(l=>l.key.kind==="staged") ?? false;
-  function move(to:"stage"|"unstage", paths:string[]) {
+  async function move(to:"stage"|"unstage", paths:string[]) {
     const r = root();
-    if(r && manage())void act(()=>(to==="stage" ? stageFiles : unstageFiles)(r,paths));
+    if(!r || !manage() || busy())return;
+    setMoving(()=>({ to, paths }));
+    try {
+      await act(()=>(to==="stage" ? stageFiles : unstageFiles)(r,paths));
+    } finally {
+      setMoving(()=>null);
+    }
   }
   async function commit() {
     const r = root(), text = message().trim();
@@ -179,11 +203,28 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
     if (await act(()=>createBranch(r,branch,from)) === "ok") openCreate(false);
   }
 
+  const syncTip = () => {
+    const h = head();
+    if (!h?.upstream) return "";
+    const parts: string[] = [];
+    if (h.ahead) parts.push(`${h.ahead}개 앞섬 (push 필요)`);
+    if (h.behind) parts.push(`${h.behind}개 뒤처짐 (pull 필요)`);
+    return `${h.upstream} · ${parts.join(", ")}`;
+  };
+  const CommitForm = () => (
+    <form class={css.commit} onSubmit={e=>{ e.preventDefault(); void commit(); }}>
+      <input class={css.message} aria-label="커밋 메시지" spellcheck={false} autocomplete="off"
+        placeholder={staged() ? "커밋 메시지" : "스테이징된 변경이 없어요"} value={message()}
+        onInput={e=>setMessage(()=>e.currentTarget.value)}/>
+      <button type="submit" class={css.commitButton} disabled={busy() || !staged() || !message().trim()}>Commit</button>
+    </form>
+  );
+
   return <div class={css.screen}>
     <Show when={can("view")} fallback={<p class={css.empty}>이 기기에는 Git 화면을 볼 권한이 없어요.</p>}>
      <div class={css.body}>
       <Show when={overview()} fallback={
-        <p class={css.empty}>{props.folder ? busy() ? "" : "Git 저장소가 아니에요" : "사이드바에서 워크스페이스를 고르세요"}</p>}>
+        <p class={css.empty}>{props.folder ? unread() ? "" : "Git 저장소가 아니에요" : "사이드바에서 워크스페이스를 고르세요"}</p>}>
         <header class={css.header}>
           <div class={css.bar}>
             <CompactDropdown variant="quiet" class={css.branch} label="작업 브랜치"
@@ -191,18 +232,13 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
               options={branchOptions()} value={head()?.branch ?? ""}
               disabled={!manage() || busy()} pick={switchTo}/>
             <Show when={head()?.upstream && (head()?.ahead || head()?.behind)}>
-              <span class={css.sync} data-tip={head()?.upstream ?? ""}>
-                <Show when={head()?.ahead}>↑{head()?.ahead}</Show>
-                <Show when={head()?.behind}> ↓{head()?.behind}</Show>
+              <span class={css.sync} data-tip={syncTip()}>
+                <Show when={head()?.ahead}><span>↑ {head()?.ahead}</span></Show>
+                <Show when={head()?.behind}><span>↓ {head()?.behind}</span></Show>
               </span>
             </Show>
-            <Show when={manage()}>
-              <form class={css.commit} onSubmit={e=>{ e.preventDefault(); void commit(); }}>
-                <input class={css.message} aria-label="커밋 메시지" spellcheck={false} autocomplete="off"
-                  placeholder={staged() ? "커밋 메시지" : "스테이징된 변경이 없어요"} value={message()}
-                  onInput={e=>setMessage(()=>e.currentTarget.value)}/>
-                <button type="submit" class={css.commitButton} disabled={busy() || !staged() || !message().trim()}>Commit</button>
-              </form>
+            <Show when={manage() && !props.compact}>
+              <CommitForm />
             </Show>
             <div class={css.tools}>
               <Show when={manage()}>
@@ -241,8 +277,12 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
       <Show when={overview()}>
         {/* Not keyed: a refresh keeps the open floors and selected diff. */}
         {_ => <Stack overview={overview() ?? EMPTY} revision={revision()} compact={props.compact} active={props.active}
-          bindBack={props.bindBack} canChooseBase={manage() && !busy()} chooseBase={chooseBase}
-          move={manage() ? move : undefined} />}
+          bindBack={props.bindBack} moving={moving()} move={manage() ? move : undefined} />}
+      </Show>
+      <Show when={overview() && manage() && props.compact}>
+        <footer class={css.mobileCommitBar}>
+          <CommitForm />
+        </footer>
       </Show>
      </div>
     </Show>

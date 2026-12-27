@@ -5,20 +5,16 @@ import { vars } from "../../shared/tokens/theme.css";
 
 const { color, font, palette, radius, stroke, space, size, motion } = vars;
 
-const growStem = keyframes({
-  from: { strokeDashoffset: 1 },
-  to: { strokeDashoffset: 0 },
-});
-
 const bloomNode = keyframes({
   "0%": { opacity: 0, transform: "scale(0.2)" },
   "65%": { opacity: 1, transform: "scale(1.22)" },
   "100%": { opacity: 1, transform: "scale(1)" },
 });
 
-const revealLabel = keyframes({
-  from: { opacity: 0, transform: `translateY(${space[1.5]})` },
-  to: { opacity: 1, transform: "translateY(0)" },
+/** Labels are all there from the start, pulled left; the growing graph nudges each into place. */
+const nudgeLabel = keyframes({
+  from: { transform: `translateX(calc(${space[2]} * -1))` },
+  to: { transform: "translateX(0)" },
 });
 
 const pulseCrown = keyframes({
@@ -125,12 +121,6 @@ export const trunkPath = style({
   strokeWidth: 2.25,
   strokeLinecap: "round",
   strokeLinejoin: "round",
-  strokeDasharray: 1,
-  strokeDashoffset: 0,
-  animation: `${growStem} 620ms ${motion.ease.out} backwards`,
-  "@media": {
-    [responsive.reducedMotion]: { animation: "none" },
-  },
 });
 
 export const trunkGlow = style({
@@ -138,12 +128,6 @@ export const trunkGlow = style({
   stroke: tint(color.accent, 28),
   strokeWidth: 6,
   strokeLinecap: "round",
-  strokeDasharray: 1,
-  strokeDashoffset: 0,
-  animation: `${growStem} 620ms ${motion.ease.out} backwards`,
-  "@media": {
-    [responsive.reducedMotion]: { animation: "none" },
-  },
 });
 
 export const workStem = style({
@@ -153,11 +137,6 @@ export const workStem = style({
   strokeLinecap: "round",
   strokeDasharray: "3 3",
   opacity: 0.85,
-  animation: `${revealLabel} ${motion.duration.base} ${motion.ease.out} backwards`,
-  animationDelay: "520ms",
-  "@media": {
-    [responsive.reducedMotion]: { animation: "none" },
-  },
 });
 
 export const branchPath = style({
@@ -165,19 +144,11 @@ export const branchPath = style({
   strokeWidth: 1.75,
   strokeLinecap: "round",
   strokeLinejoin: "round",
-  strokeDasharray: 1,
-  strokeDashoffset: 0,
-  animation: `${growStem} 460ms ${motion.ease.out} backwards`,
-  animationDelay: "var(--grow-delay, 220ms)",
   selectors: {
-    "&:not([data-intro])": { animation: "none" },
     "&[data-tone='0']": { stroke: palette.sky },
     "&[data-tone='1']": { stroke: palette.violet },
     "&[data-tone='2']": { stroke: palette.mint },
     "&[data-tone='3']": { stroke: palette.gold },
-  },
-  "@media": {
-    [responsive.reducedMotion]: { animation: "none" },
   },
 });
 
@@ -237,7 +208,7 @@ export const row = style({
   borderRadius: radius.sm,
   cursor: "pointer",
   outline: "none",
-  animation: `${revealLabel} 280ms ${motion.ease.out} backwards`,
+  animation: `${nudgeLabel} 550ms ${motion.ease.out} backwards`,
   animationDelay: "var(--grow-delay, 120ms)",
   transition: `background ${motion.duration.fast} ${motion.ease.standard}`,
   selectors: {

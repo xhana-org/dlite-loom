@@ -31,13 +31,24 @@ type SideBranch = {
   tone: number;
   d: string;
   delayMs: number;
+  parentIdx: number;
+  childIdx: number;
+};
+
+type TrunkEdge = {
+  id: string;
+  d: string;
+  parentIdx: number;
+  childIdx: number;
 };
 
 type TreeLayout = {
   width: number;
   height: number;
   trunkD: string;
+  trunkEdges: TrunkEdge[];
   workD: string | null;
+  headIdx: number;
   nodes: TreeNode[];
   branches: SideBranch[];
 };
@@ -115,16 +126,17 @@ export function buildTree(overview: GitOverview, allLayers: readonly GitLayer[],
     tips.set(branch.oid, names);
   }
 
-  const pending: ({ child: TreeNode; parent: TreeNode } | undefined)[] = [];
+  const pending: ({ child: TreeNode; childIdx: number; parent: TreeNode } | undefined)[] = [];
   const branches: SideBranch[] = [];
-  const trunk: string[] = [];
+  const trunkEdges: TrunkEdge[] = [];
   const first = nodes.length - commits.length;
   const freeLane = () => {
     const free = pending.indexOf(undefined);
     return free < 0 ? pending.length : free;
   };
   for (const [i, layer] of commits.entries()) {
-    const node = nodes[first + i]!;
+    const parentIdx = first + i;
+    const node = nodes[parentIdx]!;
     const reserved = pending.findIndex(edge => edge?.parent === node);
     const lane = reserved < 0 ? freeLane() : reserved;
     node.x += lane * LANE_STEP;
@@ -136,22 +148,47 @@ export function buildTree(overview: GitOverview, allLayers: readonly GitLayer[],
     pending.forEach((edge, slot) => {
       if (edge?.parent !== node) return;
       pending[slot] = undefined;
-      const { child } = edge;
+      const { child, childIdx } = edge;
       const x = TRUNK_X + slot * LANE_STEP;
       const bend = Math.min(ROW_H, (node.y - child.y) / 2);
       const top = child.y + bend / 2, bottom = node.y - bend / 2;
       const d = `M ${child.x} ${child.y} C ${child.x} ${top} ${x} ${top} ${x} ${child.y + bend} `
         + `V ${node.y - bend} C ${x} ${bottom} ${node.x} ${bottom} ${node.x} ${node.y}`;
-      if (!slot && !lane) trunk.push(d);
-      else branches.push({ id: child.id + ":" + node.id, d, tone: (Math.max(lane, slot) - 1) % 4, delayMs: node.delayMs });
+      if (!slot && !lane) {
+        trunkEdges.push({
+          id: child.id + ":" + node.id,
+          d: `M ${child.x} ${child.y} V ${node.y}`,
+          parentIdx,
+          childIdx,
+        });
+      } else {
+        branches.push({
+          id: child.id + ":" + node.id,
+          d,
+          tone: (Math.max(lane, slot) - 1) % 4,
+          delayMs: node.delayMs,
+          parentIdx,
+          childIdx,
+        });
+      }
     });
     for (const [index, oid] of (layer.commit?.parents ?? []).entries()) {
       const parent = byOid.get(oid);
-      if (parent) pending[index === 0 ? lane : freeLane()] = { child: node, parent };
+      if (parent) pending[index === 0 ? lane : freeLane()] = { child: node, childIdx: parentIdx, parent };
     }
   }
-  const head = nodes.find(n => n.kind === "head")!;
+  const headIdx = nodes.findIndex(n => n.kind === "head");
+  const head = nodes[headIdx]!;
   const workD = head.y > nodes[0]!.y ? `M ${TRUNK_X} ${head.y} V ${nodes[0]!.y}` : null;
   const width = TRUNK_X * 2 + Math.max(0, pending.length - 1) * LANE_STEP;
-  return { width, height, trunkD: trunk.join(" "), workD, nodes, branches };
+  return {
+    width,
+    height,
+    trunkD: trunkEdges.map(e => e.d).join(" "),
+    trunkEdges,
+    workD,
+    headIdx,
+    nodes,
+    branches,
+  };
 }
