@@ -2,7 +2,7 @@ import { dragSource, dropZone } from "../../../shared/interactions/drag";
 import ArrowLeft from "@lucide/solid/icons/arrow-left";
 import ArrowRight from "@lucide/solid/icons/arrow-right";
 import ChevronsRight from "@lucide/solid/icons/chevrons-right";
-import FolderIcon from "@lucide/solid/icons/folder";
+import House from "@lucide/solid/icons/house";
 import Plus from "@lucide/solid/icons/plus";
 import RotateCw from "@lucide/solid/icons/rotate-cw";
 import Search from "@lucide/solid/icons/search";
@@ -15,11 +15,10 @@ import { followHorizontalDrag, framePull, settlesOpen } from "../../../shared/in
 import { shouldReduceMotion } from "../../../shared/state/settings";
 import { animation as timing } from "../../../shared/tokens/theme.css";
 import { buildViewMenu } from "../../../shared/interactions/menus";
-import { isBookmarked } from "../state/bookmarks";
+import { isBookmarked, toggleBookmark } from "../state/bookmarks";
 import { addressOf, titleOf, webGuess, type PreviewView } from "../state/previewView";
 import type { PaneSide } from "../../../services/workspaces";
-import { canPin, canStep, close, reload, step, viewOf, type SessionPreviews } from "../state/views";
-import { BookmarkMenu } from "./BookmarkMenu";
+import { canPin, canStep, close, navigate, reload, step, viewOf, type SessionPreviews } from "../state/views";
 import { createTimeline } from "./DiffTimeline";
 import { TabCount } from "./TabCount";
 import { ViewBody } from "./ViewBody";
@@ -43,29 +42,18 @@ export function PreviewPane(props: {
   onAddWorkspace?: (path: string, name: string) => void;
 }) {
   let addressInput: HTMLInputElement | undefined;
-  let chromeBox!: HTMLDivElement;
-  let starButton: HTMLButtonElement | undefined;
   const previews = props.previews;
   const active = previews.active;
   const ids = createMemo(() => previews.tabs().map(t => t.id), { name: "PreviewPane.ids" });
   const timeline = createTimeline(() => previews.tabs().some(t => t.view.kind === "diff") ? props.home : null);
 
-  /** The bookmark menu, anchored under the right-aligned star button. */
-  const [menu, setMenu] = createSignal<{ x: number; y: number } | null>(null);
-  function openMenu(star: HTMLElement) {
-    if (menu()) return setMenu(() => null);
-    const box = chromeBox.getBoundingClientRect();
-    const at = star.getBoundingClientRect();
-    setMenu(() => ({ x: at.right - box.left, y: at.bottom - box.top + 6 }));
-  }
   /** Compact: the list of tabs is up. */
   const [listing, setListing] = createSignal(false);
   function back() {
     if (listing()) {
       setListing(() => false);
       if (!previews.tabs().length) previews.hide();
-    } else if (menu()) setMenu(() => null);
-    else previews.hide();
+    } else previews.hide();
   }
   props.bindBack(back);
   createEffect(() => props.compact && props.shown, shown => {
@@ -100,6 +88,17 @@ export function PreviewPane(props: {
     previews.open(BLANK);
     setListing(() => false);
     requestAnimationFrame(() => addressInput?.focus());
+  }
+  function openHome() {
+    const tab = active();
+    if (!tab) previews.open(BLANK);
+    else if (tab.view.kind !== "blank") navigate(tab.id, BLANK);
+    setListing(() => false);
+  }
+  function toggleStar() {
+    const addr = address();
+    if (!addr) return;
+    void toggleBookmark({ title: titleOf(previews.active()?.view ?? BLANK), address: addr });
   }
 
   function tabZone(el: HTMLElement, axis: "x" | "y") {
@@ -158,11 +157,11 @@ export function PreviewPane(props: {
   return <>
     <aside class={css.pane} aria-label="미리보기">
       {/* Desktop: the address bar over the tabs, rounded into one card. */}
-      <div ref={chromeBox} class={css.chrome}>
+      <div class={css.chrome}>
         <div class={css.toolbar}>
-          <button type="button" class={`${css.tool} ${css.strong}`} aria-label="폴더 열기" data-tip="폴더 열기"
-            onClick={() => previews.open({ kind: "folder", path: props.home })}>
-            <FolderIcon aria-hidden="true" />
+          <button type="button" class={`${css.tool} ${css.strong}`} aria-label="홈" data-tip="홈"
+            onClick={openHome}>
+            <House aria-hidden="true" />
           </button>
           <form class={css.addressBar} data-invalid={invalid() ? "yes" : undefined} onSubmit={e => void submit(e)}>
             <Search class={css.addressIcon} aria-hidden="true" />
@@ -181,6 +180,13 @@ export function PreviewPane(props: {
                 <ArrowRight aria-hidden="true" />
               </button>
               <span class={css.addressDivider} data-history aria-hidden="true" />
+              <button type="button" class={css.addressTool}
+                aria-label={isBookmarked(address()) ? "홈에서 제거" : "홈에 고정"}
+                data-tip={isBookmarked(address()) ? "홈에서 제거" : "홈에 고정"}
+                data-on={isBookmarked(address()) ? "yes" : undefined}
+                disabled={!address()} onClick={toggleStar}>
+                <Star aria-hidden="true" />
+              </button>
               <button type="button" class={css.addressTool} aria-label="새로 고침" data-tip="새로 고침"
                 disabled={!previews.active() || previews.active()?.view.kind === "blank"} onClick={() => { const tab = active(); if (tab) void reload(tab.id); }}>
                 <RotateCw aria-hidden="true" />
@@ -189,7 +195,7 @@ export function PreviewPane(props: {
           </form>
           <Show when={!props.compact}>
             <button type="button" class={css.fold} aria-label="미리보기 접기" data-tip="미리보기 접기"
-              onClick={() => { setMenu(() => null); previews.hide(); }}>
+              onClick={() => previews.hide()}>
               <ChevronsRight aria-hidden="true" />
             </button>
           </Show>
@@ -230,22 +236,11 @@ export function PreviewPane(props: {
                 <Plus aria-hidden="true" />
               </button>
             </div>
-            <button ref={el => { starButton = el; }} type="button" class={css.bookmarkBtn}
-              aria-label="북마크" data-tip="북마크"
-              data-on={isBookmarked(address()) ? "yes" : undefined}
-              onClick={e => openMenu(e.currentTarget)}>
-              <Star aria-hidden="true" />
-            </button>
           </div>
-        </Show>
-        <Show when={menu()} keyed>{at =>
-          <BookmarkMenu address={address()} title={titleOf(previews.active()?.view ?? BLANK)} at={at} anchor={starButton}
-            onOpen={address => void previews.go(address, { into: previews.active()?.id, picked: true }).catch(() => setInvalid(() => true))}
-            close={() => setMenu(() => null)} />}
         </Show>
       </div>
       <Show when={active()?.id} keyed fallback={<ViewBody id="" shown={false} running={false} timeline={timeline} previews={previews} />}>{id =>
-        <ViewBody id={id} shown={props.shown && !menu()} running={props.shown} timeline={timeline} previews={previews} onAddWorkspace={props.onAddWorkspace} />}
+        <ViewBody id={id} shown={props.shown} running={props.shown} timeline={timeline} previews={previews} onAddWorkspace={props.onAddWorkspace} />}
       </Show>
     </aside>
     <Show when={props.compact && props.shown && listing()}>

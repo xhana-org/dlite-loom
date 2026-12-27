@@ -251,6 +251,7 @@ globalStyle(`button.${addressTool}${addressTool}`, {
 globalStyle(`button.${addressTool}${addressTool}:hover:enabled`, { background: tint(color.text, 8), color: color.text });
 globalStyle(`button.${addressTool}${addressTool}:disabled`, { opacity: 0.35, cursor: "default" });
 globalStyle(`button.${addressTool}${addressTool}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md });
+globalStyle(`button.${addressTool}${addressTool}[data-on] > svg.lucide`, { color: color.accent, fill: "currentColor" });
 // Compact: no room for history steps; ↑ and reload stay.
 globalStyle(`button.${addressTool}${addressTool}[data-history]`, { "@media": { [compact]: { display: "none" } } });
 

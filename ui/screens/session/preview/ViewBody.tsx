@@ -7,6 +7,7 @@ import { navigate, shownSessionId, shownWorkspaceId, viewOf, type SessionPreview
 import { SourceView } from "../SourcePreview";
 import { DiffTimeline, type Timeline } from "./DiffTimeline";
 import { FolderView } from "./FolderView";
+import { LauncherView } from "./LauncherView";
 import { beside, isAbsolute } from "./markdownFile";
 import { PluginView } from "./PluginView";
 import { WebView } from "./WebView";
@@ -72,7 +73,11 @@ export function ViewBody(props: {
       <WebView id={props.id} url={web()?.url ?? ""} title={titleOf(web() ?? { kind: "blank" })} shown={props.shown} />
     </Show>
     <Show when={kind() === "blank"}>
-      <p class={css.blank}>파일 경로나 웹 주소를 입력하세요.<span>실시간 변경 내역은 diff, 플러그인 목록은 plugin/</span></p>
+      <LauncherView onOpen={target => {
+        const previews = props.previews;
+        if (!previews) return;
+        void previews.go(target, { into: props.id || undefined, picked: true }).catch(() => {});
+      }} />
     </Show>
     <Show when={none()}>{lost =>
       <div class={css.blank}>

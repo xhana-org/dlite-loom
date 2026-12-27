@@ -10,6 +10,8 @@ import {
   buildGraphCanvasMenu,
   buildGraphNodeMenu,
   buildHostMenu,
+  buildLauncherEmptyMenu,
+  buildLauncherItemMenu,
   buildPresetListMenu, buildPresetUseMenu, buildPresetMenu,
   buildSidebarMenu,
   buildTabMenu,
@@ -113,13 +115,14 @@ test("workspace and tab chip menus follow their target and limits", () => {
 
 test("file browser folder, file, and empty menus match their target specs", () => {
   const folder = buildFolderItemMenu({ path: "E:\\proj", name: "proj", handlers });
-  assert.deepEqual(ids(folder), ["copy-path", "rename", "add-to-workspace", "|copy", "cut", "|delete"]);
+  assert.deepEqual(ids(folder), ["copy-path", "rename", "add-to-workspace", "pin-to-home", "|copy", "cut", "|delete"]);
   calls.length = 0;
   folder.forEach(e => e.run());
   assert.deepEqual(calls, [
     ["copyPath", "E:\\proj"],
     ["rename", "E:\\proj"],
     ["addToWorkspace", "E:\\proj", "proj"],
+    ["pinToHome", "E:\\proj", "proj"],
     ["copy", "E:\\proj"],
     ["cut", "E:\\proj"],
     ["remove", "E:\\proj", "proj", true],
@@ -128,11 +131,14 @@ test("file browser folder, file, and empty menus match their target specs", () =
   const rootFolder = buildFolderItemMenu({ path: "E:\\", name: "E:\\", isRoot: true, handlers });
   assert.equal(rootFolder[0].disabled, undefined);
   assert.equal(rootFolder[1].disabled, true);
-  assert.equal(rootFolder[3].disabled, true);
+  assert.equal(rootFolder[4].disabled, true);
 
   const file = buildFileItemMenu({ path: "E:\\proj\\a.txt", name: "a.txt", handlers });
-  assert.deepEqual(ids(file), ["copy-path", "rename", "|copy-file", "cut", "|delete"]);
-  assert.equal(file[2].label, "파일 복사");
+  assert.deepEqual(ids(file), ["copy-path", "rename", "pin-to-home", "|copy-file", "cut", "|delete"]);
+  assert.equal(file[3].label, "파일 복사");
+
+  const image = buildFileItemMenu({ path: "E:\\proj\\bg.png", name: "bg.png", isImage: true, handlers });
+  assert.deepEqual(ids(image), ["copy-path", "rename", "pin-to-home", "set-home-background", "|copy-file", "cut", "|delete"]);
 
   const emptyDisabled = buildFolderEmptyMenu({ canPaste: false, handlers });
   assert.deepEqual(ids(emptyDisabled), ["paste"]);
@@ -270,4 +276,43 @@ test("git commit menu exposes copy actions always and mutating actions only when
     ["setAsBase", "abcdef123456"],
     ["checkout", "abcdef123456"],
   ]);
+});
+
+test("launcher item and empty menus expose open/rename/remove and grid/background controls", () => {
+  const calls = [];
+  const item = buildLauncherItemMenu({
+    address: "plugin/notes",
+    handlers: {
+      open: (a) => calls.push(["open", a]),
+      rename: (a) => calls.push(["rename", a]),
+      remove: (a) => calls.push(["remove", a]),
+    },
+  });
+  assert.deepEqual(ids(item), ["open", "rename", "|remove"]);
+  item.forEach((e) => e.run());
+  assert.deepEqual(calls, [["open", "plugin/notes"], ["rename", "plugin/notes"], ["remove", "plugin/notes"]]);
+
+  const emptyNoBg = buildLauncherEmptyMenu({
+    gridCols: 4,
+    hasBackground: false,
+    handlers: {
+      setGridCols: (n) => calls.push(["cols", n]),
+      setBackground: () => calls.push(["setBg"]),
+      clearBackground: () => calls.push(["clearBg"]),
+    },
+  });
+  assert.deepEqual(ids(emptyNoBg), ["cols-3", "cols-4", "cols-5", "cols-6", "|set-background"]);
+  assert.equal(emptyNoBg[1].checked, true);
+
+  const emptyWithBg = buildLauncherEmptyMenu({
+    gridCols: 5,
+    hasBackground: true,
+    handlers: {
+      setGridCols: (n) => calls.push(["cols", n]),
+      setBackground: () => calls.push(["setBg"]),
+      clearBackground: () => calls.push(["clearBg"]),
+    },
+  });
+  assert.deepEqual(ids(emptyWithBg), ["cols-3", "cols-4", "cols-5", "cols-6", "|set-background", "clear-background"]);
+  assert.equal(emptyWithBg[2].checked, true);
 });

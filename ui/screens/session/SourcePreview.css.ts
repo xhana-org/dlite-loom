@@ -33,6 +33,7 @@ globalStyle(`button.${reading}${reading}`, {
   ...glassSurface({ blur: vars.glass.blur.md }),
 });
 globalStyle(`button.${reading}${reading}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md });
+globalStyle(`button.${reading}${reading}[data-active="yes"]`, { color: color.accent });
 
 export const imageStage = style({
   flex: 1,

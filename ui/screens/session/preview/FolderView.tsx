@@ -11,6 +11,7 @@ import {
   buildFolderItemMenu,
   type FileBrowserMenuHandlers,
 } from "../../../shared/interactions/menus";
+import { addBookmark, isImagePath, setBackground } from "../state/bookmarks";
 import { clearFileClipboard, copyToClipboard, cutToClipboard, fileClipboard } from "../state/fileClipboard";
 import * as css from "./FolderView.css";
 
@@ -71,6 +72,8 @@ export function FolderView(props: {
     copyPath: path => { void navigator.clipboard.writeText(path).catch(() => {}); },
     rename: path => setRenaming(() => path),
     addToWorkspace: props.onAddWorkspace,
+    pinToHome: (path, name) => { void addBookmark({ title: name, address: path }); },
+    setHomeBackground: path => { void setBackground(path); },
     copy: path => copyToClipboard(path),
     cut: path => cutToClipboard(path),
     paste: () => {
@@ -106,7 +109,7 @@ export function FolderView(props: {
 
   function onFileContext(e: MouseEvent, path: string, name: string) {
     e.preventDefault();
-    openMenu(e.clientX, e.clientY, buildFileItemMenu({ path, name, handlers }));
+    openMenu(e.clientX, e.clientY, buildFileItemMenu({ path, name, isImage: isImagePath(path), handlers }));
   }
 
   function onEmptyContext(e: MouseEvent) {

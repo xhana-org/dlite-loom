@@ -270,14 +270,16 @@ export function sessionPreviews(session: string, options: {
   async function go(target: string, how: { into?: string; browser?: boolean; picked?: boolean } = {}) {
     const { into, browser = false, picked = false } = how;
     let view: PreviewView | null;
-    const reserved = picked ? previewAddress(target) : null;
-    if (reserved) view = reserved;
-    else if (isWeb(target) && !browser) view = { kind: "web", url: target.trim(), title: "" };
-    else if (isWeb(target) && !localDesktop) {
+    const trimmed = target.trim();
+    const reserved = picked ? previewAddress(trimmed) : null;
+    if (picked && /^files$/i.test(trimmed)) view = { kind: "folder", path: options.base() };
+    else if (reserved) view = reserved;
+    else if (isWeb(trimmed) && !browser) view = { kind: "web", url: trimmed, title: "" };
+    else if (isWeb(trimmed) && !localDesktop) {
       // A remote device's browser is its own; the host's would open on the PC.
-      window.open(target.trim(), "_blank", "noopener,noreferrer");
+      window.open(trimmed, "_blank", "noopener,noreferrer");
       return false;
-    } else if (picked && !isWeb(target)) view = await readPath(target, options.base());
+    } else if (picked && !isWeb(trimmed)) view = await readPath(trimmed, options.base());
     else view = read(await options.resolve(target));
     if (!view) return false;
     if (into !== undefined && latest.list.some(t => t.id === into)) navigate(into, view);

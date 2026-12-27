@@ -13,6 +13,8 @@ import {
   GRAPH_EDGE_ITEM_SPECS,
   GRAPH_NODE_ITEM_SPECS,
   HOST_ITEM_SPECS,
+  LAUNCHER_EMPTY_SPECS,
+  LAUNCHER_ITEM_SPECS,
   SIDEBAR_ITEM_SPECS,
   TAB_ITEM_SPECS,
   TERMINAL_ITEM_SPECS,
@@ -39,6 +41,10 @@ import {
   type GraphNodeMenuItemId,
   type HostMenuContext,
   type HostMenuItemId,
+  type LauncherEmptyMenuContext,
+  type LauncherEmptyMenuItemId,
+  type LauncherItemMenuContext,
+  type LauncherItemMenuItemId,
   type PresetListContext,
   type PresetListItemId,
   type PresetUseContext,
@@ -126,6 +132,7 @@ const FOLDER_ITEM_MENU: Blueprint<FolderItemMenuItemId> = [
   "copy-path",
   "rename",
   "add-to-workspace",
+  "pin-to-home",
   "|",
   "copy",
   "cut",
@@ -137,6 +144,8 @@ const FOLDER_ITEM_MENU: Blueprint<FolderItemMenuItemId> = [
 const FILE_ITEM_MENU: Blueprint<FileItemMenuItemId> = [
   "copy-path",
   "rename",
+  "pin-to-home",
+  "set-home-background",
   "|",
   "copy-file",
   "cut",
@@ -281,3 +290,21 @@ export const buildPresetUseMenu = (ctx: PresetUseContext): ContextMenuEntry[] =>
 
 /** Git 커밋 우클릭·길게 누르기. */
 export const buildGitCommitMenu = (ctx: GitCommitMenuContext): ContextMenuEntry[] => assemble(GIT_COMMIT_MENU, GIT_COMMIT_ITEM_SPECS, ctx);
+
+/** 프리뷰 홈 화면 앱 아이콘 우클릭·길게 누르기. */
+const LAUNCHER_ITEM_MENU: Blueprint<LauncherItemMenuItemId> = ["open", "rename", "|", "remove"];
+export const buildLauncherItemMenu = (ctx: LauncherItemMenuContext): ContextMenuEntry[] =>
+  assemble(LAUNCHER_ITEM_MENU, LAUNCHER_ITEM_SPECS, ctx);
+
+/** 프리뷰 홈 화면 빈 곳 우클릭·길게 누르기. */
+const LAUNCHER_EMPTY_MENU: Blueprint<LauncherEmptyMenuItemId> = [
+  "cols-3",
+  "cols-4",
+  "cols-5",
+  "cols-6",
+  "|",
+  "set-background",
+  "clear-background",
+];
+export const buildLauncherEmptyMenu = (ctx: LauncherEmptyMenuContext): ContextMenuEntry[] =>
+  assemble(LAUNCHER_EMPTY_MENU, LAUNCHER_EMPTY_SPECS, ctx);

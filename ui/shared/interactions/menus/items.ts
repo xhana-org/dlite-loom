@@ -313,6 +313,8 @@ export interface FileBrowserMenuHandlers {
   copyPath: (path: string) => void;
   rename: (path: string) => void;
   addToWorkspace?: (path: string, name: string) => void;
+  pinToHome?: (path: string, name: string) => void;
+  setHomeBackground?: (path: string) => void;
   copy: (path: string) => void;
   cut: (path: string) => void;
   paste: () => void;
@@ -396,6 +398,7 @@ export type FolderItemMenuItemId =
   | "copy-path"
   | "rename"
   | "add-to-workspace"
+  | "pin-to-home"
   | "copy"
   | "cut"
   | "delete";
@@ -434,6 +437,14 @@ export const FOLDER_ITEM_SPECS: Record<
           icon: "folder-plus",
           run: () => handlers.addToWorkspace?.(path, name),
         },
+  "pin-to-home": ({ path, name, handlers }) =>
+    !handlers.pinToHome
+      ? null
+      : {
+          id: "pin-to-home",
+          label: "홈 화면에 고정",
+          run: () => handlers.pinToHome?.(path, name),
+        },
   copy: ({ path, isRoot, handlers }) => ({
     id: "copy",
     label: "복사",
@@ -457,11 +468,12 @@ export const FOLDER_ITEM_SPECS: Record<
   }),
 };
 
-export type FileItemMenuItemId = "copy-path" | "rename" | "copy-file" | "cut" | "delete";
+export type FileItemMenuItemId = "copy-path" | "rename" | "pin-to-home" | "set-home-background" | "copy-file" | "cut" | "delete";
 
 export interface FileItemMenuContext {
   path: string;
   name: string;
+  isImage?: boolean;
   handlers: FileBrowserMenuHandlers;
 }
 
@@ -481,6 +493,22 @@ export const FILE_ITEM_SPECS: Record<
     icon: "pencil",
     run: () => handlers.rename(path),
   }),
+  "pin-to-home": ({ path, name, handlers }) =>
+    !handlers.pinToHome
+      ? null
+      : {
+          id: "pin-to-home",
+          label: "홈 화면에 고정",
+          run: () => handlers.pinToHome?.(path, name),
+        },
+  "set-home-background": ({ path, isImage, handlers }) =>
+    !isImage || !handlers.setHomeBackground
+      ? null
+      : {
+          id: "set-home-background",
+          label: "홈 배경으로 설정",
+          run: () => handlers.setHomeBackground?.(path),
+        },
   "copy-file": ({ path, handlers }) => ({
     id: "copy-file",
     label: "파일 복사",
@@ -651,4 +679,87 @@ export const GIT_COMMIT_ITEM_SPECS: Record<GitCommitMenuItemId, (ctx: GitCommitM
     label: "이 커밋으로 체크아웃",
     run: () => handlers.checkout(oid),
   }),
+};
+
+// ── 프리뷰 홈 화면(런처) ───────────────────────────────────────────────────────
+
+export type LauncherItemMenuItemId = "open" | "rename" | "remove";
+
+export interface LauncherItemMenuContext {
+  address: string;
+  handlers: {
+    open: (address: string) => void;
+    rename: (address: string) => void;
+    remove: (address: string) => void;
+  };
+}
+
+export const LAUNCHER_ITEM_SPECS: Record<
+  LauncherItemMenuItemId,
+  (ctx: LauncherItemMenuContext) => ContextMenuEntry | null
+> = {
+  open: ({ address, handlers }) => ({
+    id: "open",
+    label: "열기",
+    run: () => handlers.open(address),
+  }),
+  rename: ({ address, handlers }) => ({
+    id: "rename",
+    label: "이름 변경",
+    icon: "pencil",
+    run: () => handlers.rename(address),
+  }),
+  remove: ({ address, handlers }) => ({
+    id: "remove",
+    label: "홈에서 제거",
+    icon: "trash",
+    run: () => handlers.remove(address),
+  }),
+};
+
+export type LauncherEmptyMenuItemId =
+  | "cols-3"
+  | "cols-4"
+  | "cols-5"
+  | "cols-6"
+  | "set-background"
+  | "clear-background";
+
+export interface LauncherEmptyMenuContext {
+  gridCols: number;
+  hasBackground: boolean;
+  handlers: {
+    setGridCols: (cols: number) => void;
+    setBackground: () => void;
+    clearBackground: () => void;
+  };
+}
+
+const colsSpec = (n: number) => ({ gridCols, handlers }: LauncherEmptyMenuContext): ContextMenuEntry => ({
+  id: `cols-${n}`,
+  label: `${n}열`,
+  checked: gridCols === n,
+  run: () => handlers.setGridCols(n),
+});
+
+export const LAUNCHER_EMPTY_SPECS: Record<
+  LauncherEmptyMenuItemId,
+  (ctx: LauncherEmptyMenuContext) => ContextMenuEntry | null
+> = {
+  "cols-3": colsSpec(3),
+  "cols-4": colsSpec(4),
+  "cols-5": colsSpec(5),
+  "cols-6": colsSpec(6),
+  "set-background": ({ handlers }) => ({
+    id: "set-background",
+    label: "배경 이미지 설정",
+    run: () => handlers.setBackground(),
+  }),
+  "clear-background": ({ hasBackground, handlers }) =>
+    !hasBackground ? null : {
+      id: "clear-background",
+      label: "배경 이미지 제거",
+      icon: "trash",
+      run: () => handlers.clearBackground(),
+    },
 };

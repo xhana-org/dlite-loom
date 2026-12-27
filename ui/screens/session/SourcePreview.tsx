@@ -1,11 +1,13 @@
 import Code from "@lucide/solid/icons/code";
 import Eye from "@lucide/solid/icons/eye";
+import ImageIcon from "@lucide/solid/icons/image";
 import { createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import type { SourcePreview } from "../../services/terminal";
 import { CodePreview } from "./preview/CodePreview";
 import { isMarkdown } from "./preview/markdownFile";
 import { MarkdownView } from "./preview/MarkdownView";
 import { ModelViewport } from "./preview/ModelViewport";
+import { bookmarks, setBackground } from "./state/bookmarks";
 import * as css from "./SourcePreview.css";
 
 export const fileName = (path: string) => path.split(/[\\/]/).pop() || path;
@@ -140,6 +142,18 @@ export function SourceView(props: { source: SourcePreview; onOpen: (target: stri
         <button type="button" class={css.reading} aria-label={reading() ? "원문 보기" : "렌더링해서 보기"}
           data-tip={reading() ? "원문 보기" : "렌더링해서 보기"} onClick={toggleReading}>
           <Show when={reading()} fallback={<Eye aria-hidden="true" />}><Code aria-hidden="true" /></Show>
+        </button>
+      </Show>
+      <Show when={kind === "image"}>
+        <button
+          type="button"
+          class={css.reading}
+          data-active={bookmarks().background === file.path ? "yes" : undefined}
+          aria-label={bookmarks().background === file.path ? "홈 배경 해제" : "홈 배경으로 설정"}
+          data-tip={bookmarks().background === file.path ? "홈 배경 해제" : "홈 배경으로 설정"}
+          onClick={() => void setBackground(bookmarks().background === file.path ? null : file.path)}
+        >
+          <ImageIcon aria-hidden="true" />
         </button>
       </Show>
     </div>
