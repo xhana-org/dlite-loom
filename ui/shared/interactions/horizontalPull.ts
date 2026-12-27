@@ -24,12 +24,15 @@ export function settlesOpen(progress: number, speed: number) {
 }
 
 /** A surface owns the pull only if no control or horizontal scroller inside it owns the touch. */
-export function canPullFrom(e: TouchEvent, surface: Element | null | undefined) {
+export function canPullFrom(e: TouchEvent, surface: Element | null | undefined, options?: { allowButtons?: boolean }) {
   if (!surface || e.touches.length !== 1 || !window.getSelection()?.isCollapsed) return false;
+  const blocked = options?.allowButtons
+    ? "dialog,[role=dialog],[role=menu],input,textarea,select,canvas,[data-gesture]"
+    : "dialog,[role=dialog],[role=menu],input,textarea,select,button,canvas,[data-gesture]";
   for (const node of e.composedPath()) {
     if (node === surface) return true;
     if (!(node instanceof Element)) continue;
-    if (node.matches("dialog,[role=dialog],[role=menu],input,textarea,select,button,canvas,[data-gesture]")) return false;
+    if (node.matches(blocked)) return false;
     if (node instanceof HTMLElement && (node.isContentEditable ||
         (node.scrollWidth > node.clientWidth && /auto|scroll/.test(getComputedStyle(node).overflowX)))) return false;
   }

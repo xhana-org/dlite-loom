@@ -10,7 +10,7 @@ export const session = style({
   height: "100%",
   display: "flex",
   flexDirection: "column",
-  padding: `0 clamp(${space[3.5]}, 3vw, ${space[14]})`,
+  padding: `0 clamp(${space[5]}, 4vw, ${space[14]})`,
 });
 
 export const output = style({

@@ -18,7 +18,7 @@ test("identity preview follows one parent group or just the selected worker", ()
   assert.deepEqual(visible("b"), ["b", "z"]);
 });
 
-test("sidebar role swipes return after two seconds or a reverse swipe, without consuming the close direction", t => {
+test("sidebar role swipes return after 3.2 seconds or a reverse swipe, without consuming the close direction", t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const preview = createRoot(dispose => {
     t.after(dispose);
@@ -36,15 +36,19 @@ test("sidebar role swipes return after two seconds or a reverse swipe, without c
   assert.equal(swipe(parent, -60), false);
   swipe(parent, 60, "touchcancel");
   assert.equal(preview.visible(parent), false);
+  assert.equal(preview.peeked(), null);
   assert.equal(swipe(parent, 60), true);
+  assert.equal(preview.peeked(), parent.id);
   assert.equal(preview.visible(parent), true);
   assert.equal(preview.visible(worker), true);
-  t.mock.timers.tick(1999);
+  t.mock.timers.tick(3199);
   flush();
   assert.equal(preview.visible(worker), true);
   t.mock.timers.tick(1);
   flush();
+  assert.equal(preview.peeked(), null);
   assert.equal(preview.visible(worker), false);
+
   const offsets = [];
   const pull = preview.swipe(touch(0), parent, 100, progress => offsets.push(progress));
   for (const x of [37, 87, 52, 130]) pull.move(touch(x));
@@ -52,7 +56,7 @@ test("sidebar role swipes return after two seconds or a reverse swipe, without c
   assert.deepEqual(offsets, [0.25, 0.75, 0.4, 1]);
   assert.equal(preview.dragging(parent), true);
   assert.equal(preview.dragging(worker), true);
-  t.mock.timers.tick(3000);
+  t.mock.timers.tick(4000);
   flush();
   assert.equal(preview.dragging(worker), true);
   pull.move(touch(32));
@@ -65,19 +69,23 @@ test("sidebar role swipes return after two seconds or a reverse swipe, without c
   partial.move(touch(82));
   partial.end({ type: "touchend", timeStamp: 150 });
   flush();
-  t.mock.timers.tick(2179);
+  t.mock.timers.tick(3379);
   flush();
   assert.equal(preview.visible(worker), true);
   t.mock.timers.tick(1);
   flush();
   assert.equal(preview.visible(worker), false);
+
   swipe(worker, 60);
+  assert.equal(preview.peeked(), worker.id);
   assert.equal(preview.visible(parent), false);
   assert.equal(preview.visible(worker), true);
   assert.equal(swipe(worker, -60), true);
+  assert.equal(preview.peeked(), null);
   assert.equal(preview.visible(worker), false);
   preview.hover(parent.id);
   flush();
+  assert.equal(preview.peeked(), null);
   assert.equal(preview.visible(worker), true);
   preview.hover(null);
   flush();

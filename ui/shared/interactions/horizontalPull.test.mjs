@@ -75,6 +75,8 @@ test("a nested gesture surface owns the touch up to its own boundary", t => {
   for (const selector of ["dialog", "[role=dialog]", "button", "textarea", "canvas"]) {
     assert.equal(canPullFrom(touch(new Node(), new Node(selector), screen), screen), false);
   }
+  assert.equal(canPullFrom(touch(new Node(), new Node("button"), screen), screen, { allowButtons: true }), true);
+  assert.equal(canPullFrom(touch(new Node(), new Node("[data-gesture]"), screen), screen, { allowButtons: true }), false);
   const scroll = Object.assign(new Node(), { scrollWidth: 400, clientWidth: 300, overflowX: "auto" });
   const content = touch(scroll, screen);
   assert.equal(canPullFrom(content, screen), false);

@@ -415,7 +415,7 @@ export function MainShell(props: { splash: JSX.Element }) {
       onTouchStart={drawer.begin} onTouchMove={drawer.move} onTouchEnd={drawer.end} onTouchCancel={drawer.end}>
       <div ref={drawer.shadeRef} class={css.shade} onClick={dismiss} />
       <Show when={layout()}>{current =>
-        <Firewall label="워크스페이스"><Sidebar screen={screen()} mobile={mobile()} layout={current()} change={change} openTab={openTab}
+        <Firewall label="워크스페이스"><Sidebar screen={screen()} mobile={mobile()} drawerOpen={drawer.open()} layout={current()} change={change} openTab={openTab}
           nav={<ScreenNav screen={screen()} select={value => { setScreen(() => value); }} />}
           footer={<>
             <Show when={currentStatus().principal.kind === "local"}>
