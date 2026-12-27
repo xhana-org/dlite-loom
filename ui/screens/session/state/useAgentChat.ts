@@ -459,7 +459,6 @@ export function useAgentChat(options: AgentChatOptions) {
     starting,
 
     focusSeq,
-    requestFocus,
     draftEvent,
     appendDraft,
     sentPrompt,

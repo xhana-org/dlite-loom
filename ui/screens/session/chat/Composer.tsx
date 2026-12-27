@@ -37,7 +37,8 @@ export function Composer() {
   const ime = createImeGuard();
   let composing = false;
   let sending = false;
-  const focus = () => composer.focus({ preventScroll: true });
+  /** Never on a touch screen: focus raises the keyboard, which only the user's own tap does. */
+  const focus = () => { if (!touchTyping) composer.focus({ preventScroll: true }); };
 
   const status = () => chat.status();
   const options = () => status()?.options ?? [];
@@ -164,7 +165,7 @@ export function Composer() {
       }
     } finally {
       sending = false;
-      if (chat.active() && !touchTyping) focus();
+      if (chat.active()) focus();
     }
   }
 
