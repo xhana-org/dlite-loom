@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { keepTurns, turnOffsets, turnRange } from "../chat/turnRange.ts";
+import { keepTurns, nextPinned, REPIN_DISTANCE, turnOffsets, turnRange } from "../chat/turnRange.ts";
 import { EMPTY, keep, mergeLive, prepend, textCursor, trimHistory } from "./chatHistory.ts";
 import { lineDiff } from "../chat/diff.ts";
 import { inputQueue } from "./inputQueue.ts";
@@ -307,4 +307,13 @@ test("append uses UTF-8 bytes, preserves earlier objects and can precede new ent
   }
   assert.equal(textCursor(null), undefined);
   assert.equal(textCursor({ entries:[{ kind:"user", text:"hi" }] }), undefined);
+});
+
+test("scroll pin hysteresis unpins immediately on upward scroll and repins only near the bottom", () => {
+  assert.equal(nextPinned(true, 1000, 995, 1600, 600), false);
+  assert.equal(nextPinned(true, 1000, 1001, 2400, 600), true);
+  assert.equal(nextPinned(true, 1000, 800, 1400, 600), true);
+  assert.equal(nextPinned(false, 500, 1600 - 600 - REPIN_DISTANCE - 1, 1600, 600), false);
+  assert.equal(nextPinned(false, 500, 1600 - 600 - REPIN_DISTANCE, 1600, 600), true);
+  assert.equal(nextPinned(false, 990, 985, 1600, 600), false);
 });

@@ -3,7 +3,7 @@ import type { Turn } from "../../../services/agents";
 import { CHAT_PAGE } from "../state/chatHistory";
 import type { AgentChat } from "../state/useAgentChat";
 import { selectingText } from "../../../shared/interactions/textSelection";
-import { estimatedTurnHeight, keepTurns, turnOffsets, turnRange } from "./turnRange";
+import { estimatedTurnHeight, keepTurns, nextPinned, turnOffsets, turnRange } from "./turnRange";
 
 /** Keep the reading position and measured heights with the tab, while only its visible history has DOM. */
 export function createTurnWindow(
@@ -15,6 +15,7 @@ export function createTurnWindow(
   const rows = new WeakMap<Element, Turn>();
   let turns: Turn[] = [], offsets = [0];
   let top = 0, height = window.innerHeight, pinned = true, restore = true;
+  let touching = false, touchY = 0;
   let before!: HTMLElement, after!: HTMLElement;
   const [visible, setVisible] = createSignal<Turn[]>([]);
   let range = turnRange(offsets, null, height);
@@ -77,13 +78,34 @@ export function createTurnWindow(
 
   function scroll() {
     if (restore || !feed.clientHeight) return;
-    // A programmatic scroll can arrive after the next streamed chunk has grown the feed.
-    if (pinned && feed.scrollTop === top) return;
-    top = feed.scrollTop;
+    const nextTop = feed.scrollTop;
     const scrollHeight = feed.scrollHeight;
-    pinned = scrollHeight - top - feed.clientHeight < 120;
+    // A programmatic scroll can arrive after the next streamed chunk has grown the feed.
+    if (pinned && nextTop === top) return;
+    pinned = nextPinned(pinned, top, nextTop, scrollHeight, feed.clientHeight);
+    top = nextTop;
     update();
     prefetch(scrollHeight);
+  }
+
+  function onWheel(e: WheelEvent) {
+    if (e.deltaY < 0) pinned = false;
+  }
+
+  function onTouchStart(e: TouchEvent) {
+    touching = true;
+    touchY = e.touches[0]?.clientY ?? 0;
+  }
+
+  function onTouchMove(e: TouchEvent) {
+    const y = e.touches[0]?.clientY;
+    if (y === undefined) return;
+    if (y > touchY + 2) pinned = false;
+    touchY = y;
+  }
+
+  function onTouchEnd(e: TouchEvent) {
+    if (e.touches.length === 0) touching = false;
   }
 
   // Moving the scroll origin during touch momentum can stop a fling.
@@ -137,8 +159,8 @@ export function createTurnWindow(
     }
     if (changed) offsets = turnOffsets(turns, heights);
     const folding = consumeFold();
-    // New text does not move the page under a finger that selects.
-    if (pinned && !folding && !(selectingText() && selected().length)) followEnd();
+    // New text does not move the page under a finger that scrolls or selects.
+    if (pinned && !touching && !folding && !(selectingText() && selected().length)) followEnd();
     else if (restore || shift) {
       top += shift;
       feed.scrollTop = top;
@@ -155,6 +177,11 @@ export function createTurnWindow(
     resize.observe(content);
     feed.addEventListener("scroll", scroll, { passive: true });
     feed.addEventListener("scrollend", trimPast);
+    feed.addEventListener("wheel", onWheel, { passive: true });
+    feed.addEventListener("touchstart", onTouchStart, { passive: true });
+    feed.addEventListener("touchmove", onTouchMove, { passive: true });
+    feed.addEventListener("touchend", onTouchEnd, { passive: true });
+    feed.addEventListener("touchcancel", onTouchEnd, { passive: true });
     // The turns kept for a selection go once it does.
     const released = () => { if (holds && feed.clientHeight && !selected().length) update(true); };
     document.addEventListener("selectionchange", released);
@@ -162,6 +189,12 @@ export function createTurnWindow(
       document.removeEventListener("selectionchange", released);
       feed.removeEventListener("scroll", scroll);
       feed.removeEventListener("scrollend", trimPast);
+      feed.removeEventListener("wheel", onWheel);
+      feed.removeEventListener("touchstart", onTouchStart);
+      feed.removeEventListener("touchmove", onTouchMove);
+      feed.removeEventListener("touchend", onTouchEnd);
+      feed.removeEventListener("touchcancel", onTouchEnd);
+      touching = false;
       resize.unobserve(feed);
       resize.unobserve(content);
       resize.unobserve(dock);

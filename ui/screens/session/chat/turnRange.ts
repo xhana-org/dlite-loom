@@ -1,6 +1,22 @@
 import type { Turn } from "../../../services/agents";
 
 export const estimatedTurnHeight = 320;
+export const REPIN_DISTANCE = 128;
+
+/** Directional hysteresis for chat tail-following:
+ * - While pinned, unpin immediately on any upward scroll away from the very bottom (never on content growth alone).
+ * - While unpinned, re-pin only when scrolling downward into the bottom band. */
+export function nextPinned(
+  pinned: boolean,
+  previousTop: number,
+  nextTop: number,
+  scrollHeight: number,
+  clientHeight: number,
+): boolean {
+  const distance = scrollHeight - nextTop - clientHeight;
+  if (pinned) return !(nextTop < previousTop - 1 && distance > 2);
+  return nextTop > previousTop && distance <= REPIN_DISTANCE;
+}
 
 /** End offsets for immutable turns. Only a mounted turn can replace its estimated height. */
 export function turnOffsets(turns: readonly Turn[], heights: WeakMap<Turn, number>) {
