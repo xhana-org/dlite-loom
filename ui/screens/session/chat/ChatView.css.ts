@@ -1,16 +1,20 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { responsive } from "../../../shared/tokens/responsive";
+import { breakpoint, responsive } from "../../../shared/tokens/responsive";
 import { tint } from "../../../shared/tokens/color";
 import { glassSurface } from "../../../shared/tokens/glass";
 import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, radius, stroke, space, size, zIndex, container } = vars;
+const belowDesktop = `(width < ${breakpoint.expanded}px)`;
 
 export const chatPage = style({
   position: "absolute",
   inset: 0,
   // Horizontal drags stay with the page so the drawer can follow the finger.
-  "@media": { [responsive.compact]: { touchAction: "pan-y pinch-zoom" } },
+  "@media": {
+    [responsive.compact]: { touchAction: "pan-y pinch-zoom" },
+    [belowDesktop]: { scrollbarWidth: "none" },
+  },
   display: "flex",
   flexDirection: "column",
   minHeight: 0,
@@ -19,6 +23,9 @@ export const chatPage = style({
       overflowY: "auto",
     },
   },
+});
+globalStyle(`${chatPage}::-webkit-scrollbar`, {
+  "@media": { [belowDesktop]: { display: "none" } },
 });
 
 export const chatTitle = style({
@@ -44,20 +51,29 @@ export const feed = style({
   overflowAnchor: "none",
   // What the dock covers is not in view: a selection dragged down scrolls before it gets under there.
   scrollPaddingBottom: "var(--dock-height, 0px)",
-  width: `min(100%, calc(${container["4xl"]} + ${space[8]}))`,
+  width: `min(100%, ${container["4xl"]})`,
   minWidth: 0,
   marginInline: "auto",
   overflowX: "clip",
   contain: "layout style paint",
   // turnWindow.ts sizes the room under a raised prompt in `cqh`, so it follows the keyboard in the same layout.
   containerType: "size",
-  padding: `${space[2]} ${space[4]} ${space[8]}`,
+  padding: `${space[2]} 0 ${space[8]}`,
   lineHeight: 1.75,
   // Standard scrollbar props override ::-webkit-scrollbar in Chromium; reset so track margin works.
   scrollbarWidth: "auto",
   scrollbarColor: "auto",
+  "@media": {
+    [belowDesktop]: {
+      scrollbarGutter: "auto",
+      scrollbarWidth: "none",
+    },
+  },
 });
-globalStyle(`${feed}::-webkit-scrollbar`, { width: "6px" });
+globalStyle(`${feed}::-webkit-scrollbar`, {
+  width: "6px",
+  "@media": { [belowDesktop]: { display: "none" } },
+});
 globalStyle(`${feed}::-webkit-scrollbar-track`, {
   background: "transparent",
   marginBottom: "var(--dock-height, 0px)",
@@ -149,8 +165,8 @@ export const copyBox = style({
   position: "absolute",
   top: "var(--copy-top, 0px)",
   height: "var(--copy-height, 0px)",
-  left: `calc(-1 * ${space[1]})`,
-  right: `calc(-1 * ${space[1]})`,
+  left: 0,
+  right: 0,
   zIndex: -1,
   pointerEvents: "none",
   borderRadius: radius.md,
