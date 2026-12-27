@@ -34,6 +34,11 @@ import * as css from "./Stack.css";
 type Loaded<T> = T | GitProblem | "loading";
 type Selection = { id: string; root: string; key: LayerKey; file: GitFile };
 
+const DEFAULT_LIST_PCT = 36;
+const MIN_LIST_PCT = 20;
+const MAX_LIST_PCT = 65;
+const clampListPct = (pct: number) => Math.min(MAX_LIST_PCT, Math.max(MIN_LIST_PCT, pct));
+
 const isProblem = (v: unknown): v is GitProblem => !!v && typeof v === "object" && "code" in v;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const fileId = (key: LayerKey, f: GitFile) => layerId(key) + "\u0000" + (f.from ?? "") + "\u0000" + f.path;
@@ -108,6 +113,11 @@ export function Stack(props: {
     const unstaged = all.find(l => l.key.kind === "unstaged") ?? { key: { kind: "unstaged" as const }, commit: null, files: [] };
     return [staged, unstaged];
   }, { name: "Stack.workingLayers" });
+
+  const unstagedPaths = createMemo(() => {
+    const files = workingLayers().find(l => l.key.kind === "unstaged")?.files ?? [];
+    return new Set(files.map(f => f.path));
+  }, { name: "Stack.unstagedPaths" });
 
   const inspectedCommit = createMemo<GitLayer | null>(() => {
     const oid = inspected()?.oid;
@@ -295,6 +305,52 @@ export function Stack(props: {
     { added: 0, removed: 0 },
   );
 
+  // ── Desktop list <-> diff split resize handle ─────────────────────
+  const [listPct, setListPct] = createSignal(DEFAULT_LIST_PCT);
+  const [resizing, setResizing] = createSignal(false);
+  let splitDrag: { pointerId: number; startX: number; startPct: number; width: number } | null = null;
+  let listPctMirror = DEFAULT_LIST_PCT;
+
+  createEffect(listPct, pct => {
+    listPctMirror = pct;
+    stageEl?.style.setProperty("--git-list-width", `${pct}%`);
+  });
+
+  function startSplit(e: PointerEvent) {
+    if (props.compact || e.button !== 0) return;
+    e.preventDefault();
+    const target = e.currentTarget as HTMLButtonElement;
+    target.setPointerCapture(e.pointerId);
+    splitDrag = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startPct: listPctMirror,
+      width: stageEl.clientWidth || 1,
+    };
+    setResizing(() => true);
+  }
+
+  function moveSplit(e: PointerEvent) {
+    if (!splitDrag || e.pointerId !== splitDrag.pointerId) return;
+    const deltaPct = ((e.clientX - splitDrag.startX) / splitDrag.width) * 100;
+    setListPct(() => clampListPct(splitDrag!.startPct + deltaPct));
+  }
+
+  function endSplit(e: PointerEvent) {
+    if (!splitDrag || e.pointerId !== splitDrag.pointerId) return;
+    const target = e.currentTarget as HTMLButtonElement;
+    if (target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId);
+    splitDrag = null;
+    setResizing(() => false);
+  }
+
+  function splitKeyDown(e: KeyboardEvent) {
+    if (e.key === "ArrowLeft") { e.preventDefault(); setListPct(p => clampListPct(p - 2)); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); setListPct(p => clampListPct(p + 2)); }
+    else if (e.key === "Home") { e.preventDefault(); setListPct(() => MIN_LIST_PCT); }
+    else if (e.key === "End") { e.preventDefault(); setListPct(() => MAX_LIST_PCT); }
+  }
+
   // ── Mobile horizontal swipe drawer (same primitives as SessionStage) ──
   let stageEl!: HTMLDivElement;
   let diffEl!: HTMLDivElement;
@@ -387,6 +443,7 @@ export function Stack(props: {
             const fid = () => fileId(p.layerKey, f());
             const active = () => selected()?.id === fid();
             const isPending = () => p.pending.has(f().path);
+            const isDirtyStaged = () => p.layerKey.kind === "staged" && unstagedPaths().has(f().path);
             const fullPath = () => f().from ? `${f().from} → ${f().path}` : f().path;
             return (
               <div class={css.fileRow} data-selected={active() ? "yes" : undefined}>
@@ -406,7 +463,7 @@ export function Stack(props: {
                   data-tip={`${CHANGE[f().change][1]} · ${fullPath()}`}
                 >
                   <span class={[css.letter, css.letterTone[f().change]]}>{CHANGE[f().change][0]}</span>
-                  <span class={css.filePath}>
+                  <span class={css.filePath} data-dirty={isDirtyStaged() ? "yes" : undefined}>
                     <span class={css.skeletonText} data-moving={isPending() ? "yes" : undefined}>{fileEntry().name}</span>
                   </span>
                   <span class={css.meta}>
@@ -701,6 +758,27 @@ export function Stack(props: {
           }}
         </Show>
       </div>
+
+      <Show when={!props.compact}>
+        <button
+          type="button"
+          class={css.resizeHandle}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="변경 목록 너비 조정"
+          aria-valuemin={MIN_LIST_PCT}
+          aria-valuemax={MAX_LIST_PCT}
+          aria-valuenow={Math.round(listPct())}
+          data-resizing={resizing() ? "" : undefined}
+          onPointerDown={startSplit}
+          onPointerMove={moveSplit}
+          onPointerUp={endSplit}
+          onPointerCancel={endSplit}
+          onLostPointerCapture={endSplit}
+          onDblClick={() => setListPct(() => DEFAULT_LIST_PCT)}
+          onKeyDown={splitKeyDown}
+        />
+      </Show>
 
       <div
         ref={el => { diffEl = el; }}

@@ -22,6 +22,11 @@ const pulseCrown = keyframes({
   "50%": { opacity: 0.65, transform: "scale(1.45)" },
 });
 
+const breatheRemote = keyframes({
+  "0%, 100%": { opacity: 0.25, transform: "scale(0.95)" },
+  "50%": { opacity: 0.85, transform: "scale(1.38)" },
+});
+
 export const panel = style({
   display: "flex",
   flexDirection: "column",
@@ -217,47 +222,50 @@ export const nodeDot = style({
   },
 });
 
-/** A remote branch's tip: a dark neon-ring badge over the commit's dot, brighter for the current branch's upstream. */
+/** A remote branch's tip: a compact breathing dark neon ring over the commit's dot. */
 export const remote = style({
   position: "absolute",
   left: "var(--node-x)",
   top: `calc((var(--node-row) + 0.5) * ${size[9]})`,
   translate: "-50% -50%",
-  display: "grid",
-  placeItems: "center",
-  width: size[5.5],
+  width: size[3.5],
   aspectRatio: "1",
   borderRadius: radius.full,
   background: mix(palette.violet, 12, color.bg),
   border: `${stroke[1]} solid ${tint(palette.violet, 55)}`,
-  color: tint(palette.violet, 75),
-  boxShadow: `0 0 0 ${stroke[2]} ${color.bg}, 0 0 ${space[2]} ${tint(palette.violet, 22)}`,
+  boxShadow: `0 0 0 ${stroke[2]} ${color.bg}, 0 0 ${space[1.5]} ${tint(palette.violet, 22)}`,
   animation: `${bloomNode} 320ms ${motion.ease.out} backwards`,
   animationDelay: "var(--grow-delay, 120ms)",
   selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      inset: 0,
+      borderRadius: radius.full,
+      background: tint(palette.violet, 22),
+      boxShadow: `0 0 ${space[2.5]} ${tint(palette.violet, 45)}`,
+      pointerEvents: "none",
+      animation: `${breatheRemote} 2.6s ${motion.ease.inOut} infinite`,
+    },
     "&[data-upstream=yes]": {
       background: mix(palette.violet, 18, color.bg),
       border: `${stroke[1]} solid ${palette.violet}`,
-      color: palette.violet,
-      boxShadow: `0 0 0 ${stroke[2]} ${color.bg}, 0 0 ${space[3]} ${tint(palette.violet, 45)}, inset 0 0 ${space[1.5]} ${tint(palette.violet, 25)}`,
+      boxShadow: `0 0 0 ${stroke[2]} ${color.bg}, 0 0 ${space[2.5]} ${tint(palette.violet, 45)}, inset 0 0 ${space[1.5]} ${tint(palette.violet, 28)}`,
+    },
+    "&[data-upstream=yes]::before": {
+      background: tint(palette.violet, 32),
+      boxShadow: `0 0 ${space[3]} ${tint(palette.violet, 65)}`,
     },
     "&:not([data-intro])": { animation: "none" },
   },
   "@media": {
-    [responsive.reducedMotion]: { animation: "none" },
+    [responsive.reducedMotion]: {
+      animation: "none",
+      selectors: {
+        "&::before": { animation: "none" },
+      },
+    },
   },
-});
-
-export const remoteIcon = style({
-  display: "block",
-  overflow: "visible",
-  width: vars.icon.sm,
-  height: "auto",
-  fill: "none",
-  stroke: "currentColor",
-  strokeWidth: 14,
-  strokeLinecap: "round",
-  strokeLinejoin: "round",
 });
 
 // ── 우측 커밋/가지 라벨 목록 ────────────────────────────────────────

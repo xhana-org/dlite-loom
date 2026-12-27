@@ -105,7 +105,7 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
       if (ticket !== generation) return "err";
       publishGitOverview(path, next);
       setRevision(n => n + 1);
-      clearNotice("git", undefined, "git");
+      if (!quiet) clearNotice("git", undefined, "git");
       return "ok";
     } catch (error) {
       if (ticket === generation) {
@@ -202,6 +202,7 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
       generation++;
       target = null;
       again = false;
+      clearNotice("git", undefined, "git");
       release();
       clearInterval(clock);
     };
@@ -284,59 +285,63 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
   return <div class={css.screen}>
     <Show when={can("view")} fallback={<p class={css.empty}>이 기기에는 Git 화면을 볼 권한이 없어요.</p>}>
      <div class={css.body}>
+      <div class={css.headerWrap}>
+        <Show when={overview()}>
+          <header class={css.header}>
+            <div class={css.bar}>
+              <CompactDropdown variant="quiet" class={css.branch} label="작업 브랜치"
+                icon={<GitBranch aria-hidden="true"/>}
+                options={branchOptions()} value={head()?.branch ?? ""}
+                disabled={!manage() || busy()} pick={switchTo}/>
+              <Show when={head()?.upstream && (head()?.ahead || head()?.behind)}>
+                <span class={css.sync} data-tip={syncTip()}>
+                  <Show when={head()?.ahead}><span>↑ {head()?.ahead}</span></Show>
+                  <Show when={head()?.behind}><span>↓ {head()?.behind}</span></Show>
+                </span>
+              </Show>
+              <Show when={manage() && !props.compact}>
+                <CommitForm />
+              </Show>
+              <div class={css.tools}>
+                <Show when={manage()}>
+                  <button type="button" class={css.tool} aria-label="새 브랜치" data-tip="새 브랜치"
+                    aria-pressed={creating() ? "true" : "false"} onClick={()=>openCreate(!creating())}>
+                    <GitBranchPlus aria-hidden="true"/>
+                  </button>
+                </Show>
+                <Worktrees class={css.tool} trees={overview()?.worktrees ?? []} busy={busy()}
+                  remove={manage() ? removeTree : undefined}/>
+                <button type="button" class={`${css.tool} ${css.refreshTool}`} aria-label="새로 고침"
+                  data-tip={fetchFailed() ? `새로 고침 · ${fetchFailed()}` : "새로 고침"}
+                  disabled={busy() || fetching()} onClick={()=>void refreshAll()}>
+                  <RotateCw aria-hidden="true" class={busy() || fetching() ? css.spinning : undefined}/>
+                </button>
+              </div>
+            </div>
+            <Show when={creating()}>
+              <form class={css.create} onSubmit={e=>{ e.preventDefault(); void create(); }}>
+                <input ref={el=>{ nameInput = el; }} class={css.name} aria-label="새 브랜치 이름" placeholder="새 브랜치 이름"
+                  spellcheck={false} autocomplete="off" value={name()} onInput={e=>setName(()=>e.currentTarget.value)}
+                  onKeyDown={e=>{ if(e.key==="Escape")openCreate(false); }}/>
+                <CompactDropdown variant="quiet" label="시작점" sheetIcon={<GitBranch aria-hidden="true"/>}
+                  options={startOptions()} value={start()}
+                  disabled={busy()} pick={value=>setStart(()=>value)}/>
+                <button type="submit" class={css.confirm} aria-label="만들고 전환" data-tip="만들고 전환" disabled={busy() || !name().trim()}>
+                  <Check aria-hidden="true"/>
+                </button>
+                <button type="button" class={css.tool} aria-label="닫기" onClick={()=>openCreate(false)}>
+                  <X aria-hidden="true"/>
+                </button>
+              </form>
+            </Show>
+          </header>
+        </Show>
+        <div class={css.noticeOverlay}>
+          <NoticeSlot slot="git" />
+        </div>
+      </div>
       <Show when={overview()} fallback={
         <p class={css.empty}>{props.folder ? unread() ? "" : "Git 저장소가 아니에요" : "사이드바에서 워크스페이스를 고르세요"}</p>}>
-        <header class={css.header}>
-          <div class={css.bar}>
-            <CompactDropdown variant="quiet" class={css.branch} label="작업 브랜치"
-              icon={<GitBranch aria-hidden="true"/>}
-              options={branchOptions()} value={head()?.branch ?? ""}
-              disabled={!manage() || busy()} pick={switchTo}/>
-            <Show when={head()?.upstream && (head()?.ahead || head()?.behind)}>
-              <span class={css.sync} data-tip={syncTip()}>
-                <Show when={head()?.ahead}><span>↑ {head()?.ahead}</span></Show>
-                <Show when={head()?.behind}><span>↓ {head()?.behind}</span></Show>
-              </span>
-            </Show>
-            <Show when={manage() && !props.compact}>
-              <CommitForm />
-            </Show>
-            <div class={css.tools}>
-              <Show when={manage()}>
-                <button type="button" class={css.tool} aria-label="새 브랜치" data-tip="새 브랜치"
-                  aria-pressed={creating() ? "true" : "false"} onClick={()=>openCreate(!creating())}>
-                  <GitBranchPlus aria-hidden="true"/>
-                </button>
-              </Show>
-              <Worktrees class={css.tool} trees={overview()?.worktrees ?? []} busy={busy()}
-                remove={manage() ? removeTree : undefined}/>
-              <button type="button" class={`${css.tool} ${css.refreshTool}`} aria-label="새로 고침"
-                data-tip={fetchFailed() ? `새로 고침 · ${fetchFailed()}` : "새로 고침"}
-                disabled={busy() || fetching()} onClick={()=>void refreshAll()}>
-                <RotateCw aria-hidden="true" class={busy() || fetching() ? css.spinning : undefined}/>
-              </button>
-            </div>
-          </div>
-          <Show when={creating()}>
-            <form class={css.create} onSubmit={e=>{ e.preventDefault(); void create(); }}>
-              <input ref={el=>{ nameInput = el; }} class={css.name} aria-label="새 브랜치 이름" placeholder="새 브랜치 이름"
-                spellcheck={false} autocomplete="off" value={name()} onInput={e=>setName(()=>e.currentTarget.value)}
-                onKeyDown={e=>{ if(e.key==="Escape")openCreate(false); }}/>
-              <CompactDropdown variant="quiet" label="시작점" sheetIcon={<GitBranch aria-hidden="true"/>}
-                options={startOptions()} value={start()}
-                disabled={busy()} pick={value=>setStart(()=>value)}/>
-              <button type="submit" class={css.confirm} aria-label="만들고 전환" data-tip="만들고 전환" disabled={busy() || !name().trim()}>
-                <Check aria-hidden="true"/>
-              </button>
-              <button type="button" class={css.tool} aria-label="닫기" onClick={()=>openCreate(false)}>
-                <X aria-hidden="true"/>
-              </button>
-            </form>
-          </Show>
-        </header>
-      </Show>
-      <NoticeSlot slot="git" />
-      <Show when={overview()}>
         {/* Not keyed: a refresh keeps the open floors and selected diff. */}
         {_ => <Stack overview={overview() ?? EMPTY} revision={revision()} compact={props.compact} active={props.active}
           bindBack={props.bindBack} moving={moving()} move={manage() ? move : undefined} />}

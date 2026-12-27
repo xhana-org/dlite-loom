@@ -1,7 +1,7 @@
 import { createGlobalVar, globalStyle, keyframes, style, styleVariants } from "@vanilla-extract/css";
 import { tint } from "../../shared/tokens/color";
 import { responsive } from "../../shared/tokens/responsive";
-import { vars } from "../../shared/tokens/theme.css";
+import { neutral, vars } from "../../shared/tokens/theme.css";
 
 const { color, font, git, icon, motion, palette, radius, size, space, stroke, zIndex } = vars;
 const { compact } = responsive;
@@ -18,14 +18,15 @@ const shimmerGradient = `linear-gradient(90deg, ${tint(color.text, 5)} 25%, ${ti
 
 /** Live horizontal drag offset on mobile list <-> diff drawer, set imperatively in px. */
 export const pageShift = createGlobalVar("git-page-shift", { syntax: "<length>", inherits: false, initialValue: "0px" });
+/** Desktop split ratio for the Staged/Changes list pane, set imperatively in %. */
+export const listWidth = createGlobalVar("git-list-width", { syntax: "<percentage>", inherits: false, initialValue: "36%" });
 
 export const stage = style({
   position: "relative",
   flex: "1 1 0",
   minHeight: 0,
   display: "grid",
-  gridTemplateColumns: "minmax(260px, 36%) minmax(0, 1fr)",
-  gap: space[4],
+  gridTemplateColumns: `minmax(220px, ${listWidth}) ${space[4]} minmax(0, 1fr)`,
   overflow: "hidden",
   "@media": {
     [compact]: {
@@ -34,6 +35,34 @@ export const stage = style({
     },
   },
 });
+
+export const resizeHandle = style({
+  position: "relative",
+  alignSelf: "stretch",
+  width: "100%",
+  touchAction: "none",
+  userSelect: "none",
+  "@media": { [compact]: { display: "none" } },
+});
+globalStyle(`button.${resizeHandle}${resizeHandle}`, {
+  padding: 0,
+  border: "none",
+  borderRadius: 0,
+  background: "transparent",
+  cursor: "col-resize",
+  outline: "none",
+});
+globalStyle(`${resizeHandle}::before`, {
+  content: '""',
+  position: "absolute",
+  insetBlock: 0,
+  left: "50%",
+  width: stroke[2],
+  transform: "translateX(-50%)",
+  background: "transparent",
+  transition: `background ${ease}`,
+});
+globalStyle(`${resizeHandle}:is(:hover, :focus-visible, [data-resizing])::before`, { background: neutral.muted });
 
 // ── 좌측: Staged / Changes 트리 (또는 선택된 커밋) ──────────────────
 
@@ -45,13 +74,13 @@ export const listPane = style({
   overflowX: "clip",
   overflowY: "auto",
   overscrollBehavior: "contain",
+  scrollbarWidth: "none",
   background: color.bg,
   "@media": {
     [compact]: {
       position: "absolute",
       inset: 0,
       paddingBottom: `calc(${size[12]} + ${space[6]})`,
-      scrollbarWidth: "none",
       transition: slide,
       selectors: {
         [`${stage}[data-diff-open] > &`]: { transform: "translateX(-100%)" },
@@ -65,9 +94,7 @@ export const listPane = style({
     [responsive.reducedMotion]: { transition: "none" },
   },
 });
-globalStyle(`${listPane}::-webkit-scrollbar`, {
-  "@media": { [compact]: { display: "none" } },
-});
+globalStyle(`${listPane}::-webkit-scrollbar`, { display: "none" });
 
 export const section = style({
   flex: "none",
@@ -499,6 +526,9 @@ export const filePath = style({
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
   minWidth: 0,
+  selectors: {
+    "&[data-dirty=yes]": { color: color.warning },
+  },
 });
 
 export const skeletonText = style({

@@ -1,5 +1,5 @@
 import X from "@lucide/solid/icons/x";
-import { createEffect, createSignal, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import {
   clearNotice,
   NOTICE_SLOTS,
@@ -14,6 +14,16 @@ export function NoticeSlot(props: { slot: SlotName; scope?: string }) {
   const entry = () => noticeFor(props.slot, props.scope);
   const mode = () => NOTICE_SLOTS[props.slot].mode;
   const [expanded, setExpanded] = createSignal(false);
+  const [copied, setCopied] = createSignal(false);
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function clearCopyTimer() {
+    if (copyTimer !== undefined) {
+      clearTimeout(copyTimer);
+      copyTimer = undefined;
+    }
+  }
+  onCleanup(clearCopyTimer);
 
   // Reset expansion whenever a different notice lands in this slot.
   createEffect(
@@ -23,6 +33,8 @@ export function NoticeSlot(props: { slot: SlotName; scope?: string }) {
     },
     () => {
       setExpanded(() => false);
+      setCopied(() => false);
+      clearCopyTimer();
     },
   );
 
@@ -30,6 +42,19 @@ export function NoticeSlot(props: { slot: SlotName; scope?: string }) {
     const next = !expanded();
     setExpanded(() => next);
     pauseNotice(props.slot, props.scope, next);
+  }
+
+  function copyDetail() {
+    const text = entry()?.detail;
+    if (!text) return;
+    void navigator.clipboard?.writeText(text).then(() => {
+      setCopied(() => true);
+      clearCopyTimer();
+      copyTimer = setTimeout(() => {
+        copyTimer = undefined;
+        setCopied(() => false);
+      }, 1500);
+    }).catch(() => {});
   }
 
   return (
@@ -52,6 +77,15 @@ export function NoticeSlot(props: { slot: SlotName; scope?: string }) {
               >
                 {expanded() ? "접기" : "자세히"}
               </button>
+              <Show when={expanded()}>
+                <button
+                  type="button"
+                  class={css.detailToggle}
+                  onClick={copyDetail}
+                >
+                  {copied() ? "복사됨" : "복사"}
+                </button>
+              </Show>
             </Show>
             <Show when={item().action}>
               {act => (

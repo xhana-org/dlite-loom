@@ -28,6 +28,31 @@ export const body = style({
   "@media": { [compact]: { paddingInline: 0 } },
 });
 
+export const headerWrap = style({
+  position: "relative",
+  flex: "none",
+});
+
+/** Anchored overlay directly below the branch selector — never shifts the stack below. */
+export const noticeOverlay = style({
+  position: "absolute",
+  top: "100%",
+  left: space[3],
+  zIndex: vars.zIndex.popover,
+  marginTop: space[1.5],
+  width: "max-content",
+  maxWidth: `min(${vars.container.sm}, calc(100% - ${space[6]}))`,
+  pointerEvents: "none",
+  "@media": {
+    [compact]: {
+      left: space[2.5],
+      right: space[2.5],
+      width: "auto",
+      maxWidth: "none",
+    },
+  },
+});
+
 /** Flat header strip pinned above the split list/diff stage. */
 export const header = style({
   flex: "none",

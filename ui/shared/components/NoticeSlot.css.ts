@@ -1,11 +1,16 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { tint } from "../tokens/color";
+import { mix, tint } from "../tokens/color";
 import { vars } from "../tokens/theme.css";
 
 const { color, font, icon, layout, motion, radius, shadow, space, stroke, zIndex } = vars;
 
 const enter = keyframes({
   from: { opacity: 0, translate: "0 6px" },
+  to: { opacity: 1, translate: "0 0" },
+});
+
+const enterDown = keyframes({
+  from: { opacity: 0, translate: "0 -4px" },
   to: { opacity: 1, translate: "0 0" },
 });
 
@@ -47,6 +52,23 @@ export const root = style({
     },
     "&[data-mode=inline][data-tone=warn]": {
       background: tint(color.warning, 8),
+      borderColor: tint(color.warning, 40),
+    },
+    "&[data-mode=overlay]": {
+      pointerEvents: "auto",
+      padding: `${space[1.5]} ${space[2.5]} ${space[1.5]} ${space[3]}`,
+      borderRadius: radius.xl,
+      background: color.surface,
+      border: `${stroke[1]} solid ${color.border}`,
+      boxShadow: shadow.float,
+      animation: `${enterDown} ${motion.duration.enter} ${motion.ease.out}`,
+    },
+    "&[data-mode=overlay][data-tone=error]": {
+      background: mix(color.danger, 10, color.surface),
+      borderColor: tint(color.danger, 45),
+    },
+    "&[data-mode=overlay][data-tone=warn]": {
+      background: mix(color.warning, 10, color.surface),
       borderColor: tint(color.warning, 40),
     },
   },

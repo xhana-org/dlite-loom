@@ -4,10 +4,11 @@ import { clearNotice, NOTICE_SLOTS, noticeFor, pauseNotice, postNotice, resetNot
 
 test.afterEach(() => resetNotices());
 
-test("declared slots separate chip and inline modes", () => {
+test("declared slots separate chip, inline, and overlay modes", () => {
   assert.equal(NOTICE_SLOTS.global.mode, "chip");
   assert.equal(NOTICE_SLOTS.terminal.mode, "inline");
-  assert.equal(NOTICE_SLOTS.git.mode, "inline");
+  assert.equal(NOTICE_SLOTS.git.mode, "overlay");
+  assert.equal(NOTICE_SLOTS.git.autoDismissMs, 5_000);
 });
 
 test("postNotice stores summary and detail per slot and scope without cross-talk", () => {

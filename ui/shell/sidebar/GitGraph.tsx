@@ -44,9 +44,6 @@ function NodeMarker(props: { kind: TreeNode["kind"]; tone?: number; onRemote?: b
   );
 }
 
-/** Solid silhouette of cloudy-icon.svg — static JSX so Solid clones one template with zero innerHTML parsing. */
-const CLOUD_PATH = "M91.99,20.65 c1.6-0.25,3.2-0.38,4.79-0.36c6.72,0.05,13.2,2.45,18.3,7.95c1.07,1.15,2.08,2.45,3.03,3.9c3.2,4.92,4.84,11.49,4.77,17.92 c-0.07,6.31-1.77,12.59-5.25,17.21c-2.27,3.01-5.18,5.47-8.67,7.42c-3.36,1.88-7.28,3.31-11.68,4.33l-0.82,0.1l-73.08,0l-0.46-0.04 c-2.67-0.34-5.09-0.97-7.29-1.88c-2.27-0.94-4.28-2.15-6.05-3.63c-1.68-1.4-3.15-2.99-4.4-4.72C1.84,64.25,0.04,58.63,0,53.03 c-0.04-5.66,1.72-11.29,5.52-15.85c1.23-1.48,2.68-2.84,4.34-4.04c1.93-1.4,4.14-2.58,6.64-3.55c1.72-0.67,3.56-1.23,5.5-1.68 c2.2-8.74,6.89-15.47,12.92-20.14c5.64-4.37,12.43-6.92,19.42-7.59c6.96-0.67,14.12,0.51,20.55,3.6 C81.9,7.15,88.02,12.76,91.99,20.65z";
-
 /** A remote branch's tip, over the commit's dot. Outside the SVG, which stretches with the row height. */
 function RemoteBadge(props: { names: string; upstream: boolean; x: number; row: number }) {
   let el!: HTMLSpanElement;
@@ -56,11 +53,7 @@ function RemoteBadge(props: { names: string; upstream: boolean; x: number; row: 
   });
   return (
     <span ref={e => { el = e; }} class={css.remote} role="img" aria-label={props.names} data-tip={props.names}
-      data-row-index={props.row} data-upstream={props.upstream ? "yes" : undefined}>
-      <svg class={css.remoteIcon} viewBox="0 0 122.88 79.13" aria-hidden="true">
-        <path d={CLOUD_PATH} />
-      </svg>
-    </span>
+      data-row-index={props.row} data-upstream={props.upstream ? "yes" : undefined} />
   );
 }
 
