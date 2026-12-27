@@ -1,10 +1,11 @@
 import { createSignal } from "solid-js";
 import { loadBookmarks, onBookmarksChanged, saveBookmarks, type Bookmark, type Bookmarks } from "../../../services/bookmarks";
 import { isFilesAddress, previewAddress } from "./previewAddress";
+import { isDefaultSystemTitle, systemViewOf, type AddressableSystemViewKind } from "./systemViews";
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|svg|ico|avif)$/i;
 
-export type HomeItemKind = "files" | "diff" | "plugin" | "web" | "image" | "file";
+export type HomeItemKind = "files" | AddressableSystemViewKind | "plugin" | "web" | "image" | "file";
 
 export function homeItemKind(address: string): HomeItemKind {
   const trimmed = address.trim();
@@ -24,7 +25,8 @@ export function homeItemTitle(mark: Pick<Bookmark, "title" | "address">): string
   const raw = mark.title.trim();
   if (isFilesAddress(addr) && (!raw || isFilesAddress(raw))) return "파일";
   const reserved = previewAddress(addr);
-  if (reserved?.kind === "diff" && (!raw || /^diff$/i.test(raw) || raw === "변경 내역" || raw === "실시간 Diff")) return "RT Diff";
+  const system = reserved ? systemViewOf(reserved.kind) : undefined;
+  if (system && isDefaultSystemTitle(system, raw)) return system.title;
   if (reserved?.kind === "plugin" && !reserved.name && (!raw || /^plugin\/$/i.test(raw))) return "플러그인";
   return raw || addr;
 }

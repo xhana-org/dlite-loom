@@ -41,7 +41,7 @@
         /preview : 미리보기 탭(PreviewPane.tsx), 고정 패널과 손잡이(PinPane.tsx, PinHandle.tsx), 공용 본문(ViewBody.tsx)과 웹·폴더·코드·3D 모델 보기(WebView.tsx, FolderView.tsx, CodePreview.tsx, ModelViewport.tsx), 북마크 메뉴(BookmarkMenu.tsx)
         /terminal : 터미널 탭 화면(TerminalSurface.tsx), 하단 입력창(CommandBar.tsx)·최근 명령어 목록(CommandList.tsx)·터미널 키(KeyPanel.tsx)
         /grid : 터미널 행/셀 렌더러(Line.tsx, FitSheet.tsx, prose.ts)
-        /state : 세션 상태·통신·구독(useAgentChat.ts, agentContext.ts, chatHistory.ts, newChat.ts, useTerminalSession.ts, terminalContext.ts, inputQueue.ts, commandLine.ts, commandHistory.ts, terminalBack.ts), 열린 뷰 목록과 배치(views.ts, viewList.ts, dockSizes.ts)
+        /state : 세션 상태·통신·구독(useAgentChat.ts, agentContext.ts, chatHistory.ts, newChat.ts, useTerminalSession.ts, terminalContext.ts, inputQueue.ts, commandLine.ts, commandHistory.ts, terminalBack.ts), 열린 뷰 목록과 배치(views.ts, viewList.ts, systemViews.ts, dockSizes.ts)
     /screens/skillBake : 스킬 베이크 편집 화면(SkillBake.tsx, Divider.tsx, workspaceParts.css.ts)
         /graph : 노드 그래프 캔버스(Graph.tsx, Card.tsx, AddNodeDialog.tsx, PresetBar.tsx 프리셋 고르기와 적용, ports.ts)
         /inspector : 선택 노드 속성·통신 편집(Inspector.tsx, Checks.tsx 체크 목록, CommandDocs.tsx, PluginDocs.tsx, MessageSettings.tsx, PropertyField.tsx, Routing.tsx)

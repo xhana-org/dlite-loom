@@ -7,75 +7,133 @@ import { asProblem, CHANGE, problemText } from "../../../shared/gitFormat";
 import { TimelineWindow } from "../state/timelineWindow";
 import * as css from "./DiffTimeline.css";
 
-/** One subscription for each place that shows changes, going on while its pane is folded. */
-export function createTimeline(source: () => string | null) {
-  const folder = createMemo(source);
+interface SharedFeed {
+  entries: () => TimelineEntry[];
+  status: () => string;
+  gap: () => boolean;
+  trimmed: () => boolean;
+  initial: () => number;
+  refresh: () => void;
+  refs: number;
+  stop: () => void;
+}
+
+/** One polling subscription per folder, shared across every RT Diff view watching that folder. */
+const sharedFeeds = new Map<string, SharedFeed>();
+
+function acquireFeed(path: string): SharedFeed {
+  const existing = sharedFeeds.get(path);
+  if (existing) {
+    existing.refs++;
+    return existing;
+  }
   const [entries, setEntries] = createSignal<TimelineEntry[]>([]);
-  const [status, setStatus] = createSignal("");
+  const [status, setStatus] = createSignal("작업 폴더 확인 중…");
   const [gap, setGap] = createSignal(false);
   const [trimmed, setTrimmed] = createSignal(false);
   const [initial, setInitial] = createSignal(0);
-  let history = new TimelineWindow();
-  let refresh = () => {};
-  createEffect(folder, path => {
-    history = new TimelineWindow();
-    setEntries(() => []);
-    setGap(() => false);
-    setTrimmed(() => false);
-    setInitial(() => 0);
-    setStatus(() => path ? "작업 폴더 확인 중…" : "작업 폴더가 없어요.");
-    if (!path) return;
-    const client = crypto.getRandomValues(new Uint32Array(4)).join("-");
-    let stopped = false, busy = false, timer = 0, cursor = 0;
-    const close = () => void gitTimeline(path, client, cursor, true).catch(() => {});
-    async function poll() {
-      if (busy || stopped) return;
-      busy = true;
-      clearTimeout(timer);
-      let delay = 650;
-      try {
-        const page = await gitTimeline(path!, client, cursor);
-        if (stopped) return;
-        setStatus(() => page.ready ? "" : "작업 폴더 확인 중…");
-        if (page.gap) setGap(() => true);
-        setInitial(() => page.initial);
-        cursor = page.after;
-        if (page.more) delay = 50;
-        if (page.entries.length) {
-          history.append(page.entries);
-          if (history.trimmed) setTrimmed(() => true);
-          const next = history.live;
-          setEntries(() => next);
-        }
-      } catch (e) {
-        if (stopped) return;
-        const p = asProblem(e);
-        setStatus(() => e === "OFFLINE" ? "연결을 기다리는 중…" :
-          e === "DENIED" ? "RT Diff를 볼 권한이 없어요." :
-          p.code === "GIT_WATCH_LIMIT" ? "열린 RT Diff 탭이 너무 많아요." : problemText(p));
-        delay = 5000;
-      } finally {
-        busy = false;
-        if (stopped) close();
-        else timer = window.setTimeout(poll, delay);
+  const window_ = new TimelineWindow();
+  const client = crypto.getRandomValues(new Uint32Array(4)).join("-");
+  let stopped = false, busy = false, timer = 0, cursor = 0;
+  const close = () => void gitTimeline(path, client, cursor, true).catch(() => {});
+
+  async function poll() {
+    if (busy || stopped) return;
+    busy = true;
+    clearTimeout(timer);
+    let delay = 650;
+    try {
+      const page = await gitTimeline(path, client, cursor);
+      if (stopped) return;
+      setStatus(() => page.ready ? "" : "작업 폴더 확인 중…");
+      if (page.gap) setGap(() => true);
+      setInitial(() => page.initial);
+      cursor = page.after;
+      if (page.more) delay = 50;
+      if (page.entries.length) {
+        window_.append(page.entries);
+        if (window_.trimmed) setTrimmed(() => true);
+        const next = window_.live;
+        setEntries(() => next);
       }
+    } catch (e) {
+      if (stopped) return;
+      const p = asProblem(e);
+      setStatus(() => e === "OFFLINE" ? "연결을 기다리는 중…" :
+        e === "DENIED" ? "RT Diff를 볼 권한이 없어요." :
+        p.code === "GIT_WATCH_LIMIT" ? "열린 RT Diff 탭이 너무 많아요." : problemText(p));
+      delay = 5000;
+    } finally {
+      busy = false;
+      if (stopped) close();
+      else timer = window.setTimeout(poll, delay);
     }
-    refresh = () => void poll();
-    void poll();
-    return () => {
+  }
+
+  const feed: SharedFeed = {
+    entries,
+    status,
+    gap,
+    trimmed,
+    initial,
+    refresh: () => void poll(),
+    refs: 1,
+    stop() {
       stopped = true;
       clearTimeout(timer);
-      refresh = () => {};
       if (!busy) close();
+    },
+  };
+  sharedFeeds.set(path, feed);
+  void poll();
+  return feed;
+}
+
+function releaseFeed(path: string, feed: SharedFeed) {
+  feed.refs--;
+  if (feed.refs <= 0 && sharedFeeds.get(path) === feed) {
+    sharedFeeds.delete(path);
+    feed.stop();
+  }
+}
+
+/** One view's handle onto the folder's shared timeline feed, with its own scroll hold and Clear mark. */
+export function createTimeline(source: () => string | null) {
+  const folder = createMemo(source, { name: "DiffTimeline.folder" });
+  const [feed, setFeed] = createSignal<SharedFeed | null>(null);
+  const [clearedAfter, setClearedAfter] = createSignal(0);
+  let history = new TimelineWindow();
+
+  createEffect(folder, path => {
+    history = new TimelineWindow();
+    setClearedAfter(() => 0);
+    if (!path) {
+      setFeed(() => null);
+      return;
+    }
+    const shared = acquireFeed(path);
+    setFeed(() => shared);
+    return () => {
+      releaseFeed(path, shared);
     };
   });
+
+  const entries = createMemo(() => {
+    const list = feed()?.entries() ?? [];
+    const cut = clearedAfter();
+    return cut ? list.filter(e => e.id > cut) : list;
+  }, { name: "DiffTimeline.entries" });
+  const status = () => !folder() ? "작업 폴더가 없어요." : feed()?.status() ?? "";
+  const gap = () => feed()?.gap() ?? false;
+  const trimmed = () => feed()?.trimmed() ?? false;
+  const initial = () => feed()?.initial() ?? 0;
+
   function clear() {
+    const last = feed()?.entries().at(-1)?.id;
+    if (last !== undefined) setClearedAfter(() => last);
     history = new TimelineWindow();
-    setEntries(() => []);
-    setGap(() => false);
-    setTrimmed(() => false);
   }
-  return { folder, entries, status, gap, trimmed, initial, get history() { return history; }, refresh: () => refresh(), clear };
+  return { folder, entries, status, gap, trimmed, initial, get history() { return history; }, refresh: () => feed()?.refresh(), clear };
 }
 
 export type Timeline = ReturnType<typeof createTimeline>;

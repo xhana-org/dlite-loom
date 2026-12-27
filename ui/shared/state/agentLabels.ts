@@ -13,7 +13,8 @@ const addressEmoji = new Map(Object.entries({
 const builtinLabels: Readonly<Record<string, string>> = { "builtin.security-review": "보안 검토", "roles.system_builder": "스킬·플러그인 제작" };
 
 /** A role as a label shows it: its path without the section (`roles.worker` → `worker`). */
-export const roleLabel = (key: string) => builtinLabels[key] ?? key.slice(key.indexOf(".") + 1);
+export const roleLabel = (key: string) =>
+  key === STANDALONE ? standaloneLabel : builtinLabels[key] ?? key.slice(key.indexOf(".") + 1);
 
 /** `key`: none while no role is picked. */
 export function agentLabel(key: string | undefined, address?: string | null, showEmoji = true) {

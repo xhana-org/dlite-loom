@@ -34,12 +34,14 @@ import {
 } from "../state/bookmarks";
 import { pluginStateOf } from "../state/pluginScripts";
 import { DEFAULT_FILES_ADDRESS, previewAddress } from "../state/previewAddress";
+import { SYSTEM_VIEWS } from "../state/systemViews";
 import * as css from "./LauncherView.css";
 
 const LABEL_BUDGET = 52;
 const BUILTIN_APPS = [
   { title: "파일", address: DEFAULT_FILES_ADDRESS },
-  { title: "RT Diff", address: "diff" },
+  ...SYSTEM_VIEWS.filter((v): v is typeof v & { address: string } => v.inLauncher && v.address !== null)
+    .map(({ title, address }) => ({ title, address })),
   { title: "플러그인 목록", address: "plugin/" },
 ] as const;
 

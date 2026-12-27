@@ -48,6 +48,7 @@ index.html ──plugin_view──▶ 격리된 프레임 ──loom:save──�
 | `loom:open`의 주소 | `state/views.ts` `openAddress`. 앱의 창과 화면(`app/<이름>`)은 `MainShell.tsx`의 `setAppWindows` 표 하나 |
 | 사용량 내보내기 | `app/host/src/usage.rs`. `loom_quota::Meter`가 읽을 때마다 `usage.json`에 쓴다. 앱의 사용량 바는 이 파일을 읽지 않는다 |
 | 핀의 화면 쪽 판정 | `ui/shared/state/pinRules.ts`. `modules/workspace/tests/pin-cases.json`이 Rust와 맞춘다 |
+| 시스템 내장 뷰 선언 | `ui/screens/session/state/systemViews.ts` `SYSTEM_VIEWS` (주소·제목·핀 끄기 유지·기본 핀·런처 항목 단일 선언). 행위 모듈은 각자 소유(`DiffTimeline.tsx`, `StatusBar.tsx`) |
 
 ## 3. 명령과 이벤트
 
@@ -90,6 +91,8 @@ index.html ──plugin_view──▶ 격리된 프레임 ──loom:save──�
 17. `skill_bake`, `plugins`, `agent_session`은 서로를 모른다. 앱이 `PresetFiles`와 `PluginDesk`로 잇는다.
 18. **하단바(`footer`)는 `ui/shell/footer/StatusBar.tsx`가 그린다.** 왼쪽·오른쪽은 자리가 아니라 사용자가 끌어 놓아 정하는 핀의 `end`다. 사용량은 `view.kind`가 `usage`인 핀이다. 기록에 없으면 왼쪽 맨 앞에 보이고, 숨기면 꺼진 핀으로 남는다. 지울 수 없다. 숨겨도 조회와 `usage.json`은 계속된다.
 19. 앱에 든 플러그인은 한 번만 설치한다. 사용자가 지우면 돌아오지 않는다.
+20. **시스템 내장 뷰(`RT Diff`·`usage` 등)** 는 `systemViews.ts`의 `SYSTEM_VIEWS` 한 곳에서 선언하고, 주소 해석(`previewAddress.ts`)·제목(`previewView.ts`)·핀 끄기 유지(`viewList.ts`)·기본 핀(`views.ts`)·런처(`LauncherView.tsx`)가 공통 배선으로 구독한다. 사용자 플러그인(`plugin/*`) 네임스페이스와 섞지 않으며, `RT Diff`는 폴더당 폴링 1회를 공유(`DiffTimeline.tsx`)하고 화면별 스크롤·`Clear`와 핀 스코프별 폴더(`SessionStage.tsx` `pinHome`)는 독립 유지한다.
+21. **전역 프리뷰와 2계층 핀 메뉴**: 프리뷰는 앱 전역 단일 인스턴스(`globalPreviews`)로 동작하며(홈 `LauncherView` · 새 탭 안내 · 탭 본문 `ViewBody` 3스크린 분리, 사이드바가 있을 때 오버레이), 탭을 처음 핀하면 항상 현재 세션(`session`)으로 시작한다. 핀 메뉴(`items.ts` `PIN_ITEM_SPECS`)는 에이전트 세션(단독 세션=`standalone` 포함)에 2계층 서브메뉴(`모든 워크스페이스`·`현재 워크스페이스` ▸ `모든 역할` / `{역할} 역할군에만 고정`, `현재 화면에만 고정`)를, 터미널(`terminal`)에는 전용 3항목(`모든 터미널`·`현재 워크스페이스`·`현재 터미널`)을 제공한다.
 
 한도: 대기 편지 64통. 화면과 데이터의 크기는 전송 통로(16 MiB)만 제한한다.
 

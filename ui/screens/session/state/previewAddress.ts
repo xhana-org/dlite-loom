@@ -1,7 +1,10 @@
+import { systemViewByAddress } from "./systemViews.ts";
+
 /** Reserved addresses are interpreted only for user navigation, never for chat links. */
 export function previewAddress(input: string) {
   const text = input.trim();
-  if (/^diff$/i.test(text)) return { kind: "diff" } as const;
+  const system = systemViewByAddress(text);
+  if (system) return system;
   const plugin = /^plugin\/([\s\S]*)$/i.exec(text);
   if (plugin) return { kind: "plugin", name: plugin[1]!.trim() } as const;
   return null;

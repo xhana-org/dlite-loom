@@ -220,16 +220,38 @@ test("the footer's menu hides the usage and brings it back, on a device that may
   assert.deepEqual(menu(true, false), []);
 });
 
-test("the pin button offers every reach, with the present one checked", () => {
-  const menu = buildPinMenu({ reach: "workspace", hasSession: false, handlers: { reach() {}, role() {} } });
-  assert.deepEqual(menu.map(e => [e.id, e.checked, e.disabled]),
-    [["reach-all", false, false], ["reach-workspace", true, false], ["reach-session", false, true], ["any-role", true, undefined]]);
+test("the pin button offers 2-level scope/role submenus for sessions and dedicated labels for terminals", () => {
+  const plain = buildPinMenu({ reach: "workspace", hasSession: false, handlers: { pick() {} } });
+  assert.deepEqual(plain.map(e => [e.id, e.checked, !!e.disabled, !!e.submenu]),
+    [["reach-all", false, false, false], ["reach-workspace", true, false, false], ["reach-session", false, true, false]]);
+
   const picked = [];
-  const roles = buildPinMenu({ reach: "all", hasSession: true, role: "roles.worker", shownRole: "roles.lead", handlers: { reach() {}, role: (r) => picked.push(r) } }).slice(3);
-  assert.deepEqual(roles.map(e => [e.label, e.checked]), [["모든 역할", false], ["worker 역할만", true]]);
-  for (const entry of roles) entry.run();
-  assert.deepEqual(picked, [undefined, "roles.worker"]);
-  assert.equal(buildPinMenu({ reach: "session", hasSession: true, shownRole: "roles.lead", handlers: { reach() {}, role() {} } }).length, 3, "a session has one role");
+  const agentMenu = buildPinMenu({
+    reach: "all", hasSession: true, role: "roles.worker", shownRole: "roles.lead",
+    handlers: { pick: (reach, role) => picked.push([reach, role]) },
+  });
+  assert.deepEqual(agentMenu[0].submenu.map(e => [e.label, e.checked]), [["모든 역할", false], ["worker 역할군에만 고정", true]]);
+  agentMenu[0].submenu[0].run();
+  agentMenu[1].submenu[1].run();
+  agentMenu[2].run();
+  assert.deepEqual(picked, [["all", undefined], ["workspace", "roles.worker"], ["session", undefined]]);
+
+  const standaloneMenu = buildPinMenu({
+    reach: "session", hasSession: true, shownRole: "standalone",
+    handlers: { pick() {} },
+  });
+  assert.deepEqual(standaloneMenu[1].submenu.map(e => e.label), ["모든 역할", "단독 세션 역할군에만 고정"]);
+
+  const terminalPicked = [];
+  const terminalMenu = buildPinMenu({
+    reach: "session", hasSession: true, shownRole: "terminal",
+    handlers: { pick: (reach, role) => terminalPicked.push([reach, role]) },
+  });
+  assert.deepEqual(terminalMenu.map(e => [e.label, e.checked, !!e.submenu]),
+    [["모든 터미널에 고정", false, false], ["현재 워크스페이스에 고정", false, false], ["현재 터미널에만 고정", true, false]]);
+  terminalMenu[0].run();
+  terminalMenu[1].run();
+  assert.deepEqual(terminalPicked, [["all", "terminal"], ["workspace", "terminal"]]);
 });
 
 test("opening a preset and applying it are two menus", () => {

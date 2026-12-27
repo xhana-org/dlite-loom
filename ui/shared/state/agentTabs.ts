@@ -76,11 +76,10 @@ export function createAgentTabs(presetOf: (tab: string) => string, activity: (ta
     const location = identity.agent === null ? "오프라인" : seat ? "실행" : "그룹";
     return `${location} ${host.platform}@${host.id.slice(0, 8)} · ${text}`;
   }
-  /** The path of the role the session in tab `id` has, or will once it starts; none for one that stands alone or has none picked yet. */
+  /** The role group of tab `id` (including `standalone` for standalone sessions); none before a role is picked. */
   function roleOf(id: string): string | undefined {
     const identity = identities().get(id);
-    const key = identity ? identity.seat?.role : role(id);
-    return key === STANDALONE ? undefined : key;
+    return identity ? (identity.membership ?? identity.seat)?.role ?? STANDALONE : role(id);
   }
   return {
     roles, role, roleOf, label,

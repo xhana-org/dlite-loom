@@ -1,6 +1,7 @@
 import type { Kind } from "../../../services/bake";
 import type { PaneSide } from "../../../services/workspaces";
 import { kindLabel } from "../../nodeKinds.ts";
+import { roleLabel } from "../../state/agentLabels.ts";
 import type { ContextMenuEntry } from "../contextMenu";
 import { chordLabel } from "../shortcuts.ts";
 import type { SettingKey } from "../../settingsCatalog.ts";
@@ -371,27 +372,53 @@ export interface PinMenuContext {
   hasSession: boolean;
   /** 이 역할의 세션에만 보인다. 없으면 모든 역할. */
   role?: string;
-  /** 화면에 있는 세션의 역할. */
+  /** 화면에 있는 세션의 역할(`standalone`, `terminal`, 또는 역할 경로). */
   shownRole?: string;
-  handlers: { reach: (reach: PinReach) => void; role: (role?: string) => void };
+  handlers: { pick: (reach: PinReach, role?: string) => void };
 }
-export type PinMenuItemId = PinReach | "any-role" | "one-role";
+export type PinMenuItemId = PinReach;
 
-
-const reachSpec = (to: PinReach, label: string) => ({ reach, hasSession, handlers }: PinMenuContext): ContextMenuEntry =>
-  ({ id: "reach-" + to, label, checked: reach === to, disabled: to === "session" && !hasSession, run: () => handlers.reach(to) });
+function pinScopeSpec(to: "all" | "workspace", label: string, terminalLabel: string) {
+  return ({ reach, role, shownRole, handlers }: PinMenuContext): ContextMenuEntry => {
+    if (shownRole === "terminal") {
+      return {
+        id: "reach-" + to,
+        label: terminalLabel,
+        checked: reach === to,
+        run: () => handlers.pick(to, "terminal"),
+      };
+    }
+    const one = role ?? shownRole;
+    if (one === undefined) {
+      return {
+        id: "reach-" + to,
+        label,
+        checked: reach === to,
+        run: () => handlers.pick(to),
+      };
+    }
+    return {
+      id: "reach-" + to,
+      label,
+      checked: reach === to,
+      submenu: [
+        { id: `reach-${to}-any`, label: "모든 역할", checked: reach === to && role === undefined, run: () => handlers.pick(to) },
+        { id: `reach-${to}-role`, label: `${roleLabel(one)} 역할군에만 고정`, checked: reach === to && role === one, run: () => handlers.pick(to, one) },
+      ],
+    };
+  };
+}
 
 export const PIN_ITEM_SPECS: Record<PinMenuItemId, (ctx: PinMenuContext) => ContextMenuEntry | null> = {
-  all: reachSpec("all", "모든 화면에 고정"),
-  workspace: reachSpec("workspace", "현재 워크스페이스에 고정"),
-  session: reachSpec("session", "현재 화면에만 고정"),
-  "any-role": ({ reach, role, handlers }) => reach === "session" ? null
-    : { id: "any-role", label: "모든 역할", checked: role === undefined, run: () => handlers.role() },
-  "one-role": ({ reach, role, shownRole, handlers }) => {
-    const one = role ?? shownRole;
-    return reach === "session" || one === undefined ? null
-      : { id: "one-role", label: `${one.replace(/^roles\./, "")} 역할만`, checked: role !== undefined, run: () => handlers.role(one) };
-  },
+  all: pinScopeSpec("all", "모든 워크스페이스에 고정", "모든 터미널에 고정"),
+  workspace: pinScopeSpec("workspace", "현재 워크스페이스에 고정", "현재 워크스페이스에 고정"),
+  session: ({ reach, hasSession, shownRole, handlers }) => ({
+    id: "reach-session",
+    label: shownRole === "terminal" ? "현재 터미널에만 고정" : "현재 화면에만 고정",
+    checked: reach === "session",
+    disabled: !hasSession,
+    run: () => handlers.pick("session"),
+  }),
 };
 
 export type FolderItemMenuItemId =

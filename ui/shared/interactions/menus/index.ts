@@ -124,8 +124,8 @@ const VIEW_MENU: Blueprint<ViewMenuItemId> = ["pin-header", "pin-composer", "pin
 /** 앱 하단바 우클릭·길게 누르기. */
 const FOOTER_MENU: Blueprint<FooterMenuItemId> = ["usage"];
 
-/** 고정 패널의 핀 버튼: 어디에서 보일지. */
-const PIN_MENU: Blueprint<PinMenuItemId> = ["all", "workspace", "session", "|", "any-role", "one-role"];
+/** 고정 패널의 핀 버튼: 범위(2계층 역할군 서브메뉴 포함). */
+const PIN_MENU: Blueprint<PinMenuItemId> = ["all", "workspace", "session"];
 
 /** 파일 브라우저 폴더 항목 우클릭. */
 const FOLDER_ITEM_MENU: Blueprint<FolderItemMenuItemId> = [

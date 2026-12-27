@@ -103,7 +103,7 @@ export function PinPane(props: {
     const id = props.id;
     openMenu(at.left, at.bottom, buildPinMenu({
       ...audienceOf(open()), hasSession: shownSessionId() !== null,
-      handlers: { reach: reach => aim(id, { reach }), role: role => aim(id, { role }) },
+      handlers: { pick: (reach, role) => aim(id, reach, role) },
     }));
   }
 

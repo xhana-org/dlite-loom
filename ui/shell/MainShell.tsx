@@ -438,7 +438,7 @@ export function MainShell(props: { splash: JSX.Element }) {
         <div ref={terminalBox} hidden={screen() !== "session"} class={css.sessionPane} data-drawer-surface="">
           <SessionStage tabs={opened()} shown={shownTab()} workspace={picked()?.workspace.id ?? null} workspaces={layout()?.workspaces ?? null} active={screen() === "session"} compact={mobile()}
             bindBack={back => { sessionBack = back; }}
-            isTerminal={tab => kindOf(tab) === "terminal"} roleOf={tab => kindOf(tab) === "terminal" ? undefined : agents.roleOf(tab)} folderOf={folderOf} onAddWorkspace={openProject}
+            isTerminal={tab => kindOf(tab) === "terminal"} roleOf={tab => kindOf(tab) === "terminal" ? "terminal" : agents.roleOf(tab)} folderOf={folderOf} onAddWorkspace={openProject}
             empty={<Show when={layout()}>
               <div class={css.noTab}>
                 <p>{picked() && tabs.workspaceName(picked()!.workspace)}에 열린 탭이 없어요.</p>

@@ -1,6 +1,7 @@
 import type { Audience, KeptPin, Scope, PaneSide } from "../../../services/workspaces";
 import { besides, holds, holdsMany, shown, signOf, width, type Here, type Home } from "../../../shared/state/pinRules.ts";
 import type { PreviewView } from "./previewView";
+import { systemViewOf } from "./systemViews.ts";
 
 // Every open view and where it sits, as plain values. What the changes mean to the host and the
 // screen is views.ts.
@@ -69,11 +70,11 @@ function claim(views: Views, id: string, pin: KeptPin, home: Home): Views {
   const left = new Set(besides(standing(views), pin, home).map(p => p.id));
   return { ...views, list: views.list.filter(v => v.id === id || !pinOf(v) || left.has(v.id)), rest: besides(views.rest, pin, home) };
 }
-/** A pinned plugin that leaves its place keeps it, for when it is on again; so does the usage. */
+/** A pinned plugin (or built-in system view) that leaves its place keeps it, for when it is on again. */
 export function turnOff(views: Views, id: string, home: Home): Views {
   const view = views.list.find(v => v.id === id);
   const pin = view && pinOf(view);
-  if (!pin || view.view.kind !== "plugin" && view.view.kind !== "usage") return views;
+  if (!pin || view.view.kind !== "plugin" && !systemViewOf(view.view.kind)?.persistPinOff) return views;
   const off = keptAs(view, pin, false);
   const next = claim(views, id, off, home);
   return { ...next, rest: [...next.rest, off] };
