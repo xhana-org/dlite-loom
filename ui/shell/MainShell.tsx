@@ -350,7 +350,7 @@ export function MainShell(props: { splash: JSX.Element }) {
   }, { name: "MainShell.shownWorkspace" }));
   startFileSession();
   onSettled(() => subscribe(() => watchQuit(() => void fileSession.exitWindow()), () => fileSession.fail("IPC")));
-  onSettled(() => startUserActivity());
+  onSettled(startUserActivity);
   onSettled(watchTextSelection);
   onSettled(() => offerInstall());
   offerXhanaRule();

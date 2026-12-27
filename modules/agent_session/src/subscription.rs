@@ -83,10 +83,27 @@ where R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
         }
     }
 
+    /// Reading a tab attaches its saved conversation without starting an adapter.
+    pub fn open_history(&self, tab: &str) -> bool {
+        match self.remote(tab) {
+            Ok(Some(_)) => true,
+            Ok(None) => self.open_saved(tab, None, true),
+            Err(_) => false,
+        }
+    }
+
+    pub fn prepare(&self, tab: &str) {
+        if let Some(shared) = self.get(tab) {
+            shared.prepare();
+        } else if let Ok(Some(remote)) = self.remote(tab) {
+            let _ = remote.call::<()>(Request::Prepare);
+        }
+    }
+
     pub fn restore(&self, tab: &str) -> bool {
         match self.remote(tab) {
             Ok(Some(remote)) => remote.call(Request::Restart).unwrap_or(false),
-            Ok(None) => self.restore_bound(tab, None),
+            Ok(None) => self.open_saved(tab, None, false),
             Err(_) => false,
         }
     }

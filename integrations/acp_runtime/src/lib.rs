@@ -44,7 +44,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct AcpRuntime {
     adapters: Arc<Mutex<Vec<Adapter>>>,
     /// Live connections that advertised ACP `quota` capability, by agent and account (`link_key`).
-    quota_links: Arc<Mutex<HashMap<String, ConnectionTo<Agent>>>>,
+    quota_links: QuotaLinks,
     /// Latest `quota/status_update` a live connection pushed, by agent and account (`link_key`).
     pushed_quota: Arc<Mutex<HashMap<String, Vec<QuotaWindow<String>>>>>,
     /// Whether an adapter advertised ACP `quota` on its last probe.
@@ -99,8 +99,8 @@ impl AcpRuntime {
         let link = link_key(agent, home);
         let key = link.as_str();
         // 1. Prefer an existing live connection for this agent that supports `quota/status`.
-        let existing = lock(&self.quota_links).get(key).cloned();
-        if let Some(cx) = existing {
+        let existing = lock(&self.quota_links).get(key).and_then(|links| links.last()).cloned();
+        if let Some((owner, cx)) = existing {
             match tokio::time::timeout(Duration::from_secs(10), cx.send_request(QuotaStatusRequest::new()).block_task()).await {
                 Ok(Ok(resp)) => {
                     lock(&self.quota_supported).insert(agent.to_owned(), true);
@@ -117,11 +117,11 @@ impl AcpRuntime {
                 }
                 Ok(Err(e)) => {
                     eprintln!("[quota] acp({key}) live quota/status rpc error ({:?}): {}", e.code, message(&e));
-                    lock(&self.quota_links).remove(key);
+                    forget_link(&self.quota_links, key, &owner);
                 }
                 Err(_) => {
                     eprintln!("[quota] acp({key}) live quota/status timed out after 10s");
-                    lock(&self.quota_links).remove(key);
+                    forget_link(&self.quota_links, key, &owner);
                 }
             }
         }
@@ -339,9 +339,22 @@ async fn open<T: ConnectTo<Client> + Send + 'static>(transport: T, sink: Arc<dyn
     open_with_quota(transport, sink, None).await
 }
 
+/// One entry per live quota-capable session. Sleeping one leaves its siblings usable.
+type QuotaLinks = Arc<Mutex<HashMap<String, Vec<(Arc<Shared>, ConnectionTo<Agent>)>>>>;
+
+fn forget_link(links: &QuotaLinks, key: &str, owner: &Arc<Shared>) -> bool {
+    let mut links = lock(links);
+    if let Some(active) = links.get_mut(key) {
+        active.retain(|(other, _)| !Arc::ptr_eq(other, owner));
+        if !active.is_empty() { return false; }
+        links.remove(key);
+    }
+    true
+}
+
 type QuotaTrack = (
     String,
-    Arc<Mutex<HashMap<String, ConnectionTo<Agent>>>>,
+    QuotaLinks,
     Arc<Mutex<HashMap<String, Vec<QuotaWindow<String>>>>>,
 );
 
@@ -412,12 +425,12 @@ async fn open_with_quota<T: ConnectTo<Client> + Send + 'static>(
                 Ok(())
             })
             .await;
-        // What it pushed goes with it: nothing brings it up to date any more.
-        if let Some((key, links, pushed)) = cleanup {
-            lock(&links).remove(&key);
+        task_shared.ended.store(true, Ordering::SeqCst);
+        if let Some((key, links, pushed)) = cleanup
+            && forget_link(&links, &key, &task_shared)
+        {
             lock(&pushed).remove(&key);
         }
-        task_shared.ended.store(true, Ordering::SeqCst);
         lock(&task_shared.permissions).clear();
         let error = result.err().map(|e| message(&e));
         match lock(&ready).take() {
@@ -432,7 +445,10 @@ async fn open_with_quota<T: ConnectTo<Client> + Send + 'static>(
     if caps.quota.is_some()
         && let Some((key, links, _)) = quota_track
     {
-        lock(&links).insert(key, cx.clone());
+        let mut links = lock(&links);
+        if !shared.ended.load(Ordering::SeqCst) {
+            links.entry(key).or_default().push((shared.clone(), cx.clone()));
+        }
     }
     let capabilities = AgentCapabilities {
         system_prompt: caps.session_capabilities.system_prompt.is_some(),

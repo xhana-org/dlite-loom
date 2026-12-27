@@ -429,6 +429,8 @@ fn agent_registry(core: &Core) -> Answer {
 
 /// Every client hears that the agents, or what they offer, changed.
 pub(crate) fn agents_changed(core: &Core) {
+    core.poll.notify_one();
+    core.publish("quota-changed", Access::Device(Scope::View), Value::Null);
     core.publish("agent-registry-changed", Access::Device(Scope::View), Value::Null);
 }
 
@@ -820,6 +822,8 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             done(core.agents.start(&a.tab, &a.agent, a.directory.as_deref(), a.settings, a.seat))
         }
         // The tab's session after a restart (or an agent that ended): false when it has none.
+        "agent_open_history" => ok(core.agents.open_history(&args::<Tab>(a)?.tab)),
+        "agent_prepare" => ok(core.agents.prepare(&args::<Tab>(a)?.tab)),
         "agent_resume" => ok(core.agents.restore(&args::<Tab>(a)?.tab)),
         "agent_prompt" => {
             let a: AgentPrompt = args(a)?;
@@ -1007,7 +1011,8 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             }))
         }
 
-        "quota_snapshot" => ok(core.quota.snapshot(core.agents.metered())),
+        "user_activity" => ok(core.activity.record()),
+        "quota_snapshot" => ok(core.quota.last(core.agents.metered())),
         "quota_refresh" => ok(core.quota.refresh(&args::<QuotaAccount>(a)?.account)),
         "quota_refresh_all" => ok(core.quota.refresh_all(core.agents.metered())),
 
@@ -1322,6 +1327,7 @@ mod tests {
         assert_eq!(crate::access("terminal_input"), Some(Access::Device(Scope::Manage)));
         // Reading an agent session is viewing; starting, prompting or answering it is managing.
         assert_eq!(crate::access("agent_follow"), Some(Access::Device(Scope::View)));
+        assert_eq!(crate::access("user_activity"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("agent_unfollow"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("agent_chat"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("runtime_answer"), Some(Access::Device(Scope::Manage)));
@@ -1330,7 +1336,7 @@ mod tests {
         }
         assert_eq!(crate::access("agent_identities"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("agent_activities"), Some(Access::Device(Scope::View)));
-        for name in ["agent_start", "agent_resume", "agent_prompt", "agent_cancel", "agent_permission", "agent_answer", "agent_set_config", "agent_refresh_options", "agent_schedule_retry", "agent_add", "agent_remove", "agent_try_model"] {
+        for name in ["agent_start", "agent_open_history", "agent_prepare", "agent_resume", "agent_prompt", "agent_cancel", "agent_permission", "agent_answer", "agent_set_config", "agent_refresh_options", "agent_schedule_retry", "agent_add", "agent_remove", "agent_try_model"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)), "{name}");
         }
         assert_eq!(crate::access("save_settings"), Some(Access::Device(Scope::Manage)));

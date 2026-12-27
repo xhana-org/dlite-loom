@@ -22,7 +22,7 @@ export const stage = style({
   position: "relative",
   height: "100%",
   minWidth: 0,
-  "@media": { [compact]: { overflow: "clip" } },
+  overflow: "clip",
   selectors: { "&[data-resizing]": { userSelect: "none" } },
 });
 // A frame under the pointer would take the drag's moves.
@@ -40,6 +40,23 @@ export const box = style({
     "&[data-page=preview]": { borderLeft: `${stroke[1]} solid ${divider}` },
   },
   "@media": {
+    [responsive.mediumUp]: {
+      transition: `right ${motion.duration.base} ${motion.ease.out}`,
+      selectors: {
+        [`${stage}[data-resizing] > &`]: { transition: "none" },
+        "&[data-page=preview]": {
+          transform: "translateX(100%)",
+          visibility: "hidden",
+          pointerEvents: "none",
+          transition: `${slide}, visibility ${motion.duration.base}`,
+        },
+        "&[data-page=preview][data-open]": {
+          transform: "translateX(0)",
+          visibility: "visible",
+          pointerEvents: "auto",
+        },
+      },
+    },
     [compact]: {
       transition: `${slide}, visibility ${motion.duration.base}`,
       selectors: {
@@ -61,7 +78,10 @@ export const box = style({
         },
       },
     },
-    [responsive.reducedMotion]: { transition: "none" },
+    [responsive.reducedMotion]: {
+      transition: "none",
+      selectors: { "&[data-page=preview]": { transition: "none" } },
+    },
   },
 });
 
@@ -71,7 +91,7 @@ export const chat = style({ flex: 1, minHeight: 0, minWidth: 0 });
 export const resizeHandle = style({
   position: "absolute",
   insetBlock: 0,
-  zIndex: zIndex.above,
+  zIndex: zIndex.raised,
   width: size[2],
   transform: "translateX(50%)",
   touchAction: "none",
@@ -100,7 +120,7 @@ globalStyle(`${resizeHandle}:is(:hover, :focus-visible, [data-resizing])::before
 /** Compact, on the session: placed and sized as the drawer button on the other side (MainShell drawerTrigger). */
 export const badge = style({ position: "absolute", top: space[2.5], right: space[2.5], zIndex: zIndex.above });
 
-/** Desktop, while folded: a tall, docked edge handle centered vertically at 60% height. */
+/** Desktop: a tall, docked edge handle on the chat's right edge to toggle the preview pane. */
 export const reopen = style({});
 globalStyle(`button.${reopen}${reopen}`, {
   position: "absolute",
@@ -132,4 +152,11 @@ globalStyle(`button.${reopen}${reopen}`, {
   transition: `background ${ease}, color ${ease}`,
 });
 globalStyle(`button.${reopen}${reopen}:hover`, { background: color.hover, color: color.text });
-globalStyle(`button.${reopen}${reopen}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md, flexShrink: 0 });
+globalStyle(`button.${reopen}${reopen}[aria-label] > svg.lucide`, {
+  width: icon.md,
+  height: icon.md,
+  flexShrink: 0,
+  transition: `transform ${motion.duration.base} ${motion.ease.out}`,
+  "@media": { [responsive.reducedMotion]: { transition: "none" } },
+});
+globalStyle(`button.${reopen}${reopen}[data-open] > svg.lucide`, { transform: "rotate(180deg)" });

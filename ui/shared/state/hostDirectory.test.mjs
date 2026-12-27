@@ -13,6 +13,8 @@ const mocks = {
 };
 registerHooks({
   resolve(specifier, context, next) {
+    if (context.parentURL?.endsWith("/state/userActivity.ts") && specifier.startsWith("."))
+      return next(specifier + ".ts", context);
     if (context.parentURL?.endsWith("/hostDirectory.ts") && Object.hasOwn(mocks,specifier))
       return next("data:text/javascript," + encodeURIComponent(mocks[specifier]),context);
     return next(specifier,context);
@@ -106,4 +108,46 @@ test("a worker connects only to its chosen, manageable host and shares the direc
   t.mock.timers.tick(60000);
   flush();
   assert.equal(stopped, 2);
+});
+
+test("only trusted input reports activity once to each directly connected host", async t => {
+  const { startUserActivity } = await import("./userActivity.ts");
+  const listeners = new Map(), calls = [];
+  const original = globalThis.window;
+  globalThis.window = {
+    addEventListener(name, handler) { listeners.set(name, handler); },
+    removeEventListener(name, handler) { if (listeners.get(name) === handler) listeners.delete(name); }
+  };
+  globalThis.document = { hidden:false };
+  t.after(() => { globalThis.window = original; delete globalThis.document; });
+  let clock = 0;
+  t.mock.method(performance, "now", () => clock);
+  let online = false;
+  for (const [host, id] of [[globalThis.local,"local"], [globalThis.host,"other"]]) {
+    Object.assign(host, {
+      id, currentStatus: () => ({link: id === "local" || online ? "open" : "offline"}),
+      canNow: scope => scope === "view",
+      async call(name, args) { calls.push([id,name,args]); },
+      startHost() { assert.fail("input must not start a connection"); },
+    });
+  }
+  const stop = startUserActivity();
+  assert.equal(listeners.has("focus"), false);
+  listeners.get("keydown")({isTrusted:false});
+  assert.deepEqual(calls, []);
+  const input = {isTrusted:true};
+  listeners.get("pointerdown")(input);
+  online = true;
+  listeners.get("touchstart")(input);
+  listeners.get("wheel")(input);
+  assert.deepEqual(calls, [["local","user_activity",undefined],["other","user_activity",undefined]]);
+  clock += 10_000;
+  document.hidden = true;
+  listeners.get("keydown")(input);
+  assert.equal(calls.length, 2);
+  document.hidden = false;
+  listeners.get("beforeinput")(input);
+  assert.equal(calls.length, 4);
+  stop();
+  assert.equal(listeners.size, 0);
 });

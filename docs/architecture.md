@@ -69,6 +69,7 @@
 * **바인딩 및 차단 규칙:** 기기는 첫 Peer 인증 시 그 링크의 Nostr 키(`peer`)에 고정되어 이후 Peer 링크로는 그 키로만 통한다. 모든 변경은 파일 쓰기 성공 후 반영한다. Tailscale 연결은 Private Connect가, Peer 연결은 Easy Connect가 켜져 있어야 하며 둘 다 꺼지면 모든 기기가 거부된다.
 
 
+* **`modules/user_activity` (`loom_user_activity`)** 호스트에 직접 연결된 인증 UI들의 마지막 입력 수신 시각 하나를 메모리에 둔다. 호스트 시계로 60초간 활성으로 보며, 최초 입력 전은 비활성이다. 호스트 간 실행 연결로 활동 신호를 전달하지 않는다.
 * **`modules/push` (`loom_push`):** Web Push 알림을 관리한다.
 * VAPID 비밀키(키 저장소의 `vapid`, 첫 사용 시 생성, 시작 때 한 번 읽음. 읽지 못하면 새로 만들지 않음) 및 구독 목록(소유자 = 기기 ID 또는 `desktop`, 동일 endpoint 교체, 소유자당 4개·전체 64개).
 * 사용자가 받기로 한 사용량 리셋 시각(`push.json`의 `resets`, Unix 초, 지금부터 8일 안만, 최대 32개, 범위 밖은 `PUSH_TIME`). 리셋 알림은 그 시각이 되어 판정한다: 목록에 있으면 자동 토글과 무관하게 한 번 보내고 목록에서 빼고, 없으면 그 시각까지 한도에 걸린 세션(`Limited`)이 있었고 `notifications.quotaReset`가 켜졌을 때만 보낸다. 목록이 바뀔 때마다(추가·삭제·보냄) push가 알리고(`watch_resets`) 앱은 `push-resets-changed`로 잇기만 한다. 앱이 시작할 때 지난 시각은 버리고 남은 시각마다 다시 기다린다. 사용량 창(`quota`)은 시각만 알리고, 받을지 여부는 이 목록 하나가 가진다.
@@ -126,7 +127,8 @@
 | 채널 | 연결 | 동작 및 제약 |
 | --- | --- | --- |
 | 6-1 | `modules/agent_session → AgentRuntime ← acp_runtime::AcpRuntime` | 앱 주입. 키로 어댑터 시작(내장 어댑터 표 `builtin()` + 사용자 추가 `agent-adapters.json`), 세션 열기·재개·프롬프트·취소·설정·권한 회신. 업데이트는 모듈의 `AgentSink`로 |
-| 6-6 | `app → loom_agent_session::Sessions` | `agent_start`(탭의 워크스페이스 폴더, 없으면 홈; `settings`는 옵션 id 또는 종류; `seat`는 프리셋·역할·그룹 → 그룹 안 무작위 영단어 주소, 그 역할이 읽을 통과본이 없으면 `UNAVAILABLE`. 에이전트에게 가는 글(첫 요청 앞머리: 읽기 명령·역할·주소, 편지 머리말: `Origin` 종류 낱말)은 `agent_group`의 최초 지시문과 `agent_session`의 편지로 구성한다)·`agent_resume`(재시작 후 복원·종료된 에이전트 재연결)·`agent_prompt`(텍스트 + 파일 경로)·`agent_cancel`·`agent_permission`·`agent_answer`(질문지 답 → 그 좌석에 `Origin::Answer` 편지)·`agent_set_config`·`agent_forget_choice`·`agent_chat`(커서 델타·확정 턴 페이지·진행 중 항목 갱신·변경된 `Status`)·`agent_activities`(지금 세션이 도는 탭들의 `Activity`)·`save_workspace_layout`(세션 닫기·삭제). `agent_follow`·`agent_unfollow`(조회 권한, 연결당 최대 32개 탭). `agent-chat-changed`는 해당 탭을 구독한 연결에, `agent-activity-changed`는 활동 상태 전환 시 조회 권한이 있는 연결에 전달 |
+| 6-6 | `app → loom_agent_session::Sessions` | `agent_start`(탭의 워크스페이스 폴더, 없으면 홈; `settings`는 옵션 id 또는 종류; `seat`는 프리셋·역할·그룹 → 그룹 안 무작위 영단어 주소, 그 역할이 읽을 통과본이 없으면 `UNAVAILABLE`. 에이전트에게 가는 글(첫 요청 앞머리: 읽기 명령·역할·주소, 편지 머리말: `Origin` 종류 낱말)은 `agent_group`의 최초 지시문과 `agent_session`의 편지로 구성한다)·`agent_open_history`(기록만 열람)·`agent_prepare`(입력 시 연결 준비)·`agent_resume`(명시적 재연결)·`agent_prompt`(텍스트 + 파일 경로)·`agent_cancel`·`agent_permission`·`agent_answer`(질문지 답 → 그 좌석에 `Origin::Answer` 편지)·`agent_set_config`·`agent_forget_choice`·`agent_chat`(커서 델타·확정 턴 페이지·진행 중 항목 갱신·변경된 `Status`)·`agent_activities`(지금 세션이 도는 탭들의 `Activity`)·`save_workspace_layout`(세션 닫기·삭제). `agent_follow`·`agent_unfollow`(조회 권한, 연결당 최대 32개 탭). `agent-chat-changed`는 해당 탭을 구독한 연결에, `agent-activity-changed`는 활동 상태 전환 시 조회 권한이 있는 연결에 전달 |
+| 6-2 | `agent_session → loom_policy::AGENT_IDLE_TIMEOUT` | 요청 큐가 비고 유휴 시간이 5분 지나면 ACP 연결을 해제한다. 입력 준비·설정 변경·사용자 전송·동료 편지·예약 재시도는 같은 세션에서 연결을 준비한다. |
 | 6-1 | `acp_runtime → 어댑터 프로세스 환경` | `connect(key, caller, home, sink)`는 실행 호스트에서 어댑터를 직접 시작한다. `launch_env`는 좌석마다 `XHANA_SESSION`·`XHANA_HOST`(`127.0.0.1:포트`)를 넣고, 사이드카 폴더가 있으면 `XHANA_BIN`과 `PATH` 맨 앞에 그 경로를 설정한다. 호스트 주소와 폴더는 `set_xhana`로 주입한다. `home`은 어댑터의 `accounts.folder`(Claude `CLAUDE_CONFIG_DIR`, Codex `CODEX_HOME`)로 전달하고 계정을 지원하지 않으면 `Missing`을 반환한다. 연결과 푸시된 사용량은 에이전트와 계정 폴더로(`link_key`), ACP `quota` 지원 여부는 에이전트로 구분한다. |
 | 6-6 | `app → acp_runtime::CommandRules` | 에이전트가 자기 명령 규칙을 두는 파일은 어댑터 표의 `rules` 한 칸(지금은 Antigravity의 `~/.gemini/antigravity-cli/settings.json`, `agy acp`도 읽음). 터미널 샌드박스(Antigravity `auto` 모드)가 루프백을 막아 `xhana`마다 승인을 묻기 때문에, `agent_registry`가 설치된 에이전트마다 `xhana_rule`(파일·규칙·이미 있는지)을 싣고, `agent_allow_xhana`는 사용자가 허용했을 때만 `XHANA_RULE`(명령 하나짜리 `xhana` 줄만, `;`·`&`·`|`·`<`·`>`·`$`·`(`·`)`·백틱·줄바꿈 없음)을 넣는다. 다른 키는 그대로, 이미 있으면 쓰지 않음, 임시 파일 후 교체. 일반 JSON이 아닌 파일(주석 등)은 건드리지 않음(`FORMAT`). 화면은 실행마다 한 번 묻고, "허용 안 함"은 `agents.xhanaRule`(에이전트별 `declined`)에 남아 다시 묻지 않으며, 설정의 에이전트 권한 줄에서 언제든 넣을 수 있다 |
 | 6-6 | `app → Sessions::set_reset_lookup ← loom_quota::Meter::exhausted_until` | `xhana resume`의 깨울 시각: 좌석 계정의 사용량을 새로 읽어 다 쓴 창 중 가장 늦은 해제 시각 |
@@ -138,7 +140,9 @@
 | 6-6 | `skill_bake::ServedPresets(changed) → Sessions::reread` | 새 통과본의 키를 받아 그 프리셋을 사용하는 좌석의 문서 정보를 갱신한다. 실행 중인 세션은 도구 매칭 목록을 비우고 다음 일반 요청에 필요한 변경만 `head::UPDATED` 한 줄로 안내한다. 이 알림을 위해 에이전트를 깨우지 않는다 |
 | 6-1 | `modules/agent_session → TabPlaces ← loom_workspace::Places` | 앱 주입(`set_places`). `open_seat`이 그룹의 워커 탭을 받고 원격 실행 측은 `execution`으로 지정한 워크스페이스에 독립 탭을 연다.  `close_seat`이 탭을 뺀다(worktree는 남김). 한도 시 새 창으로 이어 가는 세션은 `new_tab`으로 같은 워크스페이스에 새 에이전트 탭을 받는다(사이드바 +와 같이 맨 뒤). 저장은 앱이 넘긴 `change_workspaces`(`Revision::change` → `workspaces-changed`) |
 | 6-1 | `modules/agent_session → BranchWorktrees ← loom_git::Workbench` | 앱 주입(`set_worktrees`). `--branch`면 `open_seat`이 탭을 놓은 뒤 그 폴더의 브랜치 worktree를 받는다: 체크아웃된 worktree가 있으면 그 폴더, 없으면 메인 worktree 옆 `<저장소>.worktrees/<브랜치, / → ->`에 추가(로컬이나 원격에 브랜치가 있으면 그 브랜치, 없으면 HEAD에서 새 브랜치). 폴더 없는 워크스페이스는 `NO_REPO`, git 실행 불가 `NO_GIT`, 거절은 `GIT` + git 원문. worktree나 세션 시작이 실패하면 `open_seat` 한 곳에서 탭을 되돌린다 |
-| 6-6 | `app → Sessions(hear) → loom_push::Push::hear` | `SessionFact`(소유 `agent_session`)를 push에 잇기만 한다. `Limited { resets_at }` → 해제 시각에 `QuotaReset`(토글 `notifications.quotaReset`), `TurnDone { role_notify }`(턴이 `EndTurn`으로 끝남, `role_notify` = 좌석 역할이 배선의 `notify`에 있는지, 좌석 없으면 없음) → 역할이 끄지 않았으면 즉시 `TaskComplete`(토글 `notifications.taskComplete`, 기본 끔), `WaitingOnUser`(권한 요청으로 상태가 `awaiting_permission`이 될 때, 또는 기다리는 질문지가 없다가 생길 때 한 번) → 즉시 `Waiting`(토글 `notifications.waitingOnUser`, 기본 켬). 모두 방해 금지 적용, 같은 알림·같은 시각은 한 번. `WaitingOnUser`는 `Config.attention`(데스크톱이 주입: 창의 `request_user_attention`, 창을 올리거나 포커스를 옮기지 않음)에도 잇는다 |
+| 6-6 | `UI → user_activity → UserActivity::record` | 조회 권한 이상인 직접 연결에만 입력 사실을 보낸다. 호스트는 비활성에서 활성으로 돌아올 때 quota의 대기를 깨운다. |
+| 6-2 | `user_activity → loom_policy::USER_ACTIVE_WINDOW` | 마지막 입력의 유효 시간 |
+| 6-6 | `app → Sessions(hear) → loom_push::Push::hear` | `SessionFact`(소유 `agent_session`)와 `UserActivity::active()`를 push에 연결한다. `Limited { resets_at }` → 해제 시각에 `QuotaReset`(토글 `notifications.quotaReset`), `TurnDone { role_notify }`(턴이 `EndTurn`으로 끝남, `role_notify` = 좌석 역할이 배선의 `notify`에 있는지, 좌석 없으면 없음) → 비활성이고 역할이 끄지 않았으면 즉시 `TaskComplete`(토글 `notifications.taskComplete`, 기본 끔), `WaitingOnUser`(권한 요청으로 상태가 `awaiting_permission`이 될 때, 또는 기다리는 질문지가 없다가 생길 때 한 번) → 즉시 `Waiting`(토글 `notifications.waitingOnUser`, 기본 켬). 모두 방해 금지 적용, 같은 알림·같은 시각은 한 번. `WaitingOnUser`는 `Config.attention`(데스크톱이 주입: 창의 `request_user_attention`, 창을 올리거나 포커스를 옮기지 않음)에도 잇는다 |
 | 6-6 | `app → Sessions + AcpRuntime + AppData + local_files` | `agent_registry`: `Sessions::providers`(계약 `Provider`) 그대로와 마지막 옵션, 에이전트별 규칙 파일(`rules`), 마지막 선택(`last_used`)을 묶어 답할 뿐. `agent_add`·`agent_remove`(프로바이더 = 어댑터를 띄우는 명령, 저장 후 즉시 반영). `agent_try_model → Sessions::try_model`: 직접 친 모델은 물어보기용 세션에서 에이전트가 받아 줄 때만 목록에 남는다 |
 | 6-6 | `Sessions::watch_agents → agent-registry-changed` | 앱이 잇기만 한다. 설정이 어떤 에이전트의 켜짐·업데이트한 때를 바꿀 때만 `agent_session`이 알리고, 앱이 그대로 발행 |
 | 6-6 | `app → local_files::save_attachment` | `agent_attach`: 기기에서 고른 파일을 프로젝트 `.dliteloom/attachments`에 저장하고 경로 반환(프롬프트의 파일 블록) |
@@ -200,7 +204,7 @@
 | 6-6 | `app → AppData + local_files + loom_bookmarks::Bookmarks` | `bookmarks`·`save_bookmarks`. `bookmarks.json` 읽기·저장 전 정규화, 리비전 불일치 시 거절, 저장 후 `bookmarks-changed` |
 | 6-6 | `app → AppData + local_files + loom_command_history::normalized` | `command_history`·`save_command_history`(둘 다 Manage). 북마크와 같은 배선: 저장 전 정규화, 리비전 불일치 시 거절, 저장 후 `command-history-changed` |
 | 6-1 | `modules/quota → QuotaSource ← app::QuotaWire(acp_runtime + agent_quota::AgentQuota)` | 계정마다 ACP `quota/status` 먼저, 안 되면 CLI 파일: Claude Code(macOS는 키체인, 그 밖이나 키체인에 없으면 계정 폴더 또는 기본 폴더의 `.credentials.json` → OAuth usage), Codex(같은 폴더의 최근 세션 로그 끝에서 역순으로 `rate_limits` 탐색, 모든 창 경과 시 `auth.json` → wham usage), Antigravity(자기 계정만, `agy -p /usage --output-format json`). 계정 폴더는 `AppData::account_home`. 토큰은 읽기 전용(미갱신) |
-| 6-6 | `app → loom_quota::Meter ← Sessions::metered` | `quota_snapshot`·`quota_refresh_all`·`xhana quota`는 `Sessions::metered`(설치됐고 켜진 에이전트의 계정들, 꺼졌어도 세션이 열려 있으면 포함)를 받아 그 계정들만, `quota_refresh {account}`와 `exhausted_until`(resume·릴레이)은 계정 키 하나를 목록과 상관없이 읽는다. 계정마다 칸 하나, 계정을 지우면 칸도 지움(`forget`). Claude·Codex는 마지막 조회 후 5분 경과 시 재조회, Antigravity는 요청 시에만 조회(호출마다 쿼터 갱신). 초기화 시각 경과 창은 0%. 계정별 5h·주간 최다 사용 창 1개씩 `summary`로 하단바 제공 |
+| 6-6 | `app → loom_quota::Meter ← Sessions::metered + UserActivity::active` | 호스트당 타이머 하나가 계정별 마지막 조회 시각과 `usage` 설정을 사용한다. 자동 조회 대상은 활동 중 `activePollMinutes`, 그 외에는 `idlePollMinutes`가 지났을 때만 다시 읽는다. `quota_snapshot`은 캐시만 읽는다. 수동 조회(`quota_refresh`, `quota_refresh_all`)와 `xhana quota`는 별도 요청이며 조회 결과는 공유한다. 계정 삭제 시 `forget`으로 캐시를 지운다. |
 | 6-6 | `app → loom_quota::Meter::watch → AppData + local_files` (`app/host/src/usage.rs`) | 계정을 읽거나 지울 때, 설정이 바뀔 때 마지막 답을 `usage.json`에 비동기로 쓴다(내용이 같으면 쓰지 않음). 사용자 플러그인용이며 앱은 읽지 않는다 |
 | 6-6 | `app → AppData + local_files + loom_policy::store` | `settings`·`save_settings`(변경 키만 점 표기로 전송), `settings.json` 입출력 및 `settings-changed`(전체 View) 발행. UI는 첫 View를 받은 뒤에 메인 화면을 띄우며 기본값을 따로 두지 않는다 |
 | 6-2 | `modules → loom_policy::store()` | 모듈이 설정 직접 구독: `store().current()` 또는 `store().subscribe(...)`(등록 시 1회 + 변경 시). `plugins`는 검토 요청을 만들 때마다 `language`를 읽어 마지막 줄에 싣는다. 채팅 보관소는 캡처마다 `chat.historyLines` 참조. `agent_session`은 세션이 열릴 때마다 `store().permission_mode(agent)`를 물어 세션의 `mode` 종류 옵션에 적용(세션 설정이 mode를 지정하면 그쪽 우선, meta에 저장하지 않음) |
@@ -276,7 +280,8 @@
 | `shell/MainShell.tsx` | 로그인 후 앱 프레임 조립(사이드바 배치 관리·닫힌 탭 셸 종료, 탭별 터미널 마운트, 화면 전환, 문서 드롭 가져오기, 전역 오버레이 배치) |
 | `shell/titleBar/TitleBar.tsx` | 상단 타이틀바 섹션(세션·스킬 베이크·Git 전환, 원격 접근, 설정, 네이티브 창 조작) |
 | `shell/sidebar/Sidebar.tsx` · `workspaces.ts` | 좌측 워크스페이스·탭 사이드바 섹션(접기/펼치기, 추가/닫기, 메뉴, 스와이프 삭제, 활동 점, 끌어 옮기기: 워크스페이스 목록 > 탭 목록(워커를 단 채) > 같은 부모의 워커) 및 배치 편집 순수 함수 |
-| `shell/footer/StatusBar.tsx` · `shared/state/usage.ts` | 하단바: 사용량 요약과 고정한 플러그인, 우클릭 메뉴(사용량 숨기기·표시). 사용량의 주기 조회와 상세 다이얼로그는 `usage.ts`가 맡고, 숨겨도 계속한다 |
+| `shared/state/userActivity.ts` | 표시 중인 문서에서 직접 입력이 발생했을 때 각 연결에 최대 10초에 한 번 `user_activity`를 보낸다. 포커스·탭 동기화·호스트 이벤트는 입력으로 세지 않는다. |
+| `shell/footer/StatusBar.tsx` · `shared/state/usage.ts` | 하단바: 사용량 요약과 고정한 플러그인, 우클릭 메뉴(사용량 숨기기·표시). `usage.ts`는 연결 시와 `quota-changed` 수신 시 호스트 캐시를 읽고 상세 다이얼로그를 제공한다 |
 | `services/workspaces.ts` | 배치 읽기·저장(호스트), 작업 폴더 선택(IPC) |
 | `shared/components/Firewall.tsx` | 영역별 오류 격리 및 재시도 |
 | `shared/components/Sheet.tsx` · `WheelPicker.tsx` | 하단 유리 시트(아이콘·제목·보조 글·확인 체크 헤더, Esc·바깥 클릭 닫기, 선택 행 스타일), 그 위의 휠 선택기 |
@@ -424,7 +429,7 @@
 | `terminal.fontSize` | 정수(px) | `14` | `10~32` | 터미널 글자 크기 |
 | `terminal.lineHeight` | 정수(%) | `160` | `100~250` | 글자 크기에 대한 줄 높이 비율 |
 | `notifications.quotaReset` | 불리언 | `true` | — | 사용 한도 해제 알림 |
-| `notifications.taskComplete` | 불리언 | `false` | — | 턴 완료 알림(좌석은 역할의 `notifyDone`이 켜진 것만, 좌석 없는 세션은 전부) |
+| `notifications.taskComplete` | 불리언 | `false` | — | 사용자 비활성 시 턴 완료 알림(좌석은 역할의 `notifyDone`이 켜진 것만, 좌석 없는 세션은 전부) |
 | `notifications.waitingOnUser` | 불리언 | `true` | — | 권한 요청·질문지로 답을 기다리기 시작할 때 알림(대기마다 한 번) |
 | `notifications.quietHours` | 불리언 | `false` | — | 방해 금지 시간 사용 |
 | `notifications.quietStart` · `notifications.quietEnd` | 정수(자정부터 분) | `1320` · `480` | `0~1439` | 방해 금지 시작·끝(호스트 현지 시각, 기본 22:00~08:00, 자정을 넘을 수 있음) |

@@ -366,13 +366,13 @@ export function SessionStage(props: {
 
 /** One box of the stage, at `inset`. */
 function Box(props: {
-  page: Page; inset: string; hidden?: boolean; covered?: boolean; inert?: boolean; children: JSX.Element;
+  page: Page; inset: string; hidden?: boolean; covered?: boolean; open?: boolean; inert?: boolean; children: JSX.Element;
 }) {
   let box!: HTMLDivElement;
   createEffect(() => props.inset, inset => { box.style.inset = inset; });
   // The right-hand pages answer to their own drags, not the sidebar's.
   return <div ref={box} class={css.box} data-page={props.page} data-gesture={props.page === "chat" ? undefined : ""} hidden={props.hidden}
-    data-covered={props.covered ? "" : undefined} inert={props.inert}>{props.children}</div>;
+    data-covered={props.covered ? "" : undefined} data-open={props.open ? "" : undefined} inert={props.inert}>{props.children}</div>;
 }
 
 function Divider(props: {
@@ -412,6 +412,7 @@ function Room(props: {
     return () => { props.leave(); room.end(); };
   });
   const up = room.visible;
+  const open = () => !props.aside && up();
   const count = () => room.tabs().length;
   const label = () => `미리보기 펼치기, 열린 탭 ${count()}개`;
 
@@ -419,26 +420,25 @@ function Room(props: {
     <Box page="chat" inset={props.chatInset} hidden={!props.shown} inert={props.compact && props.page !== "chat"}>
       <div class={css.chat}>{props.children(room)}</div>
       <Show when={props.compact} fallback={
-        <Show when={!up()}>
-          <button type="button" class={css.reopen} data-count={count() ? "yes" : undefined}
-            aria-label={label()} data-tip="미리보기 펼치기" onClick={room.show}>
-            <ChevronLeft aria-hidden="true" />
-            <Show when={count()}>{n => <span>{n()}</span>}</Show>
-          </button>
-        </Show>}>
+        <button type="button" class={css.reopen} data-open={open() ? "" : undefined} data-count={count() ? "yes" : undefined}
+          aria-expanded={open() ? "true" : "false"}
+          aria-label={open() ? "미리보기 접기" : label()}
+          data-tip={open() ? "미리보기 접기" : "미리보기 펼치기"}
+          onClick={() => { if (open()) room.hide(); else room.show(); }}>
+          <ChevronLeft aria-hidden="true" />
+          <Show when={count()}>{n => <span>{n()}</span>}</Show>
+        </button>}>
         <div class={css.badge}><TabCount count={count()} label={label()} onClick={room.show} /></div>
       </Show>
     </Box>
-    <Show when={props.compact || up()}>
-      <PreviewBox compact={props.compact} hidden={!props.shown} covered={props.aside} inert={!up()}>
-        <PreviewPane compact={props.compact} previews={room} home={props.home} shown={props.shown && props.active && up()}
-          bindBack={handler => { back = handler; }}
-          onPin={props.onPin} onAddWorkspace={props.onAddWorkspace} />
-      </PreviewBox>
-    </Show>
+    <PreviewBox compact={props.compact} hidden={!props.shown} covered={props.aside} open={open()} inert={!open()}>
+      <PreviewPane compact={props.compact} previews={room} home={props.home} shown={props.shown && props.active && up()}
+        bindBack={handler => { back = handler; }}
+        onPin={props.onPin} onAddWorkspace={props.onAddWorkspace} />
+    </PreviewBox>
   </>;
 }
 
-function PreviewBox(props: { compact: boolean; hidden: boolean; covered: boolean; inert: boolean; children: JSX.Element }) {
-  return <Box page="preview" inset={props.compact ? "0px" : `0% 0% 0% ${100 - sizes().preview}%`} hidden={props.hidden} covered={props.covered} inert={props.inert}>{props.children}</Box>;
+function PreviewBox(props: { compact: boolean; hidden: boolean; covered: boolean; open: boolean; inert: boolean; children: JSX.Element }) {
+  return <Box page="preview" inset={props.compact ? "0px" : `0% 0% 0% ${100 - sizes().preview}%`} hidden={props.hidden} covered={props.covered} open={props.open} inert={props.inert}>{props.children}</Box>;
 }

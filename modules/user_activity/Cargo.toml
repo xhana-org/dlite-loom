@@ -1,0 +1,7 @@
+[package]
+name = "loom_user_activity"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+loom_policy = { path = "../../core/policy" }

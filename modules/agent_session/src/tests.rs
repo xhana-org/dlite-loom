@@ -567,13 +567,15 @@ async fn only_what_the_conversation_holds_can_be_opened_from_it() {
     assert!(!s.mentions("other", "https://example.com/a"));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_permission_waits_for_the_users_answer() {
     let (script, data) = (script(false), folder("permission"));
     let s = sessions(&script, &data);
     s.start("tab", "claude", Some(Path::new("/work")), vec![], None).unwrap();
     s.prompt("tab", Prompt { text: "ask".into(), files: vec![], origin: Origin::User }).unwrap();
     until("permission", || state(&s) == State::AwaitingPermission).await;
+    tokio::time::advance(loom_policy::AGENT_IDLE_TIMEOUT * 2).await;
+    assert!(s.get("tab").unwrap().lock().handle.is_some());
     let status = s.status("tab").unwrap();
     assert_eq!(status.permissions[0].request, 7);
     assert_eq!(status.permissions[0].tool["title"], "Write b.rs");
@@ -755,6 +757,93 @@ async fn saved_session(data: &Path, session_id: Option<&str>) {
     s.prompt("tab", Prompt { text: "b".into(), files: vec![], origin: Origin::User }).unwrap();
     idle_with(&s, 2).await;
     s.close_all();
+}
+
+#[tokio::test]
+async fn startup_skips_cached_providers_but_explicit_refresh_still_probes() {
+    let data = folder("startup-cache");
+    let script = script(true);
+    let s = sessions(&script, &data);
+    assert!(s.probe_options("claude", &data).await);
+    let connects = || script.log().iter().filter(|s| *s == "connect claude").count();
+    s.probe_missing(&data).await;
+    assert_eq!(connects(), 1);
+    assert!(script.log().contains(&"connect codex".to_owned()));
+    s.probe_installed(&data).await;
+    assert_eq!(connects(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn reading_history_is_cold_and_drafts_share_one_connection() {
+    let data = folder("cold-history");
+    saved_session(&data, None).await;
+    let script = script(true);
+    let s = sessions(&script, &data);
+    assert!(s.open_history("tab"));
+    assert!(s.open_history("tab"));
+    assert_eq!(state(&s), State::Idle);
+    idle_with(&s, 2).await;
+    assert!(script.log().is_empty());
+    s.prepare("tab");
+    s.prepare("tab");
+    until("loaded", || script.log().len() >= 2).await;
+    assert_eq!(script.log(), ["connect claude", "load sess-0"]);
+    let shared = s.get("tab").unwrap();
+    let old = shared.lock().generation;
+    tokio::time::advance(loom_policy::AGENT_IDLE_TIMEOUT).await;
+    until("parked", || shared.lock().handle.is_none()).await;
+    assert!(shared.lock().caller.is_none());
+    assert!(shared.with(old, |_| ()).is_none());
+    assert_eq!(state(&s), State::Idle);
+    assert_eq!(turns(&s).len(), 2);
+    for text in ["c", "d"] {
+        s.prompt("tab", Prompt { text: text.into(), files: vec![], origin: Origin::User }).unwrap();
+    }
+    idle_with(&s, 4).await;
+    assert_eq!(script.log().iter().filter(|s| *s == "load sess-0").count(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn changing_a_cold_sessions_configuration_waits_for_the_adapter() {
+    let data = folder("cold-settings");
+    saved_session(&data, None).await;
+    let script = script(true);
+    let s = sessions(&script, &data);
+    assert!(s.open_history("tab"));
+    s.set_option("tab", "model", OptionValue::Choice("smart".into())).await.unwrap();
+    assert_eq!(script.log(), ["connect claude", "load sess-0", "set model=smart"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scheduled_retry_outlives_its_adapter() {
+    let data = folder("park-retry");
+    let script = script(true);
+    let s = sessions(&script, &data);
+    s.start("tab", "claude", Some(Path::new("/work")), vec![], None).unwrap();
+    s.prompt("tab", Prompt { text: "a".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with(&s, 1).await;
+    s.schedule_retry("tab", (now_ms() / 1000) as i64 + 600).unwrap();
+    tokio::task::yield_now().await;
+    tokio::time::advance(loom_policy::AGENT_IDLE_TIMEOUT).await;
+    until("parked", || s.get("tab").unwrap().lock().handle.is_none()).await;
+    tokio::time::advance(Duration::from_secs(305)).await;
+    idle_with(&s, 2).await;
+    assert!(script.log().contains(&format!("prompt {WAKE}")));
+}
+
+#[tokio::test(start_paused = true)]
+async fn adapters_without_load_also_sleep_and_use_the_normal_open_path() {
+    let data = folder("idle-no-load");
+    let script = script(false);
+    let s = sessions(&script, &data);
+    s.start("tab", "claude", Some(Path::new("/work")), vec![], None).unwrap();
+    idle_with(&s, 0).await;
+    let shared = s.get("tab").unwrap();
+    tokio::time::advance(loom_policy::AGENT_IDLE_TIMEOUT).await;
+    until("parked", || shared.lock().handle.is_none()).await;
+    s.prompt("tab", Prompt { text: "wake".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with(&s, 1).await;
+    assert_eq!(script.log().iter().filter(|s| *s == "connect claude").count(), 2);
 }
 
 #[tokio::test]
@@ -1235,6 +1324,23 @@ async fn a_seat_that_read_a_changed_document_is_told_once_in_its_next_prompt() {
     assert!(log.contains(&"prompt c".to_owned()), "once: {log:?}");
     assert!(log.contains(&"prompt Updated, read again: `xhana read guide`\n\ne".to_owned()), "{log:?}");
     assert!(log.contains(&format!("prompt {}d", entry_line("worker", w2))), "{log:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn letters_wake_only_the_addressed_seat() {
+    let data = folder("parked-seats");
+    let (_, s) = team(&data).await;
+    let w1 = address(&s, "w1").unwrap();
+    let w2 = address(&s, "w2").unwrap();
+    tokio::time::advance(loom_policy::AGENT_IDLE_TIMEOUT).await;
+    let asleep = |tab| s.get(tab).unwrap().lock().handle.is_none();
+    until("parked", || asleep("g") && asleep("w1") && asleep("w2")).await;
+    s.request(&seat_at("w1"), &w2, "check".into(), vec![], None).unwrap();
+    idle_with_tab(&s, "w2", 1).await;
+    assert!(asleep("g") && asleep("w1"));
+    s.respond(&seat_at("w2"), &w1, Ok("done".into()), vec![]).unwrap();
+    idle_with_tab(&s, "w1", 1).await;
+    assert!(asleep("g"));
 }
 
 #[tokio::test]

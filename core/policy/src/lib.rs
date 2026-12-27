@@ -23,6 +23,12 @@ pub fn excluded_models(agent: &str) -> &'static [String] {
 /// Format version written to settings.json. Bump it together with a step in `migrate`.
 pub const VERSION: u64 = 1;
 
+/// Keep an unused ACP connection warm for five minutes.
+pub const AGENT_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// How long direct input on any connected UI counts as recent for this host.
+pub const USER_ACTIVE_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// The language the user works in: picks which shipped preset a new user starts from (default `ko`), and is told to agents the app itself asks.
 pub const LANGUAGE: &str = "language";
 /// Lines an agent session's chat history keeps (default 20000).

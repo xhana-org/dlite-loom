@@ -7,6 +7,11 @@ import type { Activity } from "../../services/agents";
 import { createSessionIndex } from "./sessionIndex";
 
 const backgroundHosts = otherHosts();
+
+/** Directly authenticated connections only. Looking them up never opens a connection. */
+export function connectedHosts() {
+  return [activeHost, ...backgroundHosts].filter(host => host.currentStatus().link === "open" && host.canNow("view"));
+}
 const leases = new Map<Host, number>();
 function retain(host:Host) {
   leases.set(host, (leases.get(host) ?? 0) + 1);

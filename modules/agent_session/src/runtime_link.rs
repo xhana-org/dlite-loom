@@ -30,6 +30,7 @@ pub(super) enum Request {
     Push(String, Origin),
     Read(ChatCursor, Option<ChatWindow>),
     Follow(bool),
+    Prepare,
     Restart,
     Peek(usize),
     Control(Control),

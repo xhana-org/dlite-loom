@@ -480,6 +480,20 @@ fn the_rules_file_is_read_and_written_where_the_agent_keeps_it() {
 }
 
 #[tokio::test]
+async fn parking_one_connection_preserves_the_other_for_quota() {
+    let links = QuotaLinks::default();
+    let (a, _) = open(mock(), Arc::new(Record::default())).await.unwrap();
+    let (b, _) = open(mock(), Arc::new(Record::default())).await.unwrap();
+    lock(&links).insert("account".into(), vec![
+        (a.shared.clone(), a.cx.clone()), (b.shared.clone(), b.cx.clone()),
+    ]);
+    assert!(!forget_link(&links, "account", &b.shared));
+    assert!(Arc::ptr_eq(&lock(&links)["account"][0].0, &a.shared));
+    assert!(forget_link(&links, "account", &a.shared));
+    assert!(lock(&links).is_empty());
+}
+
+#[tokio::test]
 async fn usage_is_asked_only_of_an_agent_that_has_it_and_what_one_pushed_ends_with_its_connection() {
     let window = || vec![QuotaWindow { label: "five_hour".to_owned(), scope: None, used_pct: 40.0, resets_at: None }];
     let runtime = AcpRuntime::new([Adapter { quota: true, ..adapter("metered", &["no-such-adapter-dlite"]) }, adapter("plain", &["no-such-adapter-dlite"])]);

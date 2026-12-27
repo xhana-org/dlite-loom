@@ -79,8 +79,11 @@ globalStyle(`${feed}::-webkit-scrollbar-track`, {
   marginBottom: "var(--dock-height, 0px)",
 });
 globalStyle(`${feed}::-webkit-scrollbar-thumb`, {
-  background: color.border,
+  background: tint(color.border, 20),
   borderRadius: radius.full,
+});
+globalStyle(`${feed}::-webkit-scrollbar-thumb:hover, ${feed}::-webkit-scrollbar-thumb:active`, {
+  background: color.border,
 });
 
 /** Floating bottom overlay holding the status dock and composer so the feed scrolls seamlessly behind them. */

@@ -10,18 +10,34 @@ use tokio::sync::Notify;
 
 /// Writes the file each time it would say otherwise, in the background.
 pub(crate) fn export(core: &Arc<Core>) {
+    // One host timer regardless of how many screens are connected.
+    let poll = core.poll.clone();
+    let weak = Arc::downgrade(core);
+    core.runtime.spawn(async move {
+        while let Some(core) = weak.upgrade() {
+            let Ok(delay) = tokio::task::spawn_blocking(move || {
+                core.quota.poll(core.agents.metered(), core.activity.active())
+            }).await else { return };
+            let _ = tokio::time::timeout(delay, poll.notified()).await;
+        }
+    });
     let news = Arc::new(Notify::new());
     let read = news.clone();
     core.quota.watch(move || read.notify_one());
     // Which accounts are followed and how the user reads usage are settings.
     let set = news.clone();
-    loom_policy::store().subscribe(move |_| set.notify_one());
+    let poll = core.poll.clone();
+    loom_policy::store().subscribe(move |_| {
+        set.notify_one();
+        poll.notify_one();
+    });
     let weak = Arc::downgrade(core);
     core.runtime.spawn(async move {
         let mut kept = None;
         loop {
             news.notified().await;
             let Some(core) = weak.upgrade() else { return };
+            core.publish("quota-changed", loom_contract::Access::Device(loom_contract::Scope::View), Value::Null);
             let last = kept.take();
             kept = tokio::task::spawn_blocking(move || write(&core, last)).await.ok().flatten();
         }

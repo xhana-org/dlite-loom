@@ -306,7 +306,7 @@ where R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
                         || inner.meta.owner_device != peer.device { return Err("NO_SEAT".into()); }
                     inner.sync_documents(a.versions.clone());
                     inner.assignment = Some(a);
-                } else if !self.restore_bound(&tab, Some(a)) { return Err("NO_SEAT".into()); }
+                } else if !self.open_saved(&tab, Some(a), true) { return Err("NO_SEAT".into()); }
             }
             other => {
                 let shared = self.get(&tab).ok_or("NO_SEAT")?;
@@ -327,7 +327,8 @@ where R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
                 return match other {
                     Request::Push(text, origin) => reply.ok(self.push_bound(&tab, binding, Prompt { text, origin, files: vec![] })?),
                     Request::Read(cursor, window) => reply.ok(shared.store.read_window(cursor, window)),
-                    Request::Restart => reply.ok(self.restore_bound(&tab, None)),
+                    Request::Prepare => reply.ok(shared.prepare()),
+                    Request::Restart => reply.ok(self.open_saved(&tab, None, false)),
                     Request::Peek(lines) => {
                         let member = shared.lock().meta.membership.clone().ok_or("NO_SEAT")?;
                         reply.ok(self.preview(&tab, &member.address, &member.role, lines))

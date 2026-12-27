@@ -15,6 +15,7 @@ loom_agent_session = { path = "../../modules/agent_session" }
 acp_runtime = { path = "../../integrations/acp_runtime" }
 local_shell = { path = "../../integrations/local_shell" }
 loom_quota = { path = "../../modules/quota" }
+loom_user_activity = { path = "../../modules/user_activity" }
 agent_quota = { path = "../../integrations/agent_quota" }
 loom_git = { path = "../../modules/git" }
 git_cli = { path = "../../integrations/git_cli" }

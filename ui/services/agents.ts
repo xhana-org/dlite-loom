@@ -150,7 +150,10 @@ export const switchAccount = (tab:string, account:number) => call<void>("agent_s
  * With a seat, its first prompt starts with the preset's skill entry, the role and the session's address. */
 export const startAgent = (tab:string, agent:string, directory:string|null, settings:Setting[], seat:Seat|null) =>
   call<void>("agent_start",{tab,agent,directory,settings,seat});
-/** Brings the tab's session back after a restart, or reconnects an agent that ended. False: the tab has none. */
+/** Attach stored turns without starting the adapter. */
+export const openAgentHistory = (tab:string) => call<boolean>("agent_open_history",{tab});
+export const prepareAgent = (tab:string) => call<void>("agent_prepare",{tab});
+/** Explicitly reconnect an ended agent. */
 export const resumeAgent = (tab:string) => call<boolean>("agent_resume",{tab});
 export const sendPrompt = (tab:string, prompt:Prompt) => call<void>("agent_prompt",{tab,prompt});
 export const cancelTurn = (tab:string) => call<void>("agent_cancel",{tab});

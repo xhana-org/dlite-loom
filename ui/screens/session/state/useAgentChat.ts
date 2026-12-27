@@ -6,6 +6,7 @@ import {
   attachFile,
   cancelTurn,
   readAgent,
+  prepareAgent,
   resumeAgent,
   scheduleRetry,
   sendPrompt,
@@ -125,7 +126,8 @@ export function useAgentChat(options: AgentChatOptions) {
     }
   }
 
-  let reading = false, again = false, disposed = false, connected = false, following = false;
+  let reading = false, again = false, disposed = false;
+  let following: string | null = null;
   let generation = 0, paging = false;
   function releaseHistory() {
     generation++;
@@ -164,14 +166,15 @@ export function useAgentChat(options: AgentChatOptions) {
 
   /** One outstanding read and one wakeup. Inactive tabs get activity through the sidebar. */
   async function read() {
-    if (!connected || !following || disposed || !options.active()) return;
+    if (following === null || disposed) return;
     if (reading) { again = true; return; }
     reading = true;
+    let request = generation;
     try {
       do {
         again = false;
-        const request = generation;
-        const result = await readAgent(options.tab(), holding.cursor, {
+        request = generation;
+        const result = await readAgent(following, holding.cursor, {
           live: latestTail?.id, text: textCursor(latestTail),
         });
         if (disposed) return;
@@ -203,20 +206,20 @@ export function useAgentChat(options: AgentChatOptions) {
       } while (again && !disposed && options.active());
       setLoaded(() => true);
     } catch (e) {
-      if (!disposed) reportNotice(sessionNotices.agentReadFailed(), e);
+      if (!disposed && request === generation) reportNotice(sessionNotices.agentReadFailed(), e);
     } finally {
       reading = false;
       if (again) queueMicrotask(read);
     }
   }
 
-  /** Opens the tab's session: a saved one comes back (and its agent resumes); none shows the start panel. */
-  async function connect() {
-    await ensureRegistry().catch(e => reportNotice(sessionNotices.agentRegistryFailed(), e));
-    if (disposed) return;
-    if (can("manage")) await resumeAgent(options.tab()).catch(() => {});
-    connected = true;
-    await read();
+  // A draft is only a hint. Sending always works independently of this call.
+  let lastHint = -Infinity;
+  function prepareDraft() {
+    const now = performance.now();
+    if (!can("manage") || state() !== "idle" || now - lastHint < 30_000) return;
+    lastHint = now;
+    void prepareAgent(options.tab()).catch(() => {});
   }
 
   /** Reconnects an agent whose process ended. */
@@ -393,8 +396,15 @@ export function useAgentChat(options: AgentChatOptions) {
     setStatus(() => null);
   }
 
-  createEffect(options.active, active => {
-    if (!active) {
+  function invalidate() {
+    generation++;
+    following = null;
+    again = false;
+    lastHint = -Infinity;
+  }
+
+  createEffect(() => options.active() ? options.tab() : null, tab => {
+    if (tab === null) {
       setLive(() => null);
       trim(holding.turns.length);
       expiresAt = Date.now() + INACTIVE_HISTORY_MS;
@@ -405,20 +415,27 @@ export function useAgentChat(options: AgentChatOptions) {
     if (expiresAt && Date.now() >= expiresAt) expire();
     expiresAt = 0;
     setLive(() => latestTail);
-    const release = observeChat(options.tab(), {
-      refresh() { following = true; void read(); },
-      failed(reason) { following = false; reportNotice(sessionNotices.agentReadFailed(), reason); },
+    const release = observeChat(tab, {
+      invalidate,
+      refresh() { following = tab; void read(); },
+      failed(reason) {
+        invalidate();
+        // A restarted host can reuse an old sequence number. Request a full live turn.
+        holding = { ...holding, cursor: { ...holding.cursor, tail: 0 } };
+        latestTail = null;
+        reportNotice(sessionNotices.agentReadFailed(), reason);
+      },
     });
     const frame = requestAnimationFrame(requestFocus);
     return () => {
-      following = false;
+      invalidate();
       release();
       cancelAnimationFrame(frame);
     };
   });
 
   onSettled(() => {
-    void connect();
+    void ensureRegistry().catch(e => { if (!disposed) reportNotice(sessionNotices.agentRegistryFailed(), e); });
     return () => {
       disposed = true;
     };
@@ -465,6 +482,7 @@ export function useAgentChat(options: AgentChatOptions) {
 
     start,
     reconnect,
+    prepareDraft,
     /** Opens the session's model dialog, which the composer holds. */
     openModels: () => openModels(),
     bindModels: (open: () => void) => { openModels = open; },
@@ -491,7 +509,10 @@ export function useAgentChat(options: AgentChatOptions) {
     },
     attach,
     dropped,
-    dropFiles: (paths: string[]) => setDropped(() => [...paths]),
+    dropFiles(paths: string[]) {
+      if (paths.length) prepareDraft();
+      setDropped(() => [...paths]);
+    },
     awaiting,
     answerQuestion,
     openLink,

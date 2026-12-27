@@ -1,18 +1,14 @@
-import { createEffect, createSignal, onSettled } from "solid-js";
-import { quotaSnapshot, refreshAllQuota, refreshQuota, type QuotaReport } from "../../services/quota";
+import { createSignal, onSettled } from "solid-js";
+import { quotaSnapshot, refreshAllQuota, refreshQuota, watchQuota, type QuotaReport } from "../../services/quota";
 import { closeDialog, openDialog } from "../interactions/dialog";
 import { buildQuotaDialog } from "../interactions/dialogs";
 import { sortReports } from "../quotaFormat";
-import { accountLabel, ensureRegistry, registry } from "./agentRegistry";
+import { accountLabel, ensureRegistry } from "./agentRegistry";
 import { resetAsked, toggleResetAlert } from "./resetAlerts";
 import { changeSetting, setting } from "./settings";
-import { everyWithActivity, MIN_POLL_INTERVAL_MS } from "./userActivity";
-
-// Each account's usage as last read, read again on a schedule whether or not the footer shows it: the host puts
-// every answer in `usage.json` too, for the user's own plugins.
 
 const ORDER_KEY = "loom.quotaOrder";
-const MIN_AUTO_POLL_MINUTES = 2;
+const MIN_POLL_INTERVAL_MS = 30_000;
 const NOTICE_MS = 4_000;
 
 function readOrder(): string[] {
@@ -30,10 +26,8 @@ const [reports, setReports] = createSignal<QuotaReport[]>([]);
 const [busy, setBusy] = createSignal<string | null>(null);
 const [order, setOrder] = createSignal<string[]>(readOrder());
 const [notice, setNotice] = createSignal("");
-let lastLoadAt = 0;
 let lastAllFetch = 0;
 const lastAgentFetch = new Map<string, number>();
-let loading = false;
 let noticeTimer: number | undefined;
 
 /** Every followed account's usage, in the user's order. */
@@ -56,39 +50,30 @@ function showNotice(message: string) {
   }, NOTICE_MS);
 }
 
-function load() {
-  const now = Date.now();
-  if (loading || (lastLoadAt > 0 && now - lastLoadAt < MIN_POLL_INTERVAL_MS)) return;
-  loading = true;
-  lastLoadAt = now;
-  quotaSnapshot()
-    .then(next => {
-      // An automatic read leaves the user's refresh free: only the user's own presses wait.
-      logQuotaErrors("snapshot", next);
-      setReports(() => next);
-    })
-    .catch(console.error)
-    .finally(() => { loading = false; });
-}
-
-/** Follows the usage for as long as the current owner lives. */
+/** All screens read the host's cache. Coalesce changes while a snapshot is in flight. */
 export function followUsage() {
-  createEffect(
-    () => [setting("usage.autoPoll"), setting("usage.activePollMinutes"), setting("usage.idlePollMinutes")] as const,
-    ([autoPoll, activeMins, idleMins]) => {
-      if (!autoPoll) return;
-      return everyWithActivity(
-        Math.max(MIN_AUTO_POLL_MINUTES, activeMins) * 60_000,
-        Math.max(MIN_AUTO_POLL_MINUTES, idleMins) * 60_000,
-        load,
-        lastLoadAt,
-      );
-    },
-  );
-  // Which accounts are followed changes with the agents: one turned on or off, an account more or less.
-  onSettled(() => { void ensureRegistry().catch(console.error); });
-  createEffect(() => JSON.stringify(registry()?.agents), () => {
-    quotaSnapshot().then(next => setReports(() => next)).catch(console.error);
+  onSettled(() => {
+    void ensureRegistry().catch(console.error);
+    let reading = false, again = false, disposed = false;
+    async function load() {
+      if (disposed) return;
+      if (reading) { again = true; return; }
+      reading = true;
+      try {
+        const next = await quotaSnapshot();
+        if (!disposed && !again) {
+          logQuotaErrors("snapshot", next);
+          setReports(() => next);
+        }
+      } catch (error) {
+        if (!disposed && error !== "OFFLINE") console.error(error);
+      } finally {
+        reading = false;
+        if (again && !disposed) { again = false; void load(); }
+      }
+    }
+    const stop = watchQuota(load);
+    return () => { disposed = true; stop(); };
   });
 }
 
@@ -123,7 +108,6 @@ async function refreshAll() {
   if (!guardCooldown(lastAllFetch, now)) return;
   setNotice(() => "");
   setBusy(() => "*");
-  lastLoadAt = now;
   lastAllFetch = now;
   for (const r of reports()) lastAgentFetch.set(r.account, now);
   try {

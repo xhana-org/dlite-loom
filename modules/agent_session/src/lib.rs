@@ -4,8 +4,8 @@
 //! files on disk, so it comes back after the app restarts (and resumes the agent's own session
 //! where the agent can load it).
 //!
-//! Each session has one worker task: it connects, opens the session, then sends queued prompts
-//! one at a time. Updates from the agent and calls from the host change the session under its
+//! Each session has one worker task. It connects on demand, sends prompts one at a time and
+//! releases the idle adapter. Updates from the agent and calls from the host change the session under its
 //! lock; readers get snapshots published at most every 33 ms, each followed by a wake.
 //! What happened, as against what changed, goes out once as a [`SessionFact`] to `hear`: a usage
 //! limit, a turn that ended as meant, and the start of a wait on the user.
@@ -455,6 +455,8 @@ type ResetCell = Arc<Mutex<Option<ResetOf>>>;
 
 /// How a worker opens its session.
 enum Opening {
+    /// Only the conversation is resident until a prompt or draft arrives.
+    Deferred,
     /// A new session, these settings applied first.
     New(Vec<Setting>),
     /// The agent's session with this id where the agent can load it, else a new one,
@@ -698,7 +700,17 @@ where
     /// Probes every installed agent that is on, concurrently, to refresh their cached options; true
     /// when any changed.
     pub async fn probe_installed(&self, directory: &Path) -> bool {
-        let tasks: Vec<_> = self.providers().into_iter().filter(|p| p.installed && p.on).map(|p| {
+        self.probe(directory, false).await
+    }
+
+    pub async fn probe_missing(&self, directory: &Path) -> bool {
+        self.probe(directory, true).await
+    }
+
+    async fn probe(&self, directory: &Path, missing_only: bool) -> bool {
+        let tasks: Vec<_> = self.providers().into_iter().filter(|p| p.installed && p.on &&
+            (!missing_only || lock(&self.cache.saved).options.get(&p.key).is_none_or(Vec::is_empty))
+        ).map(|p| {
             self.rt.spawn(probe_one(self.runtime.clone(), self.cache.clone(), p.key, directory.to_path_buf()))
         }).collect();
         let mut updated = false;
@@ -764,7 +776,7 @@ where
         let binding = seat.as_ref().map(|s| s.binding).or_else(|| assignment.as_ref().map(|a| a.binding));
         let membership = assignment.as_ref().map(|a| a.membership.clone());
         let meta = Meta { agent: agent.into(), account, relay: None, title: None, directory: directory.into(), session: None, epoch: 0, settings: settings.clone(), seat, binding, membership, owner_device: assignment.as_ref().and_then(|a| a.peer.device.clone()), briefed: false, documents: Default::default(), system_brief: false, handoff: 0, questions: Vec::new(), asked: 0 };
-        let shared = tabs.entry(tab.to_owned()).or_insert_with(|| Shared::new(tab, self, meta.clone(), History::default())).clone();
+        let shared = tabs.entry(tab.to_owned()).or_insert_with(|| Shared::new(tab, self, Inner::new(meta.clone(), History::default(), None))).clone();
         drop(tabs);
         let generation = {
             let mut inner = shared.lock();
@@ -776,7 +788,7 @@ where
             let fresh = Inner::new(inner.meta.clone(), std::mem::take(&mut inner.history), inner.saved.take());
             let generation = inner.generation;
             *inner = Inner { generation, assignment, seq: inner.seq, unsent: std::mem::take(&mut inner.unsent), ..fresh };
-            inner.options = lock(&self.cache.saved).options.get(agent).cloned().unwrap_or_default();
+            inner.options = self.cache.of(agent);
             if let Some(saved) = &mut inner.saved {
                 let result = saved.reset().and_then(|()| saved.meta(&inner.meta));
                 inner.saving(result);
@@ -796,14 +808,15 @@ where
         (meta.binding == meta.seat.as_ref().map(|s| s.binding)).then_some(meta)
     }
 
-    /// Reconnect an ended agent or restore its conversation from disk.
-
-    fn restore_bound(&self, tab: &str, assignment: Option<Assignment>) -> bool {
+    fn open_saved(&self, tab: &str, assignment: Option<Assignment>, deferred: bool) -> bool {
         if let Some(shared) = self.get(tab) {
             if assignment.is_some() { return false; }
+            if deferred { return true; }
             let resume = {
                 let mut inner = shared.lock();
                 if inner.state != State::Ended {
+                    drop(inner);
+                    shared.prepare();
                     return true;
                 }
                 inner.generation += 1;
@@ -821,19 +834,27 @@ where
             || meta.membership.as_ref() != assignment.as_ref().map(|a| &a.membership)
             || assignment.as_ref().is_some_and(|a| Some(a.binding) != meta.binding) { return false; }
         let history = History::restore(meta.epoch, turns);
-        let session = meta.session.clone();
-        let settings = meta.settings.clone();
-        let agent = meta.agent.clone();
-        let shared = Shared::new(tab, self, meta, history);
-        {
-            let mut inner = shared.lock();
-            inner.saved = Some(saved);
-            inner.assignment = assignment;
-            inner.options = lock(&self.cache.saved).options.get(&agent).cloned().unwrap_or_default();
+        let opening = if deferred { Opening::Deferred } else { Opening::Resume(meta.session.clone(), meta.settings.clone()) };
+        let mut inner = Inner::new(meta, history, Some(saved));
+        inner.assignment = assignment;
+        inner.options = self.cache.of(&inner.meta.agent);
+        if deferred {
+            inner.state = State::Idle;
+            for setting in &inner.meta.settings {
+                if let Some(option) = inner.options.iter_mut().find(|o| is_option(o, &setting.option)) {
+                    option.current = setting.value.clone();
+                }
+            }
         }
-        let generation = shared.lock().generation;
-        lock(&self.tabs).insert(tab.to_owned(), shared.clone());
-        self.spawn(&shared, generation, Opening::Resume(session, settings));
+        let generation = inner.generation;
+        let shared = Shared::new(tab, self, inner);
+        let winner = lock(&self.tabs).entry(tab.to_owned()).or_insert_with(|| shared.clone()).clone();
+        if !Arc::ptr_eq(&winner, &shared) {
+            if shared.lock().assignment.is_some() { return false; }
+            if !deferred { winner.prepare(); }
+            return true;
+        }
+        self.spawn(&shared, generation, opening);
         true
     }
 
@@ -912,13 +933,21 @@ where
     /// comes back as it said it.
     pub async fn set_option(&self, tab: &str, id: &str, value: OptionValue) -> Result<(), Problem> {
         let shared = self.get(tab).ok_or(AgentError::Ended)?;
-        let (handle, id) = {
-            let inner = shared.lock();
-            let id = inner.options.iter().find(|o| is_option(o, id)).map_or_else(|| id.to_owned(), |o| o.id.clone());
-            (inner.handle.clone().ok_or(AgentError::Ended)?, id)
+        shared.prepare();
+        let (handle, id, generation) = loop {
+            let changed = shared.initialized.notified();
+            {
+                let inner = shared.lock();
+                if inner.closed || inner.state == State::Ended { return Err(AgentError::Ended); }
+                if inner.state != State::Starting {
+                    let id = inner.options.iter().find(|o| is_option(o, id)).map_or_else(|| id.to_owned(), |o| o.id.clone());
+                    break (inner.handle.clone().ok_or(AgentError::Ended)?, id, inner.generation);
+                }
+            }
+            changed.await;
         };
         handle.set_option(&id, value.view()).await?;
-        shared.lock().remember_setting(&id, value);
+        shared.with(generation, |i| i.remember_setting(&id, value)).ok_or(AgentError::Ended)?;
         shared.changed();
         Ok(())
     }
@@ -1209,6 +1238,7 @@ where
                 inner.closed = true;
                 inner.saved = None;
                 inner.stop_worker();
+                if let Some(shared) = &shared { shared.initialized.notify_waiters(); }
             }
         }
         if let Some(a) = assignment { a.notify(runtime_link::Request::Closed); }
@@ -1235,6 +1265,7 @@ where
             inner.closed = true;
             inner.saved = None;
             inner.stop_worker();
+            shared.initialized.notify_waiters();
             let assignment = inner.assignment.take();
             drop(inner);
             if let Some(a) = assignment { a.notify(runtime_link::Request::Closed); }
@@ -1282,8 +1313,9 @@ struct Shared<H> {
     tab: String,
     inner: Mutex<Inner<H>>,
     store: ChatStore,
-    /// A prompt was queued.
+    /// A prompt was queued or the user started composing.
     ready: Notify,
+    initialized: Notify,
     /// A publish is scheduled.
     flushing: AtomicBool,
     /// Only group roots track invalidation of the waiting list.
@@ -1704,7 +1736,7 @@ impl<H> Inner<H> {
 }
 
 impl<H: AgentHandle<Text = String, Directory = Path>> Shared<H> {
-    fn new<R: AgentRuntime<Handle = H>>(tab: &str, sessions: &Sessions<R>, meta: Meta, history: History) -> Arc<Self> {
+    fn new<R: AgentRuntime<Handle = H>>(tab: &str, sessions: &Sessions<R>, inner: Inner<H>) -> Arc<Self> {
         let ties = Ties {
             wake: sessions.wake.clone(),
             hear: sessions.hear.clone(),
@@ -1717,17 +1749,16 @@ impl<H: AgentHandle<Text = String, Directory = Path>> Shared<H> {
             places: sessions.places.clone(),
             reset_of: sessions.reset_of.clone(),
         };
-        Self::tied(tab, ties, meta, history)
+        Self::tied(tab, ties, inner)
     }
 
     /// A session in `tab` tied to what this one is.
     fn sibling(&self, tab: &str, meta: Meta, history: History) -> Arc<Self> {
-        Self::tied(tab, self.ties.clone(), meta, history)
+        Self::tied(tab, self.ties.clone(), Inner::new(meta, history, None))
     }
 
-    fn tied(tab: &str, ties: Ties<H>, meta: Meta, history: History) -> Arc<Self> {
-        let workers_dirty = meta.seat.as_ref().filter(|s| s.is_root(tab)).map(|_| Mutex::new(true));
-        let inner = Inner::new(meta, history, None);
+    fn tied(tab: &str, ties: Ties<H>, mut inner: Inner<H>) -> Arc<Self> {
+        let workers_dirty = inner.meta.seat.as_ref().filter(|s| s.is_root(tab)).map(|_| Mutex::new(true));
         let first = Published {
             versions: Vec::new(),
             epoch: inner.history.epoch,
@@ -1738,18 +1769,17 @@ impl<H: AgentHandle<Text = String, Directory = Path>> Shared<H> {
             status: Arc::new(inner.status()),
         };
         // A new tab's session starts saving at once; a restored one gets the files it came from.
-        let saved = Saved::new(AppData(ties.root.clone()).session_dir(tab));
-        let shared = Arc::new(Shared {
+        inner.saved.get_or_insert_with(|| Saved::new(AppData(ties.root.clone()).session_dir(tab)));
+        Arc::new(Shared {
             tab: tab.to_owned(),
             inner: Mutex::new(inner),
             store: ChatStore::new(first),
             ready: Notify::new(),
+            initialized: Notify::new(),
             flushing: AtomicBool::new(false),
             workers_dirty,
             ties,
-        });
-        shared.lock().saved = Some(saved);
-        shared
+        })
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner<H>> {
@@ -1762,8 +1792,17 @@ impl<H: AgentHandle<Text = String, Directory = Path>> Shared<H> {
         (!inner.closed && inner.generation == generation).then(|| step(&mut inner))
     }
 
+    fn prepare(&self) {
+        let mut inner = self.lock();
+        if !inner.closed && inner.state == State::Idle {
+            if inner.handle.is_none() { inner.state = State::Starting; }
+            self.ready.notify_one();
+        }
+    }
+
     /// Schedules a publish and a wake, at most one per `FLUSH`.
     fn changed(self: &Arc<Self>) {
+        self.initialized.notify_waiters();
         if self.flushing.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -2040,10 +2079,9 @@ impl<H: AgentHandle<Text = String, Directory = Path>> Shared<H> {
             handle.answer(request, no.as_deref());
         }
         if let Some(ended) = applied {
-            // An idle worker wakes to see the session ended.
-            self.ready.notify_one();
             self.changed();
             if ended {
+                self.ready.notify_one();
                 self.report_stop(None);
             }
             if waiting {
@@ -2189,6 +2227,17 @@ where
     // An account stopped at its usage limit hands the session to the one it goes on with: this
     // worker opens it there.
     while let Some((generation, opening)) = next {
+        let opening = if matches!(opening, Opening::Deferred) {
+            loop {
+                let Some(pending) = shared.with(generation, |i| {
+                    if i.state == State::Idle && i.queue.is_empty() { return None; }
+                    i.state = State::Starting;
+                    Some(Opening::Resume(i.meta.session.clone(), i.meta.settings.clone()))
+                }) else { return };
+                if let Some(opening) = pending { break opening; }
+                shared.ready.notified().await;
+            }
+        } else { opening };
         next = work(runtime.clone(), shared.clone(), generation, opening).await;
     }
 }
@@ -2240,6 +2289,7 @@ where
     })?;
     let system = instructions.as_deref();
     let (settings, opened, fresh) = match opening {
+        Opening::Deferred => unreachable!(),
         Opening::Resume(Some(id), settings) if capabilities.load_session => {
             shared.with(generation, |i| i.replay = if i.history.turns.is_empty() { Replay::Seed } else { Replay::Skip });
             let loaded = handle.load_session(&id, &directory, if in_history { None } else { system }).await;
@@ -2348,7 +2398,20 @@ where
             None => return None,
             Some(Some(next)) => next,
             Some(None) => {
-                shared.ready.notified().await;
+                if tokio::time::timeout(loom_policy::AGENT_IDLE_TIMEOUT, shared.ready.notified()).await.is_err() {
+                    // Retire the sink before dropping the handle. A racing prompt either prevents
+                    // sleep here or wakes this worker through the same queue.
+                    let parked = shared.with(generation, |i| {
+                        if i.state != State::Idle || !i.queue.is_empty() || Arc::strong_count(&handle) > 2 {
+                            return None;
+                        }
+                        i.generation += 1;
+                        i.handle = None;
+                        i.caller = None;
+                        Some((i.generation, Opening::Deferred))
+                    })?;
+                    if parked.is_some() { return parked; }
+                }
                 continue;
             }
         };

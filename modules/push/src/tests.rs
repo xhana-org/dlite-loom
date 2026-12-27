@@ -140,7 +140,7 @@ async fn a_notification_due_already_goes_out_at_once() {
     let (push, saved) = push(&[]);
     push.public_key().unwrap();
     push.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)).unwrap();
-    let report = push.hear(SessionFact::Limited { resets_at: 0 }, saver!(saved)).await.unwrap();
+    let report = push.hear(SessionFact::Limited { resets_at: 0 }, false, saver!(saved)).await.unwrap();
     assert_eq!(report, Report { delivered: 1, gone: 0, failed: 0 });
     assert_eq!(lock(&push.transport.sent)[0].2, r#"{"kind":"quota_reset"}"#);
     // An ask is for a time ahead, within a week and a day.
@@ -206,7 +206,7 @@ async fn a_limit_goes_by_the_setting_and_an_ask_at_the_same_time_shares_its_wait
     push.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)).unwrap();
     let at = now_s() + 60;
     push.ask_reset(at, saver!(saved)).unwrap();
-    let (limit, ask) = tokio::join!(push.hear(SessionFact::Limited { resets_at: at }, saver!(saved)), push.reset_at(at, saver!(saved)));
+    let (limit, ask) = tokio::join!(push.hear(SessionFact::Limited { resets_at: at }, false, saver!(saved)), push.reset_at(at, saver!(saved)));
     assert_eq!((limit.unwrap().delivered, ask.unwrap().delivered), (1, 0));
     assert!(push.resets().is_empty());
 }
@@ -227,12 +227,17 @@ async fn turns_and_waits_notify_by_the_users_settings() {
     push.public_key().unwrap();
     push.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)).unwrap();
     // A wait on the user goes by default; a finished turn only when its role (if any) asks and the toggle is on (off by default).
-    assert_eq!(push.hear(SessionFact::WaitingOnUser, saver!(saved)).await.unwrap().delivered, 1);
+    assert_eq!(push.hear(SessionFact::WaitingOnUser, true, saver!(saved)).await.unwrap().delivered, 1);
     assert_eq!(lock(&push.transport.sent)[0].2, r#"{"kind":"waiting"}"#);
     for role_notify in [Some(false), Some(true), None] {
-        assert_eq!(push.hear(SessionFact::TurnDone { role_notify }, saver!(saved)).await.unwrap(), Report::default());
+        assert_eq!(push.hear(SessionFact::TurnDone { role_notify }, false, saver!(saved)).await.unwrap(), Report::default());
     }
     assert_eq!(lock(&push.transport.sent).len(), 1);
+    loom_policy::store().load(Ok(serde_json::json!({"notifications":{"taskComplete":true}})));
+    let done = || SessionFact::TurnDone { role_notify: Some(true) };
+    assert_eq!(push.hear(done(), true, saver!(saved)).await.unwrap().delivered, 0);
+    assert_eq!(push.hear(done(), false, saver!(saved)).await.unwrap().delivered, 1);
+    loom_policy::store().load(Ok(serde_json::Value::Null));
 }
 
 #[tokio::test]

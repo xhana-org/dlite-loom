@@ -3642,6 +3642,7 @@ dependencies = [
  "loom_remote",
  "loom_storage_io",
  "loom_terminal",
+ "loom_user_activity",
  "loom_workspace",
  "nostr_signal",
  "os_keystore",
@@ -3732,6 +3733,13 @@ dependencies = [
  "serde",
  "serde_json",
  "unicode-width",
+]
+
+[[package]]
+name = "loom_user_activity"
+version = "0.1.0"
+dependencies = [
+ "loom_policy",
 ]
 
 [[package]]

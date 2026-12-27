@@ -131,6 +131,7 @@ export function Composer() {
 
   /** Files from the device: saved into the project, then sent with the prompt by path. */
   async function attachFiles(files: File[]) {
+    if (files.length) chat.prepareDraft();
     clearNotice("global", undefined, "agent-action");
     for (const file of files) {
       const sent = await shrink(file);
@@ -270,6 +271,7 @@ export function Composer() {
         <textarea ref={composer} rows={1} disabled={!ready()} aria-label="에이전트에게 보낼 내용"
           placeholder={touchTyping ? "에이전트에게 보낼 내용" : "에이전트에게 보낼 내용　·　Shift+Enter 줄바꿈"}
           onKeyDown={keydown}
+          onInput={e => { if (e.currentTarget.value) chat.prepareDraft(); }}
           onCompositionStart={() => { ime.start(); composing = true; }}
           onCompositionEnd={endComposition}
           onPaste={e => {

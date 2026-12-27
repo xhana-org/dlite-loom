@@ -13,4 +13,4 @@ tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
 getrandom = "0.3"
 
 [dev-dependencies]
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "test-util"] }

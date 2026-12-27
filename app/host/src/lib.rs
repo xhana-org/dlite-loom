@@ -158,6 +158,8 @@ pub(crate) struct Core {
     terminal: Terminal,
     agents: Arc<Agents>,
     quota: Quota,
+    activity: loom_user_activity::UserActivity,
+    poll: Arc<tokio::sync::Notify>,
     git: Git,
     plugins: loom_plugins::Watches<file_watch::Guard>,
     scripts: Arc<plugins::Scripts>,
@@ -268,7 +270,7 @@ pub fn access(name: &str) -> Option<Access> {
         "pair_claim" | "pair_collect" => Access::Public,
         "templates" | "graph_rules" | "default_preset" | "fixed_docs" | "preset_plugins" | "extension_builder" | "bake" | "chat_roles" | "presets" | "pins" | "default_message_directory"
         | "load_layout" | "load_preset" | "terminal_frame"
-        | "terminal_rest" | "workspace_layout" | "bookmarks" | "quota_snapshot" | "settings"
+        | "terminal_rest" | "workspace_layout" | "bookmarks" | "quota_snapshot" | "user_activity" | "settings"
         | "agent_registry" | "model_keys" | "model_pick" | "agent_chat" | "agent_follow" | "agent_unfollow" | "agent_identities" | "agent_activities"
         | "git_overview" | "git_files" | "git_commits" | "git_patch" | "git_timeline" => Access::Device(View),
         // Notifications to the caller's own device (the desktop's test goes to every device).
@@ -283,7 +285,7 @@ pub fn access(name: &str) -> Option<Access> {
         | "save_settings" | "save_workspace_layout" | "save_bookmarks" | "save_layout" | "save_preset" | "finish_preset" | "create_preset" | "apply_preset" | "save_pins"
         | "quota_refresh" | "quota_refresh_all" | "git_open" | "git_set_base" | "git_switch" | "git_checkout" | "git_create_branch"
         | "git_stage" | "git_unstage" | "git_commit" | "git_remove_worktree"
-        | "agent_start" | "agent_resume" | "agent_prompt" | "agent_cancel" | "agent_permission" | "agent_answer" | "agent_set_config"
+        | "agent_start" | "agent_open_history" | "agent_prepare" | "agent_resume" | "agent_prompt" | "agent_cancel" | "agent_permission" | "agent_answer" | "agent_set_config"
         | "agent_forget_choice" | "agent_add" | "agent_remove" | "agent_try_model" | "agent_allow_xhana" | "agent_attach" | "agent_link" | "agent_refresh_options" | "agent_schedule_retry"
         | "agent_switch_account" | "account_add" | "account_remove" => Access::Device(Manage),
         "runtime_identity" | "runtime_answer" => Access::Device(Manage),
@@ -507,7 +509,10 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     let agents_data = AppData(config.data.clone());
     let acp = acp_runtime::AcpRuntime::default();
     let rt_handle = tokio::runtime::Handle::current();
+    let poll = Arc::new(tokio::sync::Notify::new());
     let core = Arc::new_cyclic(|weak: &std::sync::Weak<Core>| Core {
+        poll: poll.clone(),
+        activity: loom_user_activity::UserActivity::new(move || poll.notify_one()),
         // Each published change of a tab's agent session wakes its readers; what happened in one
         // goes to the notifications.
         agents: Arc::new(Agents::new(acp.clone(), agents_data, {
@@ -535,7 +540,8 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
                     attention();
                 }
                 if let Some(core) = weak.upgrade() {
-                    core.runtime.clone().spawn(async move { let _ = core.push.hear(fact, core.save_push()).await; });
+                    let active = core.activity.active();
+                    core.runtime.clone().spawn(async move { let _ = core.push.hear(fact, active, core.save_push()).await; });
                 }
             }
         })),
@@ -627,11 +633,11 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         easy::sync(&restore);
         restore.publish("remote-changed", Access::Local, Value::Null);
     });
-    // Probe installed ACP adapters once at startup so model/effort lists are populated.
+    // Fill missing model and effort lists from installed adapters.
     let probe = core.clone();
     tokio::spawn(async move {
         let Some(dir) = std::env::home_dir() else { return };
-        if probe.agents.probe_installed(&dir).await {
+        if probe.agents.probe_missing(&dir).await {
             commands::agents_changed(&probe);
         }
     });

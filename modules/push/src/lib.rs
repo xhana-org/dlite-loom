@@ -237,13 +237,14 @@ impl<T: PushTransport> Push<T> {
     /// What an agent session's fact means here, sent when the user's settings want it: a usage
     /// limit is a quota-reset notification at its reset time, a turn done that asks for it a
     /// task-complete one now, and a wait on the user a waiting one now.
-    pub async fn hear(&self, fact: SessionFact, save: impl Fn(&Saved) -> Result<()>) -> Result<Report> {
+    pub async fn hear(&self, fact: SessionFact, user_active: bool, save: impl Fn(&Saved) -> Result<()>) -> Result<Report> {
         match fact {
             SessionFact::Limited { resets_at } => {
                 lock(&self.limited).insert(resets_at);
                 self.at(Note::QuotaReset, resets_at, save).await
             }
             // A seat's role decides with its `notifyDone`; a seatless session leaves it to the setting.
+            SessionFact::TurnDone { .. } if user_active => Ok(Report::default()),
             SessionFact::TurnDone { role_notify: Some(false) } => Ok(Report::default()),
             SessionFact::TurnDone { .. } => self.at(Note::TaskComplete, now_s(), save).await,
             SessionFact::WaitingOnUser => self.at(Note::Waiting, now_s(), save).await,

@@ -1,14 +1,39 @@
-import { followAgent, unfollowAgent, onChatChanged } from "../../../services/agents";
-import { watchStatus } from "../../../services/host";
+import { followAgent, unfollowAgent, onChatChanged, openAgentHistory } from "../../../services/agents";
+import { activeHost, watchStatus } from "../../../services/host";
 import { createHolds } from "./hostHolds";
 
-type Reader = { refresh: () => void; failed: (reason:unknown) => void };
+type Reader = { refresh: () => void; invalidate: () => void; failed: (reason:unknown) => void };
 const readers = new Map<string, Set<Reader>>();
-const following = new Set<string>();
+const following = new Map<string, "ready" | "retry" | Promise<boolean>>();
+let manage = false;
 
 function wake(tab:string) {
-  if (!following.has(tab)) return;
+  const state = following.get(tab);
+  if (state === "retry") return attach(tab);
+  if (state !== "ready") return;
   for (const reader of readers.get(tab) ?? []) reader.refresh();
+}
+
+// Follow first. Changes during the open are covered by the first read. A released
+// subscription or changed scope invalidates the pending reply by identity.
+function attach(tab:string, retry = true) {
+  if (!manage) {
+    following.set(tab, "ready");
+    wake(tab);
+    return;
+  }
+  const opening = openAgentHistory(tab);
+  following.set(tab, opening);
+  void opening.then(() => {
+    if (following.get(tab) !== opening) return;
+    following.set(tab, "ready");
+    wake(tab);
+  }, reason => {
+    if (following.get(tab) !== opening) return;
+    if (retry) return attach(tab, false);
+    following.set(tab, "retry");
+    for (const reader of readers.get(tab) ?? []) reader.failed(reason);
+  });
 }
 
 // Register before reading. An event racing the acknowledgement is covered by the first read.
@@ -16,16 +41,23 @@ const holds = createHolds({
   link(changed) {
     void onChatChanged(wake);
     watchStatus(status => {
-      if (status.link !== "open") following.clear();
-      changed(status.link === "open");
+      const online = status.link === "open";
+      const allowed = online && activeHost.canNow("manage");
+      const scopeChanged = allowed !== manage;
+      manage = allowed;
+      if (!online) following.clear();
+      else if (scopeChanged) {
+        for (const tab of following.keys()) {
+          for (const reader of readers.get(tab) ?? []) reader.invalidate();
+          attach(tab);
+        }
+      }
+      changed(online);
     });
   },
   open: followAgent,
   close: unfollowAgent,
-  opened(tab) {
-    following.add(tab);
-    wake(tab);
-  },
+  opened(tab) { attach(tab); },
   failed(tab, reason) {
     following.delete(tab);
     for (const reader of readers.get(tab) ?? []) reader.failed(reason);
@@ -38,7 +70,8 @@ export function observeChat(tab:string, reader:Reader) {
   readers.set(tab, group);
   group.add(reader);
   const release = holds.want(tab);
-  if (following.has(tab)) reader.refresh();
+  if (following.get(tab) === "ready") reader.refresh();
+  else if (following.get(tab) === "retry") attach(tab);
   return () => {
     group.delete(reader);
     if (!group.size) readers.delete(tab);

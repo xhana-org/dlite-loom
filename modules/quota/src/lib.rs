@@ -8,8 +8,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Default cache period before a polled account is read again.
 pub const POLL: Duration = Duration::from_secs(120);
-/// Small tolerance so a UI timer firing a few ms before the configured minute still triggers a read.
-const POLL_JITTER: Duration = Duration::from_secs(5);
 /// A window this full is used up: the agent stops until it resets.
 const USED_UP_PCT: f32 = 99.5;
 
@@ -99,16 +97,30 @@ impl<S: QuotaSource> Meter<S> {
         accounts.iter().map(|a| self.one(Account { agent: &a.agent, n: a.n }, &due)).collect()
     }
 
-    /// The last answer of each of `accounts`, reading again each polled one whose answer is older
-    /// than the configured active poll period when automatic polling is enabled.
-    pub fn snapshot(&self, accounts: Vec<Account<String>>) -> Vec<Report> {
-        self.snapshot_with(accounts, loom_policy::store().current().usage)
+    /// Read due accounts and return the earliest next check. A user returning or settings
+    /// changing can wake the host sooner. Manual and agent reads share these timestamps.
+    pub fn poll(&self, accounts: Vec<Account<String>>, active: bool) -> Duration {
+        self.poll_with(accounts, active, loom_policy::store().current().usage)
     }
 
-    fn snapshot_with(&self, accounts: Vec<Account<String>>, usage: loom_contract::UsageSettings) -> Vec<Report> {
-        let mins = usage.active_poll_minutes.max(2) as u64;
-        let max_age = Duration::from_secs(mins * 60).saturating_sub(POLL_JITTER);
-        self.each(accounts, |manual, slot| usage.auto_poll && !manual && slot.older(max_age))
+    fn poll_with(&self, accounts: Vec<Account<String>>, active: bool, usage: loom_contract::UsageSettings) -> Duration {
+        if !usage.auto_poll { return Duration::MAX; }
+        let minutes = if active { usage.active_poll_minutes } else { usage.idle_poll_minutes };
+        let period = Duration::from_secs(minutes.max(2) as u64 * 60);
+        let mut next = period;
+        for account in accounts {
+            if self.source.on_request(&account.agent) { continue; }
+            let slot = lock(&self.slots).entry(account.to_string()).or_default().clone();
+            let mut slot = lock(&slot);
+            if slot.older(period) {
+                self.read(Account { agent: &account.agent, n: account.n }, &mut slot);
+                self.tell();
+            }
+            if let Some(at) = slot.at {
+                next = next.min(period.saturating_sub(at.elapsed()));
+            }
+        }
+        next
     }
 
     /// What `xhana quota` prints: a line for each of `accounts` read so far, with the windows the
@@ -285,10 +297,28 @@ mod tests {
     }
 
     #[test]
+    fn returning_to_any_screen_uses_the_active_period_without_duplicate_fetches() {
+        let meter = Meter::<Fake>::default();
+        let usage = loom_contract::UsageSettings { show_used: false, auto_poll: true, active_poll_minutes: 2, idle_poll_minutes: 20 };
+        let idle = meter.poll_with(own(), false, usage);
+        assert!(idle > Duration::from_secs(1190));
+        for slot in lock(&meter.slots).values() {
+            lock(slot).at = Some(Instant::now() - Duration::from_secs(121));
+        }
+        meter.poll_with(own(), false, usage);
+        assert_eq!(meter.source.0.load(Ordering::SeqCst), 2);
+        let active = meter.poll_with(own(), true, usage);
+        assert!(active <= Duration::from_secs(120));
+        meter.poll_with(own(), true, usage);
+        assert_eq!(meter.source.0.load(Ordering::SeqCst), 4);
+    }
+
+    #[test]
     fn polls_claude_and_codex_once_per_period_and_never_antigravity() {
         let meter = Meter::<Fake>::default();
-        let first = meter.snapshot(own());
-        meter.snapshot(own());
+        meter.poll(own(), true);
+        let first = meter.last(own());
+        meter.poll(own(), true);
         assert_eq!(meter.source.0.load(Ordering::SeqCst), 2);
         assert_eq!(first[0].windows[0].used_pct, 40.0);
         assert_eq!(first[1].error, Some("EXPIRED"));
@@ -298,7 +328,8 @@ mod tests {
     #[test]
     fn a_passed_reset_reads_as_zero() {
         let meter = Meter::<Fake>::default();
-        let claude = &meter.snapshot(own())[0];
+        meter.poll(own(), true);
+        let claude = &meter.last(own())[0];
         let weekly = &claude.windows[1];
         assert_eq!((weekly.label.as_str(), weekly.used_pct, weekly.resets_at), ("seven_day", 0.0, None));
     }
@@ -344,8 +375,8 @@ mod tests {
         meter.watch(move || { count.fetch_add(1, Ordering::SeqCst); });
         assert!(meter.last(own()).iter().all(|r| r.fetched_at.is_none()));
         assert_eq!((meter.source.0.load(Ordering::SeqCst), told.load(Ordering::SeqCst)), (0, 0));
-        meter.snapshot(own());
-        meter.snapshot(own());
+        meter.poll(own(), true);
+        meter.poll(own(), true);
         assert_eq!(told.load(Ordering::SeqCst), 2, "the two read, once");
         assert_eq!(meter.last(own())[0].windows[0].used_pct, 40.0);
         meter.forget("claude");
@@ -376,7 +407,8 @@ mod tests {
         let meter = Meter::<Fake>::default();
         // Claude is off: not in the list, so neither shown nor polled.
         let on: Vec<_> = own().into_iter().filter(|a| a.agent == "codex").collect();
-        assert_eq!(meter.snapshot(on.clone()).len(), 1);
+        meter.poll(on.clone(), true);
+        assert_eq!(meter.last(on.clone()).len(), 1);
         assert_eq!(meter.for_agents(on), "codex: EXPIRED");
         assert_eq!(meter.source.0.load(Ordering::SeqCst), 1);
         // A session on it asks by its own account (`xhana resume`, a relay): read all the same.
@@ -391,7 +423,8 @@ mod tests {
         let off = loom_contract::UsageSettings { show_used: false, auto_poll: false, active_poll_minutes: 2, idle_poll_minutes: 20 };
         meter.refresh("claude:1").unwrap();
         meter.forget("claude:1");
-        let again = meter.snapshot_with(more(), off).pop().unwrap();
+        meter.poll_with(more(), true, off);
+        let again = meter.last(more()).pop().unwrap();
         assert_eq!((again.account.as_str(), again.fetched_at, again.windows.len()), ("claude:1", None, 0));
     }
 
@@ -404,7 +437,8 @@ mod tests {
             active_poll_minutes: 2,
             idle_poll_minutes: 20,
         };
-        let reports = meter.snapshot_with(own(), off);
+        meter.poll_with(own(), true, off);
+        let reports = meter.last(own());
         assert_eq!(meter.source.0.load(Ordering::SeqCst), 0);
         assert!(reports.iter().all(|r| r.fetched_at.is_none() && r.windows.is_empty()));
         // Manual refresh still works when auto_poll is off.
@@ -412,7 +446,8 @@ mod tests {
         assert_eq!(meter.source.0.load(Ordering::SeqCst), 1);
         assert!(!manual.windows.is_empty());
         // Cached value is still returned by snapshot without fetching again.
-        let cached = meter.snapshot_with(own(), off);
+        meter.poll_with(own(), true, off);
+        let cached = meter.last(own());
         assert_eq!(meter.source.0.load(Ordering::SeqCst), 1);
         assert!(!cached[0].windows.is_empty());
     }
