@@ -7,7 +7,22 @@ import PencilLine from "@lucide/solid/icons/pencil-line";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { CompactDropdown } from "../../shared/components/CompactDropdown";
 import { Diff } from "../../shared/components/Diff";
+import { can } from "../../services/host";
+import { openMenu } from "../../shared/interactions/contextMenu";
 import { canPullFrom, followHorizontalDrag, framePull, settlesOpen } from "../../shared/interactions/horizontalPull";
+import { buildGitCommitMenu } from "../../shared/interactions/menus";
+import { press } from "../../shared/interactions/press";
+import {
+  focusedGitLayer,
+  historyScopeOf,
+  layersWithHistory,
+  loadingMoreScope,
+  loadMoreCommits,
+  MAX_LOADED_COMMITS,
+  requestBranchFrom,
+  requestGitCommitAction,
+  setActiveGitLayer,
+} from "../../shared/state/gitState";
 import { gitFiles, gitPatch, type GitFile, type GitLayer, type GitOverview, type GitPatch, type GitProblem, type LayerKey } from "../../services/git";
 import { asProblem, CHANGE, layerId, problemText, when } from "../../shared/gitFormat";
 import * as css from "./Stack.css";
@@ -47,10 +62,20 @@ export function Stack(props: {
   /** Plain mirrors outside signals so effect/async handlers never read signals untracked (UI 4-2, 4-6). */
   let currentSel: Selection | null = null;
   let patchCache: Record<string, Loaded<GitPatch>> = {};
+  let commitFileCache: Record<string, Loaded<GitFile[]>> = {};
+  let handledFocusSeq = 0;
 
   function setCurrentSel(next: Selection | null) {
     currentSel = next;
     setSelected(() => next);
+  }
+  function putCommitFiles(oid: string, value: Loaded<GitFile[]>) {
+    commitFileCache = { ...commitFileCache, [oid]: value };
+    setCommitFiles(() => commitFileCache);
+  }
+  function clearCommitFiles() {
+    commitFileCache = {};
+    setCommitFiles(() => commitFileCache);
   }
   function putPatch(id: string, value: Loaded<GitPatch>) {
     patchCache = { ...patchCache, [id]: value };
@@ -78,7 +103,7 @@ export function Stack(props: {
   createEffect(() => props.overview.root, () => {
     setCurrentSel(null);
     setDiffOpen(() => false);
-    setCommitFiles(() => ({}));
+    clearCommitFiles();
     clearPatches();
   });
 
@@ -100,17 +125,49 @@ export function Stack(props: {
     }
   }
 
-  async function loadCommit(root: string, oid: string) {
-    setCommitFiles(all => ({ ...all, [oid]: "loading" }));
+  async function loadCommit(root: string, oid: string, autoPickFirst = false) {
+    putCommitFiles(oid, "loading");
     let next: Loaded<GitFile[]>;
     try { next = await gitFiles(root, { kind: "commit", oid }); }
     catch (error) { next = asProblem(error); }
-    setCommitFiles(all => ({ ...all, [oid]: next }));
+    putCommitFiles(oid, next);
+    if (autoPickFirst && Array.isArray(next) && next[0] && !props.compact) {
+      selectFile({ kind: "commit", oid }, next[0]);
+    }
   }
+
+  // Sync when the user clicks a commit/layer in the Sidebar's GitGraph (UI 1-2, 1-3).
+  createEffect(
+    () => ({ focus: focusedGitLayer(), root: props.overview.root, allLayers: history().layers, compact: props.compact }),
+    ({ focus, root, allLayers, compact }) => {
+      if (!focus || focus.seq === handledFocusSeq || focus.root !== root) return;
+      handledFocusSeq = focus.seq;
+      const targetId = layerId(focus.key);
+      setOpen(list => list.includes(targetId) ? list : [...list, targetId]);
+      if (focus.key.kind === "commit") {
+        const oid = focus.key.oid;
+        const cached = commitFileCache[oid];
+        if (!cached) {
+          void loadCommit(root, oid, !compact);
+        } else if (Array.isArray(cached) && cached[0] && !compact) {
+          selectFile(focus.key, cached[0]);
+        }
+      } else {
+        const target = allLayers.find(l => layerId(l.key) === targetId);
+        if (target?.files?.[0] && !compact) {
+          selectFile(focus.key, target.files[0]);
+        }
+      }
+      requestAnimationFrame(() => {
+        const card = listEl?.querySelector<HTMLElement>(`section[data-layer-id="${CSS.escape(targetId)}"]`);
+        card?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      });
+    },
+  );
 
   // Reload the selected working-tree/index file's patch on refresh, or clear if it disappeared.
   createEffect(
-    () => ({ rev: props.revision, root: props.overview.root, layers: props.overview.layers }),
+    () => ({ rev: props.revision, root: props.overview.root, layers: history().layers }),
     ({ root, layers }) => {
       const cur = currentSel;
       if (!cur) return;
@@ -148,7 +205,8 @@ export function Stack(props: {
     const id = layerId(layer.key);
     const opening = !open().includes(id);
     setOpen(list => opening ? [...list, id] : list.filter(x => x !== id));
-    if (opening && layer.key.kind === "commit" && !(layer.key.oid in commitFiles())) {
+    setActiveGitLayer(props.overview.root, layer.key);
+    if (opening && layer.key.kind === "commit" && !(layer.key.oid in commitFileCache)) {
       void loadCommit(props.overview.root, layer.key.oid);
     }
   }
@@ -157,11 +215,38 @@ export function Stack(props: {
     const id = fileId(key, file);
     const sel: Selection = { id, key, file };
     setCurrentSel(sel);
+    setActiveGitLayer(props.overview.root, key);
     if (props.compact) setDiffOpen(() => true);
     if (file.binary || file.change === "unmerged") return;
     const cached = patchCache[id];
     if (key.kind === "commit" && cached && cached !== "loading" && !isProblem(cached)) return;
     void loadPatch(props.overview.root, sel);
+  }
+
+  const history = createMemo(() => layersWithHistory(props.overview), { name: "Stack.history" });
+  const isLoadingMore = createMemo(() => loadingMoreScope() === historyScopeOf(props.overview), { name: "Stack.isLoadingMore" });
+
+  function copyText(text: string) {
+    void navigator.clipboard?.writeText(text).catch(() => {});
+  }
+
+  function openCommitMenu(x: number, y: number, layer: GitLayer) {
+    if (layer.key.kind !== "commit" || !layer.commit) return;
+    const root = props.overview.root;
+    openMenu(x, y, buildGitCommitMenu({
+      oid: layer.key.oid,
+      short: layer.commit.short,
+      subject: layer.commit.subject,
+      canManage: can("manage"),
+      handlers: {
+        copyShort: copyText,
+        copyFull: copyText,
+        copySubject: copyText,
+        createBranchFrom: oid => requestBranchFrom(root, oid),
+        setAsBase: oid => requestGitCommitAction(root, "set-base", oid),
+        checkout: oid => requestGitCommitAction(root, "checkout", oid),
+      },
+    }));
   }
 
   const filesOf = (layer: GitLayer): Loaded<GitFile[]> =>
@@ -173,7 +258,7 @@ export function Stack(props: {
 
   // Staged on top, then unstaged changes, then commits newest -> oldest.
   const RANK = { staged: 0, unstaged: 1, commit: 2 } as const;
-  const layers = () => [...props.overview.layers].sort((a, b) => RANK[a.key.kind] - RANK[b.key.kind]);
+  const layers = () => [...history().layers].sort((a, b) => RANK[a.key.kind] - RANK[b.key.kind]);
 
   // ── Mobile horizontal swipe drawer (same primitives as SessionStage) ──
   let stageEl!: HTMLDivElement;
@@ -237,7 +322,17 @@ export function Stack(props: {
       onTouchEnd={endDrag}
       onTouchCancel={endDrag}
     >
-      <div ref={el => { listEl = el; }} class={css.listPane} inert={props.compact && diffOpen()}>
+      <div
+        ref={el => { listEl = el; }}
+        class={css.listPane}
+        inert={props.compact && diffOpen()}
+        onScroll={e => {
+          const el = e.currentTarget;
+          if (history().more && el.scrollHeight - el.scrollTop - el.clientHeight < 140) {
+            void loadMoreCommits(props.overview);
+          }
+        }}
+      >
         <For each={layers()} keyed={l => layerId(l.key)}>{layer => {
           const id = () => layerId(layer().key);
           const kind = () => layer().key.kind;
@@ -247,8 +342,25 @@ export function Stack(props: {
               <button type="button" class={p.class}
                 onClick={e => { e.stopPropagation(); props.move?.(direction(), p.paths); }}>{p.label}</button>}
             </Show>;
-          return <section class={css.card} data-open={open().includes(id()) ? "yes" : undefined}>
-            <div class={css.headRow} data-open={open().includes(id()) ? "yes" : undefined} onClick={() => toggleLayer(layer())}>
+          return <section class={css.card} data-layer-id={id()} data-open={open().includes(id()) ? "yes" : undefined}>
+            <div
+              class={css.headRow}
+              data-open={open().includes(id()) ? "yes" : undefined}
+              onClick={() => toggleLayer(layer())}
+              onPointerDown={e => {
+                const l = layer();
+                if (l.key.kind === "commit" && e.pointerType === "touch") {
+                  press(e, { hold: (x, y) => openCommitMenu(x, y, l) });
+                }
+              }}
+              onContextMenu={e => {
+                const l = layer();
+                if (l.key.kind !== "commit") return;
+                e.preventDefault();
+                e.stopPropagation();
+                openCommitMenu(e.clientX, e.clientY, l);
+              }}
+            >
               <div
                 role="button"
                 tabindex={0}
@@ -323,7 +435,12 @@ export function Stack(props: {
               icon={<GitFork aria-hidden="true" />}
               options={baseOptions()} value={props.overview.base_chosen ? (props.overview.base ?? "") : ""}
               disabled={!props.canChooseBase} pick={props.chooseBase} />
-            <Show when={props.overview.more_commits}><span>최근 50개</span></Show>
+            <Show when={history().more}>
+              <button type="button" class={css.move} disabled={isLoadingMore()} onClick={() => void loadMoreCommits(props.overview)}>
+                {isLoadingMore() ? "불러오는 중…" : "이전 커밋 더 보기"}
+              </button>
+            </Show>
+            <Show when={history().capped}><span>최근 {MAX_LOADED_COMMITS}개</span></Show>
             <Show when={props.overview.base_problem}><span class={css.problem}>{problemText(props.overview.base_problem)}</span></Show>
           </div>
         </div>

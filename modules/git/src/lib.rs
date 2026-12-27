@@ -137,6 +137,12 @@ pub struct LayerView {
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct CommitPage {
+    pub layers: Vec<LayerView>,
+    pub more: bool,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Overview {
     pub root: PathBuf,
     pub head: HeadView,
@@ -275,22 +281,56 @@ impl<R: Repository<Path>> Workbench<R> {
             }
         }
         let (mut base_problem, mut more_commits) = (None, false);
-        if let (Some(base), Some(_)) = (&base, &head.oid) {
-            match name(base).and_then(|base| Ok(self.repo.commits(&root, base, COMMIT_LIMIT + 1)?)) {
-                Ok(commits) => {
+        if head.oid.is_some() {
+            let mut commit_layers: Vec<LayerView> = Vec::new();
+            if let Some(base) = &base {
+                match name(base).and_then(|base| Ok(self.repo.commits(&root, base, COMMIT_LIMIT + 1)?)) {
+                    Ok(commits) => {
+                        let mut commits: Vec<_> = commits.into_iter().collect();
+                        more_commits = commits.len() > COMMIT_LIMIT;
+                        commits.truncate(COMMIT_LIMIT);
+                        commit_layers.extend(commits.into_iter().map(|c| LayerView {
+                            key: LayerKey::Commit { oid: owned(&c.oid) },
+                            commit: Some(CommitView { short: owned(&c.short), subject: owned(&c.subject), author: owned(&c.author), time: c.time }),
+                            files: None,
+                        }));
+                    }
+                    Err(problem) => base_problem = Some(problem),
+                }
+            }
+            // When no explicit base was chosen and the branch has no commits ahead (e.g. main even with upstream, or solo repo),
+            // show recent history from HEAD so past commits remain inspectable.
+            if !base_chosen && commit_layers.is_empty() && base_problem.is_none() {
+                if let Ok(commits) = self.repo.history(&root, None, None, COMMIT_LIMIT + 1) {
                     let mut commits: Vec<_> = commits.into_iter().collect();
                     more_commits = commits.len() > COMMIT_LIMIT;
                     commits.truncate(COMMIT_LIMIT);
-                    layers.extend(commits.into_iter().map(|c| LayerView {
+                    commit_layers.extend(commits.into_iter().map(|c| LayerView {
                         key: LayerKey::Commit { oid: owned(&c.oid) },
                         commit: Some(CommitView { short: owned(&c.short), subject: owned(&c.subject), author: owned(&c.author), time: c.time }),
                         files: None,
                     }));
                 }
-                Err(problem) => base_problem = Some(problem),
             }
+            layers.extend(commit_layers);
         }
         Ok(Overview { root, head, branches, worktrees, base, base_chosen, base_problem, layers, more_commits })
+    }
+
+    /// Reads one page of older commits strictly before `before` (or from HEAD when None).
+    pub fn history(&self, root: &Path, before: Option<&str>, base: Option<&str>, limit: usize) -> Result<CommitPage> {
+        let limit = limit.clamp(1, COMMIT_LIMIT);
+        let before = before.filter(|s| !s.trim().is_empty()).map(name).transpose()?;
+        let base = base.filter(|s| !s.trim().is_empty()).map(name).transpose()?;
+        let mut commits: Vec<_> = self.repo.history(root, before, base, limit + 1)?.into_iter().collect();
+        let more = commits.len() > limit;
+        commits.truncate(limit);
+        let layers = commits.into_iter().map(|c| LayerView {
+            key: LayerKey::Commit { oid: owned(&c.oid) },
+            commit: Some(CommitView { short: owned(&c.short), subject: owned(&c.subject), author: owned(&c.author), time: c.time }),
+            files: None,
+        }).collect();
+        Ok(CommitPage { layers, more })
     }
 
     pub fn files(&self, root: &Path, key: &LayerKey) -> Result<Vec<FileView>> {
@@ -340,6 +380,11 @@ impl<R: Repository<Path>> Workbench<R> {
     /// Switches the working tree to a local branch; git refuses when local changes would be lost.
     pub fn switch(&self, root: &Path, branch: &str) -> Result<()> {
         Ok(self.repo.switch(root, name(branch)?)?)
+    }
+
+    /// Detaches HEAD onto a specific commit; git refuses when local changes would be lost.
+    pub fn checkout(&self, root: &Path, commit: &str) -> Result<()> {
+        Ok(self.repo.checkout(root, name(commit)?)?)
     }
 
     /// Creates a branch at `start` (a branch or commit) and switches to it.

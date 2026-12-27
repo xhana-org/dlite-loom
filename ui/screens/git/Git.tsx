@@ -10,10 +10,10 @@ import { can, currentStatus } from "../../services/host";
 import { clearNotice, postNotice } from "../../shared/interactions/notices";
 import { registerPullRefresh } from "../../shared/interactions/pullRefresh";
 import {
-  commitStaged, createBranch, gitOverview, removeWorktree, setGitBase, stageFiles, switchBranch, unstageFiles,
+  checkoutCommit, commitStaged, createBranch, gitOverview, removeWorktree, setGitBase, stageFiles, switchBranch, unstageFiles,
   type GitOverview,
 } from "../../services/git";
-import { publishGitOverview } from "../../shared/state/gitState";
+import { branchFromRequest, gitCommitAction, publishGitOverview } from "../../shared/state/gitState";
 import { gitNotices } from "./notices";
 import { Stack } from "./Stack";
 import { Worktrees } from "./Worktrees";
@@ -54,10 +54,17 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
     if(!head()?.branch)items.unshift({value:"",label:head()?.oid?.slice(0,7) ?? "브랜치 없음"});
     return items;
   },{name:"Git.branchOptions"});
-  const startOptions = createMemo(()=>[
-    {value:"",label:`${head()?.branch ?? "현재 위치"}에서`},
-    ...[...locals(),...remotes()].filter(b=>!b.current).map(b=>({value:b.name,label:`${b.name}에서`})),
-  ],{name:"Git.startOptions"});
+  const startOptions = createMemo(() => {
+    const base = [
+      { value: "", label: `${head()?.branch ?? "현재 위치"}에서` },
+      ...[...locals(), ...remotes()].filter(b => !b.current).map(b => ({ value: b.name, label: `${b.name}에서` })),
+    ];
+    const picked = start();
+    if (picked && !base.some(opt => opt.value === picked)) {
+      base.unshift({ value: picked, label: `커밋 ${picked.slice(0, 7)}에서` });
+    }
+    return base;
+  }, { name: "Git.startOptions" });
   const root = () => overview()?.root ?? "";
   const manage = () => can("manage");
 
@@ -117,6 +124,23 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
     const r = root();
     if(r && manage())void act(()=>setGitBase(r,value||null));
   }
+
+  let handledBranchSeq = 0;
+  createEffect(() => ({ req: branchFromRequest(), curRoot: root(), canManage: manage() }), ({ req, curRoot, canManage }) => {
+    if (!req || req.seq === handledBranchSeq || !curRoot || req.root !== curRoot || !canManage) return;
+    handledBranchSeq = req.seq;
+    setStart(() => req.start);
+    setCreating(() => true);
+    queueMicrotask(() => nameInput?.focus());
+  });
+
+  let handledActionSeq = 0;
+  createEffect(() => ({ req: gitCommitAction(), curRoot: root(), canManage: manage() }), ({ req, curRoot, canManage }) => {
+    if (!req || req.seq === handledActionSeq || !curRoot || req.root !== curRoot || !canManage) return;
+    handledActionSeq = req.seq;
+    if (req.kind === "set-base") void act(() => setGitBase(curRoot, req.oid));
+    else if (req.kind === "checkout") void act(() => checkoutCommit(curRoot, req.oid));
+  });
   const staged = () => overview()?.layers.some(l=>l.key.kind==="staged") ?? false;
   function move(to:"stage"|"unstage", paths:string[]) {
     const r = root();

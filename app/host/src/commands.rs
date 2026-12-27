@@ -222,6 +222,20 @@ struct Switch {
 }
 
 #[derive(Deserialize)]
+struct CheckoutArgs {
+    root: PathBuf,
+    commit: String,
+}
+
+#[derive(Deserialize)]
+struct CommitsArgs {
+    root: PathBuf,
+    before: Option<String>,
+    base: Option<String>,
+    limit: Option<usize>,
+}
+
+#[derive(Deserialize)]
 struct Create {
     root: PathBuf,
     branch: String,
@@ -1038,6 +1052,10 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             let a: Files = args(a)?;
             done(core.git.files(&a.root, &a.layer))
         }
+        "git_commits" => {
+            let a: CommitsArgs = args(a)?;
+            done(core.git.history(&a.root, a.before.as_deref(), a.base.as_deref(), a.limit.unwrap_or(loom_git::COMMIT_LIMIT)))
+        }
         "git_timeline" => {
             let a: TimelineArgs = args(a)?;
             done(core.git.timeline(file_watch::NativeWatch, &a.folder, &a.client, a.after, a.close))
@@ -1050,6 +1068,13 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             let a: Switch = args(a)?;
             done((|| {
                 core.git.switch(&a.root, &a.branch)?;
+                core.git.overview(&a.root, &git_view(core)?)
+            })())
+        }
+        "git_checkout" => {
+            let a: CheckoutArgs = args(a)?;
+            done((|| {
+                core.git.checkout(&a.root, &a.commit)?;
                 core.git.overview(&a.root, &git_view(core)?)
             })())
         }

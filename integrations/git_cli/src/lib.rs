@@ -149,12 +149,25 @@ impl Repository<Path> for GitCli {
     }
 
     fn commits(&self, root: &Path, base: &str, limit: usize) -> Result<Vec<Commit<String>>> {
+        self.history(root, None, Some(base), limit)
+    }
+
+    fn history(&self, root: &Path, before: Option<&str>, base: Option<&str>, limit: usize) -> Result<Vec<Commit<String>>> {
         let mut cmd = git(root);
-        cmd.args(["log", "-z", "--format=%H%x00%h%x00%at%x00%an%x00%s"])
-            .arg(format!("--max-count={limit}"))
-            .args(["--end-of-options", "HEAD"])
-            .arg(format!("^{}", guard(base)?))
-            .arg("--");
+        cmd.args(["log", "-z", "--format=%H%x00%h%x00%at%x00%an%x00%s"]);
+        if before.is_some() {
+            cmd.arg("--skip=1");
+        }
+        cmd.arg(format!("--max-count={limit}"))
+            .arg("--end-of-options")
+            .arg(match before {
+                Some(oid) => guard(oid)?,
+                None => "HEAD",
+            });
+        if let Some(base) = base {
+            cmd.arg(format!("^{}", guard(base)?));
+        }
+        cmd.arg("--");
         Ok(parse_commits(&listing(cmd)?))
     }
 
@@ -198,6 +211,12 @@ impl Repository<Path> for GitCli {
     fn switch(&self, root: &Path, branch: &str) -> Result<()> {
         let mut cmd = git(root);
         cmd.args(["switch", guard(branch)?]);
+        listing(cmd).map(drop)
+    }
+
+    fn checkout(&self, root: &Path, commit: &str) -> Result<()> {
+        let mut cmd = git(root);
+        cmd.args(["switch", "--detach", guard(commit)?]);
         listing(cmd).map(drop)
     }
 

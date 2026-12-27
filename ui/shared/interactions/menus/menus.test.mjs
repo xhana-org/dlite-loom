@@ -6,6 +6,7 @@ import {
   buildFileItemMenu,
   buildFolderEmptyMenu,
   buildFolderItemMenu,
+  buildGitCommitMenu,
   buildGraphCanvasMenu,
   buildGraphNodeMenu,
   buildHostMenu,
@@ -236,4 +237,37 @@ test("opening a preset and applying it are two menus", () => {
   const use = (ctx) => buildPresetUseMenu({ workspace: "demo", chosen: false, own: false, isDefault: true, canManage: true, handlers: {}, ...ctx });
   assert.deepEqual(use({}).map((e) => e.checked), [false, true, true]);
   assert.deepEqual(ids(use({ workspace: null })), ["make-default"]);
+});
+
+test("git commit menu exposes copy actions always and mutating actions only when manageable", () => {
+  const calls = [];
+  const handlers = {
+    copyShort: (v) => calls.push(["copyShort", v]),
+    copyFull: (v) => calls.push(["copyFull", v]),
+    copySubject: (v) => calls.push(["copySubject", v]),
+    createBranchFrom: (v) => calls.push(["createBranchFrom", v]),
+    setAsBase: (v) => calls.push(["setAsBase", v]),
+    checkout: (v) => calls.push(["checkout", v]),
+  };
+  const viewOnly = buildGitCommitMenu({ oid: "abcdef123456", short: "abcdef1", subject: "fix bug", canManage: false, handlers });
+  assert.deepEqual(ids(viewOnly), ["copy-short-sha", "copy-sha", "copy-subject"]);
+
+  const full = buildGitCommitMenu({ oid: "abcdef123456", short: "abcdef1", subject: "fix bug", canManage: true, handlers });
+  assert.deepEqual(ids(full), [
+    "copy-short-sha",
+    "copy-sha",
+    "copy-subject",
+    "|branch-from-commit",
+    "set-commit-base",
+    "|checkout-commit",
+  ]);
+  full.forEach(e => e.run());
+  assert.deepEqual(calls, [
+    ["copyShort", "abcdef1"],
+    ["copyFull", "abcdef123456"],
+    ["copySubject", "fix bug"],
+    ["createBranchFrom", "abcdef123456"],
+    ["setAsBase", "abcdef123456"],
+    ["checkout", "abcdef123456"],
+  ]);
 });

@@ -5,6 +5,7 @@ import {
   FOLDER_EMPTY_SPECS,
   FOOTER_ITEM_SPECS,
   FOLDER_ITEM_SPECS,
+  GIT_COMMIT_ITEM_SPECS,
   GRAPH_CANVAS_ITEM_SPECS,
   PRESET_LIST_ITEM_SPECS,
   PRESET_USE_ITEM_SPECS,
@@ -28,6 +29,8 @@ import {
   type FolderItemMenuItemId,
   type FooterMenuContext,
   type FooterMenuItemId,
+  type GitCommitMenuContext,
+  type GitCommitMenuItemId,
   type GraphCanvasMenuContext,
   type GraphCanvasMenuItemId,
   type GraphEdgeMenuContext,
@@ -57,7 +60,7 @@ import {
 } from "./items.ts";
 
 export { GRAPH_KEYS } from "./items.ts";
-export type { ChatFoldSettingKey, FileBrowserMenuHandlers, GraphMenuHandlers, HostMenuHandlers, PresetMenuHandlers, SidebarMenuHandlers } from "./items.ts";
+export type { ChatFoldSettingKey, FileBrowserMenuHandlers, GitCommitMenuHandlers, GraphMenuHandlers, HostMenuHandlers, PresetMenuHandlers, SidebarMenuHandlers } from "./items.ts";
 
 // 조립부 — 앱 전역의 우클릭 목록은 전부 여기 있다(흩지 않는다). 항목 정의는 items.ts,
 // 메뉴를 그리고 닫는 기계장치는 ../contextMenu.ts와 contextMenu/ContextMenu.tsx.
@@ -151,6 +154,18 @@ const PRESET_MENU: Blueprint<PresetMenuItemId> = ["new-pipeline", "|", "import-p
 const PRESET_LIST_MENU: Blueprint<PresetListItemId> = ["rename-preset", "duplicate-preset"];
 /** 그 옆의 사용처 버튼. */
 const PRESET_USE_MENU: Blueprint<PresetUseItemId> = ["use-here", "use-default", "|", "make-default"];
+
+/** Git 그래프·커밋 카드 우클릭·길게 누르기. */
+const GIT_COMMIT_MENU: Blueprint<GitCommitMenuItemId> = [
+  "copy-short-sha",
+  "copy-sha",
+  "copy-subject",
+  "|",
+  "branch-from-commit",
+  "set-commit-base",
+  "|",
+  "checkout-commit",
+];
 
 /** 모든 우클릭이 지나는 유일한 조립 경로. 빈 구분선(맨 앞·맨 뒤·연속)은 그리지 않는다. */
 export function assemble<Id extends string, Ctx>(
@@ -263,3 +278,6 @@ export function buildPresetListMenu(ctx: PresetListContext): ContextMenuEntry[] 
 }
 
 export const buildPresetUseMenu = (ctx: PresetUseContext): ContextMenuEntry[] => assemble(PRESET_USE_MENU, PRESET_USE_ITEM_SPECS, ctx);
+
+/** Git 커밋 우클릭·길게 누르기. */
+export const buildGitCommitMenu = (ctx: GitCommitMenuContext): ContextMenuEntry[] => assemble(GIT_COMMIT_MENU, GIT_COMMIT_ITEM_SPECS, ctx);

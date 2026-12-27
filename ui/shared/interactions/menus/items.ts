@@ -591,3 +591,64 @@ export const PRESET_USE_ITEM_SPECS: Record<PresetUseItemId, (ctx: PresetUseConte
   "make-default": ({ isDefault, canManage, handlers }) =>
     ({ id: "make-default", label: "전체 기본으로 지정", checked: isDefault, disabled: !canManage, run: handlers.all }),
 };
+
+export type GitCommitMenuItemId =
+  | "copy-short-sha"
+  | "copy-sha"
+  | "copy-subject"
+  | "branch-from-commit"
+  | "set-commit-base"
+  | "checkout-commit";
+
+export interface GitCommitMenuHandlers {
+  copyShort: (short: string) => void;
+  copyFull: (oid: string) => void;
+  copySubject: (subject: string) => void;
+  createBranchFrom: (oid: string) => void;
+  setAsBase: (oid: string) => void;
+  checkout: (oid: string) => void;
+}
+
+export interface GitCommitMenuContext {
+  oid: string;
+  short: string;
+  subject: string;
+  canManage: boolean;
+  handlers: GitCommitMenuHandlers;
+}
+
+export const GIT_COMMIT_ITEM_SPECS: Record<GitCommitMenuItemId, (ctx: GitCommitMenuContext) => ContextMenuEntry | null> = {
+  "copy-short-sha": ({ short, handlers }) => ({
+    id: "copy-short-sha",
+    label: `짧은 해시 복사 (${short})`,
+    icon: "clipboard-copy",
+    run: () => handlers.copyShort(short),
+  }),
+  "copy-sha": ({ oid, handlers }) => ({
+    id: "copy-sha",
+    label: "전체 해시 복사",
+    icon: "clipboard-copy",
+    run: () => handlers.copyFull(oid),
+  }),
+  "copy-subject": ({ subject, handlers }) => !subject ? null : ({
+    id: "copy-subject",
+    label: "커밋 메시지 복사",
+    icon: "copy",
+    run: () => handlers.copySubject(subject),
+  }),
+  "branch-from-commit": ({ oid, canManage, handlers }) => !canManage ? null : ({
+    id: "branch-from-commit",
+    label: "여기서 새 브랜치 만들기",
+    run: () => handlers.createBranchFrom(oid),
+  }),
+  "set-commit-base": ({ oid, canManage, handlers }) => !canManage ? null : ({
+    id: "set-commit-base",
+    label: "이 커밋을 비교 기준으로",
+    run: () => handlers.setAsBase(oid),
+  }),
+  "checkout-commit": ({ oid, canManage, handlers }) => !canManage ? null : ({
+    id: "checkout-commit",
+    label: "이 커밋으로 체크아웃",
+    run: () => handlers.checkout(oid),
+  }),
+};

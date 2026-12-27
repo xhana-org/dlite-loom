@@ -1179,12 +1179,16 @@ pub trait Repository<P: ?Sized> {
     fn branches(&self, root: &P) -> Result<Self::Branches, GitError<Self::Text>>;
     /// Commits reachable from HEAD and not from `base`, newest first, at most `limit`.
     fn commits(&self, root: &P, base: &str, limit: usize) -> Result<Self::Commits, GitError<Self::Text>>;
+    /// Commits strictly older than `before` (or starting at HEAD when None), optionally bounded by `base`, newest first.
+    fn history(&self, root: &P, before: Option<&str>, base: Option<&str>, limit: usize) -> Result<Self::Commits, GitError<Self::Text>>;
     fn files(&self, root: &P, layer: Layer<&str>) -> Result<Self::Files, GitError<Self::Text>>;
     /// Hunks of one file in a layer, at most `max_lines` diff lines; `untracked` reads a file
     /// git does not track as all added.
     fn hunks(&self, root: &P, layer: Layer<&str>, path: &str, from: Option<&str>, untracked: bool, max_lines: usize)
         -> Result<(Self::Hunks, bool), GitError<Self::Text>>;
     fn switch(&self, root: &P, branch: &str) -> Result<(), GitError<Self::Text>>;
+    /// Detaches HEAD onto `commit`; git refuses when local changes would be lost.
+    fn checkout(&self, root: &P, commit: &str) -> Result<(), GitError<Self::Text>>;
     /// Creates `name` at `start` and switches to it.
     fn create(&self, root: &P, name: &str, start: &str) -> Result<(), GitError<Self::Text>>;
     /// Stages the working-tree changes of `paths` (repository-relative, taken literally),

@@ -227,13 +227,19 @@ export const row = style({
   justifyContent: "center",
   minWidth: 0,
   height: "var(--row-h, 34px)",
-  paddingInline: space[1],
+  paddingInline: space[1.5],
   borderRadius: radius.sm,
+  cursor: "pointer",
+  outline: "none",
   animation: `${revealLabel} 280ms ${motion.ease.out} backwards`,
   animationDelay: "var(--grow-delay, 120ms)",
   transition: `background ${motion.duration.fast} ${motion.ease.standard}`,
   selectors: {
     "&:hover": { background: tint(color.text, 5) },
+    "&[data-selected=yes]": { background: tint(color.accent, 14) },
+    "&[data-selected=yes]:hover": { background: tint(color.accent, 18) },
+    "&[data-root=yes]": { cursor: "default" },
+    "&:focus-visible": { boxShadow: `inset 0 0 0 ${stroke[1]} ${color.accent}` },
   },
   "@media": {
     [responsive.reducedMotion]: { animation: "none" },
@@ -299,4 +305,30 @@ export const subMeta = style({
   fontSize: "0.85em",
   color: color.textMuted,
   lineHeight: 1.2,
+});
+
+export const moreRow = style({
+  display: "flex",
+  justifyContent: "center",
+  padding: `${space[1.5]} ${space[1]} ${space[2]}`,
+  color: color.textMuted,
+  fontSize: "0.85em",
+});
+
+export const moreBtn = style({
+  padding: `${space[1]} ${space[2.5]}`,
+  margin: 0,
+  border: `${stroke[1]} solid ${color.border}`,
+  borderRadius: radius.full,
+  background: tint(color.text, 5),
+  color: color.textMuted,
+  font: "inherit",
+  fontSize: "inherit",
+  cursor: "pointer",
+  outline: "none",
+  transition: `background ${motion.duration.fast} ${motion.ease.standard}, color ${motion.duration.fast} ${motion.ease.standard}`,
+  selectors: {
+    "&:hover:enabled": { background: tint(color.text, 9), color: color.text },
+    "&:disabled": { opacity: 0.5, cursor: "default" },
+  },
 });

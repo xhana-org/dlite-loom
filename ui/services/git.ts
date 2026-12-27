@@ -7,6 +7,7 @@ export type GitChange = "added"|"modified"|"deleted"|"renamed"|"copied"|"type"|"
 export type GitFile = { path:string; from:string|null; change:GitChange; added:number|null; removed:number|null; binary:boolean };
 export type GitCommit = { short:string; subject:string; author:string; time:number };
 export type GitLayer = { key:LayerKey; commit:GitCommit|null; files:GitFile[]|null };
+export type GitCommitPage = { layers:GitLayer[]; more:boolean };
 export type GitBranch = { name:string; remote:boolean; upstream:string|null; current:boolean };
 /** A linked worktree of the repository (a branch seat's folder). */
 export type GitWorktree = { folder:string; branch:string|null };
@@ -40,9 +41,12 @@ export const gitTimeline = (folder:string, client:string, after:number, close=fa
 export const gitOverview = (folder:string|null) => call<GitOverview|null>("git_overview",{folder});
 export const setGitBase = (root:string, base:string|null) => call<GitOverview>("git_set_base",{root,base});
 export const gitFiles = (root:string, layer:LayerKey) => call<GitFile[]>("git_files",{root,layer});
+export const gitCommits = (root:string, before:string|null, base:string|null, limit=30) =>
+  call<GitCommitPage>("git_commits",{root,before,base,limit});
 export const gitPatch = (root:string, layer:LayerKey, file:{path:string; from:string|null; untracked:boolean}) =>
   call<GitPatch>("git_patch",{root,layer,file});
 export const switchBranch = (root:string, branch:string) => call<GitOverview>("git_switch",{root,branch});
+export const checkoutCommit = (root:string, commit:string) => call<GitOverview>("git_checkout",{root,commit});
 /** Stage or unstage files by repository path; no paths means every change. */
 export const stageFiles = (root:string, paths:string[]) => call<GitOverview>("git_stage",{root,paths});
 export const unstageFiles = (root:string, paths:string[]) => call<GitOverview>("git_unstage",{root,paths});

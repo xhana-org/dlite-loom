@@ -41,6 +41,16 @@ impl Repository<Path> for Fake {
         }
         Ok((0..self.commits.min(limit)).map(|i| Commit { oid: format!("c{i}"), short: format!("c{i}"), subject: "s".into(), author: "a".into(), time: 0 }).collect())
     }
+    fn history(&self, _: &Path, before: Option<&str>, base: Option<&str>, limit: usize) -> std::result::Result<Self::Commits, E> {
+        if let Some(base) = base {
+            *self.asked_base.lock().unwrap() = Some(base.into());
+            if base == "missing" {
+                return Err(GitError::Refused("bad revision".into()));
+            }
+        }
+        let start = before.and_then(|s| s.strip_prefix('c')).and_then(|n| n.parse::<usize>().ok()).map_or(0, |n| n + 1);
+        Ok((start..self.commits).take(limit).map(|i| Commit { oid: format!("c{i}"), short: format!("c{i}"), subject: "s".into(), author: "a".into(), time: 0 }).collect())
+    }
     fn files(&self, _: &Path, layer: Layer<&str>) -> std::result::Result<Self::Files, E> {
         let file = |change| FileChange { path: "f".into(), from: None, change, added: Some(1), removed: Some(0), binary: false };
         Ok(match layer {
@@ -54,6 +64,7 @@ impl Repository<Path> for Fake {
         Ok((vec![Hunk { old_start: 0, old_lines: 0, new_start: 1, new_lines: 1, section: String::new(), lines: vec![line] }], false))
     }
     fn switch(&self, _: &Path, _: &str) -> std::result::Result<(), E> { Ok(()) }
+    fn checkout(&self, _: &Path, _: &str) -> std::result::Result<(), E> { Ok(()) }
     fn create(&self, _: &Path, _: &str, _: &str) -> std::result::Result<(), E> { Ok(()) }
     fn stage(&self, _: &Path, _: &[&str]) -> std::result::Result<(), E> { Ok(()) }
     fn unstage(&self, _: &Path, _: &[&str]) -> std::result::Result<(), E> { Ok(()) }
@@ -108,11 +119,22 @@ fn chosen_base_wins_and_is_kept_per_repository() {
 }
 
 #[test]
-fn no_base_or_unborn_head_has_no_commit_layers() {
+fn no_base_falls_back_to_history_and_unborn_head_has_no_commit_layers() {
     let o = Workbench::new(Fake { commits: 3, ..Fake::default() }).overview(&root(), &View::default()).unwrap();
-    assert!(o.base.is_none() && o.layers.len() == 1);
+    assert!(o.base.is_none() && o.layers.len() == 4);
     let o = Workbench::new(Fake { upstream: Some("origin/feat"), commits: 3, unborn: true, ..Fake::default() }).overview(&root(), &View::default()).unwrap();
     assert_eq!(o.layers.len(), 1);
+}
+
+#[test]
+fn history_pages_strictly_older_commits_and_checkout_guards_name() {
+    let bench = Workbench::new(Fake { commits: 5, ..Fake::default() });
+    let page = bench.history(&root(), Some("c1"), None, 2).unwrap();
+    let oids: Vec<_> = page.layers.iter().map(|l| match &l.key { LayerKey::Commit { oid } => oid.as_str(), _ => "" }).collect();
+    assert_eq!(oids, ["c2", "c3"]);
+    assert!(page.more);
+    assert_eq!(bench.checkout(&root(), "-f").unwrap_err().code, "GIT_NAME");
+    assert!(bench.checkout(&root(), "c2").is_ok());
 }
 
 #[test]
