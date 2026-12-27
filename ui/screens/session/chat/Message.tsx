@@ -315,7 +315,7 @@ function Reply(props: { text: string; live: boolean; copyItemIndex?: number; cop
     data-copy-block={props.copyItem ? String(props.copyItem.blockId) : undefined}
     data-copy-selected={props.copyItem ? (props.copyItem.selected ? "yes" : "no") : undefined}
   >
-    {/* Code blocks are colored once streaming finishes, so no chunk tokenizes them again. */}
+    {/* Enhance completed replies once, keeping partial blocks readable during streaming. */}
     <Prose html={html()} plain={props.live} />
   </article>;
 }

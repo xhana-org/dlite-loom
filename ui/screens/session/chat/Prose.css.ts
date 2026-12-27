@@ -107,3 +107,23 @@ globalStyle(`${markdown} code[data-link]:hover, ${markdown} code[data-link]:focu
   borderColor: tint(mdToken.link, 50),
   textDecorationColor: mdToken.link,
 });
+
+globalStyle(`${markdown} [data-math="display"]`, {
+  display: "block",
+  overflowX: "auto",
+  paddingBlock: space[1],
+});
+globalStyle(`${markdown} [data-math="inline"]`, {
+  display: "inline-block",
+  maxWidth: "100%",
+  overflowX: "auto",
+  verticalAlign: "middle",
+});
+globalStyle(`${markdown} .katex-display > .katex`, { minWidth: "max-content" });
+globalStyle(`${markdown} pre > code > img`, {
+  display: "block",
+  marginInline: "auto",
+  maxWidth: "none",
+  background: "white",
+  borderRadius: radius.sm,
+});

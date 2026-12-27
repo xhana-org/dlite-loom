@@ -228,7 +228,7 @@
 
 ### 스택 및 공통 규칙
 
-* **스택 핀:** `markdown-it 15.1.0` · `solid-js 2.0.5` · `@solidjs/web 2.0.5` · `@solidjs/vite-plugin 3.0.1` · `vite 8.4.2` · `TypeScript 7.0.2` · `@vanilla-extract/css 1.21.3` · `@vanilla-extract/recipes 0.5.7` · `@vanilla-extract/vite-plugin 5.2.6` · `shiki 4.6.1` · `Tauri 2.13`(api/cli/crate).
+* **스택 핀:** `markdown-it 15.1.0` · `katex 0.19.2` · `mermaid 13.0.0` · `solid-js 2.0.5` · `@solidjs/web 2.0.5` · `@solidjs/vite-plugin 3.0.1` · `vite 8.4.2` · `TypeScript 7.0.2` · `@vanilla-extract/css 1.21.3` · `@vanilla-extract/recipes 0.5.7` · `@vanilla-extract/vite-plugin 5.2.6` · `shiki 4.6.1` · `Tauri 2.13`(api/cli/crate).
 * **런타임과 구독 화면:** 각 Rust 호스트가 자기 에이전트·터미널·워크스페이스의 실행 및 데이터 수명을 소유한다. 데스크톱 창과 PWA는 호스트별로 인증하고 명령을 보내며 상태를 구독한다. 화면의 연결 전환과 목록 구독 해제는 런타임의 종료 요청을 만들지 않는다.
 * **백엔드 호출 경계:** 호스트 명령·이벤트는 `ui/services/host.ts`(`call`·`listen`·연결 상태) 단일 창구만 사용하며 `@tauri-apps/api`는 `ui/services/` 내부에서만 import한다. 창 제어는 실행 환경(`desktop`), 네이티브 파일·웹뷰 작업은 데스크톱의 자기 호스트 연결(`localDesktop`)에 따른다.
 * **대상 플랫폼 & 브라우저 분기:** 데스크톱 창과 모바일 원격 PWA가 동일한 반응형 화면을 쓴다(§3). 공통 구현과 기능 감지를 기본으로 하고, 불가피한 브라우저 차이만 `ui/shell/platform/`에 파일로 분리해 `install.ts` 전략 목록에 주입한다(현재 Chromium `beforeinstallprompt`, iOS 공유 시트 안내 2종).
@@ -305,7 +305,8 @@
 | `Session.tsx` · `imeInput.ts` · `SourcePreview.tsx` · `labels.ts` | 터미널 탭 조립 셸(`TerminalContext`, 헤더·드롭존 → 인용 경로 붙여넣기), 공용 IME 조합 종료 키 보정, 소스 미리보기(마크다운은 `preview/MarkdownView.tsx`로 렌더링해 열고 우하단 버튼으로 원문과 오간다. 줄을 가리켜 열면 원문. 링크와 그림은 파일 위치 기준), 오류 문구 |
 | `state/useAgentChat.ts` · `agentContext.ts` · `chatHistory.ts` · `newChat.ts` | 에이전트 탭 세션(`chatSubscription.ts`가 활성 탭의 구독 등록 후 첫 조회, `agent-chat-changed` 깨우기 + 커서 읽기, 시작·프롬프트·취소·권한·설정·첨부·링크, 시작 선택은 종류별, 모델은 열 때 한 번 마지막에 쓴 모델로 서고 그 뒤로는 사용자만 바꾸며(역할을 골라도 그대로), 역할이 없으면 시작하지 않고 알림으로 고르게 한다), 확정 턴 병합 `keep`, 새 대화 역할(`chat_roles`로 프리셋이 출판한 배선에서 받고 `presets-changed`마다 다시 읽음, 단독 세션 키만 뺌) |
 | `state/useTerminalSession.ts` · `terminalContext.ts` · `inputQueue.ts` | 터미널 탭 셸 수명주기·리비전 델타 폴링·휴면(`rest`/`wake`)·첫 명령 1회 실행과 끝남 알림(`shared/state/terminalRun.ts`로 온 계정 로그인·프로바이더 설치; 프롬프트가 돌아오거나 셸이 끝나면 끝), 입력 직렬화 큐 |
-| `chat/ChatView.tsx` · `turnWindow.ts` · `turnRange.ts` · `Message.tsx` · `PermissionDialog.tsx` · `QuestionSheet.tsx` · `Composer.tsx` · `StartPanel.tsx` · `Prose.tsx` · `markdown.ts` · `diff.ts` · `attachments.ts` | 대화 피드(활성 탭의 확정 턴 가상 스크롤·탭별 읽기 위치·진행 중 턴·대기·미전송·오류 안내·상태 표시줄), ACP 항목 렌더러, 권한 요청·질문지 시트(같은 `Sheet`, 권한 먼저 하나씩, 내려 두면 배너 하나, 모델 단계는 역할의 모델·최근 모델과 모델 창), 입력창·설정 드롭다운·중단(시작 모델 창에 고른 역할의 키 표시), 시작 패널(설치 안 된 에이전트면 모델 창 열기), 마크다운·diff 순수 함수 |
+| `chat/ChatView.tsx` · `turnWindow.ts` · `turnRange.ts` · `Message.tsx` · `PermissionDialog.tsx` · `QuestionSheet.tsx` · `Composer.tsx` · `StartPanel.tsx` · `diff.ts` · `attachments.ts` | 대화 피드(활성 탭의 확정 턴 가상 스크롤·탭별 읽기 위치·진행 중 턴·대기·미전송·오류 안내·상태 표시줄), ACP 항목 렌더러, 권한 요청·질문지 시트(같은 `Sheet`, 권한 먼저 하나씩, 내려 두면 배너 하나, 모델 단계는 역할의 모델·최근 모델과 모델 창), 입력창·설정 드롭다운·중단(시작 모델 창에 고른 역할의 키 표시), 시작 패널(설치 안 된 에이전트면 모델 창 열기), diff 순수 함수 |
+| `chat/Prose.tsx` · `markdown.ts` · `mathSyntax.ts` · `proseRenderers.ts` | 채팅과 파일 미리보기의 공통 Markdown 표시. markdown-it이 수식 구분자와 코드 블록을 보존하고, 완성된 본문에서 영역별로 KaTeX·Mermaid·Shiki를 적용한다. |
 | `terminal/TerminalSurface.tsx` | 터미널 탭 고정폭 화면, 커서·preedit, 클릭·휠 전달 |
 | `terminal/CommandBar.tsx` · `CommandList.tsx` · `KeyPanel.tsx` | 터미널 하단 입력창(필드 = 셸의 입력 줄, 양방향; 내용이 있으면 목록 버튼이 실행 버튼으로), 최근 명령어 제안(위·아래 키로 고르기, 누르면 필드에 채움, 왼쪽 스와이프로 편집·삭제), 터미널 키 창 |
 | `state/commandLine.ts` · `commandHistory.ts` | 보낸 입력을 바로 반영하는 입력 줄 모델과 줄 차이 → `Edit`, 제안 순서(앞이 같은 것 먼저, 최신순) / 히스토리 구독. 입력 후 250ms가 지난 화면의 `command_line`이 최종값이고, 셸 자신의 프롬프트에서 실행한 줄만 기억한다 |

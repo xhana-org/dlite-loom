@@ -120,29 +120,3 @@ export async function highlightPart(text: string, pathOrLang: string, from?: Gra
     return null;
   }
 }
-
-/** Applies Shiki syntax token spans to fenced code blocks inside a rendered Markdown container. */
-export async function highlightMarkdownCodeBlocks(root: HTMLElement, isCancelled: () => boolean) {
-  const blocks = root.querySelectorAll<HTMLElement>("pre > code[class*='language-']");
-  for (const el of blocks) {
-    if (isCancelled()) return;
-    const match = el.className.match(/language-([A-Za-z0-9_+-]+)/);
-    const lang = match?.[1];
-    if (!lang || !resolveLang(lang)) continue;
-    const raw = el.textContent ?? "";
-    if (!raw || raw.length > 100_000) continue;
-    const lines = await highlightLines(raw, lang);
-    if (!lines || isCancelled() || !el.isConnected) return;
-    const frag = document.createDocumentFragment();
-    lines.forEach((line, idx) => {
-      if (idx > 0) frag.appendChild(document.createTextNode("\n"));
-      for (const token of line) {
-        const span = document.createElement("span");
-        if (token.color) span.dataset.syntax = token.color;
-        span.textContent = token.content;
-        frag.appendChild(span);
-      }
-    });
-    el.replaceChildren(frag);
-  }
-}

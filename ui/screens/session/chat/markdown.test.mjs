@@ -68,3 +68,40 @@ test("a Markdown file's front matter is code, and its links go by where it lies"
   assert.equal(linkPath("%EA%B0%80.md#part"), "가.md");
   assert.equal(linkPart("#%EA%B0%80-b"), slug("가 B!"));
 });
+
+test("math owns its TeX before emphasis, linkification and Markdown escapes", () => {
+  const html = renderMarkdown(String.raw`**값** $x_i * y * z$와 \(\frac{a}{b} + ui/app.ts\), ui/end.ts`);
+  assert.match(html, /<strong>값<\/strong>/);
+  assert.equal(html.match(/data-math="inline"/g)?.length, 2);
+  assert.ok(html.includes(String.raw`\(\frac{a}{b} + ui/app.ts\)`));
+  assert.doesNotMatch(html, /<em>|data-link="ui\/app.ts"/);
+  assert.match(html, /data-link="ui\/end.ts"/);
+  assert.match(renderMarkdown("$a < b > c$"), /a &lt; b &gt; c/);
+});
+
+test("both display delimiters preserve multiline math and surrounding Markdown", () => {
+  for (const [open, close] of [["$$", "$$"], ["\\[", "\\]"]]) {
+    const html = renderMarkdown(["start", open, "a", "", "- b", close, "**end**"].join("\n"));
+    assert.match(html, /<p>start<\/p>/);
+    assert.match(html, /data-math="display"/);
+    assert.ok(html.includes("a\n\n- b"));
+    assert.match(html, /<strong>end<\/strong>/);
+    assert.match(renderMarkdown("> " + open + "x" + close), /<blockquote>\s*<span data-math="display"/);
+  }
+});
+
+test("code, currency, escaped dollars and unfinished math stay ordinary Markdown", () => {
+  for (const input of ["$5 and $10", "\\$5 or \\$10", "`$x$`", "$x", "$$x", "\\(x", "    $x$"]) {
+    assert.doesNotMatch(renderMarkdown(input), /data-math/);
+  }
+  const html = renderMarkdown("~~~mermaid\ngraph LR\nA-->B[$x$]\n~~~\n\n~~~ts\nconst x = '$x$'\n~~~");
+  assert.doesNotMatch(html, /data-math/);
+  assert.match(html, /class="language-mermaid">graph LR\nA--&gt;B\[\$x\$\]/);
+  assert.match(html, /class="language-ts"/);
+});
+
+test("a stray dollar cannot claim the contents of a code span", () => {
+  const html = renderMarkdown("Cost $5, example `$x$`, result $y$.");
+  assert.match(html, /<code>\$x\$<\/code>/);
+  assert.equal(html.match(/data-math/g)?.length, 1);
+});

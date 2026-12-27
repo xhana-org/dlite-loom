@@ -1,4 +1,5 @@
 import MarkdownIt from "markdown-it";
+import { mathSyntax } from "./mathSyntax.ts";
 
 export type LinkKind = "url" | "path";
 
@@ -75,7 +76,7 @@ function hasValidBoundaryBefore(text: string, index: number): boolean {
 
 // Agent replies are Markdown. Raw HTML in them is shown as text, never run; links open outside
 // the app (the feed hands `data-link` to the host, which opens only what the conversation holds).
-const md = new MarkdownIt({ html: false, linkify: true });
+const md = new MarkdownIt({ html: false, linkify: true }).use(mathSyntax);
 type Token = ReturnType<typeof md.parse>[number];
 
 md.core.ruler.after("linkify", "linkify_paths", state => {
