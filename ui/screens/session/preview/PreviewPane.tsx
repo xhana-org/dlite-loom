@@ -95,10 +95,9 @@ export function PreviewPane(props: {
     else if (tab.view.kind !== "blank") navigate(tab.id, BLANK);
     setListing(() => false);
   }
-  function toggleStar() {
-    const addr = address();
-    if (!addr) return;
-    void toggleBookmark({ title: titleOf(previews.active()?.view ?? BLANK), address: addr });
+  function toggleTabStar(view: PreviewView) {
+    const target = addressOf(view);
+    if (target) void toggleBookmark({ title: titleOf(view), address: target });
   }
 
   function tabZone(el: HTMLElement, axis: "x" | "y") {
@@ -219,6 +218,15 @@ export function PreviewPane(props: {
                     <Show when={!operable(view())}><ViewIcon view={view()} /></Show>
                     <span>{titleOf(view())}</span>
                   </button>
+                  <Show when={addressOf(view())}>{addr =>
+                    <button type="button" class={css.tabStar}
+                      aria-label={isBookmarked(addr()) ? `${titleOf(view())} 홈에서 제거` : `${titleOf(view())} 홈에 고정`}
+                      data-tip={isBookmarked(addr()) ? "홈에서 제거" : "홈에 고정"}
+                      data-on={isBookmarked(addr()) ? "yes" : undefined}
+                      onClick={() => toggleTabStar(view())}>
+                      <Star aria-hidden="true" />
+                    </button>}
+                  </Show>
                   <button type="button" class={css.tabClose} aria-label={titleOf(view()) + " 닫기"}
                     onClick={() => close(id)}>
                     <X aria-hidden="true" />
@@ -229,14 +237,6 @@ export function PreviewPane(props: {
                 <Plus aria-hidden="true" />
               </button>
             </div>
-            <button type="button" class={css.bookmarkBtn}
-              aria-label={isBookmarked(address()) ? "홈에서 제거" : "홈에 고정"}
-              data-tip={isBookmarked(address()) ? "홈에서 제거" : "홈에 고정"}
-              data-on={isBookmarked(address()) ? "yes" : undefined}
-              disabled={!address()}
-              onClick={toggleStar}>
-              <Star aria-hidden="true" />
-            </button>
           </div>
         </Show>
       </div>
@@ -276,11 +276,7 @@ export function PreviewPane(props: {
                 <button type="button" class={css.tool}
                   aria-label={isBookmarked(addr()) ? `${titleOf(view())} 홈에서 제거` : `${titleOf(view())} 홈에 고정`}
                   data-on={isBookmarked(addr()) ? "yes" : undefined}
-                  onClick={() => {
-                    const current = view();
-                    const target = addressOf(current);
-                    if (target) void toggleBookmark({ title: titleOf(current), address: target });
-                  }}>
+                  onClick={() => toggleTabStar(view())}>
                   <Star aria-hidden="true" />
                 </button>}
               </Show>

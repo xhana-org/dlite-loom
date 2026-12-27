@@ -119,27 +119,24 @@ globalStyle(`button.${tabLabel}${tabLabel} > span`, {
   whiteSpace: "nowrap",
 });
 
-/** Right-aligned bookmark trigger outside the scrolling tabs, vertically centered under `fold`. */
-export const bookmarkBtn = style({});
-globalStyle(`button.${bookmarkBtn}${bookmarkBtn}`, {
+/** Star button beside a tab's close button: pins/unpins that tab on the home screen. */
+export const tabStar = style({});
+globalStyle(`button.${tabStar}${tabStar}`, {
   display: "grid",
   placeItems: "center",
   flexShrink: 0,
-  width: size[8],
-  height: size[8],
-  marginRight: `calc((${size[10]} - ${size[8]}) / 2)`,
+  width: size[5.5],
+  height: size[5.5],
   padding: 0,
   border: "none",
   borderRadius: radius.full,
   background: "transparent",
-  color: color.textMuted,
+  color: "inherit",
   cursor: "pointer",
-  transition: `background ${ease}, color ${ease}`,
 });
-globalStyle(`button.${bookmarkBtn}${bookmarkBtn}:hover:enabled`, { background: tint(color.text, 10), color: color.text });
-globalStyle(`button.${bookmarkBtn}${bookmarkBtn}:disabled`, { opacity: 0.35, cursor: "default" });
-globalStyle(`button.${bookmarkBtn}${bookmarkBtn}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md });
-globalStyle(`button.${bookmarkBtn}${bookmarkBtn}[data-on] > svg.lucide`, { color: color.accent, fill: "currentColor" });
+globalStyle(`button.${tabStar}${tabStar}:hover`, { background: tint(color.text, 12) });
+globalStyle(`button.${tabStar}${tabStar}[aria-label] > svg.lucide`, { width: icon.sm, height: icon.sm });
+globalStyle(`button.${tabStar}${tabStar}[data-on] > svg.lucide`, { color: color.accent, fill: "currentColor" });
 
 export const tabClose = style({});
 globalStyle(`button.${tabClose}${tabClose}`, {
