@@ -153,6 +153,23 @@ impl AppData {
     }
 }
 
+/// Save unreadable record contents before replacing them. Existing backups are never reused.
+pub fn preserve_invalid(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let name = path.file_name().ok_or(std::io::ErrorKind::InvalidInput)?.to_string_lossy();
+    let mut n = 0u64;
+    loop {
+        let backup = path.with_file_name(format!("{name}.corrupt-{n}"));
+        match std::fs::File::create_new(backup) {
+            Ok(mut file) => {
+                file.write_all(bytes)?;
+                return file.sync_all();
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 /// Replaces `path` with `bytes` in one step, creating its folder: a reader finds the old file or
 /// the new one, never part of either.
 pub fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {

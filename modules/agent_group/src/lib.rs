@@ -2,7 +2,7 @@
 
 mod dialogue;
 use loom_contract::{Correspondent, LetterRoute, TurnLimit, GroupSeats, Seat, Seating, SeatPresets, BRIEF};
-use loom_storage_io::{AppData, Record, replace};
+use loom_storage_io::{AppData, Record, preserve_invalid, replace};
 use loom_contract::{RuntimeIdentity, SessionRef};
 use std::{collections::BTreeMap, io, path::PathBuf, sync::Mutex};
 
@@ -27,24 +27,41 @@ pub struct Groups<P> {
     presets: P,
 }
 
+fn runtime_id(path: &std::path::Path) -> io::Result<String> {
+    match std::fs::read(path) {
+        Ok(bytes) => {
+            if let Ok(text) = std::str::from_utf8(&bytes) {
+                let id = text.trim();
+                if id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit()) {
+                    return Ok(id.to_owned());
+                }
+            }
+            preserve_invalid(path, &bytes)?;
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).map_err(|_| io::Error::other("runtime-id"))?;
+    let id = format!("{:032x}", u128::from_le_bytes(bytes));
+    replace(path, id.as_bytes())?;
+    Ok(id)
+}
+
 impl<P> Groups<P> {
     pub fn open(data: &AppData, presets: P) -> io::Result<Self> {
-        let id = data.access(Record::RuntimeId, |path| match std::fs::read_to_string(path) {
-            Ok(id) if id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit()) => Ok(id),
-            Ok(_) => Err(io::Error::new(io::ErrorKind::InvalidData, "runtime-id")),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                let mut bytes = [0; 16];
-                getrandom::fill(&mut bytes).map_err(|_| io::Error::other("runtime-id"))?;
-                let id = format!("{:032x}", u128::from_le_bytes(bytes));
-                replace(path, id.as_bytes())?;
-                Ok(id)
-            }
-            Err(e) => Err(e),
-        })?;
+        let id = data.access(Record::RuntimeId, runtime_id)?;
         let identity = RuntimeIdentity { id, platform: std::env::consts::OS.to_owned() };
         let path = data.access(Record::GroupSeats, |p| p.to_owned());
         let seats = match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)?,
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(seats) => seats,
+                Err(_) => {
+                    preserve_invalid(&path, &bytes)?;
+                    replace(&path, b"{}")?;
+                    Seats::new()
+                }
+            },
             Err(e) if e.kind() == io::ErrorKind::NotFound => Seats::new(),
             Err(e) => return Err(e),
         };
@@ -288,6 +305,39 @@ mod tests {
         assert_eq!(reopened.seat("linked").unwrap().execution, target);
         std::fs::remove_dir_all(other.0).unwrap();
         assert!(reopened.seat("saved").is_some());
+        std::fs::remove_dir_all(dir.0).unwrap();
+    }
+
+    #[test]
+    fn damaged_records_are_preserved_and_recovery_survives_restart() {
+        let dir = data();
+        std::fs::create_dir_all(&dir.0).unwrap();
+        let id = dir.0.join("runtime-id");
+        let seats = dir.0.join("group-seats.json");
+        std::fs::write(&id, [0xff]).unwrap();
+        std::fs::write(&seats, "{").unwrap();
+        let opened = Groups::open(&dir, Presets("a")).unwrap();
+        assert_eq!(std::fs::read(dir.0.join("runtime-id.corrupt-0")).unwrap(), [0xff]);
+        assert_eq!(std::fs::read(dir.0.join("group-seats.json.corrupt-0")).unwrap(), b"{");
+        assert_eq!(opened.identity().id.len(), 32);
+        assert!(opened.members("g").is_empty());
+        std::fs::write(&id, format!("{}\r\n", opened.identity().id)).unwrap();
+        std::fs::write(&seats, "[]").unwrap();
+        let next = Groups::open(&dir, Presets("a")).unwrap();
+        assert_eq!(next.identity(), opened.identity());
+        assert_eq!(std::fs::read(dir.0.join("group-seats.json.corrupt-1")).unwrap(), b"[]");
+        next.assign("tab", seat("worker")).unwrap();
+        let reopened = Groups::open(&dir, Presets("a")).unwrap();
+        assert_eq!(reopened.seat("tab"), next.seat("tab"));
+        std::fs::remove_dir_all(dir.0).unwrap();
+    }
+
+    #[test]
+    fn read_errors_are_not_treated_as_corruption() {
+        let dir = data();
+        std::fs::create_dir_all(dir.0.join("runtime-id")).unwrap();
+        assert!(Groups::open(&dir, Presets("a")).is_err());
+        assert!(!dir.0.join("runtime-id.corrupt-0").exists());
         std::fs::remove_dir_all(dir.0).unwrap();
     }
 
