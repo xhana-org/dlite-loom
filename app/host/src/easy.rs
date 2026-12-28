@@ -1,6 +1,6 @@
 //! Easy Connect wiring: a signed, encrypted offer from the relays is read and admitted by
 //! remote access, answered by WebRTC, and its channel runs the same session as every other
-//! client. Candidates either side finds after its message went out follow as they are found. A
+//! client. A paired device that only asks whether this computer is there is told its version. Candidates either side finds after its message went out follow as they are found. A
 //! refusal goes back to the device as a code, within remote access's refusal budget.
 
 use crate::{Core, now_ms};
@@ -56,6 +56,12 @@ async fn answer(core: Weak<Core>, signal: Arc<nostr_signal::Signal>, rtc: Arc<rt
         let from = message.from;
         if let Some(late) = loom_remote::Candidates::parse(&message.text) {
             rtc.add_candidates(&from, &late.session, &late.candidates).await;
+            continue;
+        }
+        if let Some(ask) = loom_remote::Ask::parse(&message.text) {
+            if core.remote.knows(&from, now_ms()) {
+                signal.send(&from, &ask.here(crate::version().as_deref()));
+            }
             continue;
         }
         let offer = match loom_remote::Offer::parse(&message.text) {

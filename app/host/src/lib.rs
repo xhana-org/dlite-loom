@@ -363,16 +363,20 @@ impl Service for Hub {
         })
     }
 
-    /// As its build wrote it in the UI's file list (`writeBundle.ts`). A development build reads the UI
-    /// from `dist`, which a build of the UI replaces while it runs.
     fn version(&self) -> Option<String> {
-        let list: Value = serde_json::from_slice(&Ui::get("bundle.json")?.data).ok()?;
-        list["version"].as_str().map(Into::into)
+        version()
     }
 
     fn device_name(&self) -> Option<&str> {
         self.0.device_name.as_deref()
     }
+}
+
+/// This computer's version, as its build wrote it in the UI's file list (`writeBundle.ts`). A development
+/// build reads the UI from `dist`, which a build of the UI replaces while it runs.
+pub(crate) fn version() -> Option<String> {
+    let list: Value = serde_json::from_slice(&Ui::get("bundle.json")?.data).ok()?;
+    list["version"].as_str().map(Into::into)
 }
 
 /// The desktop's authority rests on the in-memory secret, handed to its window over IPC only.

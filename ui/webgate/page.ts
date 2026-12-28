@@ -45,27 +45,30 @@ export function say(words:string) {
 /** Leaves the page to the UI, when one is open. */
 export function lower() { if (mounted) page.remove(); }
 
-export type Device = { name:string; /** Left out when it is not known. */ led?:LedState; /** Left out for the one this page is on. */ go?:()=>void };
-/** Says which desktop this page is on, the first of `all`. Pressed, it shows them all, to go to another. */
-export function devices(all:Device[]) {
-  const list = make("div", css.list, ...all.map(({ name, led:state, go }) => {
-    const light = make("span", `${led.led} ${css.unknown}`);
-    if (state) light.dataset.state = state;
-    const row = make("button", `${start.press} ${css.row}`, light, make("span", start.name, name));
+export type Device = { name:string; /** Left out for the one this page is on. */ go?:()=>void };
+/**
+ * Says which desktop this page is on, the first of `all`. Pressed, it shows them all, to go to another:
+ * `unfolded` hears that. Answers what sets their lights, in the same order.
+ */
+export function devices(all:Device[], unfolded:()=>void) {
+  const lights = all.map(() => make("span", led.led));
+  const list = make("div", css.list, ...all.map(({ name, go }, i) => {
+    const row = make("button", `${start.press} ${css.row}`, lights[i]!, make("span", start.name, name));
     row.onclick = () => { fold(true); go?.(); };
     return row;
   }));
-  const more = all.length > 1, open = device.querySelector("button")?.ariaExpanded === "true";
+  const more = all.length > 1;
   const shown = make("button", start.device, make("span", start.name, all[0]!.name), ...more ? [chevron()] : []);
   shown.disabled = !more;
-  shown.onclick = () => fold(!list.hidden);
+  shown.onclick = () => { fold(!list.hidden); if (!list.hidden) unfolded(); };
   function fold(away:boolean) {
     list.hidden = away;
     shown.ariaExpanded = String(!away);
     text.hidden = actions.hidden = !away;
   }
-  fold(!open);
+  fold(true);
   device.replaceChildren(shown, list);
+  return (states:LedState[]) => states.forEach((state, i) => { lights[i]!.dataset.state = state; });
 }
 
 export function button(label:string, press:()=>void) {

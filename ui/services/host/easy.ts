@@ -1,5 +1,6 @@
 import { rtcWire } from "./rtcWire";
 import type { Wire } from "./keepLink";
+import { ANSWER_MS, within } from "./reach";
 import { finalizeEvent, getPublicKey, verifyEvent } from "nostr-tools/pure";
 import { decrypt, encrypt, getConversationKey } from "nostr-tools/nip44";
 import { bytesToHex, hexToBytes } from "nostr-tools/utils";
@@ -21,13 +22,11 @@ const FRESH_S = 120;
 const CHANNEL = "preset";
 const STUN = ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"];
 /**
- * The longest one step may take the first time: a relay to open, the desktop to answer, the channel to
- * open. They wait for nothing but the network: the first two are a few round trips, and the channel's
- * handshake was measured at 1 to 2.2 s with no distance at all, so this is about twice the slowest. Every
- * failed try doubles it, so a slow network gets there in a later one.
+ * The channel's handshake was measured at 1 to 2.2 s with no distance at all, so this is about twice that.
+ * It and `ANSWER_MS` double with every failed try, so a slow network gets there in a later one.
  */
-const STEP_MS = 4000;
-const MOST_STEP_MS = 16_000;
+const OPEN_MS = 4000;
+const MOST_TIMES = 4;
 
 const now = () => Math.floor(Date.now() / 1000);
 const randomHex = (bytes:number) => bytesToHex(crypto.getRandomValues(new Uint8Array(bytes)));
@@ -43,16 +42,10 @@ function later<T>() {
   return { promise, resolve, reject };
 }
 
-/** `work`, or a rejection with `why` when it takes longer than `ms`. */
-function within<T>(ms:number, work:Promise<T>, why:string) {
-  let timer: ReturnType<typeof setTimeout>;
-  return Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(reject, ms, why); })]).finally(() => clearTimeout(timer));
-}
-
 /**
- * One negotiation's talk with the desktop over every relay: `opened` once one is; `offer` sends the offer
- * and waits for the desktop's signed answer to it; `send` sends a later message of the same session; the
- * desktop's later candidates arrive at `onCandidates`.
+ * One talk with the desktop over every relay: `opened` once one is; `request` sends its first message and
+ * waits for the desktop's signed answer to it, an SDP to an offer and its version to an ask; `send` sends a
+ * later message of the same session; the desktop's later candidates arrive at `onCandidates`.
  */
 function signaling(target:Target, secret:Uint8Array) {
   const me = getPublicKey(secret);
@@ -62,7 +55,7 @@ function signaling(target:Target, secret:Uint8Array) {
   const seen = new Set<string>();
   const ready: string[] = [];
   let failed = 0;
-  const opened = later<void>(), answer = later<string>();
+  const opened = later<void>(), answer = later<string|null>();
   const refused = (problem:string) => { opened.reject(problem); answer.reject(problem); };
   const talk = {
     opened: opened.promise,
@@ -74,8 +67,8 @@ function signaling(target:Target, secret:Uint8Array) {
       if (sockets.some((socket) => socket.readyState === WebSocket.CONNECTING)) ready.push(frame);
       for (const socket of sockets) if (socket.readyState === WebSocket.OPEN) socket.send(frame);
     },
-    offer(sdp:string, ticket:string|null) {
-      talk.send({ type:"offer", sdp, ticket });
+    request(body:object) {
+      talk.send(body);
       return answer.promise;
     },
     close() { for (const socket of sockets) socket.close(); },
@@ -88,6 +81,7 @@ function signaling(target:Target, secret:Uint8Array) {
     try { message = JSON.parse(decrypt(event.content, key)); } catch { return; }
     if (message?.session !== session) return;
     if (message.type === "answer" && typeof message.sdp === "string") answer.resolve(message.sdp);
+    else if (message.type === "here") answer.resolve(message.version ?? null);
     else if (message.type === "candidates" && Array.isArray(message.candidates)) talk.onCandidates(message.candidates.filter((c:unknown) => typeof c === "string"));
     else if (message.type === "error") refused(message.code ?? "FAILED");
   };
@@ -96,7 +90,7 @@ function signaling(target:Target, secret:Uint8Array) {
     try { socket = new WebSocket(url); } catch { continue; }
     sockets.push(socket);
     socket.onopen = () => {
-      socket.send(JSON.stringify(["REQ", "preset", { kinds:[KIND], "#p":[me], authors:[target.host], since:now() - 10 }]));
+      socket.send(JSON.stringify(["REQ", "preset", { kinds:[KIND], "#p":[me], authors:[target.host], since:now() - FRESH_S }]));
       for (const frame of ready) socket.send(frame);
       opened.resolve();
     };
@@ -113,13 +107,24 @@ function signaling(target:Target, secret:Uint8Array) {
 }
 
 /**
+ * Asks the desktop whether it is there: `there` hears its version. Rejects with `NO_ANSWER` when it takes too
+ * long, though an answer that is only late is still heard; or with `NO_RELAY` when it could not be asked.
+ */
+export async function askEasy(target:Target, there:(version:string|null)=>void) {
+  const talk = signaling(target, hexToBytes(await targetSecret(target)));
+  setTimeout(talk.close, ANSWER_MS * MOST_TIMES);
+  await within(ANSWER_MS, talk.opened, "NO_RELAY");
+  await within(ANSWER_MS, talk.request({ type:"ask" }).then(there).finally(talk.close), "NO_ANSWER");
+}
+
+/**
  * Opens a link to the desktop: a new connection each time (a changed network, or a phone back
  * from sleep, negotiates afresh). Neither side waits for its candidates: those found after its message
  * went out follow it. `failed` is how many tries before this one failed in a row.
  * Rejects with an EasyProblem (easyTarget.ts).
  */
 export async function openEasy(target:Target, failed:number): Promise<Wire> {
-  const step = Math.min(STEP_MS * 2 ** failed, MOST_STEP_MS);
+  const times = Math.min(2 ** failed, MOST_TIMES);
   const secret = hexToBytes(await targetSecret(target));
   const peer = new RTCPeerConnection({ iceServers:[{ urls:STUN }] });
   const channel = peer.createDataChannel(CHANNEL);
@@ -139,14 +144,14 @@ export async function openEasy(target:Target, failed:number): Promise<Wire> {
   talk.onCandidates = (candidates) => { if (placed) candidates.forEach(add); else theirs.push(...candidates); };
   try {
     await peer.setLocalDescription(await peer.createOffer());
-    await within(step, talk.opened, "NO_RELAY");
+    await within(ANSWER_MS * times, talk.opened, "NO_RELAY");
     offered = true;
-    const answer = await within(step, talk.offer(peer.localDescription!.sdp, target.ticket), "NO_ANSWER");
-    await peer.setRemoteDescription({ type:"answer", sdp:answer });
+    const answer = await within(ANSWER_MS * times, talk.request({ type:"offer", sdp:peer.localDescription!.sdp, ticket:target.ticket }), "NO_ANSWER");
+    await peer.setRemoteDescription({ type:"answer", sdp:answer! });
     placed = true;
     theirs.forEach(add);
     theirs = [];
-    await within(step, new Promise<void>((resolve, reject) => {
+    await within(OPEN_MS * times, new Promise<void>((resolve, reject) => {
       channel.onopen = () => resolve();
       peer.addEventListener("connectionstatechange", () => { if (peer.connectionState === "failed") reject("NO_ROUTE"); });
     }), "NO_ROUTE");

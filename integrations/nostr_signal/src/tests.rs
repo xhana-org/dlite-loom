@@ -21,6 +21,7 @@ async fn relay() -> String {
                                     let _ = tx.send(json!(["EVENT", "preset", parts[1]]).to_string());
                                 }
                             }
+                            Some(Ok(_)) => {}
                             _ => return,
                         },
                         out = rx.recv() => if ws.send(Frame::text(out.unwrap())).await.is_err() { return },
@@ -116,4 +117,43 @@ async fn a_secure_relay_that_fails_its_handshake_is_just_a_failed_connection() {
     });
     let attempt = tokio::spawn(async move { connect(&format!("wss://127.0.0.1:{port}")).await.is_err() });
     assert!(attempt.await.expect("no panic"), "not a TLS server");
+}
+
+/// What a computer finds after it slept: the connection looks open, and nothing comes over it.
+#[tokio::test]
+async fn a_relay_gone_silent_is_connected_to_again() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (_signal, _inbox) = Signal::start(&secret(), &[url]).unwrap();
+    let (stream, _) = listener.accept().await.unwrap();
+    // Taken and never read again.
+    let _silent = tokio_tungstenite::accept_async(stream).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    tokio::time::pause();
+    let again = tokio::time::timeout(PING_EVERY + PONG_WAIT + Duration::from_secs(2), listener.accept()).await;
+    assert!(again.is_ok(), "it connects anew");
+}
+
+#[tokio::test]
+async fn a_relay_that_answers_is_kept() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (_signal, _inbox) = Signal::start(&secret(), &[url]).unwrap();
+    let (stream, _) = listener.accept().await.unwrap();
+    let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+    let pings = std::sync::Arc::new(AtomicUsize::new(0));
+    let count = pings.clone();
+    // Reading is what answers a ping.
+    tokio::spawn(async move { while let Some(Ok(frame)) = ws.next().await { if frame.is_ping() { count.fetch_add(1, Ordering::Relaxed); } } });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    tokio::time::pause();
+    for _ in 0..40 {
+        tokio::time::advance(Duration::from_secs(1)).await;
+        tokio::time::resume();
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        tokio::time::pause();
+    }
+    tokio::time::resume();
+    assert_eq!(pings.load(Ordering::Relaxed), 2, "one each fifteen seconds");
+    assert!(tokio::time::timeout(Duration::from_millis(50), listener.accept()).await.is_err(), "no second connection");
 }

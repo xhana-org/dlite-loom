@@ -4,6 +4,7 @@ import { dropTicket, NAME_PREFIX, shareLink, type Target, type EasyProblem } fro
 import { ELSEWHERE, keepLink, type Why, type Wire } from "./keepLink";
 import * as browserKey from "./deviceKey";
 import * as desktopKey from "./desktopKey";
+import { openSocket } from "./reach";
 import { runsOn } from "./version";
 
 export type Scope = "view"|"manage";
@@ -68,7 +69,7 @@ export function createHost(easy:Target|null) {
 
   function set(next: Partial<Status>) {
     const snapshot = { ...status, ...next };
-    if (snapshot.link !== "open") snapshot.principal = { kind:"anonymous" };
+    if (snapshot.link !== "open" && snapshot.link !== "outdated") snapshot.principal = { kind:"anonymous" };
     status = snapshot;
     setHostStatus(() => snapshot);
     for (const watch of watchers) watch(snapshot);
@@ -139,7 +140,7 @@ export function createHost(easy:Target|null) {
         keepName(message.name);
         // Signed in as a paired device: its key is bound now, so the ticket is no longer needed.
         if (principal.kind === "device") spendTicket();
-        if (status.link !== "outdated") set({ principal, link: principal.kind === "anonymous" ? "pairing" : "open" });
+        set({ principal, link: status.link === "outdated" ? "outdated" : principal.kind === "anonymous" ? "pairing" : "open" });
         return;
       }
       case "reply": {
@@ -246,14 +247,3 @@ export function createHost(easy:Target|null) {
 }
 
 export type Host = ReturnType<typeof createHost>;
-
-/** A WebSocket to the page's own host. */
-function openSocket(): Promise<Wire> {
-  return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
-    const wire: Wire = { send: text => ws.send(text), close: () => ws.close(), onmessage: () => {}, onclose: () => {} };
-    ws.onopen = () => resolve(wire);
-    ws.onmessage = event => wire.onmessage(String(event.data));
-    ws.onclose = event => { reject(event.code); wire.onclose(event.code); };
-  });
-}

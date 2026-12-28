@@ -6,14 +6,14 @@ import { splashBackground, startupBackground } from "../shared/tokens/startup";
 import { themeClass } from "../shared/tokens/theme.css";
 import { activeHost, hostStatus, retryNow, startHost, viaEasy, watchStatus } from "../services/host";
 import { addingHost, followPageVersion, setAddingHost } from "../shared/state/hostNavigation";
-import { followExecutions, hasOtherHosts, holdHosts } from "../shared/state/hostDirectory";
-import { closeDialog, openedDialog } from "../shared/interactions/dialog";
+import { followExecutions, hasOtherHosts } from "../shared/state/hostDirectory";
+import { closeDialog } from "../shared/interactions/dialog";
 import { Dialog } from "../shared/components/Dialog";
 import { StartScreen } from "../shared/components/StartScreen";
 import { hostLabel } from "../shared/state/hostAlias";
 import { Firewall } from "../shared/components/Firewall";
 import { HostPicker } from "./sidebar/HostPicker";
-import { HOSTS_DIALOG, openHosts } from "./sidebar/openHosts";
+import { openHosts } from "./sidebar/openHosts";
 import { Pairing } from "../screens/devicePairing/Pairing";
 import { startSettings } from "../shared/state/settings";
 import { NeedLink } from "../screens/devicePairing/EasyLink";
@@ -81,7 +81,6 @@ export function App() {
     const timer = window.setTimeout(() => setReconnecting(() => true), RECONNECT_OVERLAY_DELAY_MS);
     return () => { clearTimeout(timer); setReconnecting(() => false); };
   });
-  createEffect(() => openedDialog()?.id === HOSTS_DIALOG, (shown) => shown ? holdHosts() : undefined);
   const retryIfEasy = () => { if (viaEasy && link() === "offline") retryNow(); };
 
   // Keep the browser status bar color aligned: full black on splash, app surface once MainShell enters.

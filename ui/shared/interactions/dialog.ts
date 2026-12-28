@@ -130,7 +130,8 @@ export interface ActionRowField {
   buttons: DialogButton[];
 }
 
-export type LedState = "on" | "wait" | "off";
+/** none: 알 수 없음. */
+export type LedState = "on" | "wait" | "off" | "none";
 
 /** 누르면 고르는 줄: 상태 점, 이름, 값, 오른쪽 버튼. */
 export interface RowField {

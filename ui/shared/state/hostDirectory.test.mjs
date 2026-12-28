@@ -57,15 +57,25 @@ test("host metadata is acquired once, retained through brief gaps and released a
   assert.deepEqual(log, ["start","unsubscribe","stop"]);
 });
 
-test("the list of desktops holds their connections beside the other readers", async () => {
-  const { hosts, holdHosts } = await import("./hostDirectory.ts");
+test("a visit links to the desktop once it is signed in, and lets go of it after", async () => {
+  const { visit } = await import("./hostDirectory.ts");
   const log = [];
-  Object.assign(globalThis.host, { startHost() { log.push("start"); }, stopHost() { log.push("stop"); } });
-  assert.deepEqual(hosts, [globalThis.local, globalThis.host]);
-  const a = holdHosts(), b = holdHosts();
-  a();
-  assert.deepEqual(log.filter(l => l === "stop"), []);
-  b();
+  let hear;
+  Object.assign(globalThis.host, {
+    startHost() { log.push("start"); }, stopHost() { log.push("stop"); },
+    watchStatus(f) { hear = f; f({ link:"connecting", principal:{ kind:"anonymous" } }); return () => log.push("off"); },
+  });
+  const work = async () => { log.push("work"); return 1; };
+  const made = visit(globalThis.host, work);
+  hear({ link:"outdated", principal:{ kind:"anonymous" } });
+  await Promise.resolve();
+  assert.deepEqual(log, ["start"], "a desktop of another version is signed in to first");
+  hear({ link:"outdated", principal:{ kind:"device" } });
+  assert.equal(await made, 1);
+  assert.deepEqual(log, ["start", "off", "work", "stop"]);
+  const failed = visit(globalThis.host, work);
+  hear({ link:"offline", principal:{ kind:"anonymous" } });
+  await assert.rejects(failed, why => why === "OFFLINE");
   assert.equal(log.at(-1), "stop");
 });
 

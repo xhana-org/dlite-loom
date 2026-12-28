@@ -9,10 +9,10 @@
 // needs neither a link nor a UI.
 import { adoptLink, dropTicket, passOver, selectTarget, selectedTarget, targetName, targets, type Target } from "../services/host/easyTarget";
 import { ELSEWHERE, keepLink, type LinkUser } from "../services/host/keepLink";
+import { createPresence } from "../services/host/presence";
 import { pageVersion, runsOn } from "../services/host/version";
 import { currentVersion, drop, forget, isVersion, keep, kept, keptAny, prune, serveMissing, takeBundle, type Kept } from "../services/webgate/uiBundle";
 import { tapUi, type TappedLink } from "../services/webgate/uiTap";
-import type { LedState } from "../shared/interactions/dialog";
 import { ask, button, devices, linkField, lower, mount, say } from "./page";
 
 // The browser offers the installation once, maybe before the UI is there to hear it (beforeInstallPrompt.ts).
@@ -66,20 +66,25 @@ function open(target:Target) {
   /** The version asked about, and the answer: links come and go while the question is up. */
   let asked: { version:string; use:Promise<boolean> }|null = null;
 
+  const presence = createPresence();
   const link = keepLink(async failed => {
     const wire = await import("../services/host/easy").then(easy => easy.openEasy(target, failed))
-      .catch(why => { if (pageVersion()) tell(why); throw why; });
+      .catch(why => { presence.failed(target.host, why); if (pageVersion()) tell(why); throw why; });
     reached = true;
+    presence.learn(target.host, true);
     lower();
-    show("on");
-    const tapped = tapUi(wire, version => { live = tapped; void follow(tapped, version); });
+    const tapped = tapUi(wire, version => {
+      live = tapped;
+      presence.learn(target.host, true, isVersion(version) ? version : null);
+      void follow(tapped, version);
+    });
     return tapped.wire;
   }, () => {
     // Getting a UI finds a dead link by itself.
     const now = live;
     if (now && !job) void currentVersion(now.read, ALIVE_MS).then(version => follow(now, version)).catch(() => { /* closed */ });
   });
-  const webgate = globalThis.loomWebgate = { host:target.host, link, leave:null } as NonNullable<typeof globalThis.loomWebgate>;
+  const webgate = globalThis.loomWebgate = { host:target.host, link, presence, leave:null } as NonNullable<typeof globalThis.loomWebgate>;
 
   /** Until a UI is open, the link is this page's. */
   const own: LinkUser = {
@@ -89,20 +94,20 @@ function open(target:Target) {
   };
   function tell(why:unknown) {
     reached = live?.open ?? false;
-    show(reached ? "on" : "off");
     say(SAID[why as string] ?? "연결하지 못했어요. 다시 시도하고 있어요.");
     if (why === "DENIED") { dropTicket(target); linkField(paste); }
     else button(why === ELSEWHERE ? "여기서 사용" : "다시 시도", reached || FINAL.has(why) ? () => location.reload() : () => { connecting(); link.retry(); });
   }
-  function connecting() { say(""); show("wait"); }
-  /** Says how it stands with this desktop. How it does with the others nobody asked. */
-  function show(led:LedState) {
-    const others = targets().filter(({ host }) => host !== target.host);
-    devices([{ name:targetName(target.host), led }, ...others.map(({ host }) => ({ name:targetName(host), go() {
+  function connecting() { say(""); presence.asked(target.host); }
+  /** Puts up the desktops paired here, this one first, each as it was last heard of. */
+  function show() {
+    const others = targets().map(({ host }) => host).filter(host => host !== target.host);
+    const light = devices([{ name:targetName(target.host) }, ...others.map(host => ({ name:targetName(host), go() {
       const go = () => { selectTarget(host); location.reload(); };
       // What cannot be saved now, with the desktop away, does not hold the user here.
       void renew(go).catch(go);
-    } }))]);
+    } }))], () => presence.ask(others));
+    presence.watch(seen => light([target.host, ...others].map(host => seen[host]?.light ?? "none")));
   }
 
   /** Works on until the page runs the UI of `version` and has all its files, or the desktop says another or is gone. */
@@ -171,6 +176,7 @@ function open(target:Target) {
   }
 
   serveMissing(target.host, pageVersion, path => live ? live.read(path) : Promise.reject("OFFLINE"));
+  show();
   connecting();
   link.start(own);
   const last = kept(target.host);

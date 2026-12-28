@@ -36,17 +36,17 @@ async function setup(t) {
     close() { this.connectionState = "closed"; }
     find(candidate) { this.dispatchEvent(Object.assign(new Event("icecandidate"), { candidate:{ candidate } })); }
   };
-  const { openEasy } = await import("./easy.ts");
+  const { openEasy, askEasy } = await import("./easy.ts");
   const settle = async () => { for (let i = 0; i < 10; i++) await setImmediate(); };
   const say = body => net.relays[0].onmessage({ data:JSON.stringify(["EVENT", "preset", finalizeEvent({ kind:25050, created_at:Math.floor(Date.now() / 1000),
     tags:[], content:encrypt(JSON.stringify({ v:1, session:net.heard[0].session, ...body }), key) }, desktop)]) });
-  const start = async failed => {
+  const start = async (failed, open = openEasy) => {
     const run = { end:null };
-    openEasy(target, failed).then(wire => { run.end = wire; }, why => { run.end = why; });
+    open(target, failed).then(wire => { run.end = wire; }, why => { run.end = why; });
     await settle();
     return run;
   };
-  return { net, start, settle, say, pass:async ms => { t.mock.timers.tick(ms); await settle(); } };
+  return { net, askEasy, start, settle, say, pass:async ms => { t.mock.timers.tick(ms); await settle(); } };
 }
 
 test("the offer goes out with the first relay, and candidates follow without anyone waiting for them", async t => {
@@ -73,14 +73,14 @@ test("the offer goes out with the first relay, and candidates follow without any
 test("each step has its time, and more of it after a try that failed", async t => {
   const { net, start, settle, pass } = await setup(t);
   let run = await start(0);
-  await pass(3999);
+  await pass(2999);
   assert.equal(run.end, null);
   await pass(1);
   assert.equal(run.end, "NO_RELAY");
   run = await start(1);
   net.relays.at(-1).open();
   await settle();
-  await pass(7999);
+  await pass(5999);
   assert.equal(run.end, null);
   await pass(1);
   assert.equal(run.end, "NO_ANSWER");
@@ -99,4 +99,35 @@ test("what the relays or the desktop say no to ends at once", async t => {
   say({ type:"error", code:"DENIED" });
   await settle();
   assert.equal(run.end, "DENIED");
+});
+
+test("a desktop asked whether it is there says its version, and no link is made for it", async t => {
+  const { net, askEasy, start, settle, say, pass } = await setup(t);
+  let version;
+  const ask = async () => { version = "none"; net.relays.length = net.heard.length = 0; return start(v => { version = v; }, askEasy); };
+  let run = await ask();
+  net.relays[0].open();
+  await settle();
+  const { session, ...body } = net.heard[0];
+  assert.deepEqual(body, { v:1, type:"ask" });
+  say({ type:"here", version:"0.9.1" });
+  await settle();
+  assert.deepEqual([version, net.peer, net.relays[0].readyState], ["0.9.1", null, 3]);
+  // Late is not in time, and is heard all the same.
+  run = await ask();
+  await pass(2000);
+  net.relays[0].open();
+  await settle();
+  await pass(2999);
+  assert.equal(run.end, null, "the wait is from when it was asked");
+  await pass(1);
+  assert.deepEqual([run.end, version], ["NO_ANSWER", "none"]);
+  say({ type:"here", version:"0.9.2" });
+  await settle();
+  assert.deepEqual([version, net.relays[0].readyState], ["0.9.2", 3]);
+  run = await ask();
+  await pass(3000);
+  assert.equal(run.end, "NO_RELAY");
+  await pass(9000);
+  assert.equal(net.relays[0].readyState, 3, "nothing is left open");
 });

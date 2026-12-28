@@ -16,4 +16,4 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 serde_json.workspace = true
 
 [dev-dependencies]
-tokio = { version = "1", features = ["sync", "time", "macros", "rt", "rt-multi-thread", "net"] }
+tokio = { version = "1", features = ["sync", "time", "macros", "test-util", "rt", "rt-multi-thread", "net"] }

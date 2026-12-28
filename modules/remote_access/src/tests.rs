@@ -465,6 +465,25 @@ fn offers_are_rate_limited_and_need_easy_connect_on() {
 }
 
 #[test]
+fn only_a_paired_device_hears_that_this_computer_is_there() {
+    let remote = easy();
+    let ask = Ask::parse(r#"{"v":1,"type":"ask","session":"s1"}"#).unwrap();
+    let here: serde_json::Value = serde_json::from_str(&ask.here(Some("0.9.1"))).unwrap();
+    assert_eq!(here, serde_json::json!({"v":1,"type":"here","session":"s1","version":"0.9.1"}));
+    for other in [r#"{"v":1,"type":"offer","session":"s1","sdp":"x"}"#, r#"{"v":1,"type":"ask","session":""}"#, r#"{"v":1,"type":"ask"}"#, "x"] {
+        assert_eq!(Ask::parse(other), None, "{other}");
+    }
+    let (_, phone) = pair(&remote, Scope::View, 1);
+    assert!(!remote.knows("phone", 2), "its key is not known before it signed in over the link");
+    assert!(signs_in(&remote, &phone, Some("phone"), 3, ok).is_some());
+    assert!(remote.knows("phone", 4));
+    assert!(!remote.knows("stranger", 4));
+    assert!(!remote.knows("phone", 4 + 2 * IDLE_EXPIRY_MS));
+    remote.easy_disable(ok).unwrap();
+    assert!(!remote.knows("phone", 5));
+}
+
+#[test]
 fn offers_are_read_strictly() {
     let good = format!(r#"{{"v":1,"type":"offer","session":"s1","sdp":{}}}"#, serde_json::json!(SDP));
     let offer = Offer::parse(&good).unwrap();

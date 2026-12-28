@@ -19,9 +19,6 @@ export const actions = style({ display: "grid", gap: space[3], justifyItems: "ce
 export const list = style({ display: "grid", maxWidth: "100%", selectors: { "&[hidden]": { display: "none" } } });
 export const row = style({ gap: space[3] });
 
-/** The state is not known. */
-export const unknown = style({ selectors: { "&:not([data-state])": { color: color.textMuted, opacity: 0.5 } } });
-
 export const input = style({
   boxSizing: "border-box",
   width: "100%",
