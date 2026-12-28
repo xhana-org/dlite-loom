@@ -117,16 +117,6 @@ test("an allowed UI lies in its desktop's folder, apart from the official one of
   assert.deepEqual([cache.size, [...cache.keys()].some(url => url.includes("fork"))], [4, false]);
 });
 
-test("an unsigned UI built anew as the same version leaves nothing of the one before it", async () => {
-  const cache = page(), unsigned = { "bundle.json.sig":undefined }, allow = { unsigned: async () => {} };
-  await get(desktop(FILES, unsigned), allow);
-  const next = desktop({ "assets/main.js":"main", "assets/a.js":"new a" }, unsigned);
-  await get(next, allow);
-  assert.deepEqual(next.asked, ["bundle.json", "bundle.json.sig", "assets/a.js"]);
-  assert.equal(await cache.get("https://app.example/b/pc/assets/a.js").clone().text(), "new a");
-  assert.equal(cache.has("https://app.example/b/pc/assets/b.js"), false);
-});
-
 test("a desktop built anew as the same version in the middle of a transfer is read again", async () => {
   page();
   await assert.rejects(get(desktop(FILES, { "assets/b.js":new Error() })), e => e === "OFFLINE");

@@ -48,9 +48,7 @@ export function writeBundle(): Plugin {
     // The development server's page belongs to a host that serves what was built last.
     transformIndexHtml(html, { server }) {
       if (!server) return html;
-      let version = "";
-      try { version = JSON.parse(readFileSync(join(dist, "bundle.json"), "utf8")).version; } catch { /* none was built, and the host says none */ }
-      return html.replace(SLOT, version);
+      return html.replace(SLOT, JSON.parse(readFileSync(join(dist, "bundle.json"), "utf8")).version);
     },
   };
 }

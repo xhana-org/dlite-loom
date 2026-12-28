@@ -21,26 +21,24 @@ const LINKS: Record<Link, { led: LedState; state: string }> = {
 };
 
 const [syncing, setSyncing] = createSignal<readonly Host[]>([]);
-const [failure, setFailure] = createSignal<{ host: Host; code: string } | null>(null);
+const [failure, setFailure] = createSignal<string | null>(null);
 
-/** The newest version among the desktops a release can be put on. */
-function newest() {
-  const versions = hosts.map(host => host.hostStatus()).flatMap(s => s.updates && s.version ? [s.version] : []);
-  return versions.reduce<string | null>((most, next) => most && versionOrder(most, next) >= 0 ? most : next, null);
-}
+/** Whether a desktop a release can be put on has an older one than another such desktop. */
+const behind = (version: string) => hosts.some(host => {
+  const other = host.hostStatus();
+  return other.updates && other.version !== null && versionOrder(version, other.version) < 0;
+});
 
 async function sync(host: Host) {
   setFailure(() => null);
   setSyncing(now => [...now, host]);
-  try { await host.updateApp(); }
-  catch (code) { setFailure(() => ({ host, code: String(code) })); }
+  try { await host.call("app_update", {}, "extended"); }
+  catch (code) { setFailure(() => String(code)); }
   finally { setSyncing(now => now.filter(h => h !== host)); }
 }
 
-function row(host: Host, latest: string | null): HostRow {
-  const { link, version, updates, problem } = host.hostStatus();
-  const reached = (link === "open" || link === "outdated") && !problem;
-  const behind = updates && version !== null && latest !== null && versionOrder(version, latest) < 0;
+function row(host: Host): HostRow {
+  const { link, version, updates } = host.hostStatus();
   // The webgate gives this page the UI of the desktop it opens; a page without one keeps its own.
   const opens = !host.viaEasy || Boolean(globalThis.loomWebgate) || version === null || runsOn(version);
   return {
@@ -50,20 +48,16 @@ function row(host: Host, latest: string | null): HostRow {
     ...LINKS[link],
     current: host === activeHost,
     open: host !== activeHost && opens ? () => void openHost(host.id) : null,
-    sync: reached && behind ? () => void sync(host) : null,
+    sync: (link === "open" || link === "outdated") && updates && version !== null && behind(version) ? () => void sync(host) : null,
     syncing: syncing().includes(host),
   };
 }
 
 export function openHosts() {
   setFailure(() => null);
-  openDialog(HOSTS_DIALOG, () => {
-    const latest = newest(), failed = failure();
-    return buildHostsDialog({
-      hosts: hosts.map(host => row(host, latest)),
-      failure: failed && { name: hostLabel(failed.host), code: failed.code },
-      stuck: exitFailed(),
-      close: () => closeDialog(HOSTS_DIALOG),
-    });
-  });
+  openDialog(HOSTS_DIALOG, () => buildHostsDialog({
+    hosts: hosts.map(row),
+    failure: exitFailed() ? "UNSAVED" : failure(),
+    close: () => closeDialog(HOSTS_DIALOG),
+  }));
 }

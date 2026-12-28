@@ -39,8 +39,8 @@
 //!
 //! Client and host speak alike when they are the same version. A client on another one gets the UI of
 //! this one or stays out, which it sees by itself, so `challenge`, `hello`, `welcome` and `asset` never
-//! change shape. Neither do `call` and `reply`, nor the command `app_update`, which takes nothing: a device
-//! of another version signs in for that one command, to have this host's app updated.
+//! change shape. Neither do `call` and `reply`, nor the command `app_update`, which takes nothing: it is
+//! the one a client of another version may call.
 
 use axum::{
     Router,

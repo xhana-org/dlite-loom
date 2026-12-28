@@ -42,8 +42,7 @@ watchStatus((next) => {
     setEntered(() => true);
   }
   if (next.link === "pairing" || next.link === "revoked") {
-    // What was open over the workspace belongs to it; the list of desktops does not.
-    if (entered() && openedDialog()?.id !== HOSTS_DIALOG) closeDialog();
+    if (entered()) closeDialog();
     setEntered(() => false);
   }
 });

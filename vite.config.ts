@@ -33,10 +33,7 @@ function hoverOnlyWhenSupported() {
   };
 }
 
-/** Not for the UI that `tauri dev` builds for devices (the mode `dev`, ui/shell/writeBundle.ts): it is as small as a release's. */
-const debug = (mode: string) => mode !== "dev" && !!process.env.TAURI_ENV_DEBUG;
-
-export default defineConfig(({ mode }) => ({
+export default defineConfig({
   css: {
     postcss: {
       plugins: [hoverOnlyWhenSupported()],
@@ -60,7 +57,7 @@ export default defineConfig(({ mode }) => ({
   base: "./",
   build: {
     target: "es2022",
-    minify: debug(mode) ? false : "oxc",
-    sourcemap: debug(mode),
+    minify: process.env.TAURI_ENV_DEBUG ? false : "oxc",
+    sourcemap: !!process.env.TAURI_ENV_DEBUG,
   },
-}));
+});

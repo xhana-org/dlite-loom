@@ -24,18 +24,17 @@ export interface HostRow {
 
 export interface HostsDialogContext {
   hosts: readonly HostRow[];
-  /** 동기화하지 못한 데스크톱의 이름과 까닭. */
-  failure: { name: string; code: string } | null;
-  /** 열린 것을 저장하지 못해 전환을 멈췄다. */
-  stuck: boolean;
+  /** 방금 누른 것이 되지 않은 까닭. */
+  failure: string | null;
   close: () => void;
 }
 
-export type HostsDialogItemId = "close" | "failure" | "stuck";
+export type HostsDialogItemId = "close" | "failure";
 export type HostsDialogSectionId = "hosts";
 
 const FAILURES: Record<string, string> = {
   ...UPDATE_FAILURES,
+  UNSAVED: "변경 사항을 저장하지 못해 전환을 중단했어요.",
   NONE: "아직 공개된 새 버전이 없어요.",
   DENIED: "이 기기에는 완전 권한이 없어 업데이트할 수 없어요.",
   OFFLINE: "연결이 끊겼어요. 다시 연결되면 시도해 주세요.",
@@ -63,17 +62,11 @@ const hostRow = (host: HostRow): DialogItem => ({
 export const HOSTS_DIALOG_SPECS: DialogSpecs<HostsDialogItemId, HostsDialogSectionId, HostsDialogContext> = {
   items: {
     close: (ctx) => closeButton(ctx.close),
-    stuck: (ctx) => !ctx.stuck ? null : {
-      kind: "note",
-      id: "stuck",
-      tone: "danger",
-      text: "변경 사항을 저장하지 못해 전환을 중단했어요.",
-    },
-    failure: (ctx) => ctx.failure && {
+    failure: (ctx) => ctx.failure === null ? null : {
       kind: "note",
       id: "failure",
       tone: "danger",
-      text: `${ctx.failure.name}: ${FAILURES[ctx.failure.code] ?? "동기화하지 못했어요. 잠시 뒤 다시 해 주세요."}`,
+      text: FAILURES[ctx.failure] ?? "동기화하지 못했어요. 잠시 뒤 다시 해 주세요.",
     },
   },
   sections: {

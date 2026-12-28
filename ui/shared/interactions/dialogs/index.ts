@@ -78,10 +78,10 @@ const REMOTE_DIALOG: DialogBlueprint<RemoteDialogItemId, RemoteDialogSectionId> 
   header: ["close"], banner: ["problem", "copy-link"], sections: ["easy", "access", "address", "code", "devices"], footer: ["keys"],
 };
 
-/** 기기 전환(사이드바의 기기 이름). 데스크톱마다 상태·이름·버전 한 줄. 조건부: failure(동기화하지 못했을 때), stuck(전환하지 못했을 때). */
+/** 기기 전환(사이드바의 기기 이름). 데스크톱마다 상태·이름·버전 한 줄. 조건부: failure(동기화나 전환이 되지 않았을 때). */
 const HOSTS_DIALOG: DialogBlueprint<HostsDialogItemId, HostsDialogSectionId> = {
   title: "기기 전환", size: "narrow", nav: false,
-  header: ["close"], banner: ["stuck", "failure"], sections: ["hosts"], footer: [],
+  header: ["close"], banner: ["failure"], sections: ["hosts"], footer: [],
 };
 
 /** 앱 설치 안내(브라우저 탭에서 연 등록 기기, 앱이 없을 때 한 번). iOS는 따라 할 순서를, 그 밖은 브라우저 설치 창 버튼을. */

@@ -119,9 +119,6 @@ export async function takeBundle({ version, host, read, key, unsigned, progress,
       await unsigned();
       folder = apart(host);
       at = address(folder + LIST);
-      // A file stays only while the list still means the same content by its name.
-      for (const [name, [, hash]] of Object.entries((await cachedList(cache, at))?.files ?? {}))
-        if (list.files[name]?.[1] !== hash) await cache.delete(address(folder + name));
     }
     await cache.put(at, response(LIST, bytes));
   }
@@ -138,7 +135,7 @@ export async function takeBundle({ version, host, read, key, unsigned, progress,
         catch (error) {
           failed = true;
           // The desktop may have been built anew as the same version: the next try reads its list again.
-          if (error === "FILE" && !folder) await cache.delete(at);
+          if (error === "FILE") await cache.delete(at);
           throw error;
         }
         got(name);

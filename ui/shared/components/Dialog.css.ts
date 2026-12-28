@@ -497,20 +497,6 @@ export const pickText = style({
   fontSize: font.size.xs,
   fontVariantNumeric: "tabular-nums",
 });
-globalStyle(`${root} ${pickRow} > button:not(.${pick})`, {
-  flex: "0 0 auto",
-  background: color.raised,
-  border: `${stroke[1]} solid ${color.border}`,
-  color: color.text,
-  borderRadius: radius.lg,
-  padding: `${space[1]} ${space[3]}`,
-  fontSize: font.size.xs,
-  transition: `background ${ease}, border-color ${ease}`,
-});
-globalStyle(`${root} ${pickRow} > button:not(.${pick}):hover:enabled`, {
-  background: color.hover,
-  borderColor: color.textMuted,
-});
 
 export const noteValueAction = style({
   display: "inline-flex",
@@ -520,7 +506,7 @@ export const noteValueAction = style({
   minWidth: 0,
   "@media": { [compact]: { justifyContent: "space-between", width: "100%" } },
 });
-globalStyle(`${root} ${noteValueAction} > button`, {
+globalStyle(`${root} ${noteValueAction} > button, ${root} ${pickRow} > button:not(.${pick})`, {
   flex: "0 0 auto",
   background: color.raised,
   border: `${stroke[1]} solid ${color.border}`,
@@ -530,7 +516,7 @@ globalStyle(`${root} ${noteValueAction} > button`, {
   fontSize: font.size.xs,
   transition: `background ${ease}, border-color ${ease}`,
 });
-globalStyle(`${root} ${noteValueAction} > button:hover:enabled`, {
+globalStyle(`${root} ${noteValueAction} > button:hover:enabled, ${root} ${pickRow} > button:not(.${pick}):hover:enabled`, {
   background: color.hover,
   borderColor: color.textMuted,
 });

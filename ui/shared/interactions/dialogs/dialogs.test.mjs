@@ -128,7 +128,7 @@ test("the desktop manages paired devices in settings, while remote dialog lists 
 test("a desktop is one row: its state, name and version, picked by the row and brought up to date by its button", () => {
   const done = [];
   const host = (id, over) => ({ id, name: id, version: "0.9.1", led: "on", state: "연결됨", current: false, open: () => done.push("open " + id), sync: null, syncing: false, ...over });
-  const view = (over) => buildHostsDialog({ hosts: [host("pc", { current: true, open: null }), host("mac", { version: "0.9.0", sync: () => done.push("sync mac") }), host("new", { version: null, led: "wait" })], failure: null, stuck: false, close() {}, ...over });
+  const view = (over) => buildHostsDialog({ hosts: [host("pc", { current: true, open: null }), host("mac", { version: "0.9.0", sync: () => done.push("sync mac") }), host("new", { version: null, led: "wait" })], failure: null, close() {}, ...over });
   const rows = view().sections[0].items;
   assert.deepEqual(rows.map((r) => [r.led, r.label, r.text, r.current, r.action.label, r.action.disabled]), [
     ["on", "pc", "0.9.1", true, "동기화", true],
@@ -140,8 +140,7 @@ test("a desktop is one row: its state, name and version, picked by the row and b
   rows[1].action.run();
   assert.deepEqual(done, ["open mac", "sync mac"]);
   assert.deepEqual(view().banner, []);
-  assert.match(view({ failure: { name: "mac", code: "NETWORK" } }).banner[0].text, /^mac: /);
-  assert.equal(view({ stuck: true }).banner.length, 1);
+  assert.equal(view({ failure: "NETWORK" }).banner[0].tone, "danger");
   const busy = view({ hosts: [host("mac", { sync() {}, syncing: true })] }).sections[0].items[0].action;
   assert.deepEqual([busy.label, busy.disabled], ["동기화 중…", true]);
 });
