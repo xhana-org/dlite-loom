@@ -53,7 +53,7 @@ export default defineConfig({
   },
   envPrefix: ["VITE_", "TAURI_ENV_"],
   // Relative URLs: the host serves these files at its root, an Easy Connect page out of its own cache
-  // (`b/`, ui/services/opener/uiBundle.ts).
+  // (`b/`, ui/services/gate/uiBundle.ts).
   base: "./",
   build: {
     target: "es2022",

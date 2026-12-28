@@ -1,14 +1,14 @@
 import type { KeptLink } from "../host/keepLink";
 
 /**
- * What the public site's page (ui/opener/opener.ts) offers the UI it opened, and stays for: the link
+ * What the public site's page (ui/gate/gate.ts) offers the UI it opened, and stays for: the link
  * to the desktop, and replacing the UI when the desktop has another. A page a desktop serves itself
- * has none. Openers and UIs of different versions meet here, so its name and shape never change.
+ * has none. Gates and UIs of different versions meet here, so its name and shape never change.
  */
-export type PageOpener = {
+export type PageGate = {
   host: string;
   link: KeptLink;
   /** Set by the UI: saves what is being written, then calls `go`. Rejects when it cannot, and the UI stays for now. */
   leave: ((go:()=>void)=>Promise<void>)|null;
 };
-declare global { var loomOpener: PageOpener|undefined; }
+declare global { var loomGate: PageGate|undefined; }

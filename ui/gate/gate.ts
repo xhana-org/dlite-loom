@@ -5,8 +5,8 @@
 // when the user says so twice, in every page anew. Pairing and everything after is the UI's own.
 import { adoptLink, dropTicket, passOver, selectedTarget, type Target } from "../services/host/easyTarget";
 import { ELSEWHERE, keepLink, type LinkUser } from "../services/host/keepLink";
-import { currentId, drop, forget, keep, kept, prune, serveMissing, takeBundle, type Kept } from "../services/opener/uiBundle";
-import { tapUi, type TappedLink } from "../services/opener/uiTap";
+import { currentId, drop, forget, keep, kept, prune, serveMissing, takeBundle, type Kept } from "../services/gate/uiBundle";
+import { tapUi, type TappedLink } from "../services/gate/uiTap";
 import { ask, button, linkField, mount, say } from "./page";
 
 // The browser offers the installation once, maybe before the UI is there to hear it (beforeInstallPrompt.ts).
@@ -68,7 +68,7 @@ function open(target:Target) {
     const now = live;
     if (now && !job) void currentId(now.read, ALIVE_MS).then(id => follow(now, id)).catch(() => { /* closed */ });
   });
-  const opener = globalThis.loomOpener = { host:target.host, link, leave:null } as NonNullable<typeof globalThis.loomOpener>;
+  const gate = globalThis.loomGate = { host:target.host, link, leave:null } as NonNullable<typeof globalThis.loomGate>;
 
   /** Until a UI is open, the link is this page's. */
   const own: LinkUser = {
@@ -117,7 +117,7 @@ function open(target:Target) {
   }
   async function renew() {
     const go = () => location.reload();
-    if (opener.leave) await opener.leave(go); else go();
+    if (gate.leave) await gate.leave(go); else go();
   }
 
   /**

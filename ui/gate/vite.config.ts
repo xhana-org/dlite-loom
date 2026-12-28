@@ -4,7 +4,7 @@ import { vanillaExtractPlugin } from "@vanilla-extract/vite-plugin";
 import tauri from "../../app/tauri.conf.json" with { type: "json" };
 import { pageIdentity } from "../shell/pageIdentity.ts";
 
-// The public site, which Wrangler builds and deploys (wrangler.jsonc): the opener alone. The UI it
+// The public site, which Wrangler builds and deploys (wrangler.jsonc): the gate alone. The UI it
 // opens is the desktop's own build (vite.config.ts at the root).
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));

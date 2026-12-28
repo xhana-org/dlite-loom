@@ -191,16 +191,16 @@ test("an observed host batches metadata without subscribing to conversation bodi
   assert.equal(listeners.size, 0);
 });
 
-test("the UI takes over the link of the opener it runs in, and only for that desktop", async () => {
+test("the UI takes over the link of the gate it runs in, and only for that desktop", async () => {
   globalThis.window = Object.assign(new EventTarget(), { setTimeout });
   globalThis.document = Object.assign(new EventTarget(), { visibilityState:"visible" });
   const made = [], sent = [];
   globalThis.openWire = id => { made.push(id); return { send() {}, close() {} }; };
   let user;
-  globalThis.loomOpener = { host:"left", leave:null, link:{ start(next) { user = next; }, stop() {}, retry() {} } };
+  globalThis.loomGate = { host:"left", leave:null, link:{ start(next) { user = next; }, stop() {}, retry() {} } };
   const other = createHost({ host:"other", relays:[], ticket:null, secret:"" });
   const host = createHost({ host:"left", relays:[], ticket:null, secret:"" });
-  delete globalThis.loomOpener;
+  delete globalThis.loomGate;
   other.startHost();
   host.startHost();
   await setImmediate();

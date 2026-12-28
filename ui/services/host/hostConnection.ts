@@ -32,9 +32,9 @@ export function createHost(easy:Target|null) {
   const easyTicket = easy?.ticket ?? null;
   /** The QR link again, for pasting into the home-screen app (which may not share this storage). */
   const easyShareLink = easy ? shareLink(easy) : null;
-  /** The page's own desktop is reached over the link of the opener this UI runs in, when there is one. */
+  /** The page's own desktop is reached over the link of the gate this UI runs in, when there is one. */
   const link = !easy ? keepLink(openSocket)
-    : globalThis.loomOpener?.host === easy.host ? globalThis.loomOpener.link
+    : globalThis.loomGate?.host === easy.host ? globalThis.loomGate.link
     : keepLink(async () => (await import("./easy")).openEasy(easy));
 
   /** The ticket is spent: this device signed in with the key it paired, or the desktop refused it. */
@@ -132,7 +132,7 @@ export function createHost(easy:Target|null) {
       case "challenge": {
         const bundle = String(message.bundle);
         served ??= bundle;
-        // Only a page from this host itself runs the host's UI; Easy Connect's opener keeps its own page on it.
+        // Only a page from this host itself runs the host's UI; Easy Connect's gate keeps its own page on it.
         if (!easy && served !== bundle) { set({ link:"outdated", bundle }); return; }
         void hello(wire, String(message.nonce));
         return;

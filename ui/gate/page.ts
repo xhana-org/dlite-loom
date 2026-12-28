@@ -1,6 +1,6 @@
-// What the public site shows until a UI is open, and opening one. The opener draws before any UI's
+// What the public site shows until a UI is open, and opening one. The gate draws before any UI's
 // code is there, so this is plain DOM.
-import { address, type Kept } from "../services/opener/uiBundle";
+import { address, type Kept } from "../services/gate/uiBundle";
 import { themeClass } from "../shared/tokens/theme.css";
 import * as css from "./page.css";
 

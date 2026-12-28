@@ -24,8 +24,8 @@ export function openHost(id:string, tab?:string) {
 
 export const openEasyLink = (text:string) => navigate(() => adoptLink(text));
 
-// The opener this UI runs in replaces it when the desktop has another: it leaves the way a host switch does.
-if (globalThis.loomOpener) globalThis.loomOpener.leave = leavePage;
+// The gate this UI runs in replaces it when the desktop has another: it leaves the way a host switch does.
+if (globalThis.loomGate) globalThis.loomGate.leave = leavePage;
 
 /** A page its host served itself reloads when that host has another UI, once for each. */
 export function followPageVersion(status:Status) {
