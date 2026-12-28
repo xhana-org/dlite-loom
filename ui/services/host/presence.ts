@@ -41,6 +41,8 @@ async function question(host:string, there:(version:string|null)=>void) {
 export function createPresence() {
   let seen: Seen = JSON.parse(sessionStorage.getItem(KEY) ?? "{}");
   const watchers: ((seen:Seen)=>void)[] = [];
+  /** The question each was asked last: one before it that runs out of time tells nothing any more. */
+  const last: Record<string, object> = {};
   /** What it last said, if anything. */
   const said = (host:string) => { const light = seen[host]?.light; return light === "on" || light === "off" ? light : null; };
 
@@ -57,7 +59,8 @@ export function createPresence() {
     ask(hosts:string[]) {
       for (const host of hosts) {
         asked(host);
-        question(host, version => learn(host, "on", version)).catch(why => failed(host, why));
+        const mine = last[host] = {};
+        question(host, version => learn(host, "on", version)).catch(why => { if (last[host] === mine) failed(host, why); });
       }
     },
     watch(heard:(seen:Seen)=>void) { watchers.push(heard); heard(seen); },

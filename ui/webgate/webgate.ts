@@ -68,8 +68,7 @@ function open(target:Target) {
 
   const presence = createPresence();
   const link = keepLink(async failed => {
-    const wire = await import("../services/host/easy").then(easy => easy.openEasy(target, failed))
-      .catch(why => { presence.failed(target.host, why); if (pageVersion()) tell(why); throw why; });
+    const wire = await (await import("../services/host/easy")).openEasy(target, failed);
     reached = true;
     lower();
     const tapped = tapUi(wire, version => {
@@ -82,7 +81,7 @@ function open(target:Target) {
     // Getting a UI finds a dead link by itself.
     const now = live;
     if (now && !job) void currentVersion(now.read, ALIVE_MS).then(version => follow(now, version)).catch(() => { /* closed */ });
-  });
+  }, why => { presence.failed(target.host, why); if (pageVersion()) tell(why); });
   const webgate = globalThis.loomWebgate = { host:target.host, link, presence, leave:null } as NonNullable<typeof globalThis.loomWebgate>;
 
   /** Until a UI is open, the link is this page's. */

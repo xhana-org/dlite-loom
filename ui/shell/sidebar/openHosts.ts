@@ -5,7 +5,7 @@ import { runsOn } from "../../services/host/version";
 import { closeDialog, openDialog } from "../../shared/interactions/dialog";
 import { buildHostsDialog, type HostRow } from "../../shared/interactions/dialogs";
 import { hostLabel } from "../../shared/state/hostAlias";
-import { hosts, visit } from "../../shared/state/hostDirectory";
+import { hosts, renewed, visit } from "../../shared/state/hostDirectory";
 import { exitFailed, openHost } from "../../shared/state/hostNavigation";
 import { versionOrder } from "../../shared/state/versionOrder";
 
@@ -27,7 +27,11 @@ const behind = (version: string) => hosts.some(({ id }) => {
 async function sync(host: Host) {
   setFailure(() => null);
   setSyncing(now => [...now, host]);
-  try { await visit(host, () => host.call("app_update", {}, "extended")); }
+  try {
+    // It restarts as the new version: the link comes back by itself and hears of it.
+    await visit(host, async () => { await host.call("app_update", {}, "extended"); await renewed(host); });
+    if (host !== activeHost) presence.ask([host.id]);
+  }
   catch (code) { setFailure(() => String(code)); }
   finally { setSyncing(now => now.filter(h => h !== host)); }
 }

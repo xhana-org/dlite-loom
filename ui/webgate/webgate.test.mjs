@@ -152,3 +152,17 @@ test("the others are asked when they are shown, and the one just left stays as i
   assert.deepEqual([asked.length, seen.devices.length, seen.lights], [1, 2, ["off", "on"]]);
   stop();
 });
+
+test("an earlier try that runs out does not cover the UI the later one reached the desktop for", async () => {
+  const tries = [], link = wire();
+  const seen = await visit({ kept:{ [B]:bundle }, reach:() => new Promise((open, fail) => tries.push({ open, fail })) });
+  window.dispatchEvent(new Event("online"));
+  await pause(10);
+  tries[1].open(link);
+  await pause(10);
+  link.onmessage('{"t":"challenge","nonce":"n","version":"1.0.0"}');
+  tries[0].fail("NO_ANSWER");
+  await pause(10);
+  assert.deepEqual([seen.up, seen.lights[0]], [false, "on"]);
+  stop();
+});

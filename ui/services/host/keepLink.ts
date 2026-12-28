@@ -49,9 +49,9 @@ const STEADY_MS = 10_000;
  * again: always, waiting longer each time, except for `FOR_THE_USER`. `open` hears how many tries failed
  * in a row. A page back in front, or a
  * network that is back, does not wait; a link that looks open then is given to `check`, which closes
- * it if it is dead.
+ * it if it is dead. `missed` hears why a try did not open, unless a later one took its place.
  */
-export function keepLink(open:(failed:number)=>Promise<Wire>, check?:()=>void): KeptLink {
+export function keepLink(open:(failed:number)=>Promise<Wire>, check?:()=>void, missed?:(why:Why)=>void): KeptLink {
   let user: LinkUser|null = null;
   let started = false;
   let wire: Wire|null = null;
@@ -66,7 +66,7 @@ export function keepLink(open:(failed:number)=>Promise<Wire>, check?:()=>void): 
     user!.trying();
     let next: Wire;
     try { next = await open(failed); }
-    catch (why) { if (mine === turn) ended(why as Why); return; }
+    catch (why) { if (mine === turn) { missed?.(why as Why); ended(why as Why); } return; }
     if (mine !== turn) { next.close(); return; }
     const since = Date.now();
     wire = next;
