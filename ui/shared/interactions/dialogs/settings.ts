@@ -477,6 +477,7 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
   },
   sections: {
     general: (ctx) => tabSection("general", "일반", "settings", [
+      groupCard("app", ctx),
       groupCard("appearance", ctx),
       groupCard("terminal", ctx),
       groupCard("git", ctx),

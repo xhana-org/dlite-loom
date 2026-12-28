@@ -147,6 +147,8 @@ pub struct Config {
     pub cli_dir: Option<PathBuf>,
     /// Draws the user's eye to the app when an agent starts waiting on them; None without a window.
     pub attention: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// None when this build cannot update itself.
+    pub releases: Option<Arc<dyn loom_contract::AppReleases<Version = String> + Send + Sync>>,
 }
 
 pub(crate) struct Core {
@@ -464,6 +466,29 @@ fn wire_settings(core: &Arc<Core>) {
     });
 }
 
+/// Hands `app_update` the time, the user's setting and what is going on, for as long as the app runs.
+fn follow_releases(core: &Arc<Core>, releases: Arc<dyn loom_contract::AppReleases<Version = String> + Send + Sync>) {
+    let saved = core.data().access(Record::AppUpdate, local_files::read_app_json).unwrap_or_default();
+    let updates = Arc::new(loom_app_update::Updates::new(releases, saved, std::time::Instant::now()));
+    let set = Arc::new(tokio::sync::Notify::new());
+    let changed = set.clone();
+    loom_policy::store().subscribe(move |_| changed.notify_one());
+    let weak = Arc::downgrade(core);
+    core.runtime.spawn(async move {
+        while let Some(core) = weak.upgrade() {
+            let updates = updates.clone();
+            let tick = move || updates.tick(
+                loom_policy::store().current().app.auto_update,
+                std::time::Instant::now(),
+                || loom_app_update::Rest { agents: core.agents.at_rest(), terminals: core.terminal.at_rest(), user: !core.activity.active() },
+                |saved| core.data().access(Record::AppUpdate, |path| local_files::write_app_json(path, saved)),
+            );
+            let Ok(delay) = tokio::task::spawn_blocking(tick).await else { return };
+            let _ = tokio::time::timeout(delay, set.notified()).await;
+        }
+    });
+}
+
 /// Presets as `.toml` files: each key's under the app data, the shipped ones from their text.
 pub(crate) fn preset_files(data: AppData) -> skill_bake::PresetFiles {
     let source = std::sync::Arc::new(data);
@@ -589,6 +614,9 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     });
     wire_settings(&core);
     usage::export(&core);
+    if let Some(releases) = config.releases {
+        follow_releases(&core, releases);
+    }
     // Before any seat reads: the shipped preset's roles have it stacked. Without it they go on.
     let _ = plugins::install(&core.data());
     let _ = plugins::forget_removed(&core.data());

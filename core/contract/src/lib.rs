@@ -841,6 +841,15 @@ pub trait KeyStore {
     fn protection(&self) -> Option<KeyProtection>;
 }
 
+/// This app's own releases. Owner: `app_update`. Both calls block.
+pub trait AppReleases {
+    type Version;
+    /// Gets the latest release ready to install and answers its version; `None` when this app is it.
+    fn fetch(&self) -> Result<Option<Self::Version>, &'static str>;
+    /// Puts the fetched release in this app's place and restarts it.
+    fn install(&self) -> Result<(), &'static str>;
+}
+
 /// How a client reached the host.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Reach<K> {
@@ -1234,6 +1243,15 @@ pub struct Settings {
     pub notifications: NotificationSettings,
     pub links: LinkSettings,
     pub git: GitSettings,
+    pub app: AppSettings,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct AppSettings {
+    /// `app.autoUpdate`: install new releases by itself while nothing is going on.
+    pub auto_update: bool,
+    /// `app.autostart`: start in the tray when the user signs in to the computer.
+    pub autostart: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

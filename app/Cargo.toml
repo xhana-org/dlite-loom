@@ -18,12 +18,18 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 loom_host = { path = "host" }
 loom_storage_io = { path = "../core/storage_io" }
+loom_contract = { path = "../core/contract" }
+loom_policy = { path = "../core/policy" }
 local_files = { path = "../integrations/local_files" }
 skill_bake = { path = "../modules/skill_bake" }
 local_shell = { path = "../integrations/local_shell" }
 # `unstable`: child webviews (web tabs in the preview pane, browser.rs).
 tauri = { version = "2.13", features = ["tray-icon", "unstable"] }
 serde.workspace = true
+serde_json.workspace = true
+tauri-plugin-updater = "2.14"
+tauri-plugin-autostart = "2.7"
+tauri-plugin-single-instance = "2"
 
 # The focus of a web tab's page (browser.rs). The version tauri itself uses.
 [target.'cfg(windows)'.dependencies]

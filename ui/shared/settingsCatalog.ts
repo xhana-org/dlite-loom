@@ -29,6 +29,8 @@ const FOLD = ["펼치기", "접기", "숨기기"] as const;
 
 export const SPECS = {
   "language": { kind: "choice", label: "언어", choices: ["한국어", "English"], hint: "새 파이프라인의 기본 구성과 플러그인 보안 검토의 응답 언어" },
+  "app.autoUpdate": { kind: "toggle", label: "업데이트 자동 설치 (강력히 권장)", choices: OFF_ON, hint: "작업과 입력이 없을 때 새 버전을 설치하고 다시 시작해요. 끄면 휴대폰 앱과 버전이 달라져 연결이 끊길 수 있어요" },
+  "app.autostart": { kind: "toggle", label: "컴퓨터 시작 시 실행", choices: OFF_ON, hint: "로그인하면 트레이에서 조용히 시작해 휴대폰에서 바로 연결할 수 있어요" },
   "appearance.textSize": { kind: "count", label: "글자 크기", steps: ["작게", "보통", "크게", "매우 크게"], hint: "글자와 아이콘 크기 변경" },
   "appearance.highContrast": { kind: "toggle", label: "대비", choices: ["기본", "높게"], hint: "글자를 선명하게 표시" },
   "appearance.reduceMotion": { kind: "toggle", label: "애니메이션 감소", choices: OFF_ON, hint: "화면 전환과 버튼 효과 감소" },
@@ -82,6 +84,7 @@ export type Group = { title: string; icon: DialogIcon; keys: readonly SettingKey
 /** 설정 창의 하위 섹션 분류. 순서는 키가 서는 순서다. 어떤 탭에 어느 하위 섹션이 묶이는지는
  * 설정 창 설계도(interactions/dialogs/settings.ts)가 정한다. 에이전트별 키는 분류에 없다. */
 export const GROUPS = {
+  app: { title: "앱", icon: "refresh", keys: ["app.autoUpdate", "app.autostart"] },
   appearance: { title: "언어 및 화면", icon: "settings", keys: ["language", "appearance.textSize", "appearance.highContrast", "appearance.reduceMotion"] },
   terminal: { title: "터미널", icon: "terminal", keys: ["terminal.rows", "terminal.fontSize", "terminal.lineHeight"] },
   git: { title: "Git", icon: "refresh", keys: ["git.autoFetch", "git.autoFetchMinutes"] },

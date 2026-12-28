@@ -225,3 +225,15 @@ fn the_active_writer_keeps_the_session_until_idle() {
     assert!(hold.take(&phone, t + HOLD * 3));
     assert!(!hold.take(&tablet, t + HOLD * 3));
 }
+
+#[test]
+fn a_shell_rests_only_at_a_prompt_it_marked() {
+    let mut e = engine(80);
+    assert!(!e.at_rest());
+    e.feed(b"\x1b]133;A\x07$ \x1b]133;B\x07pnpm dev");
+    assert!(e.at_rest());
+    e.feed(b"\r\n\x1b]133;C\x07");
+    assert!(!e.at_rest());
+    e.feed(b"\x1b]133;D;0\x07\x1b]133;A\x07$ ");
+    assert!(e.at_rest());
+}

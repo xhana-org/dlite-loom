@@ -100,6 +100,9 @@ impl Engine {
         });
         self.dirty = true;
     }
+    fn at_rest(&self) -> bool {
+        self.ended || self.shell.seen && self.shell.at_prompt
+    }
     /// Ends a synchronized update (`?2026h`) the program never closed in time.
     fn flush_sync(&mut self) {
         if self.parser.sync_timeout().sync_timeout().is_some_and(|t| t <= Instant::now() || self.ended) {
@@ -251,6 +254,16 @@ where
     pub fn close(&self, tab: &str) {
         let removed = self.0.lock().unwrap().remove(tab);
         drop(removed);
+    }
+
+    /// Whether every shell is at its prompt. One that does not mark its prompts counts as at work.
+    pub fn at_rest(&self) -> bool {
+        let sessions: Vec<_> = self.0.lock().unwrap().values().cloned().collect();
+        sessions.iter().all(|s| {
+            let engine = s.lock().unwrap().engine.clone();
+            let e = engine.lock().unwrap();
+            e.at_rest()
+        })
     }
 
     /// Ends every shell, as the app quits.

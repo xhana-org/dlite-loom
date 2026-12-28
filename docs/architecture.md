@@ -13,6 +13,7 @@
 * **호출 경계 (5-4):** 데스크톱 창과 원격 기기 모두 공통 호스트 세션(WebSocket / WebRTC)으로 명령(`call`→`reply`)과 이벤트(`event`)를 주고받는다(§7). Tauri IPC는 기동(`local_session`), 종료 확인(`quit_app`·`quit_cancelled`·`quit-requested`), 창 조작, 네이티브 전용 기능(`import_project`·`export_project`·`import_documents`·`terminal_drop_text`·`workspace_pick_folder`, 웹 탭 `web_open`·`web_bounds`·`web_show`·`web_step`·`web_close`·`web-moved`)에만 사용한다. 하나의 기능은 단일 전송 경로만 가진다.
 * **웹 탭 (데스크톱):** 미리보기와 고정 패널의 웹 뷰마다 메인 창에 자식 웹뷰(Tauri `unstable` 기능의 `Window::add_child`)를 하나씩 둔다. 화면(`webViews.ts`)은 열기·숨기기를 따로 시키지 않고 바뀔 때마다 있어야 할 웹뷰 전체(주소, 패널 본문 영역의 위치, 표시 여부)를 `web_sync`로 보내고(끌기 중이거나 다른 층에 덮이면 숨김), `browser.rs`의 작업자 하나가 순서대로 마지막 상태에 맞춘다: 목록에 없거나 조작에 실패한 웹뷰는 닫고, 새 웹뷰는 창 밖에 만들어 그때도 필요할 때만 들이며, 메인 화면을 다시 불러오면 모두 닫는다. 웹뷰 안으로 들어간 포커스는 메인 문서에 이벤트로 오지 않으므로 `web-focused`로 알린다(Windows). 자식 웹뷰는 `http(s)`만 열고 새 창 요청은 같은 탭으로 연다. IPC 권한(capability)은 메인 웹뷰(`webviews: ["main"]`)의 번들·개발 서버 페이지와 호스트의 실제 주소(`http://127.0.0.1:<바인딩된 포트>`)에만, 포트가 정해지는 기동 시점에 준다. 다른 루프백 포트의 페이지와 웹 탭은 앱 명령을 호출할 수 없다. 앱 명령 목록은 `app/src/commands.rs` 한 곳에 있고 핸들러와 ACL 선언(`build.rs`)이 함께 쓴다. 원격 클라이언트는 웹뷰가 없고 대부분의 사이트가 프레임 삽입을 막으므로, 웹 탭에 주소와 "브라우저에서 열기"만 보여 기기 자신의 브라우저로 연다(외부 브라우저로 여는 웹 링크도 호스트가 아닌 기기에서 연다).
 * **생명주기:** 앱은 시스템 트레이에 상주한다.
+* 시작: 앱은 하나만 실행된다(다시 실행하면 기존 창을 연다). 시스템이 시작하면(`--hidden`) 트레이로만, 업데이트 뒤에는 창이 열려 있던 그대로(`relaunch.json`) 뜬다.
 * 창 닫기: 창 크기를 저장하고 숨김 처리(코어·서버 유지).
 * 트레이 열기/클릭: 창 재표시.
 * 명시적 종료(트레이·앱 메뉴): 미저장 변경 확인 → 셸 세션 종료 → 서버 종료(연결 종료 코드 `1001`) → 앱 종료.
@@ -70,6 +71,7 @@
 
 
 * **`modules/user_activity` (`loom_user_activity`)** 호스트에 직접 연결된 인증 UI들의 마지막 입력 수신 시각 하나를 메모리에 둔다. 호스트 시계로 60초간 활성으로 보며, 최초 입력 전은 비활성이다. 호스트 간 실행 연결로 활동 신호를 전달하지 않는다.
+* **`modules/app_update` (`loom_app_update`)** 설치된 앱을 최신 릴리스로 유지한다. 시작 10분 뒤부터 6시간마다(실패하면 1시간 뒤) 최신 릴리스를 확인해 미리 받아 두고, 에이전트·셸·사용자 입력이 모두 10분 동안 쉬었을 때만 설치해 재시작한다. 에이전트가 쉰다는 것은 작업·응답 대기·대기 중인 프롬프트·예약된 재개가 없다는 뜻이고, 셸은 자기가 표시한 프롬프트에 있어야 한다(표시하지 않는 셸은 작업 중으로 본다). 같은 릴리스는 스스로 3번까지만 시도한다(`app-update.json`).
 * **`modules/push` (`loom_push`):** Web Push 알림을 관리한다.
 * VAPID 비밀키(키 저장소의 `vapid`, 첫 사용 시 생성, 시작 때 한 번 읽음. 읽지 못하면 새로 만들지 않음) 및 구독 목록(소유자 = 기기 ID 또는 `desktop`, 동일 endpoint 교체, 소유자당 4개·전체 64개).
 * 사용자가 받기로 한 사용량 리셋 시각(`push.json`의 `resets`, Unix 초, 지금부터 8일 안만, 최대 32개, 범위 밖은 `PUSH_TIME`). 리셋 알림은 그 시각이 되어 판정한다: 목록에 있으면 자동 토글과 무관하게 한 번 보내고 목록에서 빼고, 없으면 그 시각까지 한도에 걸린 세션(`Limited`)이 있었고 `notifications.quotaReset`가 켜졌을 때만 보낸다. 목록이 바뀔 때마다(추가·삭제·보냄) push가 알리고(`watch_resets`) 앱은 `push-resets-changed`로 잇기만 한다. 앱이 시작할 때 지난 시각은 버리고 남은 시각마다 다시 기다린다. 사용량 창(`quota`)은 시각만 알리고, 받을지 여부는 이 목록 하나가 가진다.
@@ -142,6 +144,9 @@
 | 6-1 | `modules/agent_session → BranchWorktrees ← loom_git::Workbench` | 앱 주입(`set_worktrees`). `--branch`면 `open_seat`이 탭을 놓은 뒤 그 폴더의 브랜치 worktree를 받는다: 체크아웃된 worktree가 있으면 그 폴더, 없으면 메인 worktree 옆 `<저장소>.worktrees/<브랜치, / → ->`에 추가(로컬이나 원격에 브랜치가 있으면 그 브랜치, 없으면 HEAD에서 새 브랜치). 폴더 없는 워크스페이스는 `NO_REPO`, git 실행 불가 `NO_GIT`, 거절은 `GIT` + git 원문. worktree나 세션 시작이 실패하면 `open_seat` 한 곳에서 탭을 되돌린다 |
 | 6-6 | `UI → user_activity → UserActivity::record` | 조회 권한 이상인 직접 연결에만 입력 사실을 보낸다. 호스트는 비활성에서 활성으로 돌아올 때 quota의 대기를 깨운다. |
 | 6-2 | `user_activity → loom_policy::USER_ACTIVE_WINDOW` | 마지막 입력의 유효 시간 |
+| 6-1 | `app_update → AppReleases ← app/src/update.rs` | 최신 릴리스 받기와 교체·재시작. 개발 앱과 AppImage가 아닌 Linux 설치본에는 없다 |
+| 6-6 | `app → Updates::tick ← Sessions::at_rest + Console::at_rest + UserActivity::active + loom_policy(app.autoUpdate)` | 호스트 타이머 하나가 사실만 넘기고 판단은 `app_update`가 한다 |
+| 6-2 | `app/src/autostart.rs → loom_policy(app.autostart)` | 설정이 바뀔 때만 시작프로그램 등록을 바꾼다(`autostart.json`). 시스템 목록에서 끈 것은 되돌리지 않는다 |
 | 6-6 | `app → Sessions(hear) → loom_push::Push::hear` | `SessionFact`(소유 `agent_session`)와 `UserActivity::active()`를 push에 연결한다. `Limited { resets_at }` → 해제 시각에 `QuotaReset`(토글 `notifications.quotaReset`), `TurnDone { role_notify }`(턴이 `EndTurn`으로 끝남, `role_notify` = 좌석 역할이 배선의 `notify`에 있는지, 좌석 없으면 없음) → 비활성이고 역할이 끄지 않았으면 즉시 `TaskComplete`(토글 `notifications.taskComplete`, 기본 끔), `WaitingOnUser`(권한 요청으로 상태가 `awaiting_permission`이 될 때, 또는 기다리는 질문지가 없다가 생길 때 한 번) → 즉시 `Waiting`(토글 `notifications.waitingOnUser`, 기본 켬). 모두 방해 금지 적용, 같은 알림·같은 시각은 한 번. `WaitingOnUser`는 `Config.attention`(데스크톱이 주입: 창의 `request_user_attention`, 창을 올리거나 포커스를 옮기지 않음)에도 잇는다 |
 | 6-6 | `app → Sessions + AcpRuntime + AppData + local_files` | `agent_registry`: `Sessions::providers`(계약 `Provider`) 그대로와 마지막 옵션, 에이전트별 규칙 파일(`rules`), 마지막 선택(`last_used`)을 묶어 답할 뿐. `agent_add`·`agent_remove`(프로바이더 = 어댑터를 띄우는 명령, 저장 후 즉시 반영). `agent_try_model → Sessions::try_model`: 직접 친 모델은 물어보기용 세션에서 에이전트가 받아 줄 때만 목록에 남는다 |
 | 6-6 | `Sessions::watch_agents → agent-registry-changed` | 앱이 잇기만 한다. 설정이 어떤 에이전트의 켜짐·업데이트한 때를 바꿀 때만 `agent_session`이 알리고, 앱이 그대로 발행 |
@@ -517,6 +522,7 @@
 ### 프로토콜 (v4) 및 상태 동기화
 
 * **핸드셰이크 & 메시지:** 호스트가 연결마다 `challenge{nonce}`(128비트 hex)를 먼저 보내고, 클라이언트 `hello{protocol, credential}` → `welcome{versions{app, protocol, asset}, principal, rejected, name}`(`name`은 호스트 컴퓨터 이름, 인증된 연결에만 전달하고 그 외에는 null. 기기는 이를 저장해 오프라인에서도 표시하며 표시 순서는 별명 → `name` → 공개키 앞자리) 또는 `incompatible`(`4009`). 성공 응답은 `web_host`가 결과를 응답 버퍼에 직렬화하고 호출 id를 붙인다. 이벤트는 수신자가 있을 때 한 번 직렬화해 전송 큐 간에 공유한다. `call{id, name, args}` → `reply{id, ok|err}`, 서버 푸시 `event{name, data}`(이름·권한·데이터 일반형 봉투로 Watchdog 등 확장 가능).
+* **공개 릴리스:** `TAURI_SIGNING_PRIVATE_KEY`를 두고 `pnpm tauri build --config app/tauri.release.json`을 OS마다 실행한다. 버전을 올리고, 설치 파일과 `latest.json`을 GitHub 최신 릴리스에 올린 다음에 `release` 브랜치를 푸시한다. 개발 앱과 AppImage가 아닌 Linux 설치본은 업데이트하지 않는다.
 * **단절 & 갱신:** 오프라인 중 입력은 자동 재전송하지 않는다(`OFFLINE`, 사용자 재전송). 종료 코드: `4001`(해제됨), `4008`(느림/재로그인), `4009`(호환 불가), `1001`(서버 종료). `asset`은 내장 `index.html` 해시로, 변경 감지 시 입력 초안을 유지한 채 1회 새로고침한다.
 * **배치·프리셋 낙관적 잠금:** `workspace_layout`·`load_layout`·`load_preset`은 `[버전, 데이터]`를 반환한다. 저장은 `storage_io`의 `Revision` 일치 시에만 허용하며 불일치 시 `STALE`을 반환한다. 성공 시 `workspaces-changed`·`layouts-changed`·`presets-changed`로 버전을 전파하고, 클라이언트는 재연결·통지 시 최신 상태를 읽되 미저장 프리셋 편집은 보존한다. 프리셋은 편집이 확정될 때(텍스트 입력칸의 포커스 이탈, 그 밖의 변경은 즉시) 자동 저장되고, 저장은 한 줄로 직렬화되어 각자 아직 뒤처졌을 때만 쓴다. 종료는 대기 중인 저장을 마친 뒤에만 진행한다.
 

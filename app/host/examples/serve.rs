@@ -17,7 +17,7 @@ async fn main() -> std::io::Result<()> {
     let config = loom_host::Config { data, port, extra_local: std::env::var("LOOM_EXTRA_LOCAL").map(|v| v.split(',').map(str::to_owned).collect()).unwrap_or_default(), app_version: env!("CARGO_PKG_VERSION").into(), device_name: std::env::var("LOOM_DEVICE_NAME").ok(), exposure,
         easy_site: std::env::var("LOOM_EASY_SITE").unwrap_or_else(|_| loom_host::EASY_SITE.into()),
         stun: std::env::var("LOOM_STUN").map(|v| v.split(',').filter(|s| !s.is_empty()).map(str::to_owned).collect()).unwrap_or_else(|_| loom_host::default_stun()),
-        cli_dir: std::env::var_os("LOOM_CLI_DIR").map(Into::into), attention: None };
+        cli_dir: std::env::var_os("LOOM_CLI_DIR").map(Into::into), attention: None, releases: None };
     let (running, server) = loom_host::start(config).await?;
     println!("url {}", running.url());
     println!("secret {}", running.secret());
