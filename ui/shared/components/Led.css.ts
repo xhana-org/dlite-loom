@@ -16,5 +16,6 @@ export const led = style({
   selectors: {
     "&[data-state=on]": { color: color.success },
     "&[data-state=wait]": { color: color.warning },
+    "&[data-state=none]": { color: color.textMuted, opacity: 0.5 },
   },
 });

@@ -42,17 +42,18 @@ const STEADY_MS = 10_000;
 
 /**
  * Keeps a link from `open` for as long as it is wanted. The only place that decides when to connect
- * again: always, waiting longer each time, except for `FOR_THE_USER`. A page back in front, or a
+ * again: always, waiting longer each time, except for `FOR_THE_USER`. `open` hears how many tries failed
+ * in a row. A page back in front, or a
  * network that is back, does not wait; a link that looks open then is given to `check`, which closes
  * it if it is dead.
  */
-export function keepLink(open:()=>Promise<Wire>, check?:()=>void): KeptLink {
+export function keepLink(open:(failed:number)=>Promise<Wire>, check?:()=>void): KeptLink {
   let user: LinkUser|null = null;
   let started = false;
   let wire: Wire|null = null;
   /** How the last one ended; null while one is open or being opened. */
   let last: Why|null = null;
-  let turn = 0, wait = FIRST_MS;
+  let turn = 0, failed = 0;
   let timer: number|undefined;
 
   async function attempt() {
@@ -60,7 +61,7 @@ export function keepLink(open:()=>Promise<Wire>, check?:()=>void): KeptLink {
     last = null;
     user!.trying();
     let next: Wire;
-    try { next = await open(); }
+    try { next = await open(failed); }
     catch (why) { if (mine === turn) ended(why as Why); return; }
     if (mine !== turn) { next.close(); return; }
     const since = Date.now();
@@ -68,7 +69,7 @@ export function keepLink(open:()=>Promise<Wire>, check?:()=>void): KeptLink {
     next.onclose = code => {
       if (wire !== next) return;
       wire = null;
-      if (Date.now() - since > STEADY_MS) wait = FIRST_MS;
+      if (Date.now() - since > STEADY_MS) failed = 0;
       ended(code);
     };
     user!.opened(next);
@@ -77,8 +78,7 @@ export function keepLink(open:()=>Promise<Wire>, check?:()=>void): KeptLink {
   function ended(why:Why) {
     last = why;
     if (!FOR_THE_USER.has(why)) {
-      timer = window.setTimeout(() => void attempt(), wait);
-      wait = Math.min(wait * 2, MOST_MS[document.visibilityState]);
+      timer = window.setTimeout(() => void attempt(), Math.min(FIRST_MS * 2 ** failed++, MOST_MS[document.visibilityState]));
     }
     user!.ended(why);
   }
@@ -89,7 +89,7 @@ export function keepLink(open:()=>Promise<Wire>, check?:()=>void): KeptLink {
     const old = wire;
     wire = null;
     old?.close();
-    wait = FIRST_MS;
+    failed = 0;
   }
 
   function retry() {

@@ -28,6 +28,7 @@ const hooks = registerHooks({
     return { format: "module", shortCircuit: true, source: "export default " + JSON.stringify(text) };
   },
 });
+globalThis.sessionStorage = { getItem:() => null, setItem() {} };
 const { work } = await import("./workspaceStore.ts");
 hooks.deregister();
 work.useRules(rules);

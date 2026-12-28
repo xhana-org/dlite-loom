@@ -11,8 +11,9 @@ function setup(t, check) {
   const seen = [], wires = [];
   const at = { there:true, tries:0 };
   const user = { trying: () => seen.push("trying"), opened: () => seen.push("opened"), ended: why => seen.push(why) };
-  const link = keepLink(async () => {
+  const link = keepLink(async failed => {
     at.tries++;
+    at.failed = failed;
     if (!at.there) throw "NO_ANSWER";
     const wire = { closed:0, send() {}, close(code = 1000) { this.closed++; this.onclose(code); }, onclose() {} };
     wires.push(wire);
@@ -29,6 +30,7 @@ test("a desktop that is away is looked for without end, seldom while nobody look
   link.start(user);
   await pass(10_000, 60);
   assert.ok(at.tries > 50, `${at.tries} tries`);
+  assert.equal(at.failed, at.tries - 1);
   await show("hidden");
   await pass(10_000, 8);
   const before = at.tries;
@@ -36,7 +38,7 @@ test("a desktop that is away is looked for without end, seldom while nobody look
   assert.ok(at.tries - before <= 1);
   at.there = true;
   await show("visible");
-  assert.equal(seen.at(-1), "opened");
+  assert.deepEqual([seen.at(-1), at.failed], ["opened", 0]);
   link.stop();
 });
 

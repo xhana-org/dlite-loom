@@ -24,10 +24,19 @@ function retain(host:Host) {
   };
 }
 
-/** Connects to every desktop, for as long as their state is shown. Returns the release. */
-export function holdHosts() {
-  const releases = backgroundHosts.map(retain);
-  return () => { for (const release of releases) release(); };
+/** Runs `work` over a link to the desktop, signed in, and leaves it as it was. Rejects when there is none. */
+export async function visit<T>(host:Host, work:()=>Promise<T>) {
+  const release = host === activeHost ? () => {} : retain(host);
+  try {
+    let off = () => {};
+    await new Promise<void>((resolve, reject) => {
+      off = host.watchStatus(({ link, principal }) => {
+        if (principal.kind !== "anonymous") resolve();
+        else if (link !== "connecting" && link !== "outdated") reject("OFFLINE");
+      });
+    }).finally(() => off());
+    return await work();
+  } finally { release(); }
 }
 
 /** The desktop `runtime` was chosen on; undefined when it was not chosen here. */

@@ -68,8 +68,10 @@ export const ALIAS_PREFIX = "loom.hostAlias.", NAME_PREFIX = "loom.hostName.";
 export const targetName = (host:string) =>
   localStorage.getItem(ALIAS_PREFIX + host) || localStorage.getItem(NAME_PREFIX + host) || host.slice(0, 10);
 
+/** This window opens the desktop `id` from here on. A paired one goes first in the list, where a new window starts. */
 export function selectTarget(id:string) {
   sessionStorage.setItem("loom.selected", id);
+  put(targets().sort((a, b) => Number(b.host === id) - Number(a.host === id)));
 }
 
 export function selectedTarget(desktop:boolean): Target|null {

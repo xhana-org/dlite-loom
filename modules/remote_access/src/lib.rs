@@ -40,7 +40,7 @@ pub const OFFERS_PER_MINUTE: usize = 30;
 /// Refusals sent back per minute: anyone can sign an offer, and each refusal is a message this
 /// computer publishes to the relays.
 pub const REFUSALS_PER_MINUTE: usize = 10;
-/// The Easy Connect envelope version both sides speak; a device on another one is told to update.
+/// The Easy Connect envelope version both sides speak.
 pub const EASY_VERSION: u64 = 1;
 /// Relays used when `remote.json` names none.
 pub const DEFAULT_RELAYS: [&str; 3] = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net"];
@@ -252,7 +252,7 @@ impl Offer {
     }
 }
 
-/// Candidates one side found after its offer or answer went out, sent once, together:
+/// Candidates one side found after its offer or answer went out, a few together:
 /// `{v, type:"candidates", session, candidates:["candidate:…", …]}`.
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 pub struct Candidates {
@@ -275,6 +275,29 @@ impl Candidates {
 
     pub fn text(session: &str, candidates: &[String]) -> String {
         serde_json::json!({"v":EASY_VERSION,"type":"candidates","session":session,"candidates":candidates}).to_string()
+    }
+}
+
+/// `{v, type:"ask", session}`: a device asks whether this computer is there. The answer is
+/// `{v, type:"here", session, version}`, and says nothing else. Neither ever changes: devices and
+/// computers of any version ask each other.
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+pub struct Ask {
+    pub session: String,
+}
+
+impl Ask {
+    /// Reads a question; `None` for anything else.
+    pub fn parse(text: &str) -> Option<Ask> {
+        let envelope: Envelope = serde_json::from_str(text).ok()?;
+        if envelope.v != EASY_VERSION || envelope.kind != "ask" {
+            return None;
+        }
+        serde_json::from_str(text).ok().filter(|ask: &Ask| !ask.session.is_empty() && ask.session.len() <= 64)
+    }
+
+    pub fn here(&self, version: Option<&str>) -> String {
+        serde_json::json!({"v":EASY_VERSION,"type":"here","session":self.session,"version":version}).to_string()
     }
 }
 
@@ -812,6 +835,18 @@ impl<E: RemoteExposure> Remote<E> {
         Ok(Ticket { ticket: value, expires_ms })
     }
 
+    /// Whether `from` is a paired device's key, while Easy Connect is on. Anyone else who asks is not
+    /// even told that this computer is there.
+    pub fn knows(&self, from: &str, now: u64) -> bool {
+        let state = self.lock();
+        state.saved.easy && Self::paired(&state, from, now)
+    }
+
+    fn paired(state: &State, from: &str, now: u64) -> bool {
+        state.saved.paired.iter()
+            .any(|d| d.peer.as_deref() == Some(from) && now < d.last_seen_ms.saturating_add(IDLE_EXPIRY_MS))
+    }
+
     /// Whether an Easy Connect offer signed by `from` may be answered: from a paired device's
     /// key, or carrying the live ticket (which keeps letting its device back in until it
     /// expires, so a phone that drops while waiting for approval can return). `DENIED` tells
@@ -822,8 +857,7 @@ impl<E: RemoteExposure> Remote<E> {
         if !state.saved.easy {
             return Err("REMOTE_OFF");
         }
-        let paired = state.saved.paired.iter()
-            .any(|d| d.peer.as_deref() == Some(from) && now < d.last_seen_ms.saturating_add(IDLE_EXPIRY_MS));
+        let paired = Self::paired(&state, from, now);
         let ticketed = matches!((ticket, &state.ticket), (Some(given), Some(live)) if same(&live.value, given));
         if !paired && !ticketed {
             return Err("DENIED");

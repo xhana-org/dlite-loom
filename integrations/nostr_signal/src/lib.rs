@@ -7,7 +7,8 @@
 //!   message's integrity), it is addressed to this key, it is no older or newer than
 //!   [`FRESH_SECS`], and its id was not seen before (a replay, or the same event from another
 //!   relay).
-//! - Every relay is tried; one that drops is retried with a growing pause.
+//! - Every relay is tried; one that drops, or leaves a ping unanswered ([`PONG_WAIT`]), is retried with a
+//!   growing pause.
 
 use futures_util::{SinkExt, StreamExt};
 use nostr::prelude::{Event, EventBuilder, EventId, FinalizeEvent, Keys, Kind, PublicKey, Tag, Timestamp, nip44};
@@ -29,6 +30,10 @@ pub const INBOX: usize = 64;
 const MAX_CONTENT: usize = 128 * 1024;
 const SEEN_KEPT: usize = 4096;
 const CONNECT_WAIT: Duration = Duration::from_secs(10);
+/// How often a relay is pinged, and how long it has to answer before it is dead. A computer that
+/// slept, or changed networks, is not told that its connections are gone.
+const PING_EVERY: Duration = Duration::from_secs(15);
+const PONG_WAIT: Duration = Duration::from_secs(5);
 const RETRY_MAX: Duration = Duration::from_secs(60);
 
 /// The public key (hex) of a secret key (hex), or `None` if it is not one.
@@ -154,6 +159,8 @@ async fn run_relay(url: String, shared: Arc<Shared>, mut out: broadcast::Receive
             if socket.send(Frame::text(json!(["REQ", "preset", filter]).to_string())).await.is_ok() {
                 shared.connected.fetch_add(1, Ordering::Relaxed);
                 pause = Duration::from_secs(1);
+                let mut pinged = false;
+                let mut due = std::pin::pin!(tokio::time::sleep(PING_EVERY));
                 loop {
                     tokio::select! {
                         _ = stop.changed() => {
@@ -166,6 +173,11 @@ async fn run_relay(url: String, shared: Arc<Shared>, mut out: broadcast::Receive
                             Err(broadcast::error::RecvError::Lagged(_)) => {}
                             Err(broadcast::error::RecvError::Closed) => break,
                         },
+                        _ = &mut due => {
+                            if pinged || socket.send(Frame::Ping(Default::default())).await.is_err() { break }
+                            pinged = true;
+                            due.as_mut().reset(tokio::time::Instant::now() + PONG_WAIT);
+                        }
                         incoming = socket.next() => match incoming {
                             Some(Ok(Frame::Text(text))) => {
                                 let Ok(Value::Array(parts)) = serde_json::from_str::<Value>(text.as_str()) else { continue };
@@ -176,6 +188,10 @@ async fn run_relay(url: String, shared: Arc<Shared>, mut out: broadcast::Receive
                                 }
                             }
                             Some(Ok(Frame::Close(_))) | Some(Err(_)) | None => break,
+                            Some(Ok(Frame::Pong(_))) => {
+                                pinged = false;
+                                due.as_mut().reset(tokio::time::Instant::now() + PING_EVERY);
+                            }
                             Some(Ok(_)) => {}
                         },
                     }

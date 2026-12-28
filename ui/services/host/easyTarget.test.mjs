@@ -30,6 +30,8 @@ test("host selection, credentials and one-time tickets are independent", () => {
   assert.equal(targets().length, 2);
   assert.equal(adoptLink("#h=" + "c".repeat(64)), false);
   assert.equal(selectedTarget(true).host, b);
+  // The one picked last is where a new window starts.
+  assert.deepEqual(targets().map(t => t.host), [b, a]);
   selectTarget("origin");
   assert.equal(selectedTarget(true), null);
   assert.equal(selectedTarget(false), null);

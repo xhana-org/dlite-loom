@@ -4,14 +4,16 @@ import { PullRefresh } from "../shared/components/PullRefresh";
 import { peekPullRefresh, registerPullRefresh } from "../shared/interactions/pullRefresh";
 import { splashBackground, startupBackground } from "../shared/tokens/startup";
 import { themeClass } from "../shared/tokens/theme.css";
-import { hostStatus, retryNow, startHost, viaEasy, watchStatus } from "../services/host";
+import { activeHost, hostStatus, retryNow, startHost, viaEasy, watchStatus } from "../services/host";
 import { addingHost, followPageVersion, setAddingHost } from "../shared/state/hostNavigation";
-import { followExecutions, hasOtherHosts, holdHosts } from "../shared/state/hostDirectory";
-import { closeDialog, openedDialog } from "../shared/interactions/dialog";
+import { followExecutions, hasOtherHosts } from "../shared/state/hostDirectory";
+import { closeDialog } from "../shared/interactions/dialog";
 import { Dialog } from "../shared/components/Dialog";
+import { StartScreen } from "../shared/components/StartScreen";
+import { hostLabel } from "../shared/state/hostAlias";
 import { Firewall } from "../shared/components/Firewall";
 import { HostPicker } from "./sidebar/HostPicker";
-import { HOSTS_DIALOG } from "./sidebar/openHosts";
+import { openHosts } from "./sidebar/openHosts";
 import { Pairing } from "../screens/devicePairing/Pairing";
 import { startSettings } from "../shared/state/settings";
 import { NeedLink } from "../screens/devicePairing/EasyLink";
@@ -56,20 +58,10 @@ const NEED_LINK = "이 링크로는 연결할 수 없어요. 데스크톱 원격
 
 const ADD_HOST = "추가할 데스크톱의 원격 접근 창에서 QR 링크를 복사해 붙여 넣으세요.";
 
-function Splash(props: { caption?: string; onRetry?: () => void }) {
-  return (
-    <div class={css.splash} role="status" aria-label={props.caption ?? "불러오는 중"} onClick={() => props.onRetry?.()}>
-      <div class={css.splashCenter}>
-        <span class={css.logoMark} aria-hidden="true">
-          <span class={css.logoGlow} />
-        </span>
-        <Show when={props.caption}>
-          {text => <p class={css.splashCaption}>{text()}</p>}
-        </Show>
-      </div>
-    </div>
-  );
-}
+/** Only a page that knows other desktops, or reaches its own from afar, says which one it is. */
+const Splash = (props: { caption?: string; onRetry?: () => void }) =>
+  <StartScreen device={viaEasy || hasOtherHosts ? hostLabel(activeHost) : undefined} choose={hasOtherHosts ? openHosts : undefined}
+    caption={props.caption} retry={props.onRetry} />;
 
 /** The webgate gets the desktop's UI, and a host's own page reloads; a desktop's page on another desktop stays as it is. */
 const OUTDATED = viaEasy && !globalThis.loomWebgate ? "기기간 버전 동기화를 진행해주세요." : "버전 불일치로 앱 버전 동기화중.";
@@ -79,6 +71,8 @@ export function App() {
   const link = () => hostStatus().link;
   const needLink = () => link() === "offline" && hostStatus().problem === "DENIED";
   const offlineRetryable = () => link() === "offline" && !needLink();
+  /** The start screen is up, with its own way to the other desktops. */
+  const starting = () => !entered() && (link() === "connecting" || link() === "open" || offlineRetryable());
   /** A disconnect inside the workspace that outlasts the silent grace window, tries to connect again included. */
   const away = createMemo(() => entered() && (link() === "offline" || link() === "connecting"), { name: "App.away" });
   const [reconnecting, setReconnecting] = createSignal(false);
@@ -87,7 +81,6 @@ export function App() {
     const timer = window.setTimeout(() => setReconnecting(() => true), RECONNECT_OVERLAY_DELAY_MS);
     return () => { clearTimeout(timer); setReconnecting(() => false); };
   });
-  createEffect(() => openedDialog()?.id === HOSTS_DIALOG, (shown) => shown ? holdHosts() : undefined);
   const retryIfEasy = () => { if (viaEasy && link() === "offline") retryNow(); };
 
   // Keep the browser status bar color aligned: full black on splash, app surface once MainShell enters.
@@ -105,7 +98,7 @@ export function App() {
   });
 
   return (
-    <main ref={el => { rootEl = el; }} class={css.root}>
+    <main ref={el => { rootEl = el; }} class={[css.root, { [css.lift]: !globalThis.loomWebgate }]}>
       <Switch>
         <Match when={entered()}>
           <Loading fallback={<Splash />}>
@@ -136,7 +129,7 @@ export function App() {
         </div>
       </Show>
       <Show when={link() === "elsewhere"}><Elsewhere /></Show>
-      <Show when={hasOtherHosts && (!entered() || reconnecting() || link() === "outdated" || link() === "elsewhere")}>
+      <Show when={hasOtherHosts && !starting() && (!entered() || reconnecting() || link() === "outdated" || link() === "elsewhere")}>
         <div class={css.switchHost}><HostPicker /></div>
       </Show>
       <Show when={addingHost()}>

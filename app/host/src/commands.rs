@@ -621,9 +621,9 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             let from = session.peer.as_deref().ok_or(json!("DENIED"))?;
             let access = core.remote.runtime_access(id, from, now_ms()).map_err(|e| json!(e))?;
             let links = &core.runtime_links;
-            let answer = core.runtime.block_on(links.answer(id, &signal.nonce, &signal.sdp)).map_err(|e| json!(e))?;
-            attach_runtime(core, answer.opening, signal.runtime, Some((id.clone(), access)));
-            ok(answer.sdp)
+            let (sdp, opening) = core.runtime.block_on(links.answer(id, &signal.nonce, &signal.sdp)).map_err(|e| json!(e))?;
+            attach_runtime(core, opening, signal.runtime, Some((id.clone(), access)));
+            ok(sdp)
         }
         "runtime_finish" => {
             let signal = args::<RuntimeSignal>(a)?;

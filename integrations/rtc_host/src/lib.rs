@@ -1,6 +1,7 @@
 //! WebRTC peer links (Easy Connect, and between runtimes), each an ordered [`Link`].
 //!
-//! - No trickle, no TURN: candidates go in the SDP, later ones once in a batch ([`Late`]).
+//! - No TURN. An answer goes out at once and its candidates follow as they are found ([`Found`]);
+//!   between runtimes, which exchange one message each, the SDP waits for them.
 //! - One connection per key: a new one ends the old with [`CLOSE_ELSEWHERE`] once its channel opens.
 //! - A text message goes in binary pieces: first byte 1 = more follows, 0 = last. The last message
 //!   before a close is `{"t":"closed","code":N}`.
@@ -26,9 +27,10 @@ pub const MAX_PEERS: usize = 16;
 pub const OPEN_WAIT: Duration = Duration::from_secs(30);
 /// The same device connected anew, maybe from another window.
 pub const CLOSE_ELSEWHERE: u16 = 4010;
-pub const GATHER_WAIT: Duration = Duration::from_secs(5);
-/// How long late candidates are collected before they go out.
-pub const LATE_WAIT: Duration = Duration::from_secs(10);
+/// A STUN server out of reach would hold gathering up for longer.
+const GATHER_WAIT: Duration = Duration::from_secs(5);
+/// Candidates found this close together go out as one message.
+const BATCH: Duration = Duration::from_millis(100);
 /// Per device message.
 pub const MAX_CANDIDATES: usize = 32;
 pub const MAX_MESSAGE: usize = 16 << 20;
@@ -56,32 +58,34 @@ pub struct Rtc {
     next: AtomicU64,
 }
 
-/// The answer to an offer: its SDP, the channel to come, and the candidates found too late
-/// for the SDP.
+/// The answer to an offer: its SDP, the channel to come, and the candidates the SDP is without.
 pub struct Answer {
     pub sdp: String,
     pub opening: Opening,
-    pub late: Late,
+    pub found: Found,
 }
 
-/// Candidates this side found after the answer went out.
-pub struct Late {
-    found: Arc<Mutex<Found>>,
-    gathered: Arc<Notify>,
+/// Candidates this side finds after its description was made.
+pub struct Found {
+    peer: Peer,
+    candidates: mpsc::UnboundedReceiver<String>,
 }
 
-#[derive(Default)]
-struct Found {
-    answered: bool,
-    late: Vec<String>,
-}
+impl Found {
+    /// The next ones (`candidate:…` lines); `None` once there are no more to come.
+    pub async fn next(&mut self) -> Option<Vec<String>> {
+        let mut found = vec![self.candidates.recv().await?];
+        tokio::time::sleep(BATCH).await;
+        while found.len() < MAX_CANDIDATES && let Ok(more) = self.candidates.try_recv() {
+            found.push(more);
+        }
+        Some(found)
+    }
 
-impl Late {
-    /// The late candidates (`candidate:…` lines), once gathering ends or [`LATE_WAIT`] passed;
-    /// often none.
-    pub async fn found(self) -> Vec<String> {
-        let _ = tokio::time::timeout(LATE_WAIT, self.gathered.notified()).await;
-        std::mem::take(&mut self.found.lock().unwrap_or_else(|p| p.into_inner()).late)
+    /// The description with all of them in it.
+    async fn whole(mut self) -> Result<String, &'static str> {
+        let _ = tokio::time::timeout(GATHER_WAIT, async { while self.candidates.recv().await.is_some() {} }).await;
+        self.peer.local_description().await.map(|d| d.sdp).ok_or("FAILED")
     }
 }
 
@@ -97,13 +101,7 @@ impl Drop for Opening {
     }
 }
 
-pub struct Offer {
-    pub sdp: String,
-    pub late: Late,
-    pub pending: Pending,
-}
-
-pub struct Pending {
+struct Pending {
     peer: Peer,
     opening: Opening,
 }
@@ -120,19 +118,19 @@ impl Negotiations {
     }
 
     pub async fn offer(&self, key: &str, nonce: &str) -> Result<String, &'static str> {
-        let offer = self.rtc.offer(&format!("out:{key}"), nonce).await?;
+        let (sdp, offered) = self.rtc.offer(&format!("out:{key}"), nonce).await?;
         {
             let mut pending = self.pending.lock().unwrap();
             pending.retain(|_, (id, _)| id != key);
             if pending.len() >= MAX_PEERS { return Err("BUSY"); }
-            pending.insert(nonce.into(), (key.into(), offer.pending));
+            pending.insert(nonce.into(), (key.into(), offered));
         }
         let (pending, nonce) = (Arc::downgrade(&self.pending), nonce.to_owned());
         tokio::spawn(async move {
             tokio::time::sleep(OPEN_WAIT).await;
             if let Some(pending) = pending.upgrade() { pending.lock().unwrap().remove(&nonce); }
         });
-        Ok(offer.sdp)
+        Ok(sdp)
     }
 
     pub async fn finish(&self, key: &str, nonce: &str, sdp: String) -> Result<Opening, &'static str> {
@@ -141,8 +139,9 @@ impl Negotiations {
         pending.accept(sdp).await
     }
 
-    pub async fn answer(&self, key: &str, nonce: &str, sdp: &str) -> Result<Answer, &'static str> {
-        self.rtc.answer(&format!("in:{key}"), nonce, sdp).await
+    pub async fn answer(&self, key: &str, nonce: &str, sdp: &str) -> Result<(String, Opening), &'static str> {
+        let answer = self.rtc.answer(&format!("in:{key}"), nonce, sdp).await?;
+        Ok((answer.found.whole().await?, answer.opening))
     }
 
     pub fn shutdown(&self) {
@@ -156,7 +155,7 @@ impl Drop for Negotiations {
 }
 
 impl Pending {
-    pub async fn accept(self, sdp: String) -> Result<Opening, &'static str> {
+    async fn accept(self, sdp: String) -> Result<Opening, &'static str> {
         let answer = RTCSessionDescription::answer(sdp).map_err(|_| "ANSWER")?;
         self.peer.set_remote_description(answer).await.map_err(|_| "ANSWER")?;
         Ok(self.opening)
@@ -242,29 +241,33 @@ struct Handler {
     peers: Arc<Mutex<Vec<Entry>>>,
     opened: Mutex<Option<oneshot::Sender<Channel>>>,
     closing: Arc<Notify>,
-    gathered: Arc<Notify>,
-    late_gathered: Arc<Notify>,
-    found: Arc<Mutex<Found>>,
+    /// Where found candidates go; gone once there are no more to come.
+    candidates: Mutex<Option<mpsc::UnboundedSender<String>>>,
+}
+
+impl Handler {
+    fn candidates(&self) -> std::sync::MutexGuard<'_, Option<mpsc::UnboundedSender<String>>> {
+        self.candidates.lock().unwrap_or_else(|p| p.into_inner())
+    }
 }
 
 #[async_trait::async_trait]
 impl PeerConnectionEventHandler for Handler {
     async fn on_ice_gathering_state_change(&self, state: RTCIceGatheringState) {
         if state == RTCIceGatheringState::Complete {
-            self.gathered.notify_one();
-            self.late_gathered.notify_one();
+            self.candidates().take();
         }
     }
 
     async fn on_ice_candidate(&self, event: RTCPeerConnectionIceEvent) {
-        let mut found = self.found.lock().unwrap_or_else(|p| p.into_inner());
-        if found.answered && found.late.len() < MAX_CANDIDATES && let Ok(init) = event.candidate.to_json() {
-            found.late.push(init.candidate);
+        if let Some(found) = &*self.candidates() && let Ok(init) = event.candidate.to_json() {
+            let _ = found.send(init.candidate);
         }
     }
 
     async fn on_connection_state_change(&self, state: RTCPeerConnectionState) {
         if matches!(state, RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed) {
+            self.candidates().take();
             self.closing.notify_one();
         }
     }
@@ -354,23 +357,28 @@ impl Rtc {
     /// (an offer this side cannot take), `FAILED`.
     pub async fn answer(&self, key: &str, session: &str, sdp: &str) -> Result<Answer, &'static str> {
         let offer = RTCSessionDescription::offer(sdp.to_owned()).map_err(|_| "OFFER")?;
-        let (peer, handler, opening) = self.prepare(key, session).await?;
+        let (peer, _, opening, candidates) = self.prepare(key, session).await?;
         peer.set_remote_description(offer).await.map_err(|_| "OFFER")?;
         let answer = peer.create_answer(None).await.map_err(|_| "OFFER")?;
-        let (sdp, late) = publish(&peer, &handler, answer).await?;
-        Ok(Answer { sdp, opening, late })
+        peer.set_local_description(answer).await.map_err(|_| "FAILED")?;
+        let mut found = Found { peer, candidates };
+        // Those heard of by now are in the description.
+        while found.candidates.try_recv().is_ok() {}
+        let sdp = found.peer.local_description().await.ok_or("FAILED")?.sdp;
+        Ok(Answer { sdp, opening, found })
     }
 
-    pub async fn offer(&self, key: &str, session: &str) -> Result<Offer, &'static str> {
-        let (peer, handler, opening) = self.prepare(key, session).await?;
+    async fn offer(&self, key: &str, session: &str) -> Result<(String, Pending), &'static str> {
+        let (peer, handler, opening, candidates) = self.prepare(key, session).await?;
         let channel = peer.create_data_channel(CHANNEL, None).await.map_err(|_| "FAILED")?;
         handler.on_data_channel(channel).await;
         let offer = peer.create_offer(None).await.map_err(|_| "FAILED")?;
-        let (sdp, late) = publish(&peer, &handler, offer).await?;
-        Ok(Offer { sdp, late, pending: Pending { peer, opening } })
+        peer.set_local_description(offer).await.map_err(|_| "FAILED")?;
+        let sdp = Found { peer: peer.clone(), candidates }.whole().await?;
+        Ok((sdp, Pending { peer, opening }))
     }
 
-    async fn prepare(&self, key: &str, session: &str) -> Result<(Peer, Arc<Handler>, Opening), &'static str> {
+    async fn prepare(&self, key: &str, session: &str) -> Result<(Peer, Arc<Handler>, Opening, mpsc::UnboundedReceiver<String>), &'static str> {
         {
             let peers = self.peers();
             if peers.iter().filter(|e| e.key != key).count() >= MAX_PEERS {
@@ -379,9 +387,7 @@ impl Rtc {
         }
         let closing = Arc::new(Notify::new());
         let (opened_tx, opened) = oneshot::channel();
-        let gathered = Arc::new(Notify::new());
-        let late_gathered = Arc::new(Notify::new());
-        let found = Arc::new(Mutex::new(Found::default()));
+        let (found, candidates) = mpsc::unbounded_channel();
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let handler = Arc::new(Handler {
             id,
@@ -389,9 +395,7 @@ impl Rtc {
             peers: self.peers.clone(),
             opened: Mutex::new(Some(opened_tx)),
             closing: closing.clone(),
-            gathered: gathered.clone(),
-            late_gathered: late_gathered.clone(),
-            found: found.clone(),
+            candidates: Mutex::new(Some(found)),
         });
         let servers = if self.stun.is_empty() { vec![] } else { vec![RTCIceServer { urls: self.stun.clone(), ..Default::default() }] };
         let peer: Peer = Arc::new(
@@ -428,7 +432,7 @@ impl Rtc {
             let _ = watched.close().await;
             peers.lock().unwrap_or_else(|p| p.into_inner()).retain(|e| e.id != id);
         });
-        Ok((peer, handler, Opening { opened: Some(opened), closing }))
+        Ok((peer, handler, Opening { opened: Some(opened), closing }, candidates))
     }
 
     /// Adds the device's late candidates to its connection for `session`; ignored when there is
@@ -453,16 +457,6 @@ impl Rtc {
             entry.closing.notify_one();
         }
     }
-}
-
-async fn publish(peer: &Peer, handler: &Handler, description: RTCSessionDescription) -> Result<(String, Late), &'static str> {
-    peer.set_local_description(description).await.map_err(|_| "FAILED")?;
-    // The local description carries the candidates gathered by then; any found from here on are
-    // late (one found in between may be in both, which is harmless).
-    let _ = tokio::time::timeout(GATHER_WAIT, handler.gathered.notified()).await;
-    handler.found.lock().unwrap_or_else(|p| p.into_inner()).answered = true;
-    let late = Late { found: handler.found.clone(), gathered: handler.late_gathered.clone() };
-    peer.local_description().await.map(|d| (d.sdp, late)).ok_or("FAILED")
 }
 
 #[cfg(test)]

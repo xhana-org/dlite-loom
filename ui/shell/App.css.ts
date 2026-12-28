@@ -1,33 +1,14 @@
 import { keyframes, style } from "@vanilla-extract/css";
-import logo from "../shared/dlite-loom.png";
-import { splashBackground } from "../shared/tokens/startup";
 import { backdropBlur } from "../shared/tokens/glass";
-import { neutral, vars } from "../shared/tokens/theme.css";
+import { vars } from "../shared/tokens/theme.css";
+
+export { lift } from "../shared/components/StartScreen.css";
 
 const { stroke, zIndex, color, font, motion, space, radius } = vars;
-
-/** Sweeps completely off-screen left → right, then pauses off-screen so loop reset is invisible. */
-const shimmer = keyframes({
-  "0%": { transform: "translateX(-100%)" },
-  "72%": { transform: "translateX(100%)" },
-  "100%": { transform: "translateX(100%)" },
-});
 
 const fadeIn = keyframes({
   from: { opacity: 0 },
   to: { opacity: 1 },
-});
-
-/** Softly settles from the larger OS splash icon into the monochrome skeleton mark. */
-const logoEnter = keyframes({
-  from: { opacity: 0, transform: "scale(1.08)" },
-  to: { opacity: 1, transform: "scale(1)" },
-});
-
-/** Gradually lifts the splash backdrop from pure black (#000) to the app surface (#1F1D1D). */
-const backdropLift = keyframes({
-  from: { backgroundColor: splashBackground },
-  to: { backgroundColor: color.bg },
 });
 
 export const root = style({
@@ -36,12 +17,6 @@ export const root = style({
   color: color.text,
   fontFamily: font.family.ui,
   fontSize: font.size.sm,
-  animation: `${backdropLift} 900ms ${motion.ease.out} both`,
-  "@media": {
-    "(prefers-reduced-motion: reduce)": {
-      animation: "none",
-    },
-  },
 });
 
 /** Fades MainShell cleanly over the already-lifted root surface without exposing black underneath. */
@@ -52,72 +27,6 @@ export const shellStage = style({
   "@media": {
     "(prefers-reduced-motion: reduce)": {
       animation: "none",
-    },
-  },
-});
-
-export const splash = style({
-  flex: 1,
-  height: "100%",
-  display: "grid",
-  placeItems: "center",
-  userSelect: "none",
-});
-
-export const splashCenter = style({
-  position: "relative",
-  display: "grid",
-  placeItems: "center",
-});
-
-/** Anchored below the logo without shifting the logo's centered position. */
-export const splashCaption = style({
-  position: "absolute",
-  top: `calc(100% + ${space[4]})`,
-  left: "50%",
-  transform: "translateX(-50%)",
-  margin: 0,
-  whiteSpace: "nowrap",
-  fontSize: font.size.xs,
-  color: color.textMuted,
-  animation: `${fadeIn} ${motion.duration.enter} ${motion.ease.out}`,
-});
-
-/** Monochrome silhouette clipped by the logo's alpha channel. */
-export const logoMark = style({
-  position: "relative",
-  width: "108px",
-  height: "108px",
-  overflow: "hidden",
-  pointerEvents: "none",
-  background: `rgb(from ${neutral.text} r g b / 0.16)`,
-  maskImage: `url(${logo})`,
-  WebkitMaskImage: `url(${logo})`,
-  maskSize: "contain",
-  WebkitMaskSize: "contain",
-  maskRepeat: "no-repeat",
-  WebkitMaskRepeat: "no-repeat",
-  maskPosition: "center",
-  WebkitMaskPosition: "center",
-  animation: `${logoEnter} ${motion.duration.base} ${motion.ease.out}`,
-  "@media": {
-    "(prefers-reduced-motion: reduce)": {
-      animation: "none",
-    },
-  },
-});
-
-/** Diagonal monochrome skeleton sheen sweeping smoothly across the masked silhouette. */
-export const logoGlow = style({
-  position: "absolute",
-  inset: "-25%",
-  willChange: "transform",
-  background: `linear-gradient(112deg, transparent 34%, rgb(from ${neutral.text} r g b / 0.18) 44%, rgb(from ${neutral.text} r g b / 0.62) 50%, rgb(from ${neutral.text} r g b / 0.18) 56%, transparent 66%)`,
-  animation: `${shimmer} 1.9s linear infinite`,
-  "@media": {
-    "(prefers-reduced-motion: reduce)": {
-      animation: "none",
-      opacity: 0,
     },
   },
 });
