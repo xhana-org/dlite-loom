@@ -74,7 +74,7 @@ async function bring(cache:Cache, list:List, path:string, read:ReadFile) {
 
 export type Taking = {
   id:string; read:ReadFile;
-  /** The public key lists are signed with; null takes unsigned ones (the development site). */
+  /** The public key lists are signed with; null takes unsigned ones (a local page). */
   key:string|null;
   /** How much of what the first screen needs is here, 0 to 1. */
   progress(done:number): void;
@@ -146,5 +146,5 @@ export async function prune(running:string) {
   for (const request of await cache.keys()) if (!used.has(request.url)) await cache.delete(request);
 }
 
-/** The development site and local pages open builds nobody signed. */
-export const listKey = () => ["dev.dliteloom.com", "localhost", "127.0.0.1"].includes(location.hostname) ? null : __LOOM_UPDATE_KEY__;
+/** Local pages open builds nobody signed. */
+export const listKey = () => ["localhost", "127.0.0.1"].includes(location.hostname) ? null : __LOOM_UPDATE_KEY__;

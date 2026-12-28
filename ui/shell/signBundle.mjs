@@ -1,5 +1,5 @@
 // Signs the built UI's file list with the app's update key when the build has it. Without a signature
-// only the development site opens this UI on a device.
+// only a local page opens this UI on a device.
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 

@@ -80,7 +80,7 @@ test("nothing that is not signed or not as listed is kept", async () => {
     await assert.rejects(get(desktop(FILES, change)), e => e === why, why);
   }
   page();
-  // Only the development site takes an unsigned one.
+  // Only a local page takes an unsigned one.
   await get(desktop(FILES, { "bundle.json.sig":undefined }), { key:null });
   assert.ok(kept("pc"));
 });

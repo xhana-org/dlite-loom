@@ -34,14 +34,14 @@ function hoverOnlyWhenSupported() {
   };
 }
 
-export default defineConfig(({ command }) => ({
+export default defineConfig({
   css: {
     postcss: {
       plugins: [hoverOnlyWhenSupported()],
     },
   },
   define: { __LOOM_UPDATE_KEY__: JSON.stringify(tauri.plugins.updater.pubkey) },
-  plugins: [solid(), vanillaExtractPlugin(), writeBundle(), pageIdentity(command === "serve" ? "DliteLoom Dev" : "DliteLoom")],
+  plugins: [solid(), vanillaExtractPlugin(), writeBundle(), pageIdentity()],
   clearScreen: false,
   server: {
     port: 1420,
@@ -62,4 +62,4 @@ export default defineConfig(({ command }) => ({
     minify: process.env.TAURI_ENV_DEBUG ? false : "oxc",
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
   },
-}));
+});
