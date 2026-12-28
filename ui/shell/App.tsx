@@ -128,7 +128,7 @@ export function App() {
         </div>
       </Show>
       <Show when={link() === "elsewhere"}><Elsewhere /></Show>
-      <Show when={hasOtherHosts && !starting() && (!entered() || reconnecting() || link() === "outdated" || link() === "elsewhere")}>
+      <Show when={hasOtherHosts && !starting() && (!entered() || link() === "outdated" || link() === "elsewhere")}>
         <div class={css.switchHost}><HostPicker /></div>
       </Show>
       <Show when={addingHost()}>
