@@ -6,6 +6,10 @@ import { leavePage } from "./pageExit";
 const [exitFailed, setExitFailed] = createSignal(false);
 export { exitFailed };
 
+/** Whether the pairing screen is up over the app, to add another desktop. */
+const [addingHost, setAddingHost] = createSignal(false);
+export { addingHost, setAddingHost };
+
 async function navigate(select:() => boolean) {
   setExitFailed(() => false);
   let valid = true;
@@ -18,8 +22,8 @@ async function navigate(select:() => boolean) {
   return valid;
 }
 
-export function openHost(id:string, tab?:string) {
-  return navigate(() => { selectTarget(id, tab); return true; });
+export function openHost(id:string) {
+  return navigate(() => { selectTarget(id); return true; });
 }
 
 export const openEasyLink = (text:string) => navigate(() => adoptLink(text));

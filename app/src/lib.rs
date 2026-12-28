@@ -203,6 +203,10 @@ pub fn run() {
                     let app = app.handle().clone();
                     move || ask_attention(&app)
                 })),
+                update: update::supported().then(|| {
+                    let app = app.handle().clone();
+                    Arc::new(move || update::requested(&app)) as _
+                }),
                 keys: None,
             };
             let (running, server) = tauri::async_runtime::block_on(loom_host::start(config))?;

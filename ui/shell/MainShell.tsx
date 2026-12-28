@@ -25,7 +25,6 @@ import { setAppWindows } from "../shared/state/appWindows";
 import { sendPrompt, startAgent } from "../services/agents";
 import { loadLayout, saveLayout, type Layout } from "../services/workspaces";
 import { ContextMenu } from "../shared/components/ContextMenu";
-import { Dialog } from "../shared/components/Dialog";
 import { Firewall } from "../shared/components/Firewall";
 import { FolderPicker } from "../shared/components/FolderPicker";
 import { NoticeSlot } from "../shared/components/NoticeSlot";
@@ -195,12 +194,9 @@ export function MainShell(props: { splash: JSX.Element }) {
       const [next, data] = await loadLayout();
       if (disposed || writing || (revision !== undefined && next <= revision)) return;
       if (!committed) pruneReloadDrafts(data.workspaces.flatMap(w => w.tabs.map(t => t.id)));
-      const key = "loom.open." + activeHost.id;
-      const requested = !committed && sessionStorage.getItem(key);
-      if (requested) sessionStorage.removeItem(key);
       committed = data;
       revision = next;
-      show(requested ? tabs.selectTab(data, requested) : data, latest ? tabs.removedTabs(latest, data) : []);
+      show(data, latest ? tabs.removedTabs(latest, data) : []);
     } catch (error) {
       reportFailure(error);
       if (!latest) show(PREVIEW_LAYOUT, []);
@@ -490,7 +486,6 @@ export function MainShell(props: { splash: JSX.Element }) {
     </div>
     <PinHandle />
     <NoticeSlot slot="global" />
-    <Firewall label="다이얼로그"><Dialog /></Firewall>
     <Show when={hostStatus().principal.kind === "local"}>
       <Firewall label="기기 등록 요청"><PairingRequestDialog /></Firewall>
     </Show>

@@ -629,6 +629,7 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             attach_runtime(core, opening, signal.runtime, None);
             ok(())
         }
+        "app_update" => done(core.update.as_ref().ok_or("UNSUPPORTED").and_then(|update| update())),
         // Only subscribing makes the VAPID key; asking whether this device is subscribed reads none.
         "push_key" => done(core.push.public_key()),
         "push_subscribed" => {
@@ -1335,6 +1336,7 @@ mod tests {
         }
         assert_eq!(crate::access("terminal_frame"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("terminal_input"), Some(Access::Device(Scope::Manage)));
+        assert_eq!(crate::access("app_update"), Some(Access::Device(Scope::Manage)));
         // Reading an agent session is viewing; starting, prompting or answering it is managing.
         assert_eq!(crate::access("agent_follow"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("user_activity"), Some(Access::Device(Scope::View)));

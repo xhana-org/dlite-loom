@@ -213,12 +213,20 @@ test("the UI takes over the link of the webgate it runs in, and only for that de
   wire.onmessage(JSON.stringify({ t:"challenge", nonce:"n", version:"1.0.0" }));
   await setImmediate();
   assert.deepEqual(sent, [{ t:"hello", credential:"loom.device.left" }]);
-  // Another version stays said while the link comes and goes, until the host lets this page in.
-  wire.onmessage(JSON.stringify({ t:"challenge", nonce:"n", version:"1.0.1" }));
-  user.ended(1006);
+  // A host of another version hangs up on a page that says nothing, and is there all the same.
+  const link = () => host.currentStatus().link;
+  const another = JSON.stringify({ t:"challenge", nonce:"n", version:"1.0.1" });
+  wire.onmessage(another);
+  user.ended(1008);
   user.trying();
-  assert.equal(host.currentStatus().link, "outdated");
+  assert.equal(link(), "outdated");
+  user.ended("NO_ANSWER");
+  assert.equal(link(), "offline");
   user.opened(wire);
+  wire.onmessage(another);
+  user.opened(wire);
+  wire.onmessage(JSON.stringify({ t:"challenge", nonce:"n", version:"1.0.0" }));
+  assert.equal(link(), "connecting");
   wire.onmessage(JSON.stringify({ t:"welcome", principal:{ kind:"device", scope:"manage" } }));
   assert.equal(host.currentStatus().link, "open");
   user.ended(4010);
@@ -244,4 +252,43 @@ test("a page signs in to a host of its own version only, whoever serves the page
     assert.equal(sent.length, 1);
     host.stopHost();
   }
+});
+
+test("a host of another version is signed in to for its update alone", async () => {
+  globalThis.window = Object.assign(new EventTarget(), { setTimeout });
+  globalThis.document = page({ visibilityState:"visible" });
+  let wire, sent;
+  globalThis.openWire = () => { sent = []; return wire = { send(text) { sent.push(JSON.parse(text)); }, close() {} }; };
+  const host = createHost({ host:"old", relays:[], ticket:null, secret:"" });
+  const send = message => wire.onmessage(JSON.stringify(message));
+  await assert.rejects(host.updateApp(), e => e === "OFFLINE");
+  host.startHost();
+  await setImmediate();
+  send({ t:"challenge", nonce:"n", version:"0.9.0", updates:true });
+  assert.equal(host.currentStatus().updates, true);
+  await assert.rejects(host.call("workspace_layout"), e => e === "OFFLINE");
+  assert.equal(sent.length, 0);
+  const asked = host.updateApp();
+  await setImmediate();
+  assert.deepEqual(sent, [{ t:"hello", credential:"loom.device.old" }]);
+  send({ t:"welcome", principal:{ kind:"device", scope:"manage" } });
+  await setImmediate();
+  assert.equal(host.currentStatus().link, "outdated");
+  assert.equal(host.canNow("view"), false);
+  assert.deepEqual([sent[1].name, sent[1].args], ["app_update", {}]);
+  send({ t:"reply", id:sent[1].id, err:"NETWORK" });
+  await assert.rejects(asked, e => e === "NETWORK");
+  // Signed in on this connection already.
+  const again = host.updateApp();
+  await setImmediate();
+  assert.deepEqual(sent.slice(2).map(m => m.name), ["app_update"]);
+  send({ t:"reply", id:sent[2].id, ok:null });
+  await again;
+  // Lost before it let the page in.
+  host.retryNow();
+  await setImmediate();
+  send({ t:"challenge", nonce:"n", version:"0.9.0", updates:true });
+  const lost = host.updateApp();
+  host.stopHost();
+  await assert.rejects(lost, e => e === "OFFLINE");
 });

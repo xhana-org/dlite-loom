@@ -21,5 +21,7 @@ export const quitCancelled = () => invoke<void>("quit_cancelled");
 /** The app's new version, or null when this is the latest. `UNSUPPORTED` where the app cannot replace itself. */
 export const findUpdate = () => invoke<string | null>("update_check");
 export const downloadUpdate = () => invoke<void>("update_download");
+/** One of the user's devices had the new version downloaded here: put it in place. */
+export const watchUpdateRequest = (heard:()=>void) => listen("update-requested", () => heard());
 /** Ends the app and starts the downloaded version. */
 export const installUpdate = () => invoke<void>("update_install");

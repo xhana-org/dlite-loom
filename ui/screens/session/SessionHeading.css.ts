@@ -1,6 +1,5 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { responsive } from "../../shared/tokens/responsive";
-import { tint } from "../../shared/tokens/color";
 import { vars } from "../../shared/tokens/theme.css";
 
 const { color, container, font, size, space } = vars;
@@ -40,15 +39,7 @@ export const heading = style({
 
 export const led = style({
   display: "none",
-  flexShrink: 0,
-  width: size[2],
-  height: size[2],
-  borderRadius: vars.radius.full,
-  color: color.danger,
-  background: "currentColor",
-  boxShadow: `0 0 0 ${space[0.5]} ${tint("currentColor", 16)}`,
-  selectors: { "&[data-online=yes]": { color: color.success } },
-  "@media": { [responsive.compact]: { display: "block" } },
+  "@media": { [responsive.compact]: { display: "contents" } },
 });
 
 export const viewport = style({

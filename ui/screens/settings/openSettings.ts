@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js";
 import { accountParts } from "../../shared/accounts";
 import { closeDialog, openDialog } from "../../shared/interactions/dialog";
+import { setAddingHost } from "../../shared/state/hostNavigation";
 import { buildSettingsDialog } from "../../shared/interactions/dialogs";
 import { appUpdate, checkAppUpdate, installAppUpdate } from "../../shared/state/appUpdate";
 import { changeSetting, settingsView } from "../../shared/state/settings";
@@ -291,6 +292,7 @@ export function openSettings(section?: string) {
         // On success the host's "remote-changed" brings the new list.
         setScope: (id, scope) => void changeScope(id, scope),
         release: (id) => void releaseDevice(desktop, id),
+        connect: () => { closeDialog("settings"); setAddingHost(() => true); },
       },
       update: updateCard(),
       app: localDesktop ? null : appInstall(install()),

@@ -458,6 +458,60 @@ globalStyle(`${root} ${actionRow} > button:hover:enabled`, {
   borderColor: color.textMuted,
 });
 
+/** 고르는 줄 — 줄 전체가 버튼이고, 오른쪽 동작만 따로 눌린다. */
+export const pickRow = style({
+  display: "flex",
+  alignItems: "center",
+  gap: space[2],
+  minHeight: size[12],
+});
+export const pick = style({});
+globalStyle(`${root} ${pickRow} > button.${pick}`, {
+  display: "flex",
+  alignItems: "center",
+  gap: space[3],
+  flex: 1,
+  minWidth: 0,
+  minHeight: size[10],
+  padding: `0 ${space[1]}`,
+  background: "transparent",
+  border: "none",
+  borderRadius: radius.lg,
+  color: color.text,
+  textAlign: "left",
+  transition: `background ${ease}`,
+});
+globalStyle(`${pickRow}:not([data-current]) > button.${pick}:disabled, ${pickRow} > button:not(.${pick}):disabled`, { opacity: 0.4 });
+globalStyle(`${root} ${pickRow} > button.${pick}:hover:enabled`, { background: tint(color.text, 5) });
+export const pickLabel = style({
+  minWidth: 0,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+});
+globalStyle(`${pickRow}[data-current] ${pickLabel}`, { fontWeight: font.weight.semibold });
+export const pickText = style({
+  marginLeft: "auto",
+  flexShrink: 0,
+  color: color.textMuted,
+  fontSize: font.size.xs,
+  fontVariantNumeric: "tabular-nums",
+});
+globalStyle(`${root} ${pickRow} > button:not(.${pick})`, {
+  flex: "0 0 auto",
+  background: color.raised,
+  border: `${stroke[1]} solid ${color.border}`,
+  color: color.text,
+  borderRadius: radius.lg,
+  padding: `${space[1]} ${space[3]}`,
+  fontSize: font.size.xs,
+  transition: `background ${ease}, border-color ${ease}`,
+});
+globalStyle(`${root} ${pickRow} > button:not(.${pick}):hover:enabled`, {
+  background: color.hover,
+  borderColor: color.textMuted,
+});
+
 export const noteValueAction = style({
   display: "inline-flex",
   alignItems: "center",

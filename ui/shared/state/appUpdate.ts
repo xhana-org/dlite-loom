@@ -1,9 +1,9 @@
 import { createSignal } from "solid-js";
-import { desktop, downloadUpdate, findUpdate, installUpdate } from "../../services/native";
+import { desktop, downloadUpdate, findUpdate, installUpdate, watchUpdateRequest } from "../../services/native";
 import { leavePage } from "./pageExit";
 
 // This desktop app's own update: looks for a new version now and then, and puts it in place only when
-// the user says so. Null where this app cannot (a browser, a phone, the development app).
+// the user says so, here or on a device of theirs. Null where this app cannot (a browser, a phone, the development app).
 
 const CHECK_MS = 6 * 60 * 60 * 1000;
 /** After a look that failed (offline, usually). */
@@ -32,13 +32,15 @@ export async function checkAppUpdate() {
 }
 
 /** Everything open is saved the way quitting saves it; then the app ends and the new version starts. */
-export async function installAppUpdate() {
+async function install(download?: () => Promise<void>) {
   change({ step: "installing", failure: "" });
   try {
-    await downloadUpdate();
+    await download?.();
     await leavePage(installUpdate);
   } catch (code) { change({ step: "idle", failure: String(code) }); }
 }
+
+export const installAppUpdate = () => install(downloadUpdate);
 
 /** Looks at the start, then on a schedule for as long as the window's page is there. */
 export function followAppUpdate() {
@@ -58,5 +60,6 @@ export function followAppUpdate() {
     timer = setTimeout(look, next);
   }
   void look();
-  return () => clearTimeout(timer);
+  const asked = watchUpdateRequest(() => void install());
+  return () => { clearTimeout(timer); void asked.then(stop => stop()); };
 }

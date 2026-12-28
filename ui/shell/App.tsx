@@ -5,9 +5,13 @@ import { peekPullRefresh, registerPullRefresh } from "../shared/interactions/pul
 import { splashBackground, startupBackground } from "../shared/tokens/startup";
 import { themeClass } from "../shared/tokens/theme.css";
 import { hostStatus, retryNow, startHost, viaEasy, watchStatus } from "../services/host";
-import { followPageVersion } from "../shared/state/hostNavigation";
-import { followExecutions, hasOtherHosts } from "../shared/state/hostDirectory";
-import { HostDialog, HostPicker } from "./sidebar/HostPicker";
+import { addingHost, followPageVersion, setAddingHost } from "../shared/state/hostNavigation";
+import { followExecutions, hasOtherHosts, holdHosts } from "../shared/state/hostDirectory";
+import { closeDialog, openedDialog } from "../shared/interactions/dialog";
+import { Dialog } from "../shared/components/Dialog";
+import { Firewall } from "../shared/components/Firewall";
+import { HostPicker } from "./sidebar/HostPicker";
+import { HOSTS_DIALOG } from "./sidebar/openHosts";
 import { Pairing } from "../screens/devicePairing/Pairing";
 import { startSettings } from "../shared/state/settings";
 import { NeedLink } from "../screens/devicePairing/EasyLink";
@@ -37,7 +41,11 @@ watchStatus((next) => {
     if (!viaEasy && next.principal.kind === "device") localStorage.setItem("loom.origin", "paired");
     setEntered(() => true);
   }
-  if (next.link === "pairing" || next.link === "revoked") setEntered(() => false);
+  if (next.link === "pairing" || next.link === "revoked") {
+    // What was open over the workspace belongs to it; the list of desktops does not.
+    if (entered() && openedDialog()?.id !== HOSTS_DIALOG) closeDialog();
+    setEntered(() => false);
+  }
 });
 startHost();
 followExecutions();
@@ -46,6 +54,8 @@ document.documentElement.classList.add(themeClass);
 
 /** Only a new QR link helps. */
 const NEED_LINK = "이 링크로는 연결할 수 없어요. 데스크톱 원격 접근 창에서 새 QR을 받아 다시 열어 주세요.";
+
+const ADD_HOST = "추가할 데스크톱의 원격 접근 창에서 QR 링크를 복사해 붙여 넣으세요.";
 
 function Splash(props: { caption?: string; onRetry?: () => void }) {
   return (
@@ -78,6 +88,7 @@ export function App() {
     const timer = window.setTimeout(() => setReconnecting(() => true), RECONNECT_OVERLAY_DELAY_MS);
     return () => { clearTimeout(timer); setReconnecting(() => false); };
   });
+  createEffect(() => openedDialog()?.id === HOSTS_DIALOG, (shown) => shown ? holdHosts() : undefined);
   const retryIfEasy = () => { if (viaEasy && link() === "offline") retryNow(); };
 
   // Keep the browser status bar color aligned: full black on splash, app surface once MainShell enters.
@@ -129,7 +140,10 @@ export function App() {
       <Show when={hasOtherHosts && (!entered() || reconnecting() || link() === "outdated" || link() === "elsewhere")}>
         <div class={css.switchHost}><HostPicker /></div>
       </Show>
-      <HostDialog />
+      <Show when={addingHost()}>
+        <div class={css.pairing}><NeedLink message={ADD_HOST} back={() => setAddingHost(() => false)}/></div>
+      </Show>
+      <Firewall label="다이얼로그"><Dialog /></Firewall>
       <PullRefresh surface={() => rootEl} />
     </main>
   );

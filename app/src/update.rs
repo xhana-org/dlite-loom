@@ -5,17 +5,20 @@
 use crate::{Host, app_data};
 use loom_storage_io::{AppData, Record};
 use std::sync::{Mutex, atomic::Ordering};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 /// The release downloaded last and its package.
 #[derive(Default)]
 pub struct Ready(Mutex<Option<(Update, Vec<u8>)>>);
 
-/// `UNSUPPORTED` where a release cannot take this app's place: the development app, and on Linux
-/// anything but the AppImage.
+/// Whether a release can take this app's place: not the development app's, and on Linux only the AppImage's.
+pub(crate) fn supported() -> bool {
+    !(loom_host::DEV || cfg!(target_os = "linux") && std::env::var_os("APPIMAGE").is_none())
+}
+
 async fn latest(app: &AppHandle) -> Result<Option<Update>, &'static str> {
-    if loom_host::DEV || cfg!(target_os = "linux") && std::env::var_os("APPIMAGE").is_none() {
+    if !supported() {
         return Err("UNSUPPORTED");
     }
     let ending = app.clone();
@@ -39,11 +42,22 @@ pub async fn update_check(app: AppHandle) -> Result<Option<String>, &'static str
 
 /// Gets the latest release ready for [`update_install`].
 #[tauri::command]
-pub async fn update_download(app: AppHandle, ready: State<'_, Ready>) -> Result<(), &'static str> {
-    let release = latest(&app).await?.ok_or("NONE")?;
+pub async fn update_download(app: AppHandle) -> Result<(), &'static str> {
+    download(&app).await
+}
+
+async fn download(app: &AppHandle) -> Result<(), &'static str> {
+    let release = latest(app).await?.ok_or("NONE")?;
     let package = release.download(|_, _| {}, || {}).await.map_err(|e| said("DOWNLOAD", e))?;
-    *ready.0.lock().unwrap_or_else(|e| e.into_inner()) = Some((release, package));
+    *app.state::<Ready>().0.lock().unwrap_or_else(|e| e.into_inner()) = Some((release, package));
     Ok(())
+}
+
+/// A device asked for the latest release: gets it, then has the window save its work and call
+/// [`update_install`], as when the user presses it there. Blocks until it is here.
+pub(crate) fn requested(app: &AppHandle) -> Result<(), &'static str> {
+    tauri::async_runtime::block_on(download(app))?;
+    app.emit("update-requested", ()).map_err(|e| said("INSTALL", e))
 }
 
 /// Puts the downloaded release in this app's place and starts it (the window saved its work before asking).
