@@ -6,6 +6,7 @@ edition.workspace = true
 
 [dependencies]
 loom_contract = { path = "../../core/contract" }
+loom_policy = { path = "../../core/policy" }
 alacritty_terminal = "0.26"
 serde.workspace = true
 regex = "1"

@@ -20,6 +20,8 @@ export type Spec = Words & (
   | { kind: "count"; unit?: string; steps?: readonly string[]; time?: boolean }
   /** choices: 백엔드 선택지 순서대로 하나씩의 이름. dropdown: true면 슬라이드 토글 대신 드롭다운. */
   | { kind: "choice"; choices: readonly string[]; dropdown?: boolean }
+  /** 글 한 줄. placeholder: 비었을 때 보일 글. */
+  | { kind: "text"; placeholder: string }
   /** 에이전트별 낱말. 설정 창이 에이전트마다 칸을 펼친다(label은 그 섹션 제목). */
   | { kind: "perAgent" }
 );
@@ -61,6 +63,7 @@ export const SPECS = {
   "agents.relaySession": { kind: "choice", label: "릴레이 이어 가는 곳", choices: ["같은 창", "새 창"], hint: "지금 창에서 이어 갈지, 새 창을 열어 이어 갈지(지금 창은 멈춘 그대로 남아요). 좌석은 늘 같은 창", when: "agents.relay" },
   "agents.relayTurns": { kind: "count", label: "넘겨줄 턴 수", hint: "다른 계정의 새 세션이 받는 마지막 턴 수. 다 합쳐 넘겨줄 수 있는 줄 수를 넘으면 오래된 턴부터 빠져요", unit: "턴", when: "agents.relay" },
   "agents.relayTarget": { kind: "perAgent", label: "릴레이 대상", hint: "새 세션의 계정이 사용량 한도에 걸리면 넘어가 이어 갈 계정(다른 프로바이더도), 고른 모델이 있으면 그 모델" },
+  "terminal.shell": { kind: "text", label: "기본 셸", placeholder: "자동", hint: "새 터미널이 여는 셸. 이름(pwsh, cmd, fish 등)이나 전체 경로로 적어요. 앱이 치는 설치·로그인 명령은 자동 셸에서 돌아요" },
   "terminal.rows": { kind: "count", label: "터미널 높이", unit: "줄", hint: "백그라운드 터미널 사이즈 고정 높이" },
   "terminal.fontSize": { kind: "count", label: "터미널 글자 크기", unit: "px", hint: "터미널 화면의 글자 크기" },
   "terminal.lineHeight": { kind: "count", label: "터미널 줄 높이", unit: "%", hint: "글자 크기에 대한 줄 높이 비율" },
@@ -74,7 +77,7 @@ export const SPECS = {
 
 export type SettingKey = keyof typeof SPECS;
 type ValueOf<K extends Spec["kind"]> =
-  K extends "toggle" ? boolean : K extends "count" ? number : K extends "choice" ? string : Record<string, string>;
+  K extends "toggle" ? boolean : K extends "count" ? number : K extends "choice" | "text" ? string : Record<string, string>;
 /** 키마다 값의 타입. 에이전트별 값은 에이전트 키 → 낱말(""은 기본값). */
 export type SettingValues = { [K in SettingKey]: ValueOf<(typeof SPECS)[K]["kind"]> };
 
@@ -85,7 +88,7 @@ export type Group = { title: string; icon: DialogIcon; keys: readonly SettingKey
 export const GROUPS = {
   app: { title: "앱", icon: "refresh", keys: ["app.autostart"] },
   appearance: { title: "언어 및 화면", icon: "settings", keys: ["language", "appearance.textSize", "appearance.highContrast", "appearance.reduceMotion"] },
-  terminal: { title: "터미널", icon: "terminal", keys: ["terminal.rows", "terminal.fontSize", "terminal.lineHeight"] },
+  terminal: { title: "터미널", icon: "terminal", keys: ["terminal.shell", "terminal.rows", "terminal.fontSize", "terminal.lineHeight"] },
   git: { title: "Git", icon: "refresh", keys: ["git.autoFetch", "git.autoFetchMinutes"] },
   chatGeneral: { title: "기본 및 링크", icon: "chat", keys: ["chat.historyLines", "chat.peersAfterIdle", "links.webInBrowser"] },
   chatMeta: { title: "응답 정보 표시", icon: "chat", keys: ["chat.showInputTokens", "chat.showOutputTokens", "chat.showCacheHit", "chat.showTimestamp"] },

@@ -24,9 +24,10 @@ export type Input = { Text:string } | { Paste:string } | { Submit:string } |
   { Click:{x:number;y:number} } | { Wheel:{x:number;y:number;up:boolean} } | { Resize:Size } | { Key:{key:string; shift:boolean; ctrl:boolean; alt:boolean} };
 
 /** Every session call names its tab: each terminal tab has its own shell. */
-/** `account`: the key of the account whose agent CLI the shell signs in to (for typing its login there). */
-export const start = (tab:string, size:Size, directory:string|null, account?:string|null) =>
-  call<void>("terminal_start",{tab,...size,directory,account:account??undefined});
+/** `account`: the key of the account whose agent CLI the shell signs in to (for typing its login there).
+ * `shell`: this tab's own shell, by name or path ("": the one the computer picks); none: the settings' one. */
+export const start = (tab:string, size:Size, directory:string|null, account?:string|null, shell?:string) =>
+  call<void>("terminal_start",{tab,...size,directory,account:account??undefined,shell});
 type TerminalUpdate = { revision:number; prefix:number; frame:Frame };
 /** What a reader holding the frame of `revision` (0: none) lacks; null when it is still the screen. */
 export const readFrame = (tab:string, revision:number) =>
@@ -48,5 +49,5 @@ export type SourcePreview = {
   sheet?:SpreadsheetData;
 };
 export const openTarget = (tab:string, target:string) => call<SourcePreview|null>("terminal_link",{tab,target});
-/** Dropped paths quoted for the local shell, space separated, ending in a space. */
-export const dropText = (paths:string[]) => invoke<string>("terminal_drop_text",{paths});
+/** Dropped paths quoted for the shell the tab was started with (`shell` as in `start`), space separated, ending in a space. */
+export const dropText = (paths:string[], shell?:string) => invoke<string>("terminal_drop_text",{paths,shell});

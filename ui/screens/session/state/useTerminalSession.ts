@@ -81,6 +81,9 @@ export function useTerminalSession(options: TerminalSessionOptions) {
   let listening = false;
   let woken = false;
   let revision = 0;
+  /** The tab's own shell as it was started with, none for the settings' one. A command of the app's is
+   * written for the shell the computer picks (""), which marks its prompt. */
+  let shell: string | undefined;
   /** The tab's first command: typed, running in the shell, done. */
   let command: "typed" | "running" | "done" | undefined;
 
@@ -227,7 +230,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
   /** Dropped files go in as their paths, quoted for this shell, in one paste. */
   async function dropPaths(paths: string[]) {
     try {
-      const text = await dropText(paths);
+      const text = await dropText(paths, shell);
       if (live()) void write({ Paste: text });
     } catch (e) {
       postNotice(sessionNotices.terminalDropFailed(e));
@@ -246,7 +249,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
       clearNotice("terminal", options.tab(), "shell");
       return;
     }
-    postNotice(sessionNotices.terminalShellFailed(options.tab(), reason, () => void connect()));
+    postNotice(sessionNotices.terminalShellFailed(options.tab(), reason, shell ?? setting("terminal.shell"), () => void connect()));
   }
 
   function isSelectingOutput(): boolean {
@@ -324,8 +327,9 @@ export function useTerminalSession(options: TerminalSessionOptions) {
       const nextSize = size();
       sentSize = nextSize;
       revision = 0;
+      shell = options.command?.() ? "" : undefined;
       // A view-only device reads the running shell; starting one is input.
-      if (activeHost.canNow("manage")) await start(options.tab(), nextSize, options.directory(), options.account?.());
+      if (activeHost.canNow("manage")) await start(options.tab(), nextSize, options.directory(), options.account?.(), shell);
       if (disposed) return;
       setLive(() => true);
       resting = false;

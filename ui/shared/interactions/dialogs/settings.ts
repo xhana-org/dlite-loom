@@ -461,6 +461,8 @@ function settingItem(key: SettingKey, ctx: SettingsDialogContext): DialogItem | 
       value: String(value),
       pick: (next) => ctx.save(key, next),
     };
+  if (rule.kind === "text" && spec.kind === "text")
+    return { ...head, kind: "text", placeholder: spec.placeholder, value: String(value), save: (next) => ctx.save(key, next) };
   if (rule.kind === "toggle" && spec.kind === "toggle") {
     const [off, on] = spec.choices ?? ["끔", "켬"];
     return {

@@ -170,7 +170,8 @@ where
     }
 
     /// Starts the tab's shell in `directory` with `env` added, or lets a running one be shown again.
-    pub fn start(&self, tab: &str, cols: u16, rows: u16, directory: Option<&P::Directory>, env: &[(&str, &str)]) -> Result<()> {
+    /// `shell` is this tab's own (empty: the one the computer picks); None: the settings' `terminal.shell`.
+    pub fn start(&self, tab: &str, shell: Option<&str>, cols: u16, rows: u16, directory: Option<&P::Directory>, env: &[(&str, &str)]) -> Result<()> {
         let mut sessions = self.0.lock().unwrap();
         if let Some(s) = sessions.get(tab) {
             if !s.lock().unwrap().engine.lock().unwrap().ended {
@@ -180,7 +181,10 @@ where
             return Err("sessions");
         }
         let initial = Size(cols.clamp(10, 320), rows.clamp(3, 120));
-        let (shell, mut reader, mut writer) = P::open(initial.0, initial.1, directory, env).ok_or("start")?;
+        let (shell, mut reader, mut writer) = match shell {
+            Some(shell) => P::open(shell, initial.0, initial.1, directory, env),
+            None => P::open(&loom_policy::store().terminal_shell(), initial.0, initial.1, directory, env),
+        }?;
         let (tx, rx) = sync_channel::<Vec<u8>>(64);
         let size = Arc::new(Mutex::new(initial));
         let replies = Replies { tx: tx.clone(), size: size.clone() };

@@ -3,10 +3,16 @@
 //! reads those marks instead of guessing from the prompt's text. A shell or prompt that
 //! replaces these hooks simply sends no marks, and the module falls back to the text.
 
-/// The prompt wrapper for Windows PowerShell, for `-EncodedCommand` (UTF-16LE, base64).
-/// It runs after the user's profile, so it wraps whatever prompt the profile set.
-#[cfg_attr(not(windows), allow(dead_code))]
-pub fn powershell() -> String {
+use portable_pty::CommandBuilder;
+
+/// PowerShell, the one Windows brings and the newer one alike.
+pub fn powershell(cmd: &mut CommandBuilder) {
+    cmd.args(["-NoLogo", "-NoExit", "-EncodedCommand", &powershell_prompt()]);
+}
+
+/// The prompt wrapper for `-EncodedCommand` (UTF-16LE, base64). It runs after the user's profile, so
+/// it wraps whatever prompt the profile set.
+fn powershell_prompt() -> String {
     // The last command's `$?` is put back for the original prompt, which may show it.
     let script = concat!(
         "$global:__LoomPrompt=$function:prompt;",
@@ -17,7 +23,7 @@ pub fn powershell() -> String {
         "$l=$executionContext.SessionState.Path.CurrentLocation;",
         "$m=\"$e]133;D;$([int]!$ok)$b$e]133;A$b\";",
         "if($l.Provider.Name -eq 'FileSystem'){",
-        "$m+=\"$e]7;file://localhost/\"+($l.ProviderPath -replace '\\\\','/')+$b};",
+        "$m+=\"$e]7;file://localhost\"+($l.ProviderPath -replace '\\\\','/' -replace '^(?!/)','/')+$b};",
         "\"$m$p$e]133;B$b\"}",
     );
     let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
@@ -43,40 +49,45 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
-/// bash and zsh, the defaults on Linux and macOS. The shell still starts as a login
-/// shell with the user's own startup files; only a prompt hook is added.
-#[cfg(not(windows))]
-pub fn unix(cmd: &mut portable_pty::CommandBuilder) {
-    let shell = cmd.get_shell();
-    match shell.rsplit('/').next().unwrap_or_default() {
-        "bash" => {
-            // Read before the user's PROMPT_COMMAND, restoring `$?` for it and for PS1.
-            let marks = r#"__loom_s=$?; printf '\e]133;D;%s\a\e]133;A\a\e]7;file://%s%s\a' "$__loom_s" "$HOSTNAME" "$PWD"; (exit $__loom_s)"#;
-            let value = match std::env::var("PROMPT_COMMAND") {
-                Ok(existing) if !existing.is_empty() => format!("{marks}; {existing}"),
-                _ => marks.to_owned(),
-            };
-            cmd.env("PROMPT_COMMAND", value);
-        }
-        "zsh" => {
-            if let Some(dir) = zsh_dir() {
-                let user = std::env::var("ZDOTDIR")
-                    .ok()
-                    .or_else(|| std::env::home_dir().map(|h| h.display().to_string()));
-                if let Some(user) = user {
-                    cmd.env("LOOM_ZDOTDIR", user);
-                    cmd.env("ZDOTDIR", dir);
-                }
-            }
-        }
-        // fish 4 sends OSC 133 and OSC 7 by itself.
-        _ => {}
+/// bash, as a login shell with the user's own startup files; only a prompt hook is added.
+pub fn bash(cmd: &mut CommandBuilder) {
+    cmd.arg("-l");
+    bash_prompt(cmd);
+}
+
+fn bash_prompt(cmd: &mut CommandBuilder) {
+    // Read before the user's PROMPT_COMMAND, restoring `$?` for it and for PS1.
+    let marks = r#"__loom_s=$?; printf '\e]133;D;%s\a\e]133;A\a\e]7;file://%s%s\a' "$__loom_s" "$HOSTNAME" "$PWD"; (exit $__loom_s)"#;
+    let value = match std::env::var("PROMPT_COMMAND") {
+        Ok(existing) if !existing.is_empty() => format!("{marks}; {existing}"),
+        _ => marks.to_owned(),
+    };
+    cmd.env("PROMPT_COMMAND", value);
+}
+
+/// zsh, as a login shell with the user's own startup files; only a prompt hook is added.
+pub fn zsh(cmd: &mut CommandBuilder) {
+    cmd.arg("-l");
+    let user = std::env::var("ZDOTDIR").ok().or_else(|| std::env::home_dir().map(|h| h.display().to_string()));
+    if let Some((dir, user)) = zsh_dir().zip(user) {
+        cmd.env("LOOM_ZDOTDIR", user);
+        cmd.env("ZDOTDIR", dir);
     }
+}
+
+/// fish 4 sends OSC 133 and OSC 7 by itself.
+pub fn fish(cmd: &mut CommandBuilder) {
+    cmd.arg("-l");
+}
+
+/// cmd has only its prompt's text to say anything with, so it never says that a command failed.
+pub fn cmd(cmd: &mut CommandBuilder) {
+    let prompt = cmd.get_env("PROMPT").and_then(|p| p.to_str()).unwrap_or("$P$G").to_owned();
+    cmd.env("PROMPT", format!(r"$e]133;D$e\$e]133;A$e\$e]7;file://localhost/$P$e\{prompt}$e]133;B$e\"));
 }
 
 // zsh reads its startup files from ZDOTDIR. These ones load the user's own files from
 // their real ZDOTDIR, add the prompt hook, and hand ZDOTDIR back.
-#[cfg(not(windows))]
 fn zsh_dir() -> Option<std::path::PathBuf> {
     let dir = std::env::home_dir()?.join(".cache/dlite-loom/zsh");
     std::fs::create_dir_all(&dir).ok()?;
@@ -112,7 +123,7 @@ fn powershell_script_is_base64_utf16() {
     assert_eq!(base64(b"Man"), "TWFu");
     assert_eq!(base64(b"Ma"), "TWE=");
     assert_eq!(base64(b"M"), "TQ==");
-    assert!(powershell().starts_with("JABnAGwAbwBiAGEAbAA6AF8AXwBMAG8AbwBtAFAAcgBvAG0AcAB0AD0A"));
+    assert!(powershell_prompt().starts_with("JABnAGwAbwBiAGEAbAA6AF8AXwBMAG8AbwBtAFAAcgBvAG0AcAB0AD0A"));
 }
 
 #[cfg(unix)]
@@ -127,12 +138,11 @@ fn bash_prompts_send_marks_and_keep_the_exit_status() {
     let pair = portable_pty::native_pty_system()
         .openpty(portable_pty::PtySize { cols: 80, rows: 24, pixel_width: 0, pixel_height: 0 })
         .unwrap();
-    let mut cmd = portable_pty::CommandBuilder::new("bash");
-    cmd.env("SHELL", "/bin/bash");
+    let mut cmd = CommandBuilder::new("bash");
     cmd.args(["--norc", "--noprofile", "-i"]);
     cmd.env("PS1", "[$?] ");
     cmd.cwd("/tmp");
-    unix(&mut cmd);
+    bash_prompt(&mut cmd);
     let mut reader = pair.master.try_clone_reader().unwrap();
     let mut writer = pair.master.take_writer().unwrap();
     let mut child = pair.slave.spawn_command(cmd).unwrap();

@@ -137,10 +137,11 @@ async fn import_documents(paths: Vec<std::path::PathBuf>) -> Result<Vec<(String,
     tauri::async_runtime::spawn_blocking(move || local_files::dropped_documents(paths)).await.map_err(|_| "READ")?
 }
 
-/// Dropped paths typed the way the local shell reads them; the screen decides where they go.
+/// Dropped paths typed the way the tab's shell reads them (`shell` as the tab was started with); the
+/// screen decides where they go.
 #[tauri::command]
-fn terminal_drop_text(paths: Vec<std::path::PathBuf>) -> Result<String, &'static str> {
-    local_shell::quote_paths(&paths)
+fn terminal_drop_text(paths: Vec<std::path::PathBuf>, shell: Option<String>) -> Result<String, &'static str> {
+    local_shell::quote_paths(&shell.unwrap_or_else(|| loom_policy::store().terminal_shell()), &paths)
 }
 
 #[tauri::command]

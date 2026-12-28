@@ -268,9 +268,11 @@ pub trait Shell: Sized {
     type Writer;
     /// How the implementation names a folder (a path on a desktop).
     type Directory: ?Sized;
-    /// Opens a shell of this size that starts in `directory`, or wherever the implementation
-    /// starts by default when it is None or cannot be used, with `env` added to its environment.
-    fn open(cols: u16, rows: u16, directory: Option<&Self::Directory>, env: &[(&str, &str)]) -> Option<(Self, Self::Reader, Self::Writer)>;
+    /// Opens `shell`, as the user names it (empty: the one the implementation picks by itself), at this
+    /// size. It starts in `directory`, or wherever the implementation starts by default when it is None
+    /// or cannot be used, with `env` added to its environment. Fails with `shell` when there is no such
+    /// shell, `start` when it did not start.
+    fn open(shell: &str, cols: u16, rows: u16, directory: Option<&Self::Directory>, env: &[(&str, &str)]) -> Result<(Self, Self::Reader, Self::Writer), &'static str>;
     fn resize(&self, cols: u16, rows: u16) -> bool;
 }
 

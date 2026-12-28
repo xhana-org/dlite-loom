@@ -4,7 +4,7 @@
 //! Adding a setting: a row in [`KEYS`] (and, when modules read it typed, a field in
 //! `loom_contract::Settings` and a line in [`typed`]), then a row in the screen's table
 //! (`SPECS` and a place in `GROUPS`, `ui/shared/settingsCatalog.ts`). A per-agent setting
-//! ([`Kind::PerAgent`]) is not in `Settings`: modules ask the store for it by agent.
+//! ([`Kind::PerAgent`]) and a text ([`Kind::Text`]) are not in `Settings`: modules ask the store for them.
 
 use loom_contract::{AppSettings, AppearanceSettings, ChatSettings, GitSettings, LinkSettings, NotificationSettings, Settings, TerminalSettings, UsageSettings};
 use serde::Serialize;
@@ -97,6 +97,9 @@ pub const RELAY_NEW: &str = "new";
 /// How many of its last turns a session handed to another account gets, unless `xhana relay
 /// --turn` says otherwise.
 pub const AGENTS_RELAY_TURNS: &str = "agents.relayTurns";
+/// The shell a new terminal tab opens: a program's name or its path. Empty: the one this computer picks
+/// (`local_shell`).
+pub const TERMINAL_SHELL: &str = "terminal.shell";
 /// Rows every terminal runs at, whatever the window's height.
 pub const TERMINAL_ROWS: &str = "terminal.rows";
 /// Px of the terminal view's text (default 14); the app's text-size step leaves it alone.
@@ -113,6 +116,8 @@ pub enum Kind {
     Toggle { default: bool },
     /// One of a fixed list of words.
     Choice { choices: &'static [&'static str], default: &'static str },
+    /// One line of at most `max` bytes, spaces around it left out; empty by default.
+    Text { max: usize },
     /// A word per agent key: an object `{ "<agent>": "<word>" }`. The file's entries go over the
     /// defaults one by one, and an edit changes only the entries it names. A word is one of
     /// `choices`, or any of at most [`WORD_MAX`] bytes when `choices` is empty; empty clears what
@@ -200,6 +205,7 @@ pub const KEYS: &[Key] = &[
     Key { key: AGENTS_RELAY_TARGET, kind: Kind::PerAgent { choices: &[], default: &[] } },
     Key { key: AGENTS_RELAY_SESSION, kind: Kind::Choice { choices: &[RELAY_SAME, RELAY_NEW], default: RELAY_SAME } },
     Key { key: AGENTS_RELAY_TURNS, kind: Kind::Count { min: 1, max: 100, default: 5 } },
+    Key { key: TERMINAL_SHELL, kind: Kind::Text { max: 1024 } },
     Key { key: TERMINAL_ROWS, kind: Kind::Count { min: 12, max: 120, default: 70 } },
     Key { key: TERMINAL_FONT_SIZE, kind: Kind::Count { min: 10, max: 32, default: 14 } },
     Key { key: TERMINAL_LINE_HEIGHT, kind: Kind::Count { min: 100, max: 250, default: 160 } },
@@ -233,6 +239,7 @@ fn default_value(key: &Key) -> Value {
         Kind::Count { default, .. } => default.into(),
         Kind::Toggle { default } => default.into(),
         Kind::Choice { default, .. } => default.into(),
+        Kind::Text { .. } => "".into(),
         Kind::PerAgent { default, .. } => default.iter().map(|&(agent, word)| (agent.to_owned(), Value::from(word))).collect::<Map<_, _>>().into(),
     }
 }
@@ -247,6 +254,7 @@ fn check(key: &Key, value: &Value) -> Option<Value> {
         }
         Kind::Toggle { .. } => value.as_bool().map(Value::from),
         Kind::Choice { choices, .. } => value.as_str().filter(|w| choices.contains(w)).map(Value::from),
+        Kind::Text { max } => value.as_str().map(str::trim).filter(|t| t.len() <= max && !t.contains(char::is_control)).map(Value::from),
         Kind::PerAgent { choices, .. } => {
             let entries = value.as_object()?;
             let fits = |w: &str| w.is_empty() || if choices.is_empty() { w.len() <= WORD_MAX } else { choices.contains(&w) };
@@ -448,6 +456,12 @@ impl Store {
 
     pub fn current(&self) -> Settings {
         self.state.lock().unwrap().settings
+    }
+
+    /// The shell a new terminal tab opens ([`TERMINAL_SHELL`]); empty: the one this computer picks.
+    pub fn terminal_shell(&self) -> String {
+        let shell = resolve(find(TERMINAL_SHELL).unwrap(), &self.state.lock().unwrap().document);
+        shell.as_str().unwrap_or_default().to_owned()
     }
 
     /// The word the per-agent setting `key` holds for `agent`; None when it holds none or an empty one.
@@ -679,6 +693,20 @@ mod tests {
         let ok = |_: &Value| Ok::<_, &str>(());
         assert_eq!(store.edit(changes(json!({AGENTS_PERMISSION_MODE: {"claude": 3}})), ok).unwrap_err(), "VALUE");
         assert_eq!(store.edit(changes(json!({AGENTS_PERMISSION_MODE: "auto"})), ok).unwrap_err(), "VALUE");
+    }
+
+    #[test]
+    fn a_text_is_one_trimmed_line() {
+        let store = Store::default();
+        let ok = |_: &Value| Ok::<_, &str>(());
+        assert_eq!(store.terminal_shell(), "");
+        store.edit(changes(json!({TERMINAL_SHELL: r" C:\Program Files\Git\bin\bash.exe "})), ok).unwrap();
+        assert_eq!(store.terminal_shell(), r"C:\Program Files\Git\bin\bash.exe");
+        for refused in [json!(3), json!("a\nb"), json!("x".repeat(1025))] {
+            assert_eq!(store.edit(changes(json!({TERMINAL_SHELL: refused})), ok).unwrap_err(), "VALUE");
+        }
+        store.edit(changes(json!({TERMINAL_SHELL: ""})), ok).unwrap();
+        assert_eq!(store.terminal_shell(), "");
     }
 
     #[test]
