@@ -3,7 +3,7 @@ import { desktop, downloadUpdate, findUpdate, installUpdate, watchUpdateRequest 
 import { leavePage } from "./pageExit";
 
 // This desktop app's own update: looks for a new version now and then, and puts it in place only when
-// the user says so, here or on a device of theirs. Null where this app cannot (a browser, a phone, the development app).
+// the user says so, here or on a device of theirs. Null where this app cannot (a browser, a phone, an app that runs from no package).
 
 const CHECK_MS = 6 * 60 * 60 * 1000;
 /** After a look that failed (offline, usually). */

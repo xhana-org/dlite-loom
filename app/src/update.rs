@@ -12,10 +12,22 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 #[derive(Default)]
 pub struct Ready(Mutex<Option<(Update, Vec<u8>)>>);
 
-/// `UNSUPPORTED` where a release cannot take this app's place: the development app, and on Linux
-/// anything but the AppImage.
+/// Whether this runs from what a release replaces: on Linux the AppImage, on macOS the app bundle. The updater
+/// would put a release in the place of any other file or folder it runs from, a build's whole output too. On
+/// Windows an installer puts it in the app's own place.
+fn replaceable() -> bool {
+    if cfg!(target_os = "linux") {
+        std::env::var_os("APPIMAGE").is_some()
+    } else if cfg!(target_os = "macos") {
+        std::env::current_exe().is_ok_and(|exe| exe.parent().is_some_and(|folder| folder.ends_with("Contents/MacOS")))
+    } else {
+        true
+    }
+}
+
+/// `UNSUPPORTED` where this app is not [`replaceable`].
 async fn latest(app: &AppHandle) -> Result<Option<Update>, &'static str> {
-    if loom_host::DEV || cfg!(target_os = "linux") && std::env::var_os("APPIMAGE").is_none() {
+    if !replaceable() {
         return Err("UNSUPPORTED");
     }
     let ending = app.clone();
