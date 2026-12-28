@@ -4,7 +4,8 @@ import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import { readFileSync } from "node:fs";
 import { blake2b } from "@noble/hashes/blake2.js";
 import { signed } from "./bundleSignature.ts";
-import { drop, isVersion, keep, kept, prune, serveMissing, takeBundle } from "./uiBundle.ts";
+import { drop, keep, kept, prune, serveMissing, takeBundle } from "./uiBundle.ts";
+import { isVersion } from "../host/version.ts";
 
 const pair = generateKeyPairSync("ed25519"), keyId = randomBytes(8);
 const text = (kind, body) => btoa(`untrusted comment: x\n${Buffer.concat([Buffer.from(kind), keyId, body]).toString("base64")}\n`);
@@ -129,7 +130,7 @@ test("a desktop built anew as the same version in the middle of a transfer is re
 
 test("a version is safe in an address", () => {
   for (const good of ["0.9.1-alpha", "0.9.1-alpha+dev.0a1b2c3d", "1.0.0+x"]) assert.ok(isVersion(good), good);
-  for (const bad of [null, undefined, "", "../x", "1/2", ".5", "1 0", 1]) assert.ok(!isVersion(bad), String(bad));
+  for (const bad of [null, undefined, "", "../x", "1/2", ".5", "1 0", 1, "1\n", "1<b>", "javascript:alert(1)", "1".repeat(65), { toString:() => "1" }, ["1"]]) assert.ok(!isVersion(bad), String(bad));
 });
 
 test("the app's update key reads as one and signs nothing here", () => {

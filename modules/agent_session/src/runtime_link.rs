@@ -52,7 +52,8 @@ impl Request {
         loom_contract::xhana_group_timeout_secs(wait).map(Duration::from_secs).ok_or_else(|| "ARGS".into())
     }
 
-    /// Only after the transport accepted a call can its outcome be uncertain.
+    /// What it is when no receipt came. Only a call that the link took can be uncertain, and a missing
+    /// receipt says nothing of the link or the other computer: that is for the link ping alone to tell.
     fn lost_reply(&self) -> &'static str {
         match self {
             Self::Start { .. } => "START_UNCONFIRMED",
@@ -121,6 +122,9 @@ pub(super) struct Peer {
     pub identity: RuntimeIdentity<String>,
     /// Present on the side that admitted the controlling device.
     pub device: Option<String>,
+    /// Every seat that was there has been asked for again since the link came up. Until then a seat without a
+    /// [`Destination`] may only be waiting for its turn.
+    pub settled: AtomicBool,
     outgoing: queue::Sender<Outgoing>,
     pending: Mutex<HashMap<u64, mpsc::SyncSender<Outcome>>>,
     next: AtomicU64,
@@ -139,11 +143,15 @@ fn refusal(error: Value) -> Refusal {
 impl Peer {
     fn new(identity: RuntimeIdentity<String>, device: Option<String>) -> (Arc<Self>, queue::Receiver<Outgoing>) {
         let (outgoing, rx) = queue::channel(LIMIT);
-        let peer = Self { identity, device, outgoing, pending: Mutex::default(), next: AtomicU64::new(1), stop: Default::default() };
+        let peer = Self { identity, device, settled: AtomicBool::new(false), outgoing, pending: Mutex::default(), next: AtomicU64::new(1), stop: Default::default() };
         (Arc::new(peer), rx)
     }
 
     pub fn stop(&self) { self.stop.notify_one(); }
+
+    /// As when no receipt comes in time.
+    #[cfg(test)]
+    pub fn lose_receipts(&self) { lock(&self.pending).clear(); }
 
     fn enqueue(&self, frame: Outgoing) {
         if self.outgoing.try_send(frame).is_err() { self.stop(); }
@@ -190,9 +198,11 @@ impl Peer {
         let code = match self.outgoing.try_send(Outgoing::Call(id, key, request)) {
             Ok(()) => match rx.recv_timeout(timeout) {
                 Ok(answer) => return answer,
+                // The link ended. What only reads has done nothing there.
+                Err(mpsc::RecvTimeoutError::Disconnected) if lost == "UNAVAILABLE" => "NOT_CONNECTED",
                 Err(_) => lost,
             },
-            Err(queue::error::TrySendError::Closed(_)) => "UNAVAILABLE",
+            Err(queue::error::TrySendError::Closed(_)) => "NOT_CONNECTED",
             Err(_) => "BUSY",
         };
         lock(&self.pending).remove(&id);

@@ -5,7 +5,7 @@ import { ELSEWHERE, keepLink, type Why, type Wire } from "./keepLink";
 import * as browserKey from "./deviceKey";
 import * as desktopKey from "./desktopKey";
 import { openSocket } from "./reach";
-import { runsOn } from "./version";
+import { heardVersion, runsOn } from "./version";
 
 export type Scope = "view"|"manage";
 export type Principal = { kind:"local" } | { kind:"device"; device:string; scope:Scope } | { kind:"anonymous" };
@@ -50,8 +50,10 @@ export function createHost(easy:Target|null) {
   function savedName(): string {
     try { return localStorage.getItem(NAME_KEY) ?? ""; } catch { return ""; }
   }
-  function keepName(name: unknown) {
-    if (typeof name !== "string" || !name) return;
+  function keepName(told: unknown) {
+    // One line, as long as a desktop lets a device's be.
+    const name = typeof told === "string" ? [...told.replace(/\p{Cc}/gu, "")].slice(0, 40).join("").trim() : "";
+    if (!name) return;
     setHostName(() => name);
     try { localStorage.setItem(NAME_KEY, name); } catch { /* told again on the next connection */ }
   }
@@ -129,7 +131,7 @@ export function createHost(easy:Target|null) {
   function receive(message: any, wire: Wire) {
     switch (message?.t) {
       case "challenge": {
-        const version: string|null = message.version ?? null;
+        const version = heardVersion(message.version);
         set({ version, problem:null, link: runsOn(version) ? status.link : "outdated" });
         void hello(wire, String(message.nonce));
         return;

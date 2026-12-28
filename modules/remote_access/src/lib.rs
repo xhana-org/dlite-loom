@@ -280,7 +280,7 @@ impl Candidates {
 
 /// `{v, type:"ask", session}`: a device asks whether this computer is there. The answer is
 /// `{v, type:"here", session, version}`, and says nothing else. Neither ever changes: devices and
-/// computers of any version ask each other.
+/// computers of any version ask each other. It is for a list of computers on a screen: no command goes by it.
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 pub struct Ask {
     pub session: String,

@@ -67,6 +67,11 @@ where R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
         self.remote_seat(tab, &seat)
     }
 
+    /// For what is done only to a seat that runs here.
+    pub(super) fn runs_here(&self, tab: &str, seat: &Seat) -> Result<(), &'static str> {
+        self.remote_seat(tab, seat)?.map_or(Ok(()), |_| Err("UNSUPPORTED"))
+    }
+
     fn remote_seat(&self, tab: &str, seat: &Seat) -> Result<Option<Remote>, &'static str> {
         if seat.execution.runtime.id == self.groups()?.identity().id { return Ok(None); }
         let (peer, key) = self.destination(tab, seat)?;

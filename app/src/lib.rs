@@ -19,6 +19,7 @@ use tauri::{
     ipc::CapabilityBuilder,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    utils::config::BackgroundThrottlingPolicy,
 };
 
 const NAME: &str = if loom_host::DEV { "DliteLoom Dev" } else { "DliteLoom" };
@@ -235,6 +236,9 @@ pub fn run() {
                 .data_directory(AppData::webview(&app.path().app_local_data_dir()?))
                 .title(NAME)
                 .visible(shown)
+                // Its page brings lost links to other computers back from the tray too (keepLink.ts). macOS would
+                // stop a hidden page after some minutes.
+                .background_throttling(BackgroundThrottlingPolicy::Disabled)
                 .decorations(cfg!(target_os = "macos"))
                 .inner_size(width as f64, height as f64)
                 .min_inner_size(360.0, 480.0)

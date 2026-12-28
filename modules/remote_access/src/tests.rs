@@ -470,9 +470,15 @@ fn only_a_paired_device_hears_that_this_computer_is_there() {
     let ask = Ask::parse(r#"{"v":1,"type":"ask","session":"s1"}"#).unwrap();
     let here: serde_json::Value = serde_json::from_str(&ask.here(Some("0.9.1"))).unwrap();
     assert_eq!(here, serde_json::json!({"v":1,"type":"here","session":"s1","version":"0.9.1"}));
-    for other in [r#"{"v":1,"type":"offer","session":"s1","sdp":"x"}"#, r#"{"v":1,"type":"ask","session":""}"#, r#"{"v":1,"type":"ask"}"#, "x"] {
+    for other in [r#"{"v":1,"type":"offer","session":"s1","sdp":"x"}"#, r#"{"v":1,"type":"ask","session":""}"#, r#"{"v":1,"type":"ask"}"#, "x",
+        r#"{"v":1,"type":"ask","session":7}"#, &format!(r#"{{"v":1,"type":"ask","session":"{}"}}"#, "s".repeat(65))] {
         assert_eq!(Ask::parse(other), None, "{other}");
     }
+    let more = Ask::parse(r#"{"v":1,"type":"ask","session":"s1","run":"rm -rf /","version":"9"}"#).unwrap();
+    assert_eq!(more, ask, "what it does not know of is left out");
+    let hostile = Ask { session: r#"","version":"9"#.into() };
+    let here: serde_json::Value = serde_json::from_str(&hostile.here(None)).unwrap();
+    assert_eq!((&here["session"], &here["version"]), (&hostile.session.into(), &serde_json::Value::Null), "the session goes back as text");
     let (_, phone) = pair(&remote, Scope::View, 1);
     assert!(!remote.knows("phone", 2), "its key is not known before it signed in over the link");
     assert!(signs_in(&remote, &phone, Some("phone"), 3, ok).is_some());

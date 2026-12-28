@@ -99,6 +99,29 @@ test("what the relays or the desktop say no to ends at once", async t => {
   say({ type:"error", code:"DENIED" });
   await settle();
   assert.equal(run.end, "DENIED");
+  for (const code of ["constructor", 4010, { a:1 }, "<img onerror=alert(1)>", undefined]) {
+    net.relays.length = net.heard.length = 0;
+    run = await start(0);
+    net.relays[0].open();
+    await settle();
+    say({ type:"error", code });
+    await settle();
+    assert.equal(run.end, "FAILED", String(code));
+  }
+});
+
+test("only a version is heard in the answer to whether a desktop is there", async t => {
+  const { net, askEasy, start, settle, say } = await setup(t);
+  for (const version of ["<img src=x onerror=alert(1)>", "javascript:alert(1)", "../../x", "1".repeat(65), 9, { toString:"x" }, ["1"], undefined]) {
+    let heard = "none";
+    net.relays.length = net.heard.length = 0;
+    await start(v => { heard = v; }, askEasy);
+    net.relays[0].open();
+    await settle();
+    say({ type:"here", version, run:"alert(1)", __proto__:{ on:false } });
+    await settle();
+    assert.equal(heard, null, JSON.stringify(version));
+  }
 });
 
 test("a desktop asked whether it is there says its version, and no link is made for it", async t => {

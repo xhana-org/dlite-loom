@@ -362,6 +362,7 @@ where
                 let status = self.status(&f.tab);
                 let remote = f.seat.execution.runtime.id != owner;
                 let worker = super::subscription::worker_status(status.as_deref(), &self.destinations, &f.tab, &f.seat);
+                let unheard = match self.runs_here(&f.tab, &f.seat) { Err("NOT_CONNECTED") => "offline", Err("UNSUPPORTED") => "starting", _ => "ended" };
                 Some(Peer {
                     host: label(&f.seat),
                     address: f.seat.address,
@@ -370,7 +371,7 @@ where
                     account: status.as_deref().filter(|s| s.account > 0).map(|s| Account { agent: &s.agent, n: s.account }.to_string()),
                     branch: status.as_deref().filter(|_| !remote).zip(worktrees.as_ref()).and_then(|(s, trees)| trees.branch_of(&s.directory)),
                     state: worker.as_ref().map(|s| state_label(s.state, s.activity.answered_ms))
-                        .unwrap_or_else(|| if remote { "offline" } else { "ended" }.into()),
+                        .unwrap_or_else(|| unheard.into()),
                     queued: worker.as_ref().map_or(0, |s| s.queued),
                     context: status.as_deref().and_then(context_of),
                 })
@@ -478,6 +479,7 @@ where
         if !me.is_root(from) {
             return Err("ROOT_ONLY".into());
         }
+        self.runs_here(&other.tab, &other.seat)?;
         if !self.awake(&other.tab) {
             return Err("ENDED".into());
         }
@@ -496,6 +498,7 @@ where
         if !me.is_root(from) {
             return Err("ROOT_ONLY".into());
         }
+        self.runs_here(&other.tab, &other.seat)?;
         let now = (now_ms() / 1000) as i64;
         let at = match minutes {
             Some(minutes) => now + (minutes.min(7 * 24 * 60) * 60) as i64,
@@ -543,6 +546,7 @@ where
         if !me.is_root(from) {
             return Err("ROOT_ONLY".into());
         }
+        self.runs_here(&other.tab, &other.seat)?;
         // Any number: what fits in `HANDOFF_LINES` is handed over.
         let turns = match turns {
             Some(0) => return Err("ARGS".into()),

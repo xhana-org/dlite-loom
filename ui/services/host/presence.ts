@@ -1,8 +1,11 @@
-// Which desktops are there. Each is asked once, when someone wants to know, and what it said stays until it
-// says otherwise. No link is opened for it and nothing is tried again: only the desktop chosen has a link.
+// Which desktops are there, for someone who looks at a list of them. Each is asked once (`ask`, answered by
+// `here`), and what it said stays until it says otherwise. No link is opened for it and nothing is tried
+// again: only the desktop chosen has a link. That one answers when called is all it says, not that a command
+// gets through to it: nothing but a list reads this.
 import { targets } from "./easyTarget";
 import type { EasyProblem } from "./easyTarget";
 import { ANSWER_MS, openSocket, within } from "./reach";
+import { heardVersion } from "./version";
 
 /** wait: asked for the first time, no answer yet · on: it answered · off: it did not · none: this device could not ask. */
 export type Light = "wait"|"on"|"off"|"none";
@@ -27,7 +30,7 @@ async function askOrigin() {
   const wire = await openSocket();
   const first = await new Promise<string>(resolve => { wire.onmessage = resolve; });
   wire.close();
-  return (JSON.parse(first).version ?? null) as string|null;
+  return heardVersion(JSON.parse(first).version);
 }
 /** Rejects when no answer came in time; `there` may still hear a late one. */
 async function question(host:string, there:(version:string|null)=>void) {
