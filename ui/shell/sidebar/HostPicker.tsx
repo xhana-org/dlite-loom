@@ -10,7 +10,7 @@ import { LinkPaste } from "../../screens/devicePairing/EasyLink";
 import { workspaceName, terminalName } from "./workspaces";
 import * as css from "./HostPicker.css";
 
-const states = { open:"연결됨", offline:"오프라인", revoked:"해제됨", pairing:"등록 대기", connecting:"연결 중", outdated:"버전 확인" };
+const states = { open:"연결됨", offline:"오프라인", revoked:"해제됨", pairing:"등록 대기", connecting:"연결 중", outdated:"버전 확인", elsewhere:"다른 창에서 사용 중" };
 let picker: HTMLDialogElement;
 let release: (() => void) | undefined;
 

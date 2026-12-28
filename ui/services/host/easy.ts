@@ -1,5 +1,5 @@
 import { rtcWire } from "./rtcWire";
-import type { Wire } from "./hostConnection";
+import type { Wire } from "./keepLink";
 import { finalizeEvent, getPublicKey, verifyEvent } from "nostr-tools/pure";
 import { decrypt, encrypt, getConversationKey } from "nostr-tools/nip44";
 import { bytesToHex, hexToBytes } from "nostr-tools/utils";

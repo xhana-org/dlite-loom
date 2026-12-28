@@ -194,7 +194,6 @@ pub fn run() {
                 data,
                 port,
                 extra_local: if cfg!(debug_assertions) { vec!["localhost:1420".into()] } else { vec![] },
-                app_version: app.package_info().version.to_string(),
                 device_name: device_name(),
                 exposure: loom_host::Exposure::Tailscale(Default::default()),
                 easy_site: loom_host::EASY_SITE.into(),
@@ -205,6 +204,7 @@ pub fn run() {
                     let app = app.handle().clone();
                     move || ask_attention(&app)
                 })),
+                keys: None,
                 releases: update::releases(app.handle()),
             };
             let (running, server) = tauri::async_runtime::block_on(loom_host::start(config))?;

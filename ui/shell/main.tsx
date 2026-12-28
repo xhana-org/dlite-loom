@@ -16,8 +16,9 @@ else window.addEventListener("contextmenu", (e) => {
   if (!(el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))))
     e.preventDefault();
 });
-// The home-screen app keeps its shell for when the desktop is out of reach (public/sw.js).
-if (!desktop && import.meta.env.PROD && "serviceWorker" in navigator)
+// The home-screen app keeps its shell for when the desktop is out of reach (public/sw.js). The
+// opener has registered it for its own page.
+if (!desktop && !globalThis.loomOpener && import.meta.env.PROD && "serviceWorker" in navigator)
   void navigator.serviceWorker.register("sw.js").catch(() => {});
 render(() => <App />, root, undefined, {
   onError: (error) => {

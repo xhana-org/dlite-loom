@@ -1,16 +1,17 @@
-import { createEffect, createSignal, lazy, Loading, Match, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, lazy, Loading, Match, Show, Switch } from "solid-js";
 import { PrismLoader } from "../shared/components/PrismLoader";
 import { PullRefresh } from "../shared/components/PullRefresh";
 import { peekPullRefresh, registerPullRefresh } from "../shared/interactions/pullRefresh";
 import { splashBackground, startupBackground } from "../shared/tokens/startup";
 import { themeClass } from "../shared/tokens/theme.css";
-import { currentStatus, hostStatus, retryNow, startHost, viaEasy, watchStatus, type Status } from "../services/host";
+import { hostStatus, retryNow, startHost, viaEasy, watchStatus } from "../services/host";
 import { followPageVersion } from "../shared/state/hostNavigation";
 import { followExecutions, hasOtherHosts } from "../shared/state/hostDirectory";
 import { HostDialog, HostPicker } from "./sidebar/HostPicker";
 import { Pairing } from "../screens/devicePairing/Pairing";
 import { startSettings } from "../shared/state/settings";
 import { NeedLink } from "../screens/devicePairing/EasyLink";
+import { Elsewhere } from "./Elsewhere";
 import * as css from "./App.css";
 
 const [shellReady, setShellReady] = createSignal(false);
@@ -29,9 +30,6 @@ const RECONNECT_OVERLAY_DELAY_MS = 600;
 
 /** Signed in at least once since the last pairing; the workspace then stays up across drops. */
 const [entered, setEntered] = createSignal(false);
-/** True once an in-session disconnect lasts longer than the silent grace window. */
-const [reconnecting, setReconnecting] = createSignal(false);
-let reconnectTimer: number | undefined;
 
 watchStatus((next) => {
   followPageVersion(next);
@@ -40,29 +38,14 @@ watchStatus((next) => {
     setEntered(() => true);
   }
   if (next.link === "pairing" || next.link === "revoked") setEntered(() => false);
-
-  clearTimeout(reconnectTimer);
-  if (entered() && next.link === "offline") {
-    reconnectTimer = window.setTimeout(() => {
-      if (entered() && currentStatus().link === "offline") setReconnecting(() => true);
-    }, RECONNECT_OVERLAY_DELAY_MS);
-  } else {
-    setReconnecting(() => false);
-  }
 });
 startHost();
 followExecutions();
 // The theme sits on the root element, so the page behind the app (an overscroll, a portal) has its colors too.
 document.documentElement.classList.add(themeClass);
 
-/** Message shown only when a new Easy Connect QR link is required from the user. */
-function needLinkText(problem: Status["problem"]): string | null {
-  switch (problem) {
-    case "DENIED": return "이 링크로는 연결할 수 없어요. 데스크톱 원격 접근 창에서 새 QR을 받아 다시 열어 주세요.";
-    case "NO_TARGET": return "데스크톱 원격 접근 창의 Easy Connect QR을 휴대폰 카메라로 찍어 열어 주세요.";
-    default: return null;
-  }
-}
+/** Only a new QR link helps. */
+const NEED_LINK = "이 링크로는 연결할 수 없어요. 데스크톱 원격 접근 창에서 새 QR을 받아 다시 열어 주세요.";
 
 function Splash(props: { caption?: string; onRetry?: () => void }) {
   return (
@@ -79,11 +62,22 @@ function Splash(props: { caption?: string; onRetry?: () => void }) {
   );
 }
 
+/** The opener gets the desktop's UI by itself; anywhere else the app has to be updated. */
+const OUTDATED = globalThis.loomOpener ? "데스크톱에 맞는 화면을 받고 있어요." : "데스크톱 앱과 버전이 달라요. 데스크톱 앱을 업데이트한 뒤 다시 열어 주세요.";
+
 export function App() {
   let rootEl: HTMLElement | undefined;
   const link = () => hostStatus().link;
-  const needLink = () => link() === "offline" ? needLinkText(hostStatus().problem) : null;
+  const needLink = () => link() === "offline" && hostStatus().problem === "DENIED";
   const offlineRetryable = () => link() === "offline" && !needLink();
+  /** A disconnect inside the workspace that outlasts the silent grace window, tries to connect again included. */
+  const away = createMemo(() => entered() && (link() === "offline" || link() === "connecting"), { name: "App.away" });
+  const [reconnecting, setReconnecting] = createSignal(false);
+  createEffect(away, (gone) => {
+    if (!gone) return;
+    const timer = window.setTimeout(() => setReconnecting(() => true), RECONNECT_OVERLAY_DELAY_MS);
+    return () => { clearTimeout(timer); setReconnecting(() => false); };
+  });
   const retryIfEasy = () => { if (viaEasy && link() === "offline") retryNow(); };
 
   // Keep the browser status bar color aligned: full black on splash, app surface once MainShell enters.
@@ -114,11 +108,9 @@ export function App() {
           <Pairing revoked={link() === "revoked"}/>
         </Match>
         <Match when={link() === "outdated"}>
-          <p class={css.notice}>데스크톱 앱과 버전이 달라요. 데스크톱 앱을 업데이트한 뒤 다시 열어 주세요.</p>
+          <p class={css.notice}>{OUTDATED}</p>
         </Match>
-        <Match when={needLink()}>{message =>
-          <NeedLink message={message()}/>}
-        </Match>
+        <Match when={needLink()}><NeedLink message={NEED_LINK}/></Match>
         <Match when={true}>
           <Splash caption={link() === "offline" ? "연결에 실패했어요" : undefined} onRetry={retryIfEasy} />
         </Match>
@@ -130,10 +122,11 @@ export function App() {
       </Show>
       <Show when={entered() && link() === "outdated"}>
         <div class={css.banner} role="status">
-          데스크톱 앱과 버전이 달라요. 업데이트 후 다시 열어 주세요.
+          {OUTDATED}
         </div>
       </Show>
-      <Show when={hasOtherHosts && (!entered() || reconnecting() || link() === "outdated")}>
+      <Show when={link() === "elsewhere"}><Elsewhere /></Show>
+      <Show when={hasOtherHosts && (!entered() || reconnecting() || link() === "outdated" || link() === "elsewhere")}>
         <div class={css.switchHost}><HostPicker /></div>
       </Show>
       <HostDialog />

@@ -5,6 +5,8 @@
 // and tapping the notification opens the app.
 const CACHE = "loom-shell";
 const KEEP = 64;
+/** The files of the UIs kept from desktops, under `b/` (ui/services/opener/uiBundle.ts puts them there). */
+const KEPT = "loom-ui";
 /** Where the app lives: the host's root, or a static host's path for Easy Connect's web app. */
 const BASE = new URL(self.registration.scope).pathname;
 
@@ -27,6 +29,23 @@ async function page(request) {
   }
 }
 
+async function kept(event) {
+  const { request } = event;
+  const cache = await caches.open(KEPT);
+  const hit = await cache.match(request.url);
+  if (hit) return hit;
+  // Not come yet: the page running this UI asks its desktop for it now (`serveMissing`).
+  const page = event.clientId && await self.clients.get(event.clientId);
+  if (!page) return Response.error();
+  const came = await new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = ({ data }) => resolve(data);
+    setTimeout(resolve, 60_000, false);
+    page.postMessage({ loomMissing: new URL(request.url).pathname.slice(BASE.length + 2) }, [port2]);
+  });
+  return (came && await cache.match(request.url)) || Response.error();
+}
+
 async function bundle(request) {
   const cache = await caches.open(CACHE);
   const hit = await cache.match(request);
@@ -45,6 +64,7 @@ self.addEventListener("fetch", (event) => {
   const path = url.pathname.slice(BASE.length);
   if (path === "ws" || path.startsWith("api/") || request.destination === "iframe") return;
   if (request.mode === "navigate") event.respondWith(page(request));
+  else if (path.startsWith("b/")) event.respondWith(kept(event));
   else if (path.startsWith("assets/")) event.respondWith(bundle(request));
 });
 

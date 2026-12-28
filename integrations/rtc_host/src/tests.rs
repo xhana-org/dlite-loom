@@ -128,6 +128,25 @@ async fn a_new_offer_from_the_same_device_replaces_the_old_connection() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_open_connection_stays_until_the_next_one_opens_and_hears_why_it_ends() {
+    let rtc = Rtc::new(vec![]);
+    let (first, heard, offer) = device().await;
+    let Answer { sdp, opening, .. } = rtc.answer("phone", "s1", &offer).await.unwrap();
+    first.set_remote_description(RTCSessionDescription::answer(sdp).unwrap()).await.unwrap();
+    let mut link = opening.opened().await.unwrap();
+    // A try that never opens takes nothing away.
+    assert_eq!(rtc.answer("phone", "bad", "not an offer").await.err(), Some("OFFER"));
+    let (second, _channel, again) = device().await;
+    let Answer { sdp, opening, .. } = rtc.answer("phone", "s2", &again).await.unwrap();
+    assert!(link.send("still here").await);
+    assert_eq!(whole(&heard).await, "still here");
+    second.set_remote_description(RTCSessionDescription::answer(sdp).unwrap()).await.unwrap();
+    let _open = opening.opened().await.unwrap();
+    assert_eq!(whole(&heard).await, r#"{"t":"closed","code":4010}"#);
+    assert_eq!(tokio::time::timeout(Duration::from_secs(5), link.recv()).await.unwrap(), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn candidates_that_come_after_the_offer_are_still_used() {
     let rtc = Rtc::new(vec![]);
     let (peer, _channel, offer) = device().await;

@@ -16,9 +16,8 @@ use std::{
     path::PathBuf,
     sync::{Arc, OnceLock},
 };
-use web_host::{Asset, Event, Host, Service, Versions};
+use web_host::{Asset, Event, Host, Service};
 
-pub use web_host::PROTOCOL_VERSION;
 /// A debug build is the development app: its own data, keys, port and site, so it runs beside the
 /// installed app.
 pub const DEV: bool = cfg!(debug_assertions);
@@ -135,7 +134,6 @@ pub struct Config {
     pub port: u16,
     /// Loopback names the desktop may also use (the dev server, `localhost:1420`).
     pub extra_local: Vec<String>,
-    pub app_version: String,
     /// This computer's name, shown on the devices that connect to it.
     pub device_name: Option<String>,
     pub exposure: Exposure,
@@ -147,6 +145,8 @@ pub struct Config {
     pub cli_dir: Option<PathBuf>,
     /// Draws the user's eye to the app when an agent starts waiting on them; None without a window.
     pub attention: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Where signing keys rest; None for this computer's key store, under [`APP_ID`].
+    pub keys: Option<Arc<dyn loom_contract::KeyStore + Send + Sync>>,
     /// None when this build cannot update itself.
     pub releases: Option<Arc<dyn loom_contract::AppReleases<Version = String> + Send + Sync>>,
 }
@@ -176,7 +176,6 @@ pub(crate) struct Core {
     /// Where remote's and push's signing keys rest; Settings shows how well it guards them.
     keys: Arc<dyn loom_contract::KeyStore + Send + Sync>,
     host: OnceLock<Host<Hub>>,
-    versions: Versions,
     device_name: Option<String>,
     easy: easy::Slot,
     runtime_links: rtc_host::Negotiations,
@@ -360,8 +359,12 @@ impl Service for Hub {
         })
     }
 
-    fn versions(&self) -> Versions {
-        self.0.versions.clone()
+    /// The hash of the UI's file list (`writeBundle.ts`), as uiBundle.ts makes it. A development
+    /// build reads the UI from `dist`, which `pnpm build` replaces while it runs.
+    fn bundle(&self) -> String {
+        use sha2::Digest;
+        let Some(list) = Ui::get("bundle.json") else { return "dev".into() };
+        sha2::Sha256::digest(&list.data).iter().take(16).map(|b| format!("{b:02x}")).collect()
     }
 
     fn device_name(&self) -> Option<&str> {
@@ -396,15 +399,6 @@ fn mime(path: &str) -> &'static str {
         "woff" => "font/woff",
         "txt" | "md" => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
-    }
-}
-
-/// The UI build's identity: a hash of its entry page, which names every hashed bundle.
-fn asset_version() -> String {
-    use sha2::Digest;
-    match Ui::get("index.html") {
-        Some(file) => sha2::Sha256::digest(&file.data).iter().take(8).map(|b| format!("{b:02x}")).collect(),
-        None => "dev".into(),
     }
 }
 
@@ -534,7 +528,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     let data = AppData(config.data.clone());
     let saved: loom_remote::Saved = data.access(Record::Remote, local_files::read_app_json).unwrap_or_default();
     let pushes: loom_push::Saved = data.access(Record::Push, local_files::read_app_json).unwrap_or_default();
-    let keys: Arc<dyn loom_contract::KeyStore + Send + Sync> = Arc::new(os_keystore::OsKeystore::new(APP_ID, data.keys()));
+    let keys: Arc<dyn loom_contract::KeyStore + Send + Sync> = config.keys.unwrap_or_else(|| Arc::new(os_keystore::OsKeystore::new(APP_ID, data.keys())));
     let agents_data = AppData(config.data.clone());
     let acp = acp_runtime::AcpRuntime::default();
     let rt_handle = tokio::runtime::Handle::current();
@@ -604,7 +598,6 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         push: Push::new(web_push::WebPush, OFFICIAL_SITE.to_owned(), pushes, keys.clone()),
         keys,
         host: OnceLock::new(),
-        versions: Versions { app: config.app_version, protocol: PROTOCOL_VERSION, asset: asset_version() },
         device_name: config.device_name,
         easy: Default::default(),
         runtime_links: rtc_host::Negotiations::new(config.stun.clone()),

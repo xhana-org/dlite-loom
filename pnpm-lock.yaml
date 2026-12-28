@@ -11,6 +11,12 @@ importers:
       '@lucide/solid':
         specifier: ^1.91.0
         version: 1.91.0(solid-js@2.0.5)
+      '@noble/curves':
+        specifier: 2.0.1
+        version: 2.0.1
+      '@noble/hashes':
+        specifier: 2.0.1
+        version: 2.0.1
       '@solidjs/web':
         specifier: ^2.0.5
         version: 2.0.5(solid-js@2.0.5)

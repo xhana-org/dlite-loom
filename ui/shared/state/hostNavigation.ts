@@ -24,16 +24,18 @@ export function openHost(id:string, tab?:string) {
 
 export const openEasyLink = (text:string) => navigate(() => adoptLink(text));
 
-/** Only the page's own server can replace its assets. Stop after one reload per version. */
+// The opener this UI runs in replaces it when the desktop has another: it leaves the way a host switch does.
+if (globalThis.loomOpener) globalThis.loomOpener.leave = leavePage;
+
+/** A page its host served itself reloads when that host has another UI, once for each. */
 export function followPageVersion(status:Status) {
   if (activeHost.viaEasy) return;
   const key = "loom.reloadedFor." + activeHost.id;
   if (status.link === "open") sessionStorage.removeItem(key);
-  if (status.link !== "outdated" || !status.versions) return;
-  const version = status.versions.protocol + "-" + status.versions.asset;
-  if (sessionStorage.getItem(key) === version) return;
+  const { bundle } = status;
+  if (status.link !== "outdated" || !bundle || sessionStorage.getItem(key) === bundle) return;
   void leavePage(async () => {
-    sessionStorage.setItem(key, version);
+    sessionStorage.setItem(key, bundle);
     try { await (await navigator.serviceWorker?.getRegistration())?.update(); } catch { /* reload anyway */ }
     location.reload();
   }).catch(() => setExitFailed(() => true));

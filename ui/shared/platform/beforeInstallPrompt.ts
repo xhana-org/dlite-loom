@@ -8,7 +8,9 @@ interface PromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
-let held: PromptEvent | null = null;
+/** The opener was there first and may have caught the event (ui/opener/opener.ts). Its name never changes. */
+declare global { var loomInstallPrompt: Event | undefined; }
+let held = (globalThis.loomInstallPrompt as PromptEvent | undefined) ?? null;
 const listeners = new Set<() => void>();
 const tell = () => { for (const heard of listeners) heard(); };
 

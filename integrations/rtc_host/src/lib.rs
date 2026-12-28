@@ -1,18 +1,9 @@
-//! Easy Connect peer links. Either side can originate a WebRTC offer. Both deliver the
-//! same ordered [`Link`] once the admitted connection opens.
+//! WebRTC peer links (Easy Connect, and between runtimes), each an ordered [`Link`].
 //!
-//! - No trickle: the answer goes out once candidates are gathered (or [`GATHER_WAIT`] passed),
-//!   so one signaling round trip is usually enough. Candidates found after the answer went out
-//!   are handed over once, together ([`Late`]), and the device's late ones are taken the same
-//!   way ([`Rtc::add_candidates`]). No TURN: a pair that cannot reach each other
-//!   directly fails, and the device is pointed to Private Connect.
-//! - The device opens one ordered, reliable channel named [`CHANNEL`]. A connection whose
-//!   channel does not open within [`OPEN_WAIT`] is closed.
-//! - One connection per device key: a new offer from the same key (the phone changed network
-//!   or came back) replaces the old one. At most [`MAX_PEERS`] at once.
-//! - Data channels carry at most 16 KiB per message, so each text message is sent as binary
-//!   pieces: a first byte of 1 means more follows, 0 ends the message. A close is sent as the
-//!   message `{"t":"closed","code":N}` before the channel closes.
+//! - No trickle, no TURN: candidates go in the SDP, later ones once in a batch ([`Late`]).
+//! - One connection per key: a new one ends the old with [`CLOSE_ELSEWHERE`] once its channel opens.
+//! - A text message goes in binary pieces: first byte 1 = more follows, 0 = last. The last message
+//!   before a close is `{"t":"closed","code":N}`.
 
 use bytes::BytesMut;
 use loom_contract::Link;
@@ -33,12 +24,13 @@ use webrtc::{
 pub const CHANNEL: &str = "preset";
 pub const MAX_PEERS: usize = 16;
 pub const OPEN_WAIT: Duration = Duration::from_secs(30);
+/// The same device connected anew, maybe from another window.
+pub const CLOSE_ELSEWHERE: u16 = 4010;
 pub const GATHER_WAIT: Duration = Duration::from_secs(5);
-/// How long after the answer late candidates are collected before they go out.
+/// How long late candidates are collected before they go out.
 pub const LATE_WAIT: Duration = Duration::from_secs(10);
-/// The most candidates taken from one device message.
+/// Per device message.
 pub const MAX_CANDIDATES: usize = 32;
-/// The longest message, put back together.
 pub const MAX_MESSAGE: usize = 16 << 20;
 /// Public STUN servers, so a computer behind NAT can tell its outside address.
 pub const DEFAULT_STUN: [&str; 2] = ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"];
@@ -53,6 +45,8 @@ struct Entry {
     session: String,
     peer: Peer,
     closing: Arc<Notify>,
+    /// Set once the channel opened.
+    out: Option<Arc<Out>>,
 }
 
 /// Tracks inbound and outbound connections.
@@ -181,7 +175,7 @@ impl Opening {
 
 /// The device's data channel as a [`Link`]. Dropping it closes the connection.
 pub struct Channel {
-    channel: Arc<dyn DataChannel>,
+    out: Arc<Out>,
     inbox: mpsc::Receiver<String>,
     closing: Arc<Notify>,
 }
@@ -192,12 +186,15 @@ impl Drop for Channel {
     }
 }
 
-impl Link for Channel {
-    type Text = String;
-    async fn recv(&mut self) -> Option<String> {
-        self.inbox.recv().await
-    }
-    async fn send(&mut self, text: &str) -> bool {
+/// The sending side of a channel. One message's pieces go out together, whoever sends.
+struct Out {
+    channel: Arc<dyn DataChannel>,
+    turn: tokio::sync::Mutex<()>,
+}
+
+impl Out {
+    async fn send(&self, text: &str) -> bool {
+        let _turn = self.turn.lock().await;
         let bytes = text.as_bytes();
         let mut pieces = bytes.chunks(PIECE).peekable();
         if bytes.is_empty() {
@@ -213,7 +210,7 @@ impl Link for Channel {
         }
         true
     }
-    async fn close(&mut self, code: u16, _reason: &'static str) {
+    async fn close(&self, code: u16) {
         let _ = self.send(&format!(r#"{{"t":"closed","code":{code}}}"#)).await;
         // Closing resets the stream, which drops what is still queued: let the close go first.
         for _ in 0..20 {
@@ -226,7 +223,23 @@ impl Link for Channel {
     }
 }
 
+impl Link for Channel {
+    type Text = String;
+    async fn recv(&mut self) -> Option<String> {
+        self.inbox.recv().await
+    }
+    async fn send(&mut self, text: &str) -> bool {
+        self.out.send(text).await
+    }
+    async fn close(&mut self, code: u16, _reason: &'static str) {
+        self.out.close(code).await;
+    }
+}
+
 struct Handler {
+    id: u64,
+    key: String,
+    peers: Arc<Mutex<Vec<Entry>>>,
     opened: Mutex<Option<oneshot::Sender<Channel>>>,
     closing: Arc<Notify>,
     gathered: Arc<Notify>,
@@ -266,21 +279,41 @@ impl PeerConnectionEventHandler for Handler {
             let _ = channel.close().await;
             return;
         };
-        let closing = self.closing.clone();
-        tokio::spawn(read(channel, opened, closing));
+        let out = Arc::new(Out { channel, turn: Default::default() });
+        let (id, key, peers) = (self.id, self.key.clone(), self.peers.clone());
+        let take_over = { let out = out.clone(); move || take_over(&peers, id, &key, &out) };
+        tokio::spawn(read(out, opened, self.closing.clone(), take_over));
+    }
+}
+
+/// The connection `id` opened: the device's others are told so and close.
+fn take_over(peers: &Mutex<Vec<Entry>>, id: u64, key: &str, out: &Arc<Out>) {
+    for entry in peers.lock().unwrap_or_else(|p| p.into_inner()).iter_mut().filter(|e| e.key == key) {
+        if entry.id == id {
+            entry.out = Some(out.clone());
+            continue;
+        }
+        let (out, closing) = (entry.out.clone(), entry.closing.clone());
+        tokio::spawn(async move {
+            if let Some(out) = out {
+                out.close(CLOSE_ELSEWHERE).await;
+            }
+            closing.notify_one();
+        });
     }
 }
 
 /// Reads the channel: hands it over when it opens, then puts its messages back together.
-async fn read(channel: Arc<dyn DataChannel>, opened: oneshot::Sender<Channel>, closing: Arc<Notify>) {
+async fn read(out: Arc<Out>, opened: oneshot::Sender<Channel>, closing: Arc<Notify>, take_over: impl Fn()) {
     let (tx, inbox) = mpsc::channel(INBOX);
     let mut opened = Some((opened, inbox));
     let mut message: Vec<u8> = Vec::new();
-    while let Some(event) = channel.poll().await {
+    while let Some(event) = out.channel.poll().await {
         match event {
             DataChannelEvent::OnOpen => {
                 if let Some((opened, inbox)) = opened.take() {
-                    let link = Channel { channel: channel.clone(), inbox, closing: closing.clone() };
+                    take_over();
+                    let link = Channel { out: out.clone(), inbox, closing: closing.clone() };
                     if opened.send(link).is_err() {
                         break;
                     }
@@ -349,7 +382,11 @@ impl Rtc {
         let gathered = Arc::new(Notify::new());
         let late_gathered = Arc::new(Notify::new());
         let found = Arc::new(Mutex::new(Found::default()));
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
         let handler = Arc::new(Handler {
+            id,
+            key: key.into(),
+            peers: self.peers.clone(),
             opened: Mutex::new(Some(opened_tx)),
             closing: closing.clone(),
             gathered: gathered.clone(),
@@ -366,14 +403,14 @@ impl Rtc {
                 .await
                 .map_err(|_| "FAILED")?,
         );
-        let id = self.next.fetch_add(1, Ordering::Relaxed);
         let admitted = {
             let mut peers = self.peers();
             if peers.iter().filter(|e| e.key != key).count() >= MAX_PEERS {
                 false
             } else {
-                for entry in peers.iter().filter(|e| e.key == key) { entry.closing.notify_one(); }
-                peers.push(Entry { id, key: key.into(), session: session.into(), peer: peer.clone(), closing: closing.clone() });
+                // An earlier try still on its way gives up now; an open one stays until this one opens.
+                for entry in peers.iter().filter(|e| e.key == key && e.out.is_none()) { entry.closing.notify_one(); }
+                peers.push(Entry { id, key: key.into(), session: session.into(), peer: peer.clone(), closing: closing.clone(), out: None });
                 true
             }
         };

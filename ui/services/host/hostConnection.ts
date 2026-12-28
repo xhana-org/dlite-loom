@@ -1,33 +1,23 @@
 import { createSignal } from "solid-js";
 import { localSession, desktop } from "../native";
 import { dropTicket, shareLink, type Target, type EasyProblem } from "./easyTarget";
+import { ELSEWHERE, keepLink, type Why, type Wire } from "./keepLink";
 import * as deviceKey from "./deviceKey";
-
-/** A message link, the way host.ts uses a WebSocket. */
-export type Wire = {
-  send(text:string): void;
-  close(code?:number): void;
-  onmessage: (text:string)=>void;
-  onclose: (code:number)=>void;
-};
 
 /** Must match web_host::PROTOCOL_VERSION. */
 export const PROTOCOL = 4;
 
 export type Scope = "view"|"manage";
 export type Principal = { kind:"local" } | { kind:"device"; device:string; scope:Scope } | { kind:"anonymous" };
-export type Versions = { app:string; protocol:number; asset:string };
 /**
  * connecting: not signed in yet · open: signed in · pairing: reachable, but this device is not
- * paired · offline: lost, retrying · revoked: this device was removed · outdated: the host runs
- * another version and reloading did not help.
+ * paired · offline: lost, retrying · revoked: this device was removed · outdated: the host has
+ * another UI than this page runs, or speaks another protocol · elsewhere: another window of this device took the
+ * connection, and this one leaves it there until the user asks.
  */
-export type Link = "connecting"|"open"|"pairing"|"offline"|"revoked"|"outdated";
-/**
- * Why the page is not getting through: an EasyProblem, or NO_TARGET for the separately hosted
- * web app opened without a QR link (no desktop to reach); null otherwise.
- */
-export type Status = { link:Link; principal:Principal; versions:Versions|null; problem:EasyProblem|"NO_TARGET"|null };
+export type Link = "connecting"|"open"|"pairing"|"offline"|"revoked"|"outdated"|"elsewhere";
+/** `bundle`: the UI the host has, once it is not the one it served this page. `problem`: why the page is not getting through, when Easy Connect knows. */
+export type Status = { link:Link; principal:Principal; bundle:string|null; problem:EasyProblem|null };
 
 // Match web_host::CALLS_IN_FLIGHT per connection.
 const CALLS_IN_FLIGHT = 32;
@@ -42,9 +32,10 @@ export function createHost(easy:Target|null) {
   const easyTicket = easy?.ticket ?? null;
   /** The QR link again, for pasting into the home-screen app (which may not share this storage). */
   const easyShareLink = easy ? shareLink(easy) : null;
-  /** Easy Connect tries in a row before waiting for the user (or the app coming back to the front). */
-  const EASY_TRIES = 6;
-  let easyMisses = 0;
+  /** The page's own desktop is reached over the link of the opener this UI runs in, when there is one. */
+  const link = !easy ? keepLink(openSocket)
+    : globalThis.loomOpener?.host === easy.host ? globalThis.loomOpener.link
+    : keepLink(async () => (await import("./easy")).openEasy(easy));
 
   /** The ticket is spent: this device signed in with the key it paired, or the desktop refused it. */
   function spendTicket() {
@@ -65,7 +56,7 @@ export function createHost(easy:Target|null) {
   }
   const RANK: Record<Scope,number> = { view:0, manage:1 };
 
-  let status: Status = { link:"connecting", principal:{ kind:"anonymous" }, versions:null, problem:null };
+  let status: Status = { link:"connecting", principal:{ kind:"anonymous" }, bundle:null, problem:null };
   const [hostStatus, setHostStatus] = createSignal(status);
 
   const watchers = new Set<(status:Status)=>void>();
@@ -73,10 +64,9 @@ export function createHost(easy:Target|null) {
   const pending = new Map<number, { timer:number; resolve:(value:unknown)=>void; reject:(reason:unknown)=>void }>();
   let socket: Wire|null = null;
   let sequence = 0;
-  let retry = 500;
   let started = false;
-  /** The UI build the host served when this page loaded; a later one means the host was updated. */
-  let firstAsset: string|null = null;
+  /** The UI the host had when it served this page. */
+  let served: string|null = null;
 
   function set(next: Partial<Status>) {
     const snapshot = { ...status, ...next };
@@ -108,7 +98,7 @@ export function createHost(easy:Target|null) {
   /** Keeps the device id the desktop approved this device's key as, then signs in with it. */
   async function signIn(device: string) {
     await deviceKey.approved(KEY_NAME, device);
-    reconnect();
+    link.retry();
   }
   function forget() { void deviceKey.forgetKey(KEY_NAME); }
 
@@ -139,29 +129,25 @@ export function createHost(easy:Target|null) {
 
   function receive(message: any, wire: Wire) {
     switch (message?.t) {
-      case "closed":
-        wire.close(Number(message.code) || 1000);
-        return;
-      case "challenge":
+      case "challenge": {
+        const bundle = String(message.bundle);
+        served ??= bundle;
+        // Only a page from this host itself runs the host's UI; Easy Connect's opener keeps its own page on it.
+        if (!easy && served !== bundle) { set({ link:"outdated", bundle }); return; }
         void hello(wire, String(message.nonce));
         return;
+      }
       case "welcome": {
-        const versions: Versions = message.versions;
-        // The Easy Connect web app is its own build: only the protocol has to match.
-        if (!easy && firstAsset && firstAsset !== versions.asset) { set({ link:"outdated", versions }); return; }
-        firstAsset ??= versions.asset;
-        retry = 500;
-        easyMisses = 0;
         if (message.rejected && !local) forget();
         const principal: Principal = message.principal;
         keepName(message.name);
         // Signed in as a paired device: its key is bound now, so the ticket is no longer needed.
         if (principal.kind === "device") spendTicket();
-        set({ principal, versions, problem:null, link: principal.kind === "anonymous" ? "pairing" : "open" });
+        set({ principal, problem:null, link: principal.kind === "anonymous" ? "pairing" : "open" });
         return;
       }
       case "incompatible":
-        set({ link:"outdated", versions:message.versions ?? null });
+        set({ link:"outdated" });
         return;
       case "reply": {
         const call = take(message.id);
@@ -175,60 +161,15 @@ export function createHost(easy:Target|null) {
     }
   }
 
-  /** A WebSocket to the page's own host. */
-  function socketWire(): Wire {
-    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
-    const wire: Wire = {
-      send: (text) => ws.send(text),
-      close: () => ws.close(),
-      onmessage: () => {},
-      onclose: () => {},
-    };
-    ws.onmessage = (event) => wire.onmessage(String(event.data));
-    ws.onclose = (event) => wire.onclose(event.code);
-    return wire;
+  /** These stay on screen until the host lets the page in, however often it connects again. */
+  const lasting = () => status.link === "revoked" || status.link === "outdated";
+
+  function trying() {
+    lose();
+    if (!lasting()) set({ link:"connecting" });
   }
 
-  /** No host behind this page (the Easy Connect web app opened by itself): the host's version is not there. */
-  async function hostless() {
-    try { return (await fetch("api/version", { cache:"no-store" })).status === 404; }
-    catch { return false; }
-  }
-
-  /** Easy Connect's answer to a failed attempt: what the screen shows and whether to retry. */
-  async function missed(problem: EasyProblem) {
-    socket = null;
-    if (problem === "OUTDATED") { set({ link:"outdated", problem }); return; }
-    if (problem === "DENIED") {
-      spendTicket();
-      const paired = await deviceKey.paired(KEY_NAME);
-      if (!started || socket) return;
-      if (paired) { forget(); set({ link:"revoked", problem }); return; }
-    }
-    set({ link: status.link === "revoked" ? "revoked" : "offline", problem });
-    // Not let in without a fresh QR link: retrying only spends the desktop's offer budget. Other
-    // misses are retried a few times, then left to the user or the app's return to the front.
-    if (problem !== "DENIED" && ++easyMisses < EASY_TRIES) schedule();
-  }
-
-  async function connect() {
-    // One attempt at a time: a second offer from this device would replace the first at the desktop.
-    if (!started || socket) return;
-    set({ link: status.link === "revoked" ? "revoked" : "connecting" });
-    let wire: Wire;
-    if (easy) {
-      const attempt: Wire = { send() {}, close() {}, onmessage() {}, onclose() {} };
-      socket = attempt;
-      try {
-        wire = await (await import("./easy")).openEasy(easy);
-      } catch (problem) {
-        if (socket === attempt) void missed(problem as EasyProblem);
-        return;
-      }
-      if (socket !== attempt) { wire.close(); return; }
-    } else {
-      wire = socketWire();
-    }
+  function opened(wire: Wire) {
     socket = wire;
     wire.onmessage = text => {
       if (socket !== wire) return;
@@ -236,73 +177,41 @@ export function createHost(easy:Target|null) {
       try { message = JSON.parse(text); } catch { return; }
       receive(message, wire);
     };
-    wire.onclose = (code) => {
-      if (socket !== wire) return;
-      socket = null;
-      fail("OFFLINE");
-      if (code === 4001) { forget(); set({ link:"revoked" }); }
-      else if (status.link !== "outdated") set({ link:"offline" });
-      if (status.link === "outdated" || code === 1009 || code === 1002) return;
-      // Never reached a host: if none is behind this page (the web app alone), say so and stop.
-      if (!easy && !local && !status.versions) {
-        void hostless().then((none) => { if (none) set({ problem:"NO_TARGET" }); else schedule(); });
-        return;
-      }
-      schedule();
-    };
   }
 
-  let timer: number|undefined;
-  function schedule() {
-    if (!started) return;
-    clearTimeout(timer);
-    timer = window.setTimeout(() => void connect(), retry);
-    // Each Easy Connect try is an offer through public relays and the desktop takes a few a minute.
-    retry = Math.min(retry * 2, easy ? 15000 : 5000);
+  function ended(why: Why) {
+    lose();
+    const problem = typeof why === "string" ? why : null;
+    if (why === 4001) { forget(); set({ link:"revoked", problem }); }
+    else if (why === ELSEWHERE) set({ link:"elsewhere", problem });
+    else if (why === "OUTDATED") set({ link:"outdated", problem });
+    else if (why === "DENIED") void denied();
+    else set({ link: lasting() ? status.link : "offline", problem });
   }
 
-  /** Tries again now (the user asked). */
-  function retryNow() {
-    easyMisses = 0;
-    reconnect();
+  async function denied() {
+    spendTicket();
+    set({ link: status.link === "revoked" ? "revoked" : "offline", problem:"DENIED" });
+    const before = status;
+    if (await deviceKey.paired(KEY_NAME) && status === before) { forget(); set({ link:"revoked" }); }
   }
 
-  function detach() {
-    clearTimeout(timer);
-    const old = socket;
+  /** The link is gone: nothing asked over it will be answered. */
+  function lose() {
     socket = null;
     fail("OFFLINE");
-    old?.close();
-  }
-
-  function reconnect() {
-    detach();
-    retry = 500;
-    void connect();
-  }
-
-  function visible() {
-    if (document.visibilityState === "visible" && !socket && status.problem !== "DENIED") { retry = 500; easyMisses = 0; schedule(); }
-  }
-  function online() {
-    if (status.problem !== "DENIED") retryNow();
   }
 
   function startHost() {
     if (started) return;
     started = true;
-    retry = 500;
-    easyMisses = 0;
-    void connect();
-    document.addEventListener("visibilitychange", visible);
-    if (easy) window.addEventListener("online", online);
+    link.start({ trying, opened, ended });
   }
 
   function stopHost() {
     started = false;
-    document.removeEventListener("visibilitychange", visible);
-    window.removeEventListener("online", online);
-    detach();
+    link.stop();
+    lose();
     set({ link:"offline" });
   }
 
@@ -342,7 +251,18 @@ export function createHost(easy:Target|null) {
   }
 
   return { id, local, viaEasy, hostName, easyTicket, easyShareLink, hostStatus, currentStatus, watchStatus, can, canNow,
-    pairingKey, signIn, retryNow, startHost, stopHost, call, listen, watchRecord };
+    pairingKey, signIn, retryNow:link.retry, startHost, stopHost, call, listen, watchRecord };
 }
 
 export type Host = ReturnType<typeof createHost>;
+
+/** A WebSocket to the page's own host. */
+function openSocket(): Promise<Wire> {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+    const wire: Wire = { send: text => ws.send(text), close: () => ws.close(), onmessage: () => {}, onclose: () => {} };
+    ws.onopen = () => resolve(wire);
+    ws.onmessage = event => wire.onmessage(String(event.data));
+    ws.onclose = event => { reject(event.code); wire.onclose(event.code); };
+  });
+}

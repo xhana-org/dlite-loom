@@ -51,8 +51,8 @@ impl Service for Fake {
             sandboxed_frame: path == "frame.html",
         })
     }
-    fn versions(&self) -> Versions {
-        Versions { app: "0.1.0".into(), protocol: PROTOCOL_VERSION, asset: "abc".into() }
+    fn bundle(&self) -> String {
+        "b1".into()
     }
     fn device_name(&self) -> Option<&str> {
         Some("desk")
@@ -166,8 +166,7 @@ async fn only_allowed_hosts_are_served() {
     assert!(get(port, "/pair", REMOTE).await.starts_with("HTTP/1.1 200"));
     assert!(get(port, "/.env", REMOTE).await.starts_with("HTTP/1.1 404"));
     assert!(get(port, "/missing.js", REMOTE).await.starts_with("HTTP/1.1 404"));
-    let version = get(port, "/api/version", REMOTE).await;
-    assert!(version.contains(&format!("\"protocol\":{PROTOCOL_VERSION}")), "{version}");
+    assert!(get(port, "/api/any", REMOTE).await.starts_with("HTTP/1.1 404"));
 }
 
 #[tokio::test]
@@ -335,7 +334,8 @@ async fn peer(host: &Host<Fake>, key: &str) -> (mpsc::Sender<String>, mpsc::Rece
     let key = key.to_owned();
     tokio::spawn(async move { host.serve(Pipe { from, to }, key).await });
     let mut rx = rx;
-    assert_eq!(heard(&mut rx).await["t"], "challenge");
+    let first = heard(&mut rx).await;
+    assert_eq!((&first["t"], &first["bundle"]), (&json!("challenge"), &json!("b1")));
     (tx, rx)
 }
 
@@ -363,6 +363,45 @@ async fn a_peer_link_runs_the_same_session_with_its_key() {
     // Turning a way in off closes its links only.
     host.disconnect(|reach, _| matches!(reach, Reach::Peer(_)));
     assert_eq!(heard(&mut rx).await["code"], CLOSE_REVOKED);
+}
+
+#[tokio::test]
+async fn a_peer_gets_the_ui_in_pieces_whatever_its_protocol() {
+    let host = start().await;
+    let ask = |path: &str, at: usize| json!({"t":"asset","path":path,"at":at}).to_string();
+    let inflate = |answer: &Value| {
+        let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, answer["data"].as_str().unwrap()).unwrap();
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut flate2::read::DeflateDecoder::new(&bytes[..]), &mut text).unwrap();
+        text
+    };
+    for (protocol, opening) in [(PROTOCOL_VERSION, "welcome"), (PROTOCOL_VERSION + 1, "incompatible")] {
+        let (tx, mut rx) = peer(&host, "device-key").await;
+        tx.send(json!({"t":"hello","protocol":protocol,"credential":null}).to_string()).await.unwrap();
+        assert_eq!(heard(&mut rx).await["t"], opening);
+        tx.send(ask("index.html", 0)).await.unwrap();
+        let whole = heard(&mut rx).await;
+        assert_eq!((inflate(&whole).as_str(), &whole["size"]), ("<!doctype html>", &json!(15)));
+        tx.send(ask("index.html", 9)).await.unwrap();
+        assert_eq!(inflate(&heard(&mut rx).await), " html>");
+        // Past the end, and a file that is not there.
+        tx.send(ask("index.html", 99)).await.unwrap();
+        assert_eq!(inflate(&heard(&mut rx).await), "");
+        tx.send(ask("none.js", 0)).await.unwrap();
+        assert_eq!(heard(&mut rx).await["size"], json!(null));
+    }
+    // Before it says who it is, a peer may take the UI, and nothing else.
+    let (tx, mut rx) = peer(&host, "device-key").await;
+    tx.send(ask("index.html", 0)).await.unwrap();
+    assert_eq!(inflate(&heard(&mut rx).await), "<!doctype html>");
+    tx.send(json!({"t":"call","id":1,"name":"ping"}).to_string()).await.unwrap();
+    assert_eq!(heard(&mut rx).await["code"], 1008);
+    // On another protocol nothing else is served.
+    let (tx, mut rx) = peer(&host, "device-key").await;
+    tx.send(json!({"t":"hello","protocol":PROTOCOL_VERSION + 1,"credential":"peer-token"}).to_string()).await.unwrap();
+    assert_eq!(heard(&mut rx).await["t"], "incompatible");
+    tx.send(json!({"t":"call","id":1,"name":"look"}).to_string()).await.unwrap();
+    assert_eq!(heard(&mut rx).await["code"], CLOSE_INCOMPATIBLE);
 }
 
 /// An agent's `xhana` on this computer: no origin, its session's credential, one call.

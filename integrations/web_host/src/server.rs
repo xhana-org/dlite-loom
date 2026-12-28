@@ -24,12 +24,19 @@
 //!   reconnects to read the current state again.
 //!
 //! Wire protocol (JSON text messages, the same on every link), owner: this crate.
-//! host → `{"t":"challenge","nonce":hex}` first, then
+//! host → `{"t":"challenge","nonce":hex,"bundle":s}` first, then
 //! client → `{"t":"hello","protocol":N,"credential":string|null}`, then
 //! `{"t":"call","id":n,"name":s,"args":{…}}`.
-//! host → `{"t":"welcome","versions":{…},"principal":{…},"name":string|null}` (the computer's name,
-//! null until the client is signed in) or `{"t":"incompatible","versions":{…}}`,
+//! host → `{"t":"welcome","principal":{…},"name":string|null}` (the computer's name,
+//! null until the client is signed in) or `{"t":"incompatible"}`,
 //! `{"t":"reply","id":n,"ok":…}` / `{"t":"reply","id":n,"err":…}`, `{"t":"event","name":s,"data":…}`.
+//!
+//! A peer link also carries the web UI, so a device shows the one built with this host. At any time,
+//! before `hello` and on another protocol too, client → `{"t":"asset","path":s,"at":n}`, host →
+//! `{"t":"asset","path":s,"at":n,"size":n|null,"data":s}`: the piece of the file from byte `at`,
+//! deflated, in base64; `size` is the whole file's, null for none. `bundle` names the UI.
+//! These, `challenge`, `hello` and `incompatible` never change shape, whatever `protocol` says: a
+//! device uses them to get the UI that speaks the host's protocol.
 
 use axum::{
     Router,
@@ -60,19 +67,15 @@ pub const CALLS_IN_FLIGHT: usize = 32;
 pub const MAX_CONNECTIONS: usize = 64;
 pub const MAX_MESSAGE: usize = 16 << 20;
 const HELLO_WAIT: Duration = Duration::from_secs(10);
+/// How long a device that takes the UI may go without asking for a piece of it.
+const ASSET_WAIT: Duration = Duration::from_secs(60);
+/// Bytes of a UI file in one message, so what the user does gets through in between.
+pub const ASSET_PIECE: usize = 128 << 10;
 
 /// Close codes the client acts on.
 pub const CLOSE_REVOKED: u16 = 4001;
 pub const CLOSE_SLOW: u16 = 4008;
 pub const CLOSE_INCOMPATIBLE: u16 = 4009;
-
-#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
-pub struct Versions {
-    pub app: String,
-    pub protocol: u32,
-    /// Content hash of the web UI the host serves.
-    pub asset: String,
-}
 
 pub struct Asset {
     pub bytes: Cow<'static, [u8]>,
@@ -127,7 +130,8 @@ pub trait Service: Send + Sync + 'static {
     /// The remote host name while remote access is on, lowercase as `Host` headers are compared.
     fn remote_host(&self) -> Option<String>;
     fn asset(&self, path: &str) -> Option<Asset>;
-    fn versions(&self) -> Versions;
+    /// Which web UI the host serves now: a page running another one is to be replaced.
+    fn bundle(&self) -> String;
     /// This computer's name, told only to signed-in clients.
     fn device_name(&self) -> Option<&str> { None }
 }
@@ -162,10 +166,12 @@ impl Kill {
     }
 }
 
+type Shared<S> = Arc<Conn<<S as Service>::Id, <S as Service>::Session>>;
+
 struct Inner<S: Service> {
     service: S,
     local_hosts: Vec<String>,
-    conns: Mutex<Vec<Conn<S::Id, S::Session>>>,
+    conns: Mutex<Vec<Shared<S>>>,
     next: AtomicU64,
     shutdown: watch::Receiver<bool>,
 }
@@ -208,7 +214,6 @@ impl<S: Service> Host<S> {
         let inner = Arc::new(Inner { service, local_hosts, conns: Mutex::new(Vec::new()), next: AtomicU64::new(1), shutdown });
         let app = Router::new()
             .route("/ws", get(socket::<S>))
-            .route("/api/version", get(version::<S>))
             .fallback(get(static_file::<S>))
             .with_state(inner.clone());
         let mut wait = inner.shutdown.clone();
@@ -352,13 +357,6 @@ fn secure_with_relays(mut response: Response, host: &str, origins: &[&str]) -> R
     response
 }
 
-async fn version<S: Service>(State(inner): State<Arc<Inner<S>>>, headers: HeaderMap) -> Response {
-    let Some((_, host)) = inner.reach(&headers) else { return refuse() };
-    let mut response = axum::Json(inner.service.versions()).into_response();
-    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    secure(response, &host)
-}
-
 async fn static_file<S: Service>(State(inner): State<Arc<Inner<S>>>, headers: HeaderMap, uri: axum::http::Uri) -> Response {
     let Some((_, host)) = inner.reach(&headers) else { return refuse() };
     let path = uri.path().trim_start_matches('/');
@@ -431,12 +429,6 @@ impl Link for Socket {
     }
 }
 
-async fn hello<L: Link>(link: &mut L) -> Option<Value> {
-    let text = tokio::time::timeout(HELLO_WAIT, link.recv()).await.ok()??;
-    let value: Value = serde_json::from_str(text.as_ref()).ok()?;
-    (value.get("t")? == "hello").then_some(value)
-}
-
 /// 128 random bits, hex.
 fn nonce() -> Option<String> {
     let mut bytes = [0u8; 16];
@@ -444,55 +436,99 @@ fn nonce() -> Option<String> {
     Some(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// The answer to a device's `asset` message; None when it is not one.
+fn asset_piece<S: Service>(service: &S, message: &Value) -> Option<String> {
+    if message["t"] != "asset" {
+        return None;
+    }
+    let path = message["path"].as_str()?;
+    let at = usize::try_from(message["at"].as_u64()?).ok()?;
+    let Some(file) = service.asset(path) else {
+        return Some(json!({"t":"asset","path":path,"at":at,"size":null,"data":""}).to_string());
+    };
+    let rest = file.bytes.get(at..).unwrap_or_default();
+    let piece = &rest[..rest.len().min(ASSET_PIECE)];
+    let mut deflated = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
+    std::io::Write::write_all(&mut deflated, piece).ok()?;
+    let data = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, deflated.finish().ok()?);
+    Some(json!({"t":"asset","path":path,"at":at,"size":file.bytes.len(),"data":data}).to_string())
+}
+
+/// How far a connection has come.
+enum Stage<Id, Session> {
+    /// The client has not said who it is.
+    Hello,
+    Session(Arc<Conn<Id, Session>>),
+    /// The client speaks another protocol: a peer may still take the UI that speaks this one.
+    Incompatible,
+}
+
 async fn connection<S: Service, L: Link>(inner: Arc<Inner<S>>, mut link: L, reach: Reach<String>) {
     let Some(challenge) = nonce() else { return link.close(1011, "random").await };
-    if !link.send(&json!({"t":"challenge","nonce":challenge}).to_string()).await {
+    if !link.send(&json!({"t":"challenge","nonce":challenge,"bundle":inner.service.bundle()}).to_string()).await {
         return;
     }
-    let Some(hello) = hello(&mut link).await else { return link.close(1008, "hello").await };
-    let versions = inner.service.versions();
-    if hello.get("protocol").and_then(Value::as_u64) != Some(u64::from(versions.protocol)) {
-        let text = json!({"t":"incompatible","versions":versions}).to_string();
-        let _ = link.send(&text).await;
-        return link.close(CLOSE_INCOMPATIBLE, "protocol").await;
-    }
-    let credential = hello.get("credential").and_then(Value::as_str);
-    let key = match &reach {
-        Reach::Local => Reach::Local,
-        Reach::Remote => Reach::Remote,
-        Reach::Peer(key) => Reach::Peer(key.as_str()),
-    };
-    let principal = credential.map_or(Principal::Anonymous, |c| inner.service.authenticate(c, &challenge, key));
-    let rejected = credential.is_some() && principal == Principal::Anonymous;
-    let name = if principal == Principal::Anonymous { None } else { inner.service.device_name() };
-    let welcome = json!({"t":"welcome","versions":versions,"principal":principal_json(&principal),"rejected":rejected,"name":name});
-    if !link.send(&welcome.to_string()).await {
-        return;
-    }
-
+    let peer = matches!(reach, Reach::Peer(_));
+    let patience = if peer { ASSET_WAIT } else { HELLO_WAIT };
     let (tx, mut rx) = mpsc::channel::<Arc<String>>(SEND_QUEUE);
     let kill = Arc::new(Kill::default());
     let id = inner.next.fetch_add(1, Ordering::Relaxed);
-    let session = Arc::new(inner.service.session(&reach));
-    let conn = || Conn { id, session: session.clone(), reach: reach.clone(), principal: principal.clone(), tx: tx.clone(), kill: kill.clone() };
-    lock(&inner.conns).push(conn());
     let in_flight = Arc::new(tokio::sync::Semaphore::new(CALLS_IN_FLIGHT));
     let mut shutdown = inner.shutdown.clone();
+    let mut stage = Stage::Hello;
     let end = loop {
-        tokio::select! {
-            outgoing = rx.recv() => match outgoing {
-                Some(text) => if !link.send(&text).await { break None },
-                None => break None,
-            },
+        let text = tokio::select! {
+            Some(text) = rx.recv() => {
+                if link.send(&text).await { continue }
+                break None;
+            }
             incoming = link.recv() => match incoming {
-                Some(text) => handle(&inner, conn(), text.as_ref(), &in_flight),
+                Some(text) => text,
                 None => break None,
             },
-            _ = kill.notify.notified() => break Some(match kill.code.load(Ordering::Relaxed) {
+            () = tokio::time::sleep(patience), if !matches!(stage, Stage::Session(_)) => break Some(match stage {
+                Stage::Incompatible => (CLOSE_INCOMPATIBLE, "protocol"),
+                _ => (1008, "hello"),
+            }),
+            () = kill.notify.notified() => break Some(match kill.code.load(Ordering::Relaxed) {
                 CLOSE_REVOKED => (CLOSE_REVOKED, "revoked"),
                 _ => (CLOSE_SLOW, "resync"),
             }),
-            _ = async { let _ = shutdown.wait_for(|stop| *stop).await; } => break Some((1001, "shutdown")),
+            () = async { let _ = shutdown.wait_for(|stop| *stop).await; } => break Some((1001, "shutdown")),
+        };
+        let message = serde_json::from_str::<Value>(text.as_ref()).unwrap_or_default();
+        // The UI's files, whatever the session has come to.
+        if peer && let Some(piece) = asset_piece(&inner.service, &message) {
+            if link.send(&piece).await { continue }
+            break None;
+        }
+        match &stage {
+            Stage::Session(conn) => handle(&inner, conn.clone(), message, &in_flight),
+            Stage::Incompatible => break Some((CLOSE_INCOMPATIBLE, "protocol")),
+            Stage::Hello if message["t"] != "hello" => break Some((1008, "hello")),
+            Stage::Hello => {
+                if message["protocol"].as_u64() != Some(u64::from(PROTOCOL_VERSION)) {
+                    if !link.send(&json!({"t":"incompatible"}).to_string()).await { break None }
+                    if !peer { break Some((CLOSE_INCOMPATIBLE, "protocol")) }
+                    stage = Stage::Incompatible;
+                    continue;
+                }
+                let credential = message["credential"].as_str();
+                let key = match &reach {
+                    Reach::Local => Reach::Local,
+                    Reach::Remote => Reach::Remote,
+                    Reach::Peer(key) => Reach::Peer(key.as_str()),
+                };
+                let principal = credential.map_or(Principal::Anonymous, |c| inner.service.authenticate(c, &challenge, key));
+                let rejected = credential.is_some() && principal == Principal::Anonymous;
+                let name = if principal == Principal::Anonymous { None } else { inner.service.device_name() };
+                let welcome = json!({"t":"welcome","principal":principal_json(&principal),"rejected":rejected,"name":name});
+                if !link.send(&welcome.to_string()).await { break None }
+                let session = Arc::new(inner.service.session(&reach));
+                let conn = Arc::new(Conn { id, session, reach: reach.clone(), principal, tx: tx.clone(), kill: kill.clone() });
+                lock(&inner.conns).push(conn.clone());
+                stage = Stage::Session(conn);
+            }
         }
     };
     lock(&inner.conns).retain(|c| c.id != id);
@@ -501,8 +537,8 @@ async fn connection<S: Service, L: Link>(inner: Arc<Inner<S>>, mut link: L, reac
     }
 }
 
-fn handle<S: Service>(inner: &Arc<Inner<S>>, conn: Conn<S::Id, S::Session>, text: &str, in_flight: &Arc<tokio::sync::Semaphore>) {
-    let Ok(Value::Object(mut message)) = serde_json::from_str::<Value>(text) else { return };
+fn handle<S: Service>(inner: &Arc<Inner<S>>, conn: Shared<S>, message: Value, in_flight: &Arc<tokio::sync::Semaphore>) {
+    let Value::Object(mut message) = message else { return };
     if message.get("t").and_then(Value::as_str) != Some("call") {
         return;
     }

@@ -1,0 +1,127 @@
+import type { EasyProblem } from "./easyTarget";
+
+/** A message link, open. */
+export type Wire = {
+  send(text:string): void;
+  close(code?:number): void;
+  onmessage: (text:string)=>void;
+  onclose: (code:number)=>void;
+};
+
+/** Another window of this device took the connection (rtc_host::CLOSE_ELSEWHERE). */
+export const ELSEWHERE = 4010;
+/** Why there is no link: the close code of one that was open, or why it did not open. */
+export type Why = number|EasyProblem;
+/** The one the link is kept for. */
+export type LinkUser = {
+  /** One is being opened. */
+  trying(): void;
+  /** Open, nothing heard on it yet. The user sets `onmessage` at once and leaves `onclose` alone. */
+  opened(wire:Wire): void;
+  ended(why:Why): void;
+};
+/**
+ * A link kept open. The opener of one version hands its own to the UI of another (pageOpener.ts),
+ * so this shape, `LinkUser` and `Wire` never change.
+ */
+export type KeptLink = {
+  /** Starts keeping it for `user`. When it is kept already, `user` takes over and hears where it stands. */
+  start(user:LinkUser): void;
+  stop(): void;
+  /** Drops what there is and connects now (the user asked, or signs in anew). */
+  retry(): void;
+};
+
+/** Connecting again by itself would not help: another window has it, the desktop refused, or what it sends cannot be read. */
+const FOR_THE_USER = new Set<Why>([ELSEWHERE, "DENIED", 1002, 1009]);
+const FIRST_MS = 500;
+/** The longest wait between tries: while the page is looked at, and while it is not. */
+const MOST_MS = { visible:10_000, hidden:300_000 };
+/** A link that lasted this long was a good one: the waits start over. */
+const STEADY_MS = 10_000;
+
+/**
+ * Keeps a link from `open` for as long as it is wanted. The only place that decides when to connect
+ * again: always, waiting longer each time, except for `FOR_THE_USER`. A page back in front, or a
+ * network that is back, does not wait; a link that looks open then is given to `check`, which closes
+ * it if it is dead.
+ */
+export function keepLink(open:()=>Promise<Wire>, check?:()=>void): KeptLink {
+  let user: LinkUser|null = null;
+  let started = false;
+  let wire: Wire|null = null;
+  /** How the last one ended; null while one is open or being opened. */
+  let last: Why|null = null;
+  let turn = 0, wait = FIRST_MS;
+  let timer: number|undefined;
+
+  async function attempt() {
+    const mine = ++turn;
+    last = null;
+    user!.trying();
+    let next: Wire;
+    try { next = await open(); }
+    catch (why) { if (mine === turn) ended(why as Why); return; }
+    if (mine !== turn) { next.close(); return; }
+    const since = Date.now();
+    wire = next;
+    next.onclose = code => {
+      if (wire !== next) return;
+      wire = null;
+      if (Date.now() - since > STEADY_MS) wait = FIRST_MS;
+      ended(code);
+    };
+    user!.opened(next);
+  }
+
+  function ended(why:Why) {
+    last = why;
+    if (!FOR_THE_USER.has(why)) {
+      timer = window.setTimeout(() => void attempt(), wait);
+      wait = Math.min(wait * 2, MOST_MS[document.visibilityState]);
+    }
+    user!.ended(why);
+  }
+
+  function drop() {
+    turn++;
+    clearTimeout(timer);
+    const old = wire;
+    wire = null;
+    old?.close();
+    wait = FIRST_MS;
+  }
+
+  function retry() {
+    if (!started) return;
+    drop();
+    void attempt();
+  }
+
+  function back() {
+    if (document.visibilityState === "hidden") return;
+    if (wire) check?.();
+    else if (last === null || !FOR_THE_USER.has(last)) retry();
+  }
+
+  return {
+    start(next) {
+      user = next;
+      if (!started) {
+        started = true;
+        document.addEventListener("visibilitychange", back);
+        window.addEventListener("online", back);
+        void attempt();
+      } else if (wire) next.opened(wire);
+      else if (last !== null) next.ended(last);
+      else next.trying();
+    },
+    stop() {
+      started = false;
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("online", back);
+      drop();
+    },
+    retry,
+  };
+}

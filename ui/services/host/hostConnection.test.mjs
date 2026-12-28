@@ -7,7 +7,7 @@ import { setImmediate } from "node:timers/promises";
 // Simulate the desktop window and the two transport boundaries, leaving the host protocol intact.
 const mocks = {
   "../native": 'export const desktop = true, localSession = async () => ({secret:"local-only"})',
-  "./deviceKey": 'export const signedHello = async name => name, forgetKey = async () => {}',
+  "./deviceKey": 'export const signedHello = async name => name, forgetKey = async () => {}, paired = async () => false',
   "./easy": 'export const openEasy = async target => globalThis.openWire(target.host)',
 };
 registerHooks({
@@ -19,12 +19,12 @@ registerHooks({
     if (context.parentURL?.endsWith("/hostConnection.ts")) {
       if (Object.hasOwn(mocks, specifier))
         return { shortCircuit:true, url:"data:text/javascript," + encodeURIComponent(mocks[specifier]) };
-      if (specifier === "./easyTarget") return next("./easyTarget.ts", context);
+      if (specifier === "./easyTarget" || specifier === "./keepLink") return next(specifier + ".ts", context);
     }
     return next(specifier, context);
   },
 });
-const { createHost } = await import("./hostConnection.ts");
+const { createHost, PROTOCOL } = await import("./hostConnection.ts");
 
 test("local and Easy connections isolate authentication, matching call IDs, events and shutdown", async () => {
   globalThis.window = Object.assign(new EventTarget(), { setTimeout });
@@ -45,6 +45,7 @@ test("local and Easy connections isolate authentication, matching call IDs, even
       wire.onclose = code => this.onclose({ code });
       this.send = wire.send;
       this.close = () => wire.close();
+      queueMicrotask(() => this.onopen());
     }
   };
   const target = host => ({ host, relays:[], ticket:null, secret:"" });
@@ -57,7 +58,7 @@ test("local and Easy connections isolate authentication, matching call IDs, even
   await setImmediate();
   assert.deepEqual(hosts.map(h => wires.get(h.id).sent[0].credential),
     ["local-only", "loom.device.a", "loom.device.b"]);
-  for (const host of hosts) send(host, { t:"welcome", versions:{ asset:"1" },
+  for (const host of hosts) send(host, { t:"welcome", versions:{},
     principal:host === local ? { kind:"local" } : { kind:"device", scope:host === a ? "view" : "manage" } });
   assert.deepEqual(hosts.map(h => h.canNow("manage")), [true, false, true]);
   flush();
@@ -74,7 +75,7 @@ test("local and Easy connections isolate authentication, matching call IDs, even
   assert.deepEqual(seen, [["b", "t1"]]);
   assert.equal(b.currentStatus().link, "open");
   assert.equal(wires.get("a").closed, true);
-  send(b, { t:"closed", code:4001 });
+  wires.get("b").close(4001);
   assert.equal(b.currentStatus().link, "revoked");
   assert.equal(local.currentStatus().link, "open");
   b.stopHost();
@@ -94,7 +95,7 @@ test("permissions follow the live connection and unanswered calls expire indepen
   };
   const host = createHost({ host:"bounded", relays:[], ticket:null, secret:"" });
   const send = msg => wire.onmessage(JSON.stringify(msg));
-  const welcome = principal => send({ t:"welcome", versions:{ asset:"1" }, principal });
+  const welcome = principal => send({ t:"welcome", versions:{}, principal });
   const seen = [];
   host.watchStatus(s => seen.push([s.link, host.canNow("manage")]));
   host.startHost();
@@ -145,7 +146,7 @@ test("a host's name is kept for while it is offline", async () => {
   let wire;
   globalThis.openWire = () => wire = { send() {}, close() { this.onclose(1000); } };
   const target = { host:"named", relays:[], ticket:null, secret:"" };
-  const welcome = (principal, name) => wire.onmessage(JSON.stringify({ t:"welcome", versions:{ asset:"1" }, principal, name }));
+  const welcome = (principal, name) => wire.onmessage(JSON.stringify({ t:"welcome", versions:{}, principal, name }));
   const host = createHost(target);
   host.startHost();
   await setImmediate();
@@ -188,4 +189,55 @@ test("an observed host batches metadata without subscribing to conversation bodi
   flush();
   await setImmediate();
   assert.equal(listeners.size, 0);
+});
+
+test("the UI takes over the link of the opener it runs in, and only for that desktop", async () => {
+  globalThis.window = Object.assign(new EventTarget(), { setTimeout });
+  globalThis.document = Object.assign(new EventTarget(), { visibilityState:"visible" });
+  const made = [], sent = [];
+  globalThis.openWire = id => { made.push(id); return { send() {}, close() {} }; };
+  let user;
+  globalThis.loomOpener = { host:"left", leave:null, link:{ start(next) { user = next; }, stop() {}, retry() {} } };
+  const other = createHost({ host:"other", relays:[], ticket:null, secret:"" });
+  const host = createHost({ host:"left", relays:[], ticket:null, secret:"" });
+  delete globalThis.loomOpener;
+  other.startHost();
+  host.startHost();
+  await setImmediate();
+  assert.deepEqual(made, ["other"]);
+  const wire = { send(text) { sent.push(JSON.parse(text)); }, close() {} };
+  user.opened(wire);
+  wire.onmessage(JSON.stringify({ t:"challenge", nonce:"n", bundle:"b" }));
+  await setImmediate();
+  assert.deepEqual(sent, [{ t:"hello", protocol:PROTOCOL, credential:"loom.device.left" }]);
+  // Another protocol stays said while the link comes and goes, until the host lets this page in.
+  wire.onmessage(JSON.stringify({ t:"incompatible", versions:{} }));
+  user.ended(1006);
+  user.trying();
+  assert.equal(host.currentStatus().link, "outdated");
+  user.opened(wire);
+  wire.onmessage(JSON.stringify({ t:"welcome", principal:{ kind:"device", scope:"manage" } }));
+  assert.equal(host.currentStatus().link, "open");
+  user.ended(4010);
+  assert.equal(host.currentStatus().link, "elsewhere");
+  other.stopHost();
+});
+
+test("a page its host served hears when the host has another UI", async () => {
+  globalThis.window = Object.assign(new EventTarget(), { setTimeout });
+  globalThis.document = Object.assign(new EventTarget(), { visibilityState:"visible" });
+  let wire;
+  const sent = [];
+  globalThis.openWire = () => wire = { send(text) { sent.push(JSON.parse(text)); }, close() {} };
+  const host = createHost(null);
+  const challenge = bundle => wire.onmessage(JSON.stringify({ t:"challenge", nonce:"n", bundle }));
+  for (const [bundle, link] of [["one", "connecting"], ["one", "connecting"], ["two", "outdated"]]) {
+    if (wire) host.retryNow(); else host.startHost();
+    await setImmediate();
+    challenge(bundle);
+    await setImmediate();
+    assert.deepEqual([host.currentStatus().link, host.currentStatus().bundle], [link, link === "outdated" ? bundle : null]);
+  }
+  assert.equal(sent.length, 2);
+  host.stopHost();
 });

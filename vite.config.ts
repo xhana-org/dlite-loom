@@ -2,8 +2,9 @@ import { defineConfig } from "vite";
 import solid from "@solidjs/vite-plugin";
 import { vanillaExtractPlugin } from "@vanilla-extract/vite-plugin";
 
-import manifest from "./ui/shell/manifest.json" with { type: "json" };
-import { splashBackground } from "./ui/shared/tokens/startup.ts";
+import { writeBundle } from "./ui/shell/writeBundle.ts";
+import { pageIdentity } from "./ui/shell/pageIdentity.ts";
+import tauri from "./app/tauri.conf.json" with { type: "json" };
 
 const host = process.env.TAURI_DEV_HOST;
 /** The host (app/host) the dev page talks to. The Host header is kept so the host sees a loopback page. */
@@ -33,31 +34,14 @@ function hoverOnlyWhenSupported() {
   };
 }
 
-export default defineConfig(({ command }) => {
-// The dev server's page, and the site Cloudflare builds from `dev`, say they are the development app.
-const name = command === "serve" || process.env.WORKERS_CI_BRANCH === "dev" ? "DliteLoom Dev" : "DliteLoom";
-const manifestSource = JSON.stringify({
-  ...manifest, name, short_name: name, background_color: splashBackground, theme_color: splashBackground,
-});
-return {
+export default defineConfig(({ command }) => ({
   css: {
     postcss: {
       plugins: [hoverOnlyWhenSupported()],
     },
   },
-  plugins: [solid(), vanillaExtractPlugin(), {
-    name: "loom-app-colors",
-    transformIndexHtml: html => html.replaceAll("%LOOM_BACKGROUND%", splashBackground).replaceAll("%LOOM_NAME%", name),
-    configureServer(server) {
-      server.middlewares.use("/manifest.webmanifest", (_, res) => {
-        res.setHeader("Content-Type", "application/manifest+json");
-        res.end(manifestSource);
-      });
-    },
-    generateBundle() {
-      this.emitFile({ type: "asset", fileName: "manifest.webmanifest", source: manifestSource });
-    },
-  }],
+  define: { __LOOM_UPDATE_KEY__: JSON.stringify(tauri.plugins.updater.pubkey) },
+  plugins: [solid(), vanillaExtractPlugin(), writeBundle(), pageIdentity(command === "serve" ? "DliteLoom Dev" : "DliteLoom")],
   clearScreen: false,
   server: {
     port: 1420,
@@ -66,7 +50,6 @@ return {
     hmr: host ? { protocol: "ws", host, port: 1421 } : undefined,
     proxy: {
       "/ws": { target, ws: true },
-      "/api": { target },
     },
     watch: { ignored: ["**/app/**", "**/target/**", "**/sample-docs/**"] },
   },
@@ -79,5 +62,4 @@ return {
     minify: process.env.TAURI_ENV_DEBUG ? false : "oxc",
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
   },
-};
-});
+}));

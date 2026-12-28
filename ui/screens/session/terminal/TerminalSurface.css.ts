@@ -1,6 +1,7 @@
 import { fontFace, globalStyle, style } from "@vanilla-extract/css";
 import { responsive } from "../../../shared/tokens/responsive";
 import { vars } from "../../../shared/tokens/theme.css";
+import symbolsFont from "./SymbolsNerdFontMono-Regular.woff2";
 import { terminalFontVar, terminalLineVar } from "../Session.css";
 
 const { color, font, stroke, zIndex } = vars;
@@ -9,7 +10,7 @@ const terminalLine = `var(${terminalLineVar}, 22px)`;
 
 // Symbols Nerd Font Mono v3.4.0. Only shell icons use this face, leaving cell metrics to the text font.
 const symbols = fontFace({
-  src: "url(/nerd-fonts/SymbolsNerdFontMono-Regular.woff2) format('woff2')",
+  src: `url(${symbolsFont}) format("woff2")`,
   unicodeRange: "U+E000-F8FF, U+F0000-FFFFD",
   fontDisplay: "swap",
 });

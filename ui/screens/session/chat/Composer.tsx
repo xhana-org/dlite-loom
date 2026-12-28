@@ -212,15 +212,18 @@ export function Composer() {
   });
 
   onSettled(() => {
-    // What is being typed survives a reload for a new host version.
+    // What is being typed, and the files with it, survive a reload for a new host version.
     const draftKey = reloadDraftKey(chat.tab());
     const kept = sessionStorage.getItem(draftKey);
     if (kept !== null) {
-      composer.value = kept;
+      const { text, files } = JSON.parse(kept) as { text:string; files:{ text:string; name:string }[] };
+      composer.value = text;
+      setAttached(() => files.map(file => ({ ...file, url: null })));
       sessionStorage.removeItem(draftKey);
     }
     const stopKeep = beforePageExit(() => {
-      if (composer.value) sessionStorage.setItem(draftKey, composer.value);
+      const files = attached().map(({ text, name }) => ({ text, name }));
+      if (composer.value || files.length) sessionStorage.setItem(draftKey, JSON.stringify({ text: composer.value, files }));
       else sessionStorage.removeItem(draftKey);
     });
     return () => {
