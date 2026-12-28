@@ -1,12 +1,13 @@
 // All the public site holds. It keeps the link to the desktop, and the page on the UI built with that
 // desktop: whenever the desktop names a UI other than the one running, that one is got and takes its
 // place. This page stays for as long as the UI does, so no UI has to replace itself. What is kept from
-// an earlier visit opens at once, without the network. Pairing and everything after is the UI's own.
-import { adoptLink, dropTicket, selectedTarget, type Target } from "../services/host/easyTarget";
+// an earlier visit opens at once, without the network. A UI without the official signature opens only
+// when the user says so twice, in every page anew. Pairing and everything after is the UI's own.
+import { adoptLink, dropTicket, passOver, selectedTarget, type Target } from "../services/host/easyTarget";
 import { ELSEWHERE, keepLink, type LinkUser } from "../services/host/keepLink";
-import { currentId, drop, keep, kept, listKey, prune, serveMissing, takeBundle, type Kept } from "../services/opener/uiBundle";
+import { currentId, drop, forget, keep, kept, prune, serveMissing, takeBundle, type Kept } from "../services/opener/uiBundle";
 import { tapUi, type TappedLink } from "../services/opener/uiTap";
-import { button, linkField, mount, say } from "./page";
+import { ask, button, linkField, mount, say } from "./page";
 
 // The browser offers the installation once, maybe before the UI is there to hear it (beforeInstallPrompt.ts).
 window.addEventListener("beforeinstallprompt", event => { event.preventDefault(); globalThis.loomInstallPrompt = event; });
@@ -21,11 +22,19 @@ const SAID: Record<string|number, string> = {
   NO_ROUTE: "이 네트워크에서는 데스크톱에 직접 연결할 수 없어요. 다른 네트워크나 Private Connect를 사용해 주세요.",
   OUTDATED: UPDATE,
   NO_UI: UPDATE,
-  UNSIGNED: "공식 배포판이 아닌 데스크톱 앱이라 이 주소에서는 열 수 없어요.",
+  UNSIGNED: "공식 서명이 없는 화면이라 열지 않았어요.",
   BROWSER: "이 브라우저에서는 열 수 없어요. 시크릿 창이 아닌 일반 창에서 열어 주세요.",
   UNOPENED: "화면을 열지 못했어요.",
   [ELSEWHERE]: "다른 창에서 사용 중이에요.",
 };
+/** Whether to open a UI without the official signature. */
+async function askUnsigned() {
+  const use = "그냥 사용", sure = "사용", cancel = "취소";
+  return await ask("공식 서명이 없는 화면이에요", "변조됐을 수 있으니 공식 배포판을 권장해요.",
+      [{ label:"최신 버전 다운로드", href:"https://dliteloom.com/" }, use, cancel]) === use
+    && await ask("그래도 사용할까요?", "이 화면은 이 기기에 등록된 다른 데스크톱도 조작할 수 있어요. 직접 빌드했거나 만든 사람을 믿을 때만 사용하세요.",
+      [sure, cancel]) === sure;
+}
 /** Asking the same desktop for the same UI again would not help. */
 const FINAL = new Set<unknown>(["NO_UI", "UNSIGNED", "BROWSER", "UNOPENED"]);
 const AGAIN_MS = 5000;
@@ -47,6 +56,8 @@ function open(target:Target) {
   /** The UI in this page. */
   let running: string|null = null;
   let job: { link:TappedLink; id:unknown }|null = null;
+  /** The UI asked about, and the answer: links come and go while the question is up. */
+  let asked: { id:string; use:Promise<boolean> }|null = null;
 
   const link = keepLink(async () => {
     const { openEasy } = await import("../services/host/easy");
@@ -80,9 +91,14 @@ function open(target:Target) {
         if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id)) throw "NO_UI";
         if (!running) await served();
         await takeBundle({
-          id, read:link.read, key:listKey(),
+          id, read:link.read, key:__LOOM_UPDATE_KEY__,
+          unsigned: () => allowed(id),
           progress: done => { if (!running) say(`화면을 받고 있어요 ${Math.floor(done * 100)}%`); },
-          ready: async bundle => { if (job === mine) await show(bundle); },
+          ready: async (bundle, official) => {
+            if (job !== mine) return;
+            if (official) keep(target.host, bundle);
+            await show(bundle);
+          },
         });
         if (running === id) { await prune(id); break; }
       } catch (why) {
@@ -96,11 +112,27 @@ function open(target:Target) {
 
   /** Puts a UI in the page; one that is there leaves first, with what is being written saved. */
   async function show(bundle:Kept) {
-    keep(target.host, bundle);
     if (!running) return start(bundle);
-    if (running === bundle.id) return;
+    if (running !== bundle.id) await renew();
+  }
+  async function renew() {
     const go = () => location.reload();
     if (opener.leave) await opener.leave(go); else go();
+  }
+
+  /**
+   * Throws unless the user lets the UI `id` open without the official signature. A page that runs
+   * another leaves the question to the next.
+   */
+  async function allowed(id:string) {
+    if (asked?.id !== id) {
+      if (running) { forget(target.host); await renew(); throw "UNSIGNED"; }
+      asked = { id, use:askUnsigned() };
+    }
+    if (await asked.use) return;
+    link.stop();
+    if (passOver(target)) location.reload(); else tell("UNSIGNED");
+    throw "UNSIGNED";
   }
 
   async function start(bundle:Kept) {

@@ -84,6 +84,18 @@ export function dropTicket(target:Target) {
   target.ticket = null;
 }
 
+/**
+ * The user will not open this desktop: one whose link was not used yet is forgotten, a paired one goes
+ * behind the others. False when it is the only one.
+ */
+export function passOver(target:Target): boolean {
+  const others = targets().filter(t => t.host !== target.host);
+  const next = target.ticket ? others : [...others, target];
+  localStorage.setItem(KEY, JSON.stringify(next));
+  if (next[0]) selectTarget(next[0].host);
+  return next[0]?.host !== target.host;
+}
+
 /** The link to paste into the home-screen app: this page with what the QR link carried. */
 export function shareLink(target:Target): string|null {
   if (!target.ticket) return null;

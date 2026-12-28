@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { adoptLink, dropTicket, selectTarget, selectedTarget, targets } from "./easyTarget.ts";
+import { adoptLink, dropTicket, passOver, selectTarget, selectedTarget, targets } from "./easyTarget.ts";
 
 function storage() {
   const data = new Map();
@@ -32,5 +32,29 @@ test("host selection, credentials and one-time tickets are independent", () => {
   assert.equal(selectedTarget(true).host, b);
   selectTarget("origin");
   assert.equal(selectedTarget(true), null);
+  assert.equal(selectedTarget(false), null);
+});
+
+test("a desktop the user would not open does not stand in the way of the others", () => {
+  globalThis.location = { hash: "" };
+  globalThis.localStorage = storage();
+  globalThis.sessionStorage = storage();
+  const a = "a".repeat(64), b = "b".repeat(64);
+  const link = host => "#h=" + host + "&t=aa&r=wss://relay.example";
+  const hosts = () => targets().map(t => t.host);
+  adoptLink(link(a));
+  dropTicket(selectedTarget(false));
+  assert.equal(passOver(selectedTarget(false)), false);
+  // Its link was not used yet: nothing of it stays.
+  adoptLink(link(b));
+  assert.equal(passOver(selectedTarget(false)), true);
+  assert.deepEqual([hosts(), selectedTarget(false).host], [[a], a]);
+  adoptLink(link(b));
+  dropTicket(selectedTarget(false));
+  assert.equal(passOver(selectedTarget(false)), true);
+  assert.deepEqual([hosts(), selectedTarget(false).host], [[a, b], a]);
+  globalThis.localStorage = storage();
+  adoptLink(link(b));
+  assert.equal(passOver(selectedTarget(false)), true);
   assert.equal(selectedTarget(false), null);
 });
