@@ -6,9 +6,10 @@ import { call, listen } from "./host";
 export type CountRule = { key:string; kind:"count"; min:number; max:number; default:number };
 export type ToggleRule = { key:string; kind:"toggle"; default:boolean };
 export type ChoiceRule = { key:string; kind:"choice"; choices:string[]; default:string };
+export type TextRule = { key:string; kind:"text"; max:number };
 /** A word per agent key: one of `choices`, any word when it is empty. A save names only the agents it changes; the backend keeps the rest. */
 export type PerAgentRule = { key:string; kind:"perAgent"; choices:string[]; default:Record<string, string> };
-export type SettingRule = CountRule|ToggleRule|ChoiceRule|PerAgentRule;
+export type SettingRule = CountRule|ToggleRule|ChoiceRule|TextRule|PerAgentRule;
 export type SettingsView<Values = Record<string, unknown>> = {
   /** Every key's value, flat by dotted key. */
   values:Values;

@@ -118,11 +118,12 @@
 
 | 채널 | 연결 | 동작 및 제약 |
 | --- | --- | --- |
-| 6-1 | `modules/terminal → Shell ← local_shell::LocalShell` | 데스크톱 셸 PTY 열기(시작 폴더, 없거나 사라졌으면 홈)·크기 조절·입출력 |
-| 6-6 | `app → loom_terminal::Console` | 터미널 탭 셸: `terminal_start`(탭의 워크스페이스 폴더)·`terminal_frame(tab, revision)`(리더가 가진 리비전 이후 바뀐 화면, 앞쪽 동일 행은 `prefix`로 생략, 그대로면 `null`)·`terminal_input`(다른 기기가 5초 내 입력 중이면 `held`)·`save_workspace_layout`(셸 종료)·`terminal_rest(tab, revision)`(화면이 리더의 리비전 그대로면 다음 셸 출력 시 `terminal-wake` 1회 예약). 탭 ID별 세션 최대 64개(`sessions` 거절), 화면 기록 512행, 쓰기 큐 64건(초과 입력 `busy`). `Frame.shell_prompt`는 셸 마크(OSC 133) 기준 프롬프트 표시 여부 |
+| 6-1 | `modules/terminal → Shell ← local_shell::LocalShell` | 데스크톱 셸 PTY 열기(셸 이름이나 경로, 시작 폴더는 없거나 사라졌으면 홈)·크기 조절·입출력. 셸마다 다른 것(인자·환경으로 거는 프롬프트 마크, 경로 인용)은 `local_shell/src/shells.rs`의 `SHELLS` 표 하나에 있고, 표에 없는 셸은 마크 없이 열린다. 빈 이름은 이 컴퓨터가 고른다: Windows는 `pwsh`, 없으면 `powershell`, 그 밖은 로그인 셸. 그 셸이 없으면 다른 셸로 바꾸지 않고 `shell`로 거절 |
+| 6-2 | `modules/terminal → loom_policy` | 탭이 제 셸을 말하지 않으면 `terminal.shell`을 연다 |
+| 6-6 | `app → loom_terminal::Console` | 터미널 탭 셸: `terminal_start`(탭의 워크스페이스 폴더, `shell`은 그 탭만의 셸: 없으면 설정, `""`이면 이 컴퓨터가 고른 셸. 앱이 치는 설치·로그인·fetch 명령의 탭은 `""`)·`terminal_frame(tab, revision)`(리더가 가진 리비전 이후 바뀐 화면, 앞쪽 동일 행은 `prefix`로 생략, 그대로면 `null`)·`terminal_input`(다른 기기가 5초 내 입력 중이면 `held`)·`save_workspace_layout`(셸 종료)·`terminal_rest(tab, revision)`(화면이 리더의 리비전 그대로면 다음 셸 출력 시 `terminal-wake` 1회 예약). 탭 ID별 세션 최대 64개(`sessions` 거절), 화면 기록 512행, 쓰기 큐 64건(초과 입력 `busy`). `Frame.shell_prompt`는 셸 마크(OSC 133) 기준 프롬프트 표시 여부 |
 | 6-6 | `app → Console::open_link + local_files::terminal_link` | `terminal_link`: 현재 화면에 링크로 보이는 대상만 로컬 UTF-8 소스 미리보기(최대 2 MiB) 또는 HTTP(S) 브라우저 열기 |
 | 6-6 | `app → local_shell::login_path → 프로세스 PATH` | macOS·Linux: 앱이 시작할 때 로그인 셸의 PATH를 프로세스에 넣어, 앱이 띄우는 프로그램(어댑터·git·플러그인)이 터미널 탭에서와 같게 찾아짐. 셸이 5초 안에 답하지 않으면 기존 PATH |
-| 6-6 | `app → local_shell::quote_paths` | `terminal_drop_text`: 드롭 경로를 로컬 셸 규칙으로 인용(Windows PowerShell은 필요 시 큰따옴표, `$`·백틱 포함 시 작은따옴표 / POSIX·fish는 작은따옴표). 공백 구분·끝 공백, 제어 문자·비 UTF-8 제외. 채팅은 커서 삽입, 터미널은 단일 Paste |
+| 6-6 | `app → local_shell::quote_paths` | `terminal_drop_text`: 드롭 경로를 그 탭의 셸 규칙으로 인용(PowerShell은 필요 시 큰따옴표, `$`·백틱 포함 시 작은따옴표 / bash·zsh·fish는 작은따옴표 / cmd는 큰따옴표). 공백 구분·끝 공백, 제어 문자·비 UTF-8 제외. 채팅은 커서 삽입, 터미널은 단일 Paste |
 
 #### 에이전트 세션 (ACP)
 
@@ -432,6 +433,7 @@
 | `agents.relaySession` | 낱말 `same`·`new` | `same` | 둘 중 하나 | 릴레이로 이어 가는 곳: 같은 탭, 또는 옆의 새 탭(옛 탭은 멈춘 그대로). 좌석은 늘 같은 탭 |
 | `agents.relayTurns` | 정수 | `5` | 1~100 | 넘겨받는 새 세션이 받는 마지막 턴 수(`xhana relay --turn`이 없을 때, 입력줄 계정 전환 포함). 실제로는 합쳐 `HANDOFF_LINES`(8000)줄 안에 드는 최신 턴만 온전히, 턴을 자르지 않음(최신 하나가 넘으면 전환하지 않고 `TOO_LONG`) |
 | `agents.relayTarget` | 에이전트별 낱말 `{ "<agent>": "<대상>" }` | `{}` | 낱말 128바이트 | 새 세션의 계정이 사용량 한도에 걸리면 넘어가 이어 갈 곳: 어느 에이전트든 계정 키(`claude`, `codex:1`), 고른 모델이 있으면 그 뒤(`codex:1/gpt-5/high`). `""`·없음은 끔. 읽는 건 `agent_session`(`read_target`). 넘어갈 때 읽고 세션에 적어 두지 않는다(루트가 좌석에 정한 값이 있으면 그것). 지금 계정과 같으면 넘기지 않고, 없는 계정이면 `NO_ACCOUNT`, 다른 에이전트인데 모델이 없으면 `NO_MODEL` |
+| `terminal.shell` | 글 한 줄 | `""` (자동) | 1024바이트 | 새 터미널 탭이 여는 셸: 프로그램 이름이나 전체 경로. 이름은 새 터미널이 받는 PATH에서 찾는다. 앱이 치는 명령의 탭은 늘 자동 셸 |
 | `terminal.rows` | 정수 | `70` | `12~120` | 전체 터미널 PTY 높이 |
 | `terminal.fontSize` | 정수(px) | `14` | `10~32` | 터미널 글자 크기 |
 | `terminal.lineHeight` | 정수(%) | `160` | `100~250` | 글자 크기에 대한 줄 높이 비율 |
@@ -451,7 +453,7 @@
 
 * **백엔드:** `loom_policy::store().current().chat.history_lines`로 읽고, 변경 감지는 `store().subscribe(...)`(등록 시 1회 + 로드/저장 시 호출, 콜백 내 재구독 금지)를 사용한다.
 * **프론트엔드:** `state/settings.ts`의 `setting("terminal.rows")`와 `changeSetting(key, value)`를 사용한다.
-* **에이전트별 키(`Kind::PerAgent`):** `Settings`(no_std 계약)에 넣지 않고 `store()`의 질의 메서드(`permission_mode(agent)`)로 답한다.
+* **에이전트별 키(`Kind::PerAgent`)와 글(`Kind::Text`):** `Settings`(no_std 계약)에 넣지 않고 `store()`의 질의 메서드(`permission_mode(agent)`, `terminal_shell()`)로 답한다.
 * **프론트엔드 표:** `ui/shared/settingsCatalog.ts`의 `SPECS`(키 → 종류·이름·안내·단위·보일 조건 `when`)와 `GROUPS`(분류 → 키 순서) 둘. 값의 TS 타입(`SettingValues`)은 `SPECS`의 종류에서 나오고, 설정 창은 분류마다 키의 칸을 백엔드 규칙으로 만든다(규칙이 없는 키는 칸이 없다). 분류끼리의 순서와 분류가 아닌 섹션은 다이얼로그 설계도(`interactions/dialogs/index.ts`). 두 끝의 키·종류 일치는 `dialogs.test.mjs`가 `KEYS`를 읽어 확인한다. UI는 첫 View를 받은 뒤 메인 화면을 띄우므로 기본값을 따로 두지 않는다.
 * **새 키 추가:** `loom_policy::KEYS` 한 줄(모듈이 형식 있는 값으로 읽으면 `loom_contract::Settings` 필드와 `typed()` 한 줄) → `SPECS` 한 줄 → `GROUPS`의 자리 하나. 스키마 변경 시 `VERSION`을 올리고 `migrate` 단계를 추가한다.
 

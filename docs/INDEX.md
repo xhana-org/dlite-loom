@@ -22,7 +22,7 @@
 /integrations/nostr_signal : Nostr 릴레이로 서명·NIP-44 암호화된 협상 메시지 주고받기와 검증(신선도·중복·서명·수신자)
 /integrations/rtc_host : webrtc-rs로 오퍼에 답하고 DataChannel을 Link로 제공(조각 나누기, 키당 연결 하나)
 /modules/terminal : 터미널 탭 셸(src/lib.rs 세션·입력 점유·리비전 델타·휴면), 화면 캡처와 링크(src/display.rs, src/display/links.rs), OSC 133/7 마크 분리(src/shell_marks.rs), 프롬프트의 입력 줄 읽기(src/command_line.rs), 키·붙여넣기·마우스 인코딩(src/input.rs)
-/integrations/local_shell : OS 셸 PTY 열기·크기 조절, 셸 통합 훅(OSC 133/7), 드롭 경로 인용
+/integrations/local_shell : 셸 PTY 열기·크기 조절(src/lib.rs), 아는 셸의 표와 셸 찾기·경로 인용(src/shells.rs), 셸 통합 훅(OSC 133/7, src/integration.rs)
 /modules/workspace : 사이드바 배치(워크스페이스=작업 폴더, 탭=에이전트 세션 또는 터미널, 워커는 에이전트 탭 아래)과 각자 따르는 프리셋, 고정한 화면(src/pins.rs), 정리와 기본값, 좌석 워커 탭(Seats)
 /modules/bookmarks : 미리보기 북마크(웹·로컬 두 목록) 정리와 한도
 /modules/command_history : 터미널 프롬프트에서 실행한 명령어 목록(추가·편집·삭제, 중복 제거와 한도)

@@ -41,6 +41,9 @@ struct Start {
     cols: u16,
     rows: u16,
     directory: Option<PathBuf>,
+    /// This tab's own shell (empty: the one the computer picks); none: the settings' one.
+    #[serde(default)]
+    shell: Option<String>,
     /// The account whose CLI the shell signs in to (its key), for typing an agent's login there.
     #[serde(default)]
     account: Option<String>,
@@ -768,7 +771,7 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
                 Some(key) => core.agents.account_env(key).ok_or_else(|| json!("NO_ACCOUNT"))?,
             };
             let env: Vec<(&str, &str)> = env.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect();
-            done(core.terminal.start(&a.tab, a.cols, a.rows, a.directory.as_deref(), &env))
+            done(core.terminal.start(&a.tab, a.shell.as_deref(), a.cols, a.rows, a.directory.as_deref(), &env))
         }
         "terminal_input" => {
             let a: TabInput = args(a)?;

@@ -193,6 +193,19 @@ test("the notification section subscribes this device and sends a test", () => {
   assert.equal(section({ result: "done" }).at(-1).text, "done");
 });
 
+test("the shell is a line of text the screen shows as it is kept", () => {
+  const saved = [];
+  const view = buildSettingsDialog(settings({
+    rules: [{ key: "terminal.shell", kind: "text", max: 1024 }],
+    values: { "terminal.shell": "fish" },
+    save: (key, value) => saved.push([key, value]),
+  }));
+  const [shell] = view.sections.find((s) => s.id === "general").groups.find((g) => g.id === "terminal").items;
+  assert.deepEqual([shell.kind, shell.value, shell.placeholder], ["text", "fish", "자동"]);
+  shell.save("");
+  assert.deepEqual(saved, [["terminal.shell", ""]]);
+});
+
 test("appearance choices save each display preference separately", () => {
   const toggles = ["appearance.highContrast", "appearance.reduceMotion"];
   const saved = [];

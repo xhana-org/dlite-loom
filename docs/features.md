@@ -61,7 +61,7 @@
 
 | 명령 | 권한 | 인자 → 결과 | 설명 |
 | --- | --- | --- | --- |
-| `terminal_start` | Manage | `{tab, cols, rows, directory, account?}` → — | 탭의 셸을 폴더에서 시작(이미 실행 중이면 그대로). `account`면 그 계정 에이전트 CLI로 로그인되는 환경으로(에이전트 자기 계정은 셸 그대로, 없는 계정 `NO_ACCOUNT`). 세션 최대 64 |
+| `terminal_start` | Manage | `{tab, shell?, cols, rows, directory, account?}` → — | 탭의 셸을 폴더에서 시작(이미 실행 중이면 그대로). `shell`은 그 탭만의 셸 이름이나 경로(`""`이면 이 컴퓨터가 고른 셸), 없으면 설정 `terminal.shell`. 그런 셸이 없으면 `shell`. `account`면 그 계정 에이전트 CLI로 로그인되는 환경으로(에이전트 자기 계정은 셸 그대로, 없는 계정 `NO_ACCOUNT`). 세션 최대 64 |
 | `terminal_frame` | View | `{tab, revision}` → `{revision, prefix, frame}` \| null | 리더가 가진 리비전 이후의 화면. 앞쪽 같은 행은 `prefix`만큼 생략, 그대로면 `null`. `frame.command_line`은 프롬프트에 입력된 줄 `{text, cursor}`, 프롬프트가 아니거나 알 수 없으면 `null` |
 | `terminal_rest` | View | `{tab, revision}` → bool | 화면이 그대로면 `true`, 다음 셸 출력에 `terminal-wake` 1회 |
 | `terminal_input` | Manage | `{tab, input}` → — | `Text`·`Paste`·`Submit`·`Edit`(셸 커서 이동·지우기·넣기를 한 번에)·`Key`·`Click`·`Wheel`·`Resize`. 다른 기기가 5초 내 입력 중이면 `held` |

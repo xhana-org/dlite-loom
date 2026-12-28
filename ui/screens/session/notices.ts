@@ -7,14 +7,16 @@ const resolveCode = (reason: unknown, fallback: string) => errors[String(reason)
 
 export const sessionNotices = {
   // ── 터미널 셸 상태 (섹션 인라인) ───────────────────────────────────────────
-  terminalShellFailed(tab: string, reason: unknown, reconnect: () => void): NoticeInput {
+  terminalShellFailed(tab: string, reason: unknown, shell: string, reconnect: () => void): NoticeInput {
     return {
       slot: "terminal",
       scope: tab,
       id: "shell",
       tone: "error",
       summary: "로컬 셸에 연결하지 못했습니다.",
-      detail: typeof reason === "string" && reason ? reason : undefined,
+      detail: reason === "shell"
+        ? `'${shell || "자동"}' 셸을 찾지 못했습니다. 설정 > 터미널의 기본 셸에서 이름이나 전체 경로를 확인해 주세요.`
+        : typeof reason === "string" && reason ? reason : undefined,
       action: { label: "다시 연결", run: reconnect },
     };
   },
