@@ -8,6 +8,10 @@ export const shellNotices = {
     autoDismissMs: 0, dismissible: false,
   } satisfies NoticeInput,
 
+  updateReady(version: string, open: () => void): NoticeInput {
+    return { slot: "global", id: "update", summary: `새 버전 ${version}이 있어요.`, action: { label: "보기", run: open } };
+  },
+
   workspaceFailure(error: unknown): NoticeInput {
     const summary =
       error === "STALE" ? "다른 기기가 먼저 변경해 최신 워크스페이스를 다시 불러옵니다."

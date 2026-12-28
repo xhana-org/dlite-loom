@@ -1,0 +1,152 @@
+# A push to `release` builds the app for every system and puts it in a draft release.
+# Nobody gets it, not even as an update, until the draft is published by hand.
+name: release
+
+on:
+  push:
+    branches: [release]
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      signed: ${{ steps.plan.outputs.signed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -er .version app/tauri.conf.json)
+          released=$(gh release list --limit 100 --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')
+          released=${released#v}
+          if [ "$version" = "$released" ] || [ "$(printf '%s\n' "$version" "$released" | sort -V | tail -n 1)" != "$version" ]; then
+            echo "::error file=app/tauri.conf.json::version $version is not above the released $released"
+            exit 1
+          fi
+          # Installed apps take only signed updates, so the repository they update from must sign. A fork builds unsigned.
+          signed=false
+          case $(jq -er '.plugins.updater.endpoints[0]' app/tauri.conf.json) in
+            "https://github.com/$GITHUB_REPOSITORY/"*) signed=true ;;
+          esac
+          printf 'version=%s\nsigned=%s\n' "$version" "$signed" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    runs-on: ${{ matrix.os }}
+    environment: release
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        # platform: the updater's name for it. files: what people install, and what the app updates from.
+        include:
+          - { platform: windows-x86_64, os: windows-2025, target: x86_64-pc-windows-msvc, files: "nsis/*.exe" }
+          - { platform: darwin-aarch64, os: macos-26, target: aarch64-apple-darwin, files: "dmg/*.dmg macos/*.app.tar.gz" }
+          - { platform: darwin-x86_64, os: macos-26, target: x86_64-apple-darwin, files: "dmg/*.dmg macos/*.app.tar.gz" }
+          - { platform: linux-x86_64, os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, files: "appimage/*.AppImage" }
+    env:
+      SIGNED: ${{ needs.plan.outputs.signed }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - name: Look for the signing key
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ "$SIGNED" = true ] && [ -z "$KEY" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY is not set in the environment \"release\""
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf xdg-utils
+      - run: |
+          rustup toolchain install stable --profile minimal --no-self-update --target "$TARGET"
+          rustup default stable
+          npm install --global pnpm@10.28.0
+          pnpm install --frozen-lockfile
+      - name: Build
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          updates=()
+          if [ "$SIGNED" = true ]; then updates=(--config app/tauri.release.json); fi
+          pnpm tauri build --ci --target "$TARGET" ${updates[@]+"${updates[@]}"} -- --locked
+      # One name per platform whatever the version, so releases/latest/download/<name> always works.
+      - name: Collect
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          FILES: ${{ matrix.files }}
+        run: |
+          mkdir out
+          set -o noglob
+          for pattern in $FILES; do
+            for end in "" .sig; do
+              for file in $(compgen -G "target/$TARGET/release/bundle/$pattern$end"); do
+                cp "$file" "out/DliteLoom-$PLATFORM${pattern##*\*}$end"
+              done
+            done
+          done
+          if [ "$SIGNED" = true ]; then test -s "out/DliteLoom-$PLATFORM${pattern##*\*}.sig"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.platform }}
+          path: out/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  draft:
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: out
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          SIGNED: ${{ needs.plan.outputs.signed }}
+        run: |
+          cd out
+          tag=v$VERSION
+          if [ "$SIGNED" = true ]; then
+            # What installed apps read to find this version.
+            for sig in *.sig; do
+              file=${sig%.sig}
+              platform=${file#DliteLoom-}
+              jq -n --arg platform "${platform%%.*}" --rawfile signature "$sig" \
+                --arg url "https://github.com/$GH_REPO/releases/download/$tag/$file" \
+                '{($platform): {signature: $signature, url: $url}}'
+            done | jq -s --arg version "$VERSION" '{version: $version, platforms: add}' > latest.json
+            rm -- *.sig
+          fi
+          # A draft of the same version that was not good enough makes way; a published release never does.
+          if [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then
+            gh release delete "$tag" --yes
+          fi
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "DliteLoom $VERSION" --notes "" -- *

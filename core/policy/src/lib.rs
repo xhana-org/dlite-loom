@@ -31,8 +31,6 @@ pub const USER_ACTIVE_WINDOW: std::time::Duration = std::time::Duration::from_se
 
 /// The language the user works in: picks which shipped preset a new user starts from (default `ko`), and is told to agents the app itself asks.
 pub const LANGUAGE: &str = "language";
-/// Install new releases by itself while nothing is going on (default true).
-pub const APP_AUTO_UPDATE: &str = "app.autoUpdate";
 /// Start in the tray when the user signs in to the computer (default true).
 pub const APP_AUTOSTART: &str = "app.autostart";
 /// Lines an agent session's chat history keeps (default 20000).
@@ -169,7 +167,6 @@ const CHAT_FOLD_KEYS: &[&str] = &[
 
 pub const KEYS: &[Key] = &[
     Key { key: LANGUAGE, kind: Kind::Choice { choices: &["ko", "en"], default: "ko" } },
-    Key { key: APP_AUTO_UPDATE, kind: Kind::Toggle { default: true } },
     Key { key: APP_AUTOSTART, kind: Kind::Toggle { default: true } },
     Key { key: TEXT_SIZE, kind: Kind::Count { min: 0, max: 3, default: 1 } },
     Key { key: HIGH_CONTRAST, kind: Kind::Toggle { default: false } },
@@ -333,7 +330,7 @@ fn choice(values: &Map<String, Value>, key: &str) -> &'static str {
 fn typed(values: &Map<String, Value>) -> Settings {
     Settings {
         language: choice(values, LANGUAGE),
-        app: AppSettings { auto_update: toggle(values, APP_AUTO_UPDATE), autostart: toggle(values, APP_AUTOSTART) },
+        app: AppSettings { autostart: toggle(values, APP_AUTOSTART) },
         appearance: AppearanceSettings {
             text_size: count(values, TEXT_SIZE),
             high_contrast: toggle(values, HIGH_CONTRAST),

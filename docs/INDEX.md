@@ -60,8 +60,10 @@
     /services : 백엔드 경계 어댑터 (host.ts, host/, native.ts, window.ts, remote.ts, push.ts, terminal.ts, agents.ts, workspaces.ts, bookmarks.ts, commandHistory.ts, git.ts, quota.ts, settings.ts, bake.ts, external.ts, files.ts)
 /index.html, /vite.config.ts, /tsconfig.json : 프론트 빌드 설정 (vite 개발 서버가 /ws를 호스트로 넘김)
 /wrangler.jsonc : 웹 앱 배포 설정 (`wrangler deploy`가 여는 코드를 빌드해 올림: dist-site/, app.dliteloom.com, Worker 스크립트 없음) (Easy Connect 사이트)
-/modules/app_update : 릴리스 확인·받기·쉬는 때 설치 판단 (받기와 교체는 app/src/update.rs, 시작프로그램은 app/src/autostart.rs)
-/app/tauri.release.json : 공개 릴리스 빌드에만 더하는 Tauri 설정 (업데이트 파일 생성, 원격 업데이트가 되는 번들만)
+/app/src : update.rs(새 버전 확인·받기·설치, 화면 쪽은 ui/shared/state/appUpdate.ts), autostart.rs(시작프로그램)
+/.github/workflows/release.yml : `release` 푸시로 세 OS를 빌드해 초안 릴리스로 올림
+/app/tauri.release.json : 공개 릴리스 빌드에만 더하는 Tauri 설정 (서명된 업데이트 파일 생성)
+/LICENSE, /NOTICE : Apache 2.0, 함께 싣는 남의 글꼴·아이콘의 고지
 /ui/opener : 공개 사이트의 전부. index.html·vite.config.ts(따로 빌드), opener.ts(데스크톱 연결을 유지하고 그 화면을 열고 바꿈), page.ts(화면이 열리기 전의 표시와 물음, 화면 붙이기)
 /ui/shell : writeBundle.ts·signBundle.mjs(데스크톱에 담기는 화면의 파일 목록과 서명)
 /ui/services/opener : 화면 받기·보관(uiBundle.ts), 서명 확인(bundleSignature.ts), 연결에서 화면 파일 읽기(uiTap.ts), 여는 코드와 화면의 약속(pageOpener.ts)

@@ -1,82 +1,87 @@
-//! This app's releases ([`AppReleases`]): the latest on GitHub (`plugins.updater` in tauri.conf.json).
-//! The address and the key every package is checked against are this build's own.
+//! This app's own releases: looks up the latest on GitHub (`plugins.updater` in tauri.conf.json) and
+//! puts it in the app's place when the user says so. The address and the key every package is checked
+//! against are this build's own.
 
 use crate::{Host, app_data};
-use loom_contract::AppReleases;
 use loom_storage_io::{AppData, Record};
-use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Manager};
+use std::sync::{Mutex, atomic::Ordering};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-struct Releases {
-    app: AppHandle,
-    /// The release fetched last and its package.
-    ready: Mutex<Option<(Update, Vec<u8>)>>,
-}
+/// The release downloaded last and its package.
+#[derive(Default)]
+pub struct Ready(Mutex<Option<(Update, Vec<u8>)>>);
 
-/// `None` where a release cannot take this app's place: the development app, and on Linux anything
-/// but the AppImage.
-pub(crate) fn releases(app: &AppHandle) -> Option<Arc<dyn AppReleases<Version = String> + Send + Sync>> {
-    let replaceable = !cfg!(target_os = "linux") || std::env::var_os("APPIMAGE").is_some();
-    (!loom_host::DEV && replaceable).then(|| Arc::new(Releases { app: app.clone(), ready: Mutex::default() }) as _)
-}
-
-/// Whether the window was open when an update restarted the app; `None` after any other start.
-pub(crate) fn relaunched(data: &AppData) -> Option<bool> {
-    data.access(Record::Relaunch, |path| {
-        let shown = local_files::read_app_json::<Option<bool>>(path).ok().flatten()?;
-        let _ = local_files::write_app_json(path, &None::<bool>);
-        Some(shown)
-    })
-}
-
-impl AppReleases for Releases {
-    type Version = String;
-    fn fetch(&self) -> Result<Option<String>, &'static str> {
-        let mut ready = self.ready.lock().unwrap_or_else(|e| e.into_inner());
-        let ending = self.app.clone();
-        let updater = self.app.updater_builder()
-            // Windows: the installer ends the app here, and starts it again.
-            .on_before_exit(move || {
-                if let Some(host) = ending.try_state::<Host>() {
-                    host.running.shutdown();
-                    // The closing messages go out, so devices start looking for the new app at once.
-                    std::thread::sleep(std::time::Duration::from_millis(500));
-                }
-            })
-            .build()
-            .map_err(|e| said("FAILED", e))?;
-        tauri::async_runtime::block_on(async {
-            let Some(release) = updater.check().await.map_err(|e| said("NETWORK", e))? else {
-                *ready = None;
-                return Ok(None);
-            };
-            let version = release.version.clone();
-            if ready.as_ref().is_none_or(|(held, _)| held.version != version) {
-                let package = release.download(|_, _| {}, || {}).await.map_err(|e| said("DOWNLOAD", e))?;
-                *ready = Some((release, package));
-            }
-            Ok(Some(version))
+/// `UNSUPPORTED` where a release cannot take this app's place: the development app, and on Linux
+/// anything but the AppImage.
+async fn latest(app: &AppHandle) -> Result<Option<Update>, &'static str> {
+    if loom_host::DEV || cfg!(target_os = "linux") && std::env::var_os("APPIMAGE").is_none() {
+        return Err("UNSUPPORTED");
+    }
+    let ending = app.clone();
+    let updater = app.updater_builder()
+        // Windows: the installer ends the app here instead of a restart.
+        .on_before_exit(move || {
+            let host = ending.state::<Host>();
+            host.quitting.store(true, Ordering::Relaxed);
+            host.running.shutdown();
         })
-    }
+        .build()
+        .map_err(|e| said("FAILED", e))?;
+    updater.check().await.map_err(|e| said("NETWORK", e))
+}
 
-    fn install(&self) -> Result<(), &'static str> {
-        let ready = self.ready.lock().unwrap_or_else(|e| e.into_inner());
-        let (release, package) = ready.as_ref().ok_or("NONE")?;
-        let shown = self.app.get_webview_window("main").and_then(|w| w.is_visible().ok()).unwrap_or(true);
-        let note = |shown: Option<bool>| {
-            if let Ok(data) = app_data(&self.app) {
-                let _ = data.access(Record::Relaunch, |path| local_files::write_app_json(path, &shown));
-            }
-        };
-        note(Some(shown));
-        release.install(package).map_err(|e| {
-            note(None);
-            said("INSTALL", e)
-        })?;
-        self.app.request_restart();
-        Ok(())
+/// The latest release's version; `None` when this app is it.
+#[tauri::command]
+pub async fn update_check(app: AppHandle) -> Result<Option<String>, &'static str> {
+    Ok(latest(&app).await?.map(|release| release.version))
+}
+
+/// Gets the latest release ready for [`update_install`].
+#[tauri::command]
+pub async fn update_download(app: AppHandle, ready: State<'_, Ready>) -> Result<(), &'static str> {
+    let release = latest(&app).await?.ok_or("NONE")?;
+    let package = release.download(|_, _| {}, || {}).await.map_err(|e| said("DOWNLOAD", e))?;
+    *ready.0.lock().unwrap_or_else(|e| e.into_inner()) = Some((release, package));
+    Ok(())
+}
+
+/// Puts the downloaded release in this app's place and starts it (the window saved its work before asking).
+#[tauri::command]
+pub async fn update_install(app: AppHandle) -> Result<(), &'static str> {
+    tauri::async_runtime::spawn_blocking(move || install(&app)).await.map_err(|e| said("INSTALL", e))?
+}
+
+fn install(app: &AppHandle) -> Result<(), &'static str> {
+    let (release, package) = app.state::<Ready>().0.lock().unwrap_or_else(|e| e.into_inner()).take().ok_or("NONE")?;
+    reopen(app, true);
+    let installed = release.install(package).map_err(|e| said("INSTALL", e));
+    if installed.is_err() {
+        reopen(app, false);
     }
+    // Also after a Windows installer that did not start: everything here was ended for it.
+    if installed.is_ok() || app.state::<Host>().quitting.load(Ordering::Relaxed) {
+        app.request_restart();
+    }
+    installed
+}
+
+/// The restart repeats the arguments of the start before it, `--hidden` too; this has the window open anyway.
+fn reopen(app: &AppHandle, on: bool) {
+    if let Ok(data) = app_data(app) {
+        let _ = data.access(Record::Reopen, |path| local_files::write_app_json(path, &on));
+    }
+}
+
+/// Whether an update restarted the app just now.
+pub(crate) fn updated(data: &AppData) -> bool {
+    data.access(Record::Reopen, |path| {
+        let on = local_files::read_app_json(path).unwrap_or(false);
+        if on {
+            let _ = local_files::write_app_json(path, &false);
+        }
+        on
+    })
 }
 
 fn said(code: &'static str, why: impl std::fmt::Display) -> &'static str {

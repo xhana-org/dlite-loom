@@ -3654,14 +3654,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "loom_app_update"
-version = "0.1.0"
-dependencies = [
- "loom_contract",
- "serde",
-]
-
-[[package]]
 name = "loom_bookmarks"
 version = "0.1.0"
 dependencies = [
@@ -3703,7 +3695,6 @@ dependencies = [
  "local_shell",
  "loom_agent_group",
  "loom_agent_session",
- "loom_app_update",
  "loom_bookmarks",
  "loom_command_history",
  "loom_contract",

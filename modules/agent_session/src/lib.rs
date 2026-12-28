@@ -1030,17 +1030,6 @@ where
         self.get(tab).map(|s| s.store.status())
     }
 
-    /// Whether a restart now would cut nothing off: no session works, waits on the user, holds
-    /// queued prompts or is to go on by itself later.
-    pub fn at_rest(&self) -> bool {
-        let tabs: Vec<_> = lock(&self.tabs).values().cloned().collect();
-        tabs.iter().all(|s| {
-            let status = s.store.status();
-            let now = Activity::of(&status);
-            !now.busy && !now.waiting && status.scheduled_at.is_none() && status.queued.is_empty()
-        })
-    }
-
     /// What the sidebar shows of each of `tabs` that has a session now.
     pub fn activities(&self, tabs: &[String]) -> HashMap<String, Activity> {
         tabs.iter().filter_map(|tab| {

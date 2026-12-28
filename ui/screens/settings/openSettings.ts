@@ -2,6 +2,7 @@ import { createSignal } from "solid-js";
 import { accountParts } from "../../shared/accounts";
 import { closeDialog, openDialog } from "../../shared/interactions/dialog";
 import { buildSettingsDialog } from "../../shared/interactions/dialogs";
+import { appUpdate, checkAppUpdate, installAppUpdate } from "../../shared/state/appUpdate";
 import { changeSetting, settingsView } from "../../shared/state/settings";
 import { activeHost, currentStatus, type Scope } from "../../services/host";
 import { hostFallbackName, readHostAlias, writeHostAlias } from "../../shared/state/hostAlias";
@@ -225,6 +226,11 @@ function agentAccounts(): AgentAccounts {
   };
 }
 
+function updateCard() {
+  const update = appUpdate();
+  return update && { ...update, check: () => void checkAppUpdate(), install: () => void installAppUpdate() };
+}
+
 /** The settings window (title bar gear). Values and limits follow state/settings as they change. */
 export function openSettings(section?: string) {
   setFailure(() => "");
@@ -286,6 +292,7 @@ export function openSettings(section?: string) {
         setScope: (id, scope) => void changeScope(id, scope),
         release: (id) => void releaseDevice(desktop, id),
       },
+      update: updateCard(),
       app: localDesktop ? null : appInstall(install()),
       close: () => closeDialog("settings"),
     }),

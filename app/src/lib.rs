@@ -186,9 +186,8 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![autostart::HIDDEN])))
         .setup(|app| {
             let data = app.path().app_data_dir()?;
-            // An update brings the app back as it was; the system's own start is to the tray.
-            let relaunched = update::relaunched(&AppData(data.clone()));
-            let shown = relaunched.unwrap_or_else(|| std::env::args().all(|arg| arg != autostart::HIDDEN));
+            // The system's own start is to the tray.
+            let shown = update::updated(&AppData(data.clone())) || std::env::args().all(|arg| arg != autostart::HIDDEN);
             let port = std::env::var("LOOM_HOST_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(loom_host::HOST_PORT);
             let config = loom_host::Config {
                 data,
@@ -205,7 +204,6 @@ pub fn run() {
                     move || ask_attention(&app)
                 })),
                 keys: None,
-                releases: update::releases(app.handle()),
             };
             let (running, server) = tauri::async_runtime::block_on(loom_host::start(config))?;
             tauri::async_runtime::spawn(server);
@@ -218,6 +216,7 @@ pub fn run() {
             };
             app.manage(Host { running, quitting: AtomicBool::new(false) });
             app.manage(browser::Webs::default());
+            app.manage(update::Ready::default());
             autostart::follow(app.handle());
             app.add_capability(window_capability(host_port))?;
 
@@ -228,7 +227,6 @@ pub fn run() {
             let window = WebviewWindowBuilder::new(app, "main", url)
                 .title(NAME)
                 .visible(shown)
-                .focused(relaunched.is_none())
                 .decorations(cfg!(target_os = "macos"))
                 .inner_size(width as f64, height as f64)
                 .min_inner_size(360.0, 480.0)

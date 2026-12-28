@@ -1,7 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-// The desktop window's own IPC: its sign-in to the host and quitting. Native features
+// The desktop window's own IPC: its sign-in to the host, quitting and updating the app. Native features
 // (file dialogs, drops, scripts) live with their screens' services and are offered only here.
 
 /** True in the desktop window; false in a browser or the installed web app. */
@@ -17,3 +17,9 @@ export const localSession = () => invoke<{ secret:string }>("local_session");
 export const watchQuit = (heard:()=>void) => listen("quit-requested", () => heard());
 export const quitApp = () => invoke<void>("quit_app");
 export const quitCancelled = () => invoke<void>("quit_cancelled");
+
+/** The app's new version, or null when this is the latest. `UNSUPPORTED` where the app cannot replace itself. */
+export const findUpdate = () => invoke<string | null>("update_check");
+export const downloadUpdate = () => invoke<void>("update_download");
+/** Ends the app and starts the downloaded version. */
+export const installUpdate = () => invoke<void>("update_install");

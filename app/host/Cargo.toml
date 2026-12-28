@@ -1,6 +1,7 @@
 [package]
 name = "loom_host"
 version.workspace = true
+license.workspace = true
 edition.workspace = true
 
 [dependencies]
@@ -16,7 +17,6 @@ acp_runtime = { path = "../../integrations/acp_runtime" }
 local_shell = { path = "../../integrations/local_shell" }
 loom_quota = { path = "../../modules/quota" }
 loom_user_activity = { path = "../../modules/user_activity" }
-loom_app_update = { path = "../../modules/app_update" }
 agent_quota = { path = "../../integrations/agent_quota" }
 loom_git = { path = "../../modules/git" }
 git_cli = { path = "../../integrations/git_cli" }

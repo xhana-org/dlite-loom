@@ -48,9 +48,24 @@ test("parseCount takes whole numbers within limits", () => {
 
 const settings = (over) => ({
   values: { "chat.historyLines": 5000, "usage.showUsed": false, "usage.autoPoll": true }, rules: [], problem: null,
-  failure: "", save() {}, close() {}, agents: [], allowXhana() {}, accounts: { agents: [], add() {}, login() {}, arming: null, arm() {}, remove() {} }, notify: notify(), devices: { desktop: false, list: [], setScope() {}, release() {} }, app: null, ...over,
+  failure: "", save() {}, close() {}, agents: [], allowXhana() {}, accounts: { agents: [], add() {}, login() {}, arming: null, arm() {}, remove() {} }, notify: notify(), devices: { desktop: false, list: [], setScope() {}, release() {} }, update: null, app: null, ...over,
 });
 const notify = (over) => ({ desktop: false, support: "ok", subscribed: false, busy: false, result: "", toggle() {}, test() {}, ...over });
+
+test("an update is installed only on a press, next to what it stops", () => {
+  const pressed = [];
+  const card = (over) => buildSettingsDialog(settings({
+    update: over && { version: null, step: "idle", failure: "", check: () => pressed.push("check"), install: () => pressed.push("install"), ...over },
+  })).sections.find((s) => s.id === "general")?.groups.find((g) => g.id === "update");
+  assert.equal(card(null), undefined);
+  card({}).items[0].buttons[0].run();
+  const [says, act] = card({ version: "0.2.0" }).items;
+  assert.match(says.text, /0\.2\.0.*멈춰요/);
+  act.buttons[0].run();
+  assert.deepEqual(pressed, ["check", "install"]);
+  assert.equal(card({ version: "0.2.0", step: "installing" }).items[1].buttons[0].disabled, true);
+  assert.equal(card({ failure: "NETWORK" }).items[0].tone, "danger");
+});
 
 test("the desktop manages paired devices in settings, while remote dialog lists names with a settings shortcut", () => {
   const released = [];

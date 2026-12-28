@@ -27,10 +27,8 @@ pub enum Record {
     Pins,
     /// Each account's usage as last read, for the user's plugins. The app writes it and never reads it.
     Usage,
-    /// The release the app last put in place by itself.
-    AppUpdate,
-    /// Whether the window was open when an update restarted the app; null once read.
-    Relaunch,
+    /// Whether an update restarts the app, so its window opens; false once read.
+    Reopen,
     /// The start-up registration as the app last made it.
     Autostart,
 }
@@ -53,8 +51,7 @@ impl AppData {
         let name = match record {
             Record::Layouts => "layouts.json",
             Record::Window => "window.json",
-            Record::AppUpdate => "app-update.json",
-            Record::Relaunch => "relaunch.json",
+            Record::Reopen => "reopen.json",
             Record::Autostart => "autostart.json",
             Record::AgentOptions => "agent-options.json",
             Record::AgentAdapters => "agent-adapters.json",
