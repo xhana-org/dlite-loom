@@ -2,6 +2,7 @@
 name = "loom_policy"
 edition.workspace = true
 version.workspace = true
+license.workspace = true
 
 [dependencies]
 loom_contract = { path = "../contract" }
