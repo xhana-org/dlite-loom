@@ -65,8 +65,8 @@ export const banner = style({
   fontSize: font.size.xs,
 });
 
-/** The pairing screen over the app. */
-export const pairing = style({ position: "fixed", inset: 0, zIndex: zIndex.banner, background: color.bg });
+/** A whole screen over the app: pairing another desktop, or the start screen while this one is lost. */
+export const over = style({ position: "fixed", inset: 0, zIndex: zIndex.banner, background: color.bg });
 
 export const switchHost = style({
   position: "fixed", top: space[4], left: space[4], zIndex: zIndex.banner,
