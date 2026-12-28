@@ -71,11 +71,10 @@ function open(target:Target) {
     const wire = await import("../services/host/easy").then(easy => easy.openEasy(target, failed))
       .catch(why => { presence.failed(target.host, why); if (pageVersion()) tell(why); throw why; });
     reached = true;
-    presence.learn(target.host, true);
     lower();
     const tapped = tapUi(wire, version => {
       live = tapped;
-      presence.learn(target.host, true, isVersion(version) ? version : null);
+      presence.learn(target.host, "on", isVersion(version) ? version : null);
       void follow(tapped, version);
     });
     return tapped.wire;

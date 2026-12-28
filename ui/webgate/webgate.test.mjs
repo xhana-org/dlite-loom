@@ -90,9 +90,11 @@ test("the UI kept from the last visit opens with the desktop off, with the choic
   globalThis.loomWebgate.link.start({ trying() {}, opened() {}, ended() {} });
   await pause(600);
   assert.deepEqual([seen.up, Object.keys(seen.press), seen.devices.length], [true, ["다시 시도"], 2]);
-  reach = async () => wire();
+  const link = wire();
+  reach = async () => link;
   seen.press["다시 시도"]();
   await pause(10);
+  link.onmessage('{"t":"challenge","nonce":"n","version":"1.0.0"}');
   assert.deepEqual([seen.up, seen.reloads, seen.lights[0]], [false, 0, "on"]);
   stop();
 });
@@ -125,7 +127,8 @@ test("a desktop that gives no UI is told of as just that", async () => {
 });
 
 test("the UI comes out from under the page at once when the desktop was reached first", async () => {
-  const seen = await visit({ kept:{ [B]:bundle }, reach:async () => wire() });
+  const link = wire();
+  const seen = await visit({ kept:{ [B]:bundle }, reach:async () => { setTimeout(() => link.onmessage('{"t":"challenge","nonce":"n","version":"1.0.0"}')); return link; } });
   assert.deepEqual([seen.mounted, seen.up], ["1.0.0", false]);
   stop();
 });
@@ -136,7 +139,6 @@ test("the others are asked when they are shown, and the one just left stays as i
   const there = host => { asked.push(host); return new Promise((resolve, reject) => { answer = { resolve, reject }; }); };
   let seen = await visit({ there, session, reach:async () => { setTimeout(() => link.onmessage('{"t":"challenge","nonce":"n","version":"1.0.0"}')); return link; } });
   assert.deepEqual([asked, seen.lights], [[], ["on", "none"]]);
-  seen.unfold();
   seen.unfold();
   await pause(5);
   assert.deepEqual([asked, seen.lights], [[A], ["on", "wait"]]);

@@ -11,76 +11,53 @@ export type Seen = Record<string, { light:Light; version:string|null }>;
 export type Presence = {
   /** Asks each of these desktops once. */
   ask(hosts:string[]): void;
-  /** Hears of every desktop known of, now and on each change; returns the unsubscribe. */
-  watch(heard:(seen:Seen)=>void): ()=>void;
+  /** Hears of every desktop known of, now and on each change. */
+  watch(heard:(seen:Seen)=>void): void;
 };
 
-/** Kept while the app is open, over the page load that a change of desktop is. `on`: null when it could not be asked. */
+/** Kept while the app is open, over the page load that a change of desktop is. */
 const KEY = "loom.presence";
-type Fact = { on:boolean|null; version:string|null };
-function stored(): Record<string, Fact> {
-  try { return JSON.parse(sessionStorage.getItem(KEY) ?? "{}") ?? {}; } catch { return {}; }
-}
 
 /** What a question or a try to connect that failed tells of the desktop. */
-const TELLS: Partial<Record<EasyProblem, boolean|null>> =
-  { NO_ANSWER:false, NO_RELAY:null, NO_ROUTE:true, DENIED:true, BUSY:true, REMOTE_OFF:true };
+const TELLS: Partial<Record<EasyProblem, Light>> =
+  { NO_ANSWER:"off", NO_RELAY:"none", NO_ROUTE:"on", DENIED:"on", BUSY:"on", REMOTE_OFF:"on" };
 
 /** The version of the page's own host: its first message says it. */
 async function askOrigin() {
-  const wire = await openSocket().catch(() => { throw "NO_ANSWER"; });
-  const first = new Promise<string>((resolve, reject) => { wire.onmessage = resolve; wire.onclose = () => reject("NO_ANSWER"); });
-  try { return (JSON.parse(await first).version ?? null) as string|null; } finally { wire.close(); }
+  const wire = await openSocket();
+  const first = await new Promise<string>(resolve => { wire.onmessage = resolve; });
+  wire.close();
+  return (JSON.parse(first).version ?? null) as string|null;
 }
 /** Rejects when no answer came in time; `there` may still hear a late one. */
 async function question(host:string, there:(version:string|null)=>void) {
-  if (host === "origin") return within(ANSWER_MS, askOrigin().then(there), "NO_ANSWER");
-  const target = targets().find(t => t.host === host);
-  if (!target) throw "GONE";
-  return (await import("./easy")).askEasy(target, there);
+  if (host === "origin") return within(ANSWER_MS, askOrigin().then(there), "").catch(() => { throw "NO_ANSWER"; });
+  return (await import("./easy")).askEasy(targets().find(t => t.host === host)!, there);
 }
 
 export function createPresence() {
-  let facts = stored();
-  const waiting = new Set<string>();
-  const watchers = new Set<(seen:Seen)=>void>();
+  let seen: Seen = JSON.parse(sessionStorage.getItem(KEY) ?? "{}");
+  const watchers: ((seen:Seen)=>void)[] = [];
+  /** What it last said, if anything. */
+  const said = (host:string) => { const light = seen[host]?.light; return light === "on" || light === "off" ? light : null; };
 
-  const light = (host:string): Light => {
-    const on = facts[host]?.on ?? null;
-    return on === null ? waiting.has(host) ? "wait" : "none" : on ? "on" : "off";
-  };
-  const seen = (): Seen => Object.fromEntries([...new Set([...Object.keys(facts), ...waiting])]
-    .map(host => [host, { light:light(host), version:facts[host]?.version ?? null }]));
-  const tell = () => { for (const heard of watchers) heard(seen()); };
-
-  /** The desktop is being tried: its answer comes from there. */
-  function asked(host:string) { waiting.add(host); tell(); }
-  function learn(host:string, on:boolean|null, version = facts[host]?.version ?? null) {
-    waiting.delete(host);
-    facts = { ...facts, [host]:{ on, version } };
-    sessionStorage.setItem(KEY, JSON.stringify(facts));
-    tell();
+  function learn(host:string, light:Light, version = seen[host]?.version ?? null) {
+    seen = { ...seen, [host]:{ light, version } };
+    sessionStorage.setItem(KEY, JSON.stringify(seen));
+    for (const heard of watchers) heard(seen);
   }
-  function failed(host:string, why:unknown) {
-    const on = TELLS[why as EasyProblem];
-    if (on !== undefined) return learn(host, on);
-    waiting.delete(host);
-    tell();
-  }
+  /** The desktop is being asked, or tried: its answer comes from there. */
+  const asked = (host:string) => learn(host, said(host) ?? "wait");
+  const failed = (host:string, why:unknown) => learn(host, TELLS[why as EasyProblem] ?? said(host) ?? "none");
 
   return {
     ask(hosts:string[]) {
       for (const host of hosts) {
-        if (waiting.has(host)) continue;
         asked(host);
-        question(host, version => learn(host, true, version)).catch(why => failed(host, why));
+        question(host, version => learn(host, "on", version)).catch(why => failed(host, why));
       }
     },
-    watch(heard:(seen:Seen)=>void) {
-      watchers.add(heard);
-      heard(seen());
-      return () => { watchers.delete(heard); };
-    },
+    watch(heard:(seen:Seen)=>void) { watchers.push(heard); heard(seen); },
     asked, learn, failed,
   };
 }

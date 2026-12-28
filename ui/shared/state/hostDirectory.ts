@@ -32,7 +32,7 @@ export async function visit<T>(host:Host, work:()=>Promise<T>) {
     await new Promise<void>((resolve, reject) => {
       off = host.watchStatus(({ link, principal }) => {
         if (principal.kind !== "anonymous") resolve();
-        else if (link !== "connecting" && link !== "outdated") reject(link === "pairing" || link === "revoked" ? "DENIED" : "OFFLINE");
+        else if (link !== "connecting" && link !== "outdated") reject("OFFLINE");
       });
     }).finally(() => off());
     return await work();

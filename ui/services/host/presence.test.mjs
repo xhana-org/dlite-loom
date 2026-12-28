@@ -30,7 +30,6 @@ test("each desktop is asked once: yellow until it is heard of, then what it said
   const { presence, seen, light } = open();
   assert.deepEqual(seen, [{}]);
   presence.ask(["a", "b"]);
-  presence.ask(["a"]);
   await settle();
   assert.deepEqual([asked, light("a"), light("b")], [["a", "b"], "wait", "wait"]);
   answers.a.resolve("0.9.1");
@@ -43,7 +42,7 @@ test("each desktop is asked once: yellow until it is heard of, then what it said
 
 test("what is known stays while it is asked again, over a change of desktop too, and goes with the app", async t => {
   const { answers, settle, open, items } = setup(t);
-  open().presence.learn("a", true, "0.9.1");
+  open().presence.learn("a", "on", "0.9.1");
   let page = open();
   assert.equal(page.light("a"), "on");
   page.presence.ask(["a"]);

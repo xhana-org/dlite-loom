@@ -18,7 +18,7 @@ function ownPresence() {
   own.asked(id);
   watchStatus(({ link, version, problem }) => {
     if (link === "connecting") return;
-    if (link !== "offline") own.learn(id, true, version);
+    if (link !== "offline") own.learn(id, "on", version);
     else own.failed(id, problem ?? (viaEasy ? null : "NO_ANSWER"));
   });
   return own;
