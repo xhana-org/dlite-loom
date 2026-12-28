@@ -24,6 +24,10 @@ fn sidecar() {
     if profile == "release" {
         cargo.arg("--release");
     }
+    // Tauri builds the app so that it needs no Visual C++ runtime on the user's computer; xhana needs none either.
+    if triple.ends_with("windows-msvc") {
+        cargo.env("RUSTFLAGS", "-Ctarget-feature=+crt-static").env_remove("CARGO_ENCODED_RUSTFLAGS");
+    }
     assert!(cargo.status().expect("cargo runs").success(), "xhana did not build");
 
     let exe = if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") { ".exe" } else { "" };

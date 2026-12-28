@@ -1,6 +1,5 @@
 {
   "bundle": {
-    "createUpdaterArtifacts": true,
-    "targets": ["nsis", "app", "dmg", "appimage"]
+    "createUpdaterArtifacts": true
   }
 }
