@@ -1,5 +1,5 @@
-// The desktops' web UIs, kept on this device. The site itself holds none, only the gate that gets
-// and opens them (ui/gate/gate.ts), so a page always shows the one built with the desktop it reaches.
+// The desktops' web UIs, kept on this device. The site itself holds none, only the webgate that gets
+// and opens them (ui/webgate/webgate.ts), so a page always shows the one built with the desktop it reaches.
 //
 // The code runs with this site's rights, over every desktop paired here. So a list signed with the key
 // the app's updates are signed with is official and taken at once, any other only when the user says so,

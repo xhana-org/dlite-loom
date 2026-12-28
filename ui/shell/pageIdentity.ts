@@ -2,7 +2,7 @@ import type { Plugin } from "vite";
 import manifest from "./manifest.json" with { type: "json" };
 import { splashBackground } from "../shared/tokens/startup.ts";
 
-/** Gives a page the app's name, colors and web manifest: the UI's (index.html) and the gate's. */
+/** Gives a page the app's name, colors and web manifest: the UI's (index.html) and the webgate's. */
 export function pageIdentity(): Plugin {
   const source = JSON.stringify({ ...manifest, background_color: splashBackground, theme_color: splashBackground });
   return {

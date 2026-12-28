@@ -5,7 +5,7 @@
 // and tapping the notification opens the app.
 const CACHE = "loom-shell";
 const KEEP = 64;
-/** The files of the UIs kept from desktops, under `b/` (ui/services/gate/uiBundle.ts puts them there). */
+/** The files of the UIs kept from desktops, under `b/` (ui/services/webgate/uiBundle.ts puts them there). */
 const KEPT = "loom-ui";
 /** Where the app lives: the host's root, or a static host's path for Easy Connect's web app. */
 const BASE = new URL(self.registration.scope).pathname;

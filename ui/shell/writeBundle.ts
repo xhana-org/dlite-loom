@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Plugin } from "vite";
 
-/** Writes `bundle.json`, the list a device takes this UI by (ui/services/gate/uiBundle.ts): all the build put in `assets/`. */
+/** Writes `bundle.json`, the list a device takes this UI by (ui/services/webgate/uiBundle.ts): all the build put in `assets/`. */
 export function writeBundle(): Plugin {
   return {
     name: "loom-ui-bundle",

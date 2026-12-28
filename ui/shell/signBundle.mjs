@@ -2,7 +2,7 @@
 // the public site opens this UI only when the user says so.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { signed } from "../services/gate/bundleSignature.ts";
+import { signed } from "../services/webgate/bundleSignature.ts";
 
 const { TAURI_SIGNING_PRIVATE_KEY: key, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: password, ...env } = process.env;
 if (key) {

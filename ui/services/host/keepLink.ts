@@ -21,7 +21,7 @@ export type LinkUser = {
   ended(why:Why): void;
 };
 /**
- * A link kept open. The gate of one version hands its own to the UI of another (pageGate.ts),
+ * A link kept open. The webgate of one version hands its own to the UI of another (pageWebgate.ts),
  * so this shape, `LinkUser` and `Wire` never change.
  */
 export type KeptLink = {

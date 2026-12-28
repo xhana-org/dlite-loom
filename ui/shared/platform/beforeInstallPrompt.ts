@@ -8,7 +8,7 @@ interface PromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
-/** The gate was there first and may have caught the event (ui/gate/gate.ts). Its name never changes. */
+/** The webgate was there first and may have caught the event (ui/webgate/webgate.ts). Its name never changes. */
 declare global { var loomInstallPrompt: Event | undefined; }
 let held = (globalThis.loomInstallPrompt as PromptEvent | undefined) ?? null;
 const listeners = new Set<() => void>();
