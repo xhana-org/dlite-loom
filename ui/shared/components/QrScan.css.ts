@@ -1,4 +1,5 @@
 import { style } from "@vanilla-extract/css";
+import { splashBackground } from "../tokens/startup";
 import { vars } from "../tokens/theme.css";
 
 const { color, font, radius, size, space } = vars;
@@ -12,7 +13,7 @@ export const box = style({
   margin: 0,
   padding: 0,
   border: 0,
-  background: "black",
+  background: splashBackground,
   color: "white",
   fontFamily: font.family.ui,
   fontSize: font.size.sm,

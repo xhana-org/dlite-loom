@@ -1,6 +1,6 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import logoImage from "../dlite-loom.png";
-import { GLOW_MS, splashBackground } from "../tokens/startup";
+import { GLOW_MS } from "../tokens/startup";
 import { neutral, vars } from "../tokens/theme.css";
 
 // What is there until a desktop's screen is: the UI (StartScreen.tsx) and the public site's page
@@ -8,14 +8,6 @@ import { neutral, vars } from "../tokens/theme.css";
 const { color, font, icon, motion, radius, size, space } = vars;
 
 const still = { "@media": { "(prefers-reduced-motion: reduce)": { animation: "none" } } } as const;
-
-/** Gradually lifts the splash backdrop from pure black (#000) to the app surface (#1F1D1D). */
-const backdropLift = keyframes({
-  from: { backgroundColor: splashBackground },
-  to: { backgroundColor: color.bg },
-});
-
-export const lift = style({ animation: `${backdropLift} 900ms ${motion.ease.out} both`, ...still });
 
 export const screen = style({
   flex: 1,

@@ -1,5 +1,6 @@
 import { style } from "@vanilla-extract/css";
 import { dialogScrim } from "../shared/tokens/dialog";
+import { splashBackground } from "../shared/tokens/startup";
 import { vars } from "../shared/tokens/theme.css";
 
 const { color, container, font, radius, shadow, size, space, stroke, zIndex } = vars;
@@ -8,7 +9,7 @@ export const page = style({
   position: "fixed",
   inset: 0,
   zIndex: zIndex.banner,
-  background: color.bg,
+  background: splashBackground,
   color: color.text,
   fontFamily: font.family.ui,
   fontSize: font.size.sm,

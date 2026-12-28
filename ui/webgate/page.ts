@@ -7,7 +7,7 @@ import { installGuide } from "../shared/components/InstallGuide";
 import { make } from "../shared/components/make";
 import * as start from "../shared/components/StartScreen.css";
 import type { LedState } from "../shared/interactions/dialog";
-import { inStep } from "../shared/tokens/startup";
+import { inStep, splashBackground } from "../shared/tokens/startup";
 import { themeClass } from "../shared/tokens/theme.css";
 import * as css from "./page.css";
 
@@ -29,18 +29,28 @@ const text = make("p", start.caption);
 text.setAttribute("role", "status");
 const actions = make("div", css.actions);
 // The theme is on this element, not the root: that one belongs to the UI, which may be of another version.
-const page = make("div", `${themeClass} ${css.page} ${start.lift}`,
+const page = make("div", `${themeClass} ${css.page}`,
   make("div", start.screen, make("div", start.center, logo, make("div", start.below, device, text, actions))));
 let mounted = false;
+/** The browser's bar takes this page's color while it is up, and gets back the one the UI gave it. */
+const bar = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!;
+let barUnder = "";
 
 /** Shows `words` under the desktop's name and nothing to press, over the UI when one is open. */
 export function say(words:string) {
   text.textContent = words;
   actions.replaceChildren();
-  if (!page.isConnected) document.body.append(page);
+  if (page.isConnected) return;
+  barUnder = bar.content;
+  bar.content = splashBackground;
+  document.body.append(page);
 }
 /** Leaves the page to the UI, when one is open. */
-export function lower() { if (mounted) page.remove(); }
+export function lower() {
+  if (!mounted || !page.isConnected) return;
+  page.remove();
+  bar.content = barUnder;
+}
 
 /**
  * Says which desktop this page is on. Pressed, it shows the others under it, to go to with `go`: `unfolded`
@@ -108,8 +118,8 @@ export function ask(title:string, words:string, choices:(string|{ label:string; 
 export function askLink(take:(link:string)=>boolean) { actions.append(addDesktop(take)); }
 
 /** Shows how to install the app, in place of everything else. */
-export function guide(linked:boolean) {
-  page.replaceChildren(installGuide(linked));
+export function guide() {
+  page.replaceChildren(installGuide());
   document.body.append(page);
 }
 

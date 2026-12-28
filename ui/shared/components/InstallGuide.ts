@@ -4,8 +4,7 @@ import { installWay, watchInstall } from "../platform/install";
 import { make } from "./make";
 import * as css from "./InstallGuide.css";
 
-/** `linked`: the app will find the link this page was opened with. */
-export function installGuide(linked:boolean) {
+export function installGuide() {
   const icon = make("img", css.icon), how = make("div", css.how);
   icon.src = "icons/loom-apple-touch-180.png";
   icon.alt = "";
@@ -23,8 +22,6 @@ export function installGuide(linked:boolean) {
   watchInstall(draw);
   return make("div", css.page, icon,
     make("h1", css.title, "홈 화면에 앱을 추가해 주세요"),
-    make("p", css.words, linked ? "앱을 열면 바로 등록으로 이어져요. QR은 다시 찍지 않아도 돼요." : "데스크톱 연결은 앱에서 해요."),
     how,
-    make("p", css.done, "설치를 완료하셨다면\n앱아이콘으로 열어주세요"),
-    ...linked ? [make("p", css.hint, "쓰던 앱에 더하려면 설정 → 기기 → 다른 데스크톱 연결에서 QR을 찍어 주세요.")] : []);
+    make("p", css.done, "앱에서 등록을 이어가 주세요"));
 }

@@ -9,7 +9,7 @@ export const say = words => { seen.words = words; seen.up = true; seen.press = {
 export const button = (label, press) => { seen.press[label] = press; };
 export const devices = (go, unfold) => { Object.assign(seen, { go, unfold }); return rows => { seen.devices = rows; }; };
 export const lower = () => { if (seen.mounted) seen.up = false; };
-export const askLink = take => { seen.take = take; }, guide = linked => { seen.guide = { linked }; }, ask = async () => "";
+export const askLink = take => { seen.take = take; }, guide = () => { seen.guide = true; }, ask = async () => "";
 export const mount = async ({ version }) => { if (globalThis.gone) throw "gone"; seen.mounted = version; };`;
 const mock = code => ({ shortCircuit:true, url:"data:text/javascript," + encodeURIComponent(code) });
 registerHooks({ resolve(specifier, context, next) {
@@ -187,7 +187,7 @@ test("a phone's browser gets the guide whatever it knows, and nothing is registe
   for (const local of [storage(), paired({})]) for (const hash of ["", QR]) {
     const cookies = {}, before = local.getItem("loom.targets");
     const seen = await visit({ ...PHONE, hash, cookies, local });
-    assert.deepEqual([seen.guide, seen.up, local.getItem("loom.targets"), cookies], [{ linked:!!hash }, false, before, hash ? inCookie() : {}]);
+    assert.deepEqual([seen.guide, seen.up, local.getItem("loom.targets"), cookies], [true, false, before, hash ? inCookie() : {}]);
   }
 });
 

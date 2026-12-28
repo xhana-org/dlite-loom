@@ -1,15 +1,7 @@
 // Reads a QR code with the camera. Both the webgate, which draws before any UI is there, and the UI use it,
 // so it is plain DOM. One reader for every browser: iOS has none of its own.
-import { desktop } from "../../services/native";
 import { make } from "./make";
 import * as css from "./QrScan.css";
-
-/** Not in the desktop's own window: the code to read is on another desktop's screen. */
-export async function hasCamera(): Promise<boolean> {
-  if (desktop) return false;
-  try { return (await navigator.mediaDevices.enumerateDevices()).some(({ kind }) => kind === "videoinput"); }
-  catch { return false; }
-}
 
 const POINT = "데스크톱 원격 접근 창의 QR을 비춰 주세요.";
 const OTHER = "DliteLoom의 QR이 아니에요. " + POINT;

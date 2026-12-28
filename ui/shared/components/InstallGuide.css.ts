@@ -19,7 +19,6 @@ export const page = style({
 });
 export const icon = style({ width: "72px", height: "72px", borderRadius: radius["2xl"] });
 export const title = style({ margin: 0, fontSize: `calc(${font.size.base} * 1.25)`, fontWeight: font.weight.semibold });
-export const words = style({ margin: 0 });
 export const how = style({ display: "grid", gap: space[3], width: "100%" });
 export const install = style({
   minHeight: size[12],
@@ -56,5 +55,5 @@ export const step = style({
     fontWeight: font.weight.semibold,
   },
 });
-export const done = style({ margin: 0, whiteSpace: "pre-line", fontSize: font.size.base, fontWeight: font.weight.semibold, lineHeight: 1.5 });
+export const done = style({ margin: 0, fontSize: font.size.base, fontWeight: font.weight.semibold, lineHeight: 1.5 });
 export const hint = style({ margin: 0, fontSize: font.size.xs, color: color.textMuted });

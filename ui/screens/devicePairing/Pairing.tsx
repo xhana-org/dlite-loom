@@ -117,7 +117,7 @@ export function Pairing(props: { revoked: boolean }) {
   /** Why this device has to register again, if it does. */
   const why = () => problem() || (props.revoked ? "이 기기의 등록이 해제됐어요." : "");
   // Over Easy Connect the webgate has kept a phone's browser out already.
-  if (!viaEasy && inPhoneBrowser()) return <>{installGuide(false)}</>;
+  if (!viaEasy && inPhoneBrowser()) return <>{installGuide()}</>;
   return (
     <Show when={!viaEasy || ticket() || waiting()} fallback={<NeedLink message={`${why()} 데스크톱 원격 접근 창에서 새 QR을 받아 주세요.`.trim()}/>}>
       <div class={css.page}>

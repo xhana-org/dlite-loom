@@ -246,7 +246,7 @@
 * **단축키 라우팅 (UI 3-3):** `ui/shared/interactions/shortcuts.ts`에서 단일 `keydown`, 물리 키(`KeyboardEvent.code`), `Mod`(Ctrl/Meta)로 처리한다. 적용 범위는 Graph 캔버스 포커스 스코프(삭제·전체 선택·취소·확대/축소)와 열린 모델 창(방향키)이며, Graph 키 목록은 메뉴 안내 표(`shared/interactions/menus/items.ts`의 `GRAPH_KEYS`)와 단일 데이터를 공유한다.
 * **화면 상태 & 스타일:**
 * `screens/skillBake` 메모리 편집 → `services/bake.ts` 단건 호스트 조회 → Shiki JS 강조. 문서 모드(edit/preview)와 그래프 조작(idle/move/connect)은 독립 상태다.
-* **테마 & 강조색:** 루트 `themeClass`가 기본색과 브라우저 `scheme`을 결정한다. 고대비는 `[data-contrast]`에서 `vars.contrast`로 `color.text`/`color.textMuted`를 스왑하고, 코드 강조는 Shiki CSS 변수를 따른다. HTML·PWA 매니페스트 초기 배경색은 빌드 시 `ui/shared/tokens/startup.ts`에서 주입한다. 주요 강조(선택·포커스)는 `vars.color.accent`(`theme.css.ts`)를 쓴다.
+* **테마 & 강조색:** 루트 `themeClass`가 기본색과 브라우저 `scheme`을 결정한다. 고대비는 `[data-contrast]`에서 `vars.contrast`로 `color.text`/`color.textMuted`를 스왑하고, 코드 강조는 Shiki CSS 변수를 따른다. HTML·PWA 매니페스트 초기 배경색은 빌드 시 `ui/shared/tokens/startup.ts`에서 주입한다. 데스크톱에 연결되기 전의 화면(설치 안내·등록·연결·기기 추가·QR 촬영)도 같은 `splashBackground`(#000000)를 쓰고, 브라우저 상단 막대도 그동안 이 색이다. 주요 강조(선택·포커스)는 `vars.color.accent`(`theme.css.ts`)를 쓴다.
 * **반응형 (`ui/shared/tokens/responsive.ts`):** 소수점 너비 공백을 막기 위해 범위 비교(`width < 768px` 등)를 사용한다.
 * `compact` (`< 768px`, 모바일 단일 패널) / `medium` (`768px ~ < 1024px`, 태블릿 축소 사이드바) / `expanded` (`>= 1024px`, 데스크톱 멀티패널) / `mediumUp` (`>= 768px`).
 * `touch`(거친 주 포인터)와 `hover`(호버 지원)는 화면 너비와 독립적으로 사용한다.
@@ -278,12 +278,12 @@
 | `services/window.ts` | 창 최소화·최대화·트레이 닫기 요청 |
 | `services/host/easyTarget.ts` | Easy Connect 주소 조각(`#h=…&t=…&r=…&n=…`) 파싱. 열린 주소, 찍은 QR, 붙여 넣은 링크, 홈 화면 앱으로 넘어온 링크가 모두 `adoptLink` 하나로 들어온다, 데스크톱 공개키별 릴레이·티켓 보관(브라우저는 기기 Nostr 키와 함께 `loom.targets`, 데스크톱 창은 앱이 보관하고 페이지를 열 때 한 번 읽음) 및 URL 정리 |
 | `services/host/hostName.ts` | 데스크톱 이름을 저장하고 고르는 유일한 곳(별명 → 데스크톱이 알린 이름 → 공개키 앞자리). 이름은 QR 링크의 `n`과 로그인 때마다의 `welcome`으로 온다. 웹게이트와 화면이 함께 쓴다 |
-| `shared/components/QrScan.ts` | 카메라로 QR을 읽는 전체 화면. 웹게이트와 화면이 함께 쓰는 순수 DOM이고, 해독(`qr` 패키지)은 누를 때 받는다. 데스크톱 창에는 없다 |
+| `shared/components/QrScan.ts` | 카메라로 QR을 읽는 전체 화면. 웹게이트와 화면이 함께 쓰는 순수 DOM이고, 해독(`qr` 패키지)은 누를 때 받는다. 카메라가 있는지는 미리 묻지 않고, 열지 못하면 그 화면이 말한다 |
 | `services/host/easy.ts` | 지연 로드 청크. Nostr 서명·암호화 오퍼/답 교환, `RTCPeerConnection`·DataChannel 연결. 웹 호스트가 제공하는 페이지의 신호 릴레이는 `DEFAULT_RELAYS`로 제한한다. |
 | `services/host/rtcWire.ts` | RTC 조각 분할·재조립. 단일 조각은 직접 디코딩한다. 수신 메시지당 최대 96 MiB, 조각 수는 이 크기를 16,383바이트로 나눠 올린 값까지 허용하며 초과 시 연결을 닫는다. |
 | `services/remote.ts` | 원격 접근 상태·토글, Easy Connect 설정·QR 링크, 페어링 코드·승인·거절, 기기 목록·권한·철회(설정 창이 씀), 이 기기 정보·해제, `remote-changed` 구독 |
 | `screens/devicePairing/Pairing.tsx` | 미등록 기기 화면(6자리 코드·기기명·공개키 전송, 2초 간격 승인 폴링, 승인 시 기기 id 기록 및 영속 저장소 요청)과 데스크톱 추가 화면(`NeedLink`: 추가·거절·티켓이 끝난 때). Private Connect로 온 폰 브라우저에는 등록 대신 설치 안내 |
-| `shared/components/InstallGuide.ts` · `shared/components/AddDesktop.ts` | 설치 안내와 데스크톱 추가(QR 찍기, 그 아래 링크 붙여넣기. 카메라가 없으면 링크만). 웹게이트와 화면이 같은 것을 쓰는 순수 DOM |
+| `shared/components/InstallGuide.ts` · `shared/components/AddDesktop.ts` | 설치 안내와 데스크톱 추가(QR 찍기, 그 아래 링크 붙여넣기. 어디서나 둘 다). 웹게이트와 화면이 같은 것을 쓰는 순수 DOM |
 | `screens/remoteAccess/openRemote.ts` | 원격 접근 다이얼로그(Easy/Private Connect 토글·QR·링크 복사·사이트/릴레이 상태, 페어링 코드·권한별 승인/거절, `remote-changed` 재조회). 등록된 기기는 설정 창 "연결된 기기"에서 |
 
 #### 메인 프레임 · 섹션 · 공용 인터랙션

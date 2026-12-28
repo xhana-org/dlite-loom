@@ -83,7 +83,7 @@ export function App() {
   const retryIfEasy = () => { if (viaEasy && link() === "offline") retryNow(); };
 
   // Keep the browser status bar color aligned: full black on splash, app surface once MainShell enters.
-  createEffect(() => entered() && shellReady(), (inShell) => {
+  createEffect(() => entered() && shellReady() && !addingHost(), (inShell) => {
     const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (meta) meta.content = inShell ? startupBackground : splashBackground;
   });
@@ -97,7 +97,7 @@ export function App() {
   });
 
   return (
-    <main ref={el => { rootEl = el; }} class={[css.root, { [css.lift]: !globalThis.loomWebgate }]}>
+    <main ref={el => { rootEl = el; }} class={css.root}>
       <Switch>
         <Match when={entered()}>
           <Loading fallback={<Splash />}>
@@ -132,7 +132,7 @@ export function App() {
         <div class={css.switchHost}><HostPicker /></div>
       </Show>
       <Show when={addingHost()}>
-        <div class={css.pairing}><NeedLink message={ADD_HOST} back={() => setAddingHost(() => false)}/></div>
+        <div class={css.over}><NeedLink message={ADD_HOST} back={() => setAddingHost(() => false)}/></div>
       </Show>
       <Firewall label="다이얼로그"><Dialog /></Firewall>
       <PullRefresh surface={() => rootEl} />

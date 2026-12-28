@@ -211,7 +211,7 @@ const openChosen = () => open(chosen()!);
 
 /** What comes up, by what is so now: the first that holds. None knows the next, it changes what is so and the page starts over. */
 const PAGES: [when:() => boolean, show:() => void][] = [
-  [inPhoneBrowser, () => { if (opened()) handOver(opened()); guide(!!opened()); }],
+  [inPhoneBrowser, () => { if (opened()) handOver(opened()); guide(); }],
   // The desktop's UI registers this device, as it does not know it yet.
   [tookLink, openChosen],
   [() => !!chosen(), openChosen],

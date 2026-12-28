@@ -6,7 +6,7 @@ const { color, font, radius, size, space, stroke } = vars;
 export const form = style({ display: "grid", gap: space[3], width: "100%" });
 
 const pill = { minHeight: size[10], border: 0, borderRadius: radius.full, font: "inherit", cursor: "pointer" } as const;
-export const scan = style({ ...pill, background: color.text, color: color.bg, selectors: { "&[hidden]": { display: "none" } } });
+export const scan = style({ ...pill, background: color.text, color: color.bg });
 export const go = style({ ...pill, background: "transparent", color: color.text });
 
 export const input = style({

@@ -1,6 +1,6 @@
 // Adding a desktop: its QR scanned, and under that its link by hand. The webgate shows it before any UI is
 // there, and the UI over the app, so it is plain DOM.
-import { hasCamera, scanQr } from "./QrScan";
+import { scanQr } from "./QrScan";
 import { make } from "./make";
 import * as css from "./AddDesktop.css";
 
@@ -12,8 +12,6 @@ export function addDesktop(take:(link:string)=>boolean|Promise<boolean>, back?:(
   const scan = make("button", css.scan, "QR 찍기"), input = make("input", css.input), go = make("button", css.go, "연결");
   const wrong = make("p", css.wrong), form = make("form", css.form, input, go, wrong), box = make("div", css.form, scan, form);
   scan.type = "button";
-  scan.hidden = true;
-  void hasCamera().then(can => { scan.hidden = !can; });
   // Inside the page, whose theme it takes.
   scan.onclick = () => scanQr(take, box);
   input.type = "url";
