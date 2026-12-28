@@ -4,7 +4,6 @@ import { vanillaExtractPlugin } from "@vanilla-extract/vite-plugin";
 
 import { writeBundle } from "./ui/shell/writeBundle.ts";
 import { pageIdentity } from "./ui/shell/pageIdentity.ts";
-import tauri from "./app/tauri.conf.json" with { type: "json" };
 
 const host = process.env.TAURI_DEV_HOST;
 /** The host (app/host) the dev page talks to. The Host header is kept so the host sees a loopback page. */
@@ -40,7 +39,6 @@ export default defineConfig({
       plugins: [hoverOnlyWhenSupported()],
     },
   },
-  define: { __LOOM_UPDATE_KEY__: JSON.stringify(tauri.plugins.updater.pubkey) },
   plugins: [solid(), vanillaExtractPlugin(), writeBundle(), pageIdentity()],
   clearScreen: false,
   server: {
@@ -54,8 +52,8 @@ export default defineConfig({
     watch: { ignored: ["**/app/**", "**/target/**", "**/sample-docs/**"] },
   },
   envPrefix: ["VITE_", "TAURI_ENV_"],
-  // Relative URLs: the same build is served by the host at its root and by any static host
-  // (Easy Connect's web app) under any path.
+  // Relative URLs: the host serves these files at its root, an Easy Connect page out of its own cache
+  // (`b/`, ui/services/opener/uiBundle.ts).
   base: "./",
   build: {
     target: "es2022",

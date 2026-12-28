@@ -66,7 +66,7 @@
 
 * **`modules/remote_access` (`loom_remote`):** 원격 접근 설정과 인증 상태를 관리한다.
 * **기본 인증:** 기기 키쌍. 기기가 페어링 요청에 공개키(`DeviceKey{kind, public}`, 종류 `p256` = ECDSA P-256·SHA-256, 비압축 점 65바이트, 서명 `r‖s` 64바이트, 모두 hex)를 함께 보내고, 승인되면 `remote.json`의 `paired`에는 공개키만 남는다. 기기는 연결마다 호스트가 연 챌린지에 서명해 `<기기 id>:<서명>`으로 로그인한다(`authenticate`). 키 종류별 검증과 공개키 길이는 `KeyKind::spec` 한 줄씩이고 알 수 없는 종류의 기기는 다시 페어링한다. 페어링 코드(6자리·5분·5회·1회용, 요청 분당 10회), 승인 대기 요청(5분·최대 4건, 쓸 수 없는 공개키는 `KEY`), 기기(미사용 30일 만료, 최대 32대), 주소 QR(SVG).
-* **Easy Connect:** 활성 토글, 데스크톱 Nostr 키(키 저장소의 `easy-key`, 처음 켤 때 생성, 시작 때 한 번 읽음. 읽지 못하면 새로 만들지 않고 `KEY_STORE`), 사이트 주소(`easy_site`, `https` 또는 `localhost`만 허용), 릴레이 목록, 연결 티켓(128비트·5분·페어링용 1회성), 협상 수락(`admit`: 분당 30건, 등록 기기 키 또는 유효 티켓 필요, 오퍼 SDP 내 `sha-256` 지문 필수).
+* **Easy Connect:** 활성 토글, 데스크톱 Nostr 키(키 저장소의 `easy-key`, 처음 켤 때 생성, 시작 때 한 번 읽음. 읽지 못하면 새로 만들지 않고 `KEY_STORE`), 릴레이 목록, 연결 티켓(128비트·5분·페어링용 1회성), 협상 수락(`admit`: 분당 30건, 등록 기기 키 또는 유효 티켓 필요, 오퍼 SDP 내 `sha-256` 지문 필수).
 * **바인딩 및 차단 규칙:** 기기는 첫 Peer 인증 시 그 링크의 Nostr 키(`peer`)에 고정되어 이후 Peer 링크로는 그 키로만 통한다. 모든 변경은 파일 쓰기 성공 후 반영한다. Tailscale 연결은 Private Connect가, Peer 연결은 Easy Connect가 켜져 있어야 하며 둘 다 꺼지면 모든 기기가 거부된다.
 
 
@@ -266,7 +266,7 @@
 | `shell/platform/install.ts` | 홈 화면 추가 방식 판정(설치됨·프롬프트·수동 안내·없음) 및 브라우저별 전략 주입 |
 | `services/host.ts` · `services/host/hostConnection.ts` | 페이지의 명령 대상은 하나로 고정한다. 각 연결은 인증·요청 번호·구독·권한을 독립적으로 유지한다. 언제 다시 연결할지는 `keepLink.ts`가 정한다. 화면은 `hostStatus`·`can`을 구독하고 연결 콜백과 사용자 동작은 `currentStatus`·`canNow`로 즉시 조회한다. 권한은 `open` 동안만 유효하다. 연결별 미결 요청은 32개까지이며 응답 대기가 만료되면 작업 취소나 재전송 없이 `UNCONFIRMED`로 종료한다. WebSocket과 RTC 모두 호스트 메시지를 여기서 한 번 해석한다. |
 | `shared/state/hostDirectory.ts` · `shared/state/sessionIndex.ts` | 첫 목록 구독부터 다른 호스트의 레이아웃·탭 이름·활동을 조회하고 마지막 목록 구독 해제 60초 후 메타데이터 조회를 멈춘다. 실행 대상의 최초 연결과 단절 후 재연결에는 로컬 데스크톱 페이지의 기기 인증을 사용한다. 연결 협상이 끝나면 인증용 페이지 연결을 반납한다. 이 데스크톱에서 선택한 런타임 ID와 Easy Connect 공개 키의 대응만 로컬에 저장한다. 선택한 호스트도 같은 탭 메타데이터 경로를 쓴다. |
-| `services/host/keepLink.ts` | 연결 하나를 유지하고 다시 연결할지 정하는 유일한 곳(WebSocket·Easy Connect 공통). `4010`·`DENIED`·`1002`·`1009`만 사용자를 기다리고 나머지는 끝없이 다시 시도한다(0.5초부터 두 배씩, 보일 때 10초·안 보일 때 5분까지). 화면이나 네트워크가 돌아오면 바로 시도하고, 열려 있는 연결은 살아 있는지 확인한다 |
+| `services/host/keepLink.ts` | 연결 하나를 유지하고 다시 연결할지 정하는 유일한 곳(WebSocket·Easy Connect 공통). `4010`·`DENIED`·`1002`·`1009`만 사용자를 기다리고 나머지는 끝없이 다시 시도한다(0.5초부터 두 배씩, 보일 때 10초·안 보일 때 5분까지). 화면이나 네트워크가 돌아오면 바로 시도하고, 열려 있는 연결이 살아 있는지는 확인할 길을 받은 쪽(`check`, 지금은 여는 코드)만 확인한다 |
 | `services/opener/pageOpener.ts` | 여는 코드가 화면에 주는 것(`loomOpener`: 데스크톱 연결, 교체 전 저장). 이 화면의 데스크톱 연결은 여는 코드의 것을 쓴다 |
 | `shared/state/hostNavigation.ts` · `shared/state/pageExit.ts` | 호스트 전환과 화면 교체(원본 서버가 준 페이지는 스스로, Easy Connect는 여는 코드가 시작)는 화면별 저장 완료 후 페이지를 다시 연다. 초안과 다음에 열 탭은 호스트별로 구분한다. |
 | `services/host/deviceKey.ts` | 기기 키: WebCrypto ECDSA P-256(비공개 키 `extractable:false`)을 IndexedDB `preset`/`device-keys`에 데스크톱별로 보관. 공개키 내보내기(페어링), 승인된 기기 id 기록, 챌린지 서명. 키가 없으면(만든 적 없음·브라우저가 지움) 자격 정보 없이 접속해 등록 화면으로 간다 |
@@ -365,7 +365,7 @@
 | **Android Chrome** | 1차 | `beforeinstallprompt` 버튼 (`platform/beforeInstallPrompt.ts`) |
 | Firefox·기타 | 웹 표준 범위 | 브라우저 메뉴 안내(공통) |
 
-* **웹 자산 & 캐시:** `ui/shell/manifest.json` → `dist/manifest.webmanifest`, `public/sw.js`(화면은 네트워크 우선·오프라인 시 마지막 셸, 해시 번들은 캐시 우선, `/api`·`/ws` 비캐시), `public/icons/`. 아이콘 원본은 `app/icons/logo-source/`의 `logo-background.png`(배경 있음)·`logo-transparent.png`(투명)·`logo-header.png`(창 헤더) 셋뿐이며, `pnpm icons`가 데스크톱·PWA·앱 내부 로고를 모두 생성한다. 서비스 워커는 데스크톱 창이 아닐 때만 등록한다.
+* **웹 자산 & 캐시:** `ui/shell/manifest.json` → `dist/manifest.webmanifest`, `public/sw.js`(화면은 네트워크 우선·오프라인 시 마지막 셸, 해시 번들은 캐시 우선, `/ws` 비캐시), `public/icons/`. 아이콘 원본은 `app/icons/logo-source/`의 `logo-background.png`(배경 있음)·`logo-transparent.png`(투명)·`logo-header.png`(창 헤더) 셋뿐이며, `pnpm icons`가 데스크톱·PWA·앱 내부 로고를 모두 생성한다. 서비스 워커는 데스크톱 창이 아닐 때만 등록한다.
 * **내장 서빙:** 빌드된 `dist/`는 `app/host`에 `rust-embed`로 내장해 직접 서빙한다(`assets/`는 1년 `immutable`, 나머지는 `no-cache`).
 
 ### 빌드 기준 및 이식성 규칙
@@ -381,7 +381,7 @@
 
 | 명령 | 용도 |
 | --- | --- |
-| `pnpm tauri dev` | 개발 앱 실행. 설치된 앱과 함께 켤 수 있다(§7 개발 앱 분리) (Vite `1420`, `/ws`·`/api` → `127.0.0.1:${LOOM_HOST_PORT:-47841}` 프록시) |
+| `pnpm tauri dev` | 개발 앱 실행. 설치된 앱과 함께 켤 수 있다(§7 개발 앱 분리) (Vite `1420`, `/ws` → `127.0.0.1:${LOOM_HOST_PORT:-47841}` 프록시) |
 | `pnpm tauri build` | 배포 번들 빌드 |
 | `pnpm typecheck` | TypeScript 타입 검사 |
 | `pnpm test` | 화면 상태 테스트 (Node 24) |
@@ -510,7 +510,7 @@
 * **권한 세부 분류:**
 * `view`: 화면·기록·설정·사용량·Git 조회, 본인 기기 푸시 구독·시험 전송.
 * `manage`: PC 폴더 탐색(`host_folders`: 홈·드라이브·현재/상위 폴더·하위 최대 100개), 터미널 시작·입력·닫기·링크, 에이전트 세션 시작·재개·프롬프트·취소·권한 응답·설정·첨부·링크·프로바이더 추가, 설정·배치·레이아웃·이력 저장, 사용량 재조회, Git 폴더·기준·브랜치 변경·fetch.
-* `local`: 원격 접근 제어(Private/Easy 토글, Easy 사이트, QR, 코드, 요청 승인/거절, 기기 목록·권한 변경·철회).
+* `local`: 원격 접근 제어(Private/Easy 토글, QR, 코드, 요청 승인/거절, 기기 목록·권한 변경·철회).
 
 
 * **입력 주도권 & 권한 변경:** 세션별 마지막 입력자가 5초간 주도권을 가지며, 그 사이 타 기기·PC 입력은 `held`로 거절된다(크기 조절 제외). 기기 권한 변경(`remote_set_scope`) 시 해당 연결을 `4008`로 닫아 즉시 새 권한으로 재로그인시키고, 철회 시 `4001`로 닫아 재접속을 차단한다.
@@ -524,7 +524,7 @@
 ### 프로토콜 (v4) 및 상태 동기화
 
 * **핸드셰이크 & 메시지:** 호스트가 연결마다 `challenge{nonce, bundle}`(nonce는 128비트 hex)를 먼저 보내고, 클라이언트 `hello{protocol, credential}` → `welcome{principal, rejected, name}`(`name`은 호스트 컴퓨터 이름, 인증된 연결에만 전달하고 그 외에는 null. 기기는 이를 저장해 오프라인에서도 표시하며 표시 순서는 별명 → `name` → 공개키 앞자리) 또는 `incompatible`(`4009`). 성공 응답은 `web_host`가 결과를 응답 버퍼에 직렬화하고 호출 id를 붙인다. 이벤트는 수신자가 있을 때 한 번 직렬화해 전송 큐 간에 공유한다. `call{id, name, args}` → `reply{id, ok|err}`, 서버 푸시 `event{name, data}`(이름·권한·데이터 일반형 봉투로 Watchdog 등 확장 가능).
-* **공개 릴리스:** `TAURI_SIGNING_PRIVATE_KEY`를 두고 `pnpm tauri build --config app/tauri.release.json`을 OS마다 실행한다. 버전을 올리고, 설치 파일과 `latest.json`을 GitHub 최신 릴리스에 올린 다음에 `release` 브랜치를 푸시한다. 개발 앱과 AppImage가 아닌 Linux 설치본은 업데이트하지 않는다.
+* **공개 릴리스:** `TAURI_SIGNING_PRIVATE_KEY`를 두고 `pnpm tauri build --config app/tauri.release.json`을 OS마다 실행한다. 버전을 올리고, 설치 파일과 `latest.json`을 GitHub 최신 릴리스에 올린다. `release` 브랜치 푸시는 여는 코드만 배포하므로 순서와 무관하다. 개발 앱과 AppImage가 아닌 Linux 설치본은 업데이트하지 않는다.
 * **단절 & 갱신:** 오프라인 중 입력은 자동 재전송하지 않는다(`OFFLINE`, 사용자 재전송). 종료 코드: `4001`(해제됨), `4008`(느림/재로그인), `4009`(호환 불가), `4010`(같은 기기의 다른 창이 연결함: 사용자가 "여기서 사용"을 누를 때까지 다시 연결하지 않음), `1001`(서버 종료). `challenge.bundle`이 페이지가 처음 들은 것과 다르면 호스트의 화면이 바뀐 것이므로, 입력 초안을 유지한 채 1회 새로고침한다.
 * **배치·프리셋 낙관적 잠금:** `workspace_layout`·`load_layout`·`load_preset`은 `[버전, 데이터]`를 반환한다. 저장은 `storage_io`의 `Revision` 일치 시에만 허용하며 불일치 시 `STALE`을 반환한다. 성공 시 `workspaces-changed`·`layouts-changed`·`presets-changed`로 버전을 전파하고, 클라이언트는 재연결·통지 시 최신 상태를 읽되 미저장 프리셋 편집은 보존한다. 프리셋은 편집이 확정될 때(텍스트 입력칸의 포커스 이탈, 그 밖의 변경은 즉시) 자동 저장되고, 저장은 한 줄로 직렬화되어 각자 아직 뒤처졌을 때만 쓴다. 종료는 대기 중인 저장을 마친 뒤에만 진행한다.
 
@@ -540,7 +540,7 @@
 * 사이트 빌드: 여는 코드는 자기 페이지와 설정(`ui/opener/index.html`·`vite.config.ts`)으로 따로 빌드된다. `ui/opener`는 `shell`과 나란한 두 번째 진입점이며 `services`와 `shared/tokens`만 import하고, 어느 것도 이것을 import하지 않는다(`pnpm build:opener` → `dist-site/`). `wrangler deploy`가 이 명령을 스스로 돌려 그 결과만 올린다. `pnpm build`(`dist/`)는 데스크톱에 담기는 화면이다. 데스크톱 창과 Private Connect는 데스크톱이 직접 주는 화면을 쓰므로 여는 코드를 거치지 않는다.
 * **영구 고정:** `challenge`·`hello`·`incompatible`·`asset` 메시지, Easy Connect 봉투와 DataChannel 분할 형식, `bundle.json`의 모양, `loomOpener`(연결 `KeptLink`·`LinkUser`·`Wire`와 `leave`)·`loomInstallPrompt`, 서비스 워커의 `loomMissing`, 브라우저 저장소의 `loom.targets`·`loom.uiBundles`·기기 키·`loom-ui` 캐시 주소, 사이트의 `plugin-frame.html`은 공개 뒤 바꾸지 않는다. 서로 다른 버전의 여는 코드·화면·데스크톱이 함께 쓴다.
 * **개발 앱 분리:** 디버그 빌드(`loom_host::DEV`)는 식별자·키 저장소 이름 `xhana.dlightloom.dev`(앱 데이터·웹뷰 데이터·서명 키), 기본 포트 `47841`, 실행 파일 `DliteLoom-dev`를 쓴다. Easy Connect 사이트는 설치된 앱과 같고, 휴대폰에는 별도의 데스크톱으로 등록된다. Tailscale Serve의 443은 하나뿐이라 두 앱 중 하나만 Private Connect를 쓸 수 있다.
-* **정적 사이트 배포:** 여는 코드의 빌드(`dist-site/`, 상대 경로)를 그대로 호스팅한다. 프로덕션 브랜치 푸시 시 Cloudflare Workers Builds가 `wrangler.jsonc`(Worker `dliteloom`, Static Assets 전용, 미존재 경로 404)로 공식 주소 `[https://app.dliteloom.com/](https://app.dliteloom.com/)`(`loom_host::OFFICIAL_SITE`)에 배포한다. 빌드 시 `LOOM_EASY_SITE`, 런타임 시 `remote.json`의 `easy_site`로 자체 호스팅 주소 변경 가능. 기본 릴레이는 `damus`·`nos.lol`·`primal`.
+* **정적 사이트 배포:** 여는 코드의 빌드(`dist-site/`, 상대 경로)를 그대로 호스팅한다. 프로덕션 브랜치 푸시 시 Cloudflare Workers Builds가 `wrangler.jsonc`(Worker `dliteloom`, Static Assets 전용, 미존재 경로 404)로 공식 주소 `[https://app.dliteloom.com/](https://app.dliteloom.com/)`(`loom_host::OFFICIAL_SITE`)에 배포한다. 자체 호스팅 주소는 빌드 시 `LOOM_EASY_SITE`로 정한다. 기본 릴레이는 `damus`·`nos.lol`·`primal`.
 
 ### 페어링 · PWA 설치 · Web Push
 

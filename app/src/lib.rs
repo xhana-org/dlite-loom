@@ -210,7 +210,7 @@ pub fn run() {
             let (running, server) = tauri::async_runtime::block_on(loom_host::start(config))?;
             tauri::async_runtime::spawn(server);
             let host_port = running.port();
-            // Development loads the dev server, which forwards /ws and /api to the host.
+            // Development loads the dev server, which forwards /ws to the host.
             let url = if cfg!(debug_assertions) {
                 WebviewUrl::App("index.html".into())
             } else {

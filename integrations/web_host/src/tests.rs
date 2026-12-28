@@ -162,11 +162,10 @@ async fn only_allowed_hosts_are_served() {
     assert!(get(port, "/", REMOTE).await.starts_with("HTTP/1.1 421"));
     *lock(&host.service().remote) = Some(REMOTE.into());
     assert!(get(port, "/", REMOTE).await.starts_with("HTTP/1.1 200"));
-    // Screen paths get the app; dot files and api paths do not.
+    // Screen paths get the app; dot files do not.
     assert!(get(port, "/pair", REMOTE).await.starts_with("HTTP/1.1 200"));
     assert!(get(port, "/.env", REMOTE).await.starts_with("HTTP/1.1 404"));
     assert!(get(port, "/missing.js", REMOTE).await.starts_with("HTTP/1.1 404"));
-    assert!(get(port, "/api/any", REMOTE).await.starts_with("HTTP/1.1 404"));
 }
 
 #[tokio::test]

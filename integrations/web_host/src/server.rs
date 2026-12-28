@@ -361,7 +361,7 @@ async fn static_file<S: Service>(State(inner): State<Arc<Inner<S>>>, headers: He
     let Some((_, host)) = inner.reach(&headers) else { return refuse() };
     let path = uri.path().trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
-    if path.starts_with("api/") || path.split('/').any(|part| part == ".." || part.starts_with('.')) {
+    if path.split('/').any(|part| part == ".." || part.starts_with('.')) {
         return secure((StatusCode::NOT_FOUND, "").into_response(), &host);
     }
     // A screen path (no file extension) gets the app; a missing file stays missing.

@@ -23,7 +23,6 @@ const STUN = ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"];
 const GATHER_MS = 2500;
 const ANSWER_MS = 20000;
 const OPEN_MS = 20000;
-/** A link that stays "disconnected" this long is dropped and negotiated anew. */
 
 const now = () => Math.floor(Date.now() / 1000);
 const randomHex = (bytes:number) => bytesToHex(crypto.getRandomValues(new Uint8Array(bytes)));
