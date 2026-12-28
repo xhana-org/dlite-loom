@@ -130,7 +130,25 @@ export interface ActionRowField {
   buttons: DialogButton[];
 }
 
-export type DialogItem = DialogButton | ActionRowField | ChoiceField | SelectField | CountField | TimeField | TextField | NoteField | MeterField | PictureField;
+export type LedState = "on" | "wait" | "off";
+
+/** 누르면 고르는 줄: 상태 점, 이름, 값, 오른쪽 버튼. */
+export interface RowField {
+  kind: "row";
+  id: string;
+  led: LedState;
+  /** 상태 점을 읽어 주는 이름. */
+  state: string;
+  label: string;
+  text: string;
+  /** 지금 골라져 있는 줄. */
+  current: boolean;
+  /** null이면 고를 수 없어 흐리다. */
+  run: (() => void) | null;
+  action: DialogButton;
+}
+
+export type DialogItem = DialogButton | RowField | ActionRowField | ChoiceField | SelectField | CountField | TimeField | TextField | NoteField | MeterField | PictureField;
 
 /** 섹션 머리·목차에 서는 그림 이름 — 그림 자체는 껍데기(dialog/Dialog.tsx)가 고른다. */
 export type DialogIcon = "settings" | "close" | "refresh" | "chart" | "text-size" | "chat" | "usage" | "terminal" | "mobile" | "notify" | "agent" | "tailnet" | "direct";
@@ -145,6 +163,7 @@ export interface DialogGroup {
 
 export interface DialogSection {
   id: string;
+  /** 빈 글이면 머리를 그리지 않는다(다이얼로그 제목이 곧 이름일 때). */
   title: string;
   icon?: DialogIcon;
   /** 프로바이더 로고 그림(에이전트 섹션 등). */

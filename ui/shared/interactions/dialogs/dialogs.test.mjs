@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assemble, buildFinishDialog, buildInstallDialog, buildLauncherBackgroundDialog, buildLauncherPluginsDialog, buildLauncherRenameDialog, buildPluginDialog, buildQuotaDialog, buildRemoteDialog, buildSettingsDialog, buildXhanaRuleDialog, parseCount } from "./index.ts";
+import { assemble, buildFinishDialog, buildInstallDialog, buildLauncherBackgroundDialog, buildLauncherPluginsDialog, buildLauncherRenameDialog, buildPluginDialog, buildQuotaDialog, buildRemoteDialog, buildSettingsDialog, buildHostsDialog, buildXhanaRuleDialog, parseCount } from "./index.ts";
 import { moveId, resetTime, sortReports } from "../../quotaFormat.ts";
 import { readFileSync } from "node:fs";
 import { GROUPS, SPECS } from "../../settingsCatalog.ts";
@@ -48,7 +48,7 @@ test("parseCount takes whole numbers within limits", () => {
 
 const settings = (over) => ({
   values: { "chat.historyLines": 5000, "usage.showUsed": false, "usage.autoPoll": true }, rules: [], problem: null,
-  failure: "", save() {}, close() {}, agents: [], allowXhana() {}, accounts: { agents: [], add() {}, login() {}, arming: null, arm() {}, remove() {} }, notify: notify(), devices: { desktop: false, list: [], setScope() {}, release() {} }, update: null, app: null, ...over,
+  failure: "", save() {}, close() {}, agents: [], allowXhana() {}, accounts: { agents: [], add() {}, login() {}, arming: null, arm() {}, remove() {} }, notify: notify(), devices: { desktop: false, list: [], setScope() {}, release() {}, connect() {} }, update: null, app: null, ...over,
 });
 const notify = (over) => ({ desktop: false, support: "ok", subscribed: false, busy: false, result: "", toggle() {}, test() {}, ...over });
 
@@ -72,7 +72,7 @@ test("the desktop manages paired devices in settings, while remote dialog lists 
   const changed = [];
   let openedSettings = 0;
   const phone = { id: "d1", name: "SM-S928N", scope: "view", way: "easy", created_ms: new Date(2026, 11, 1).getTime(), last_seen_ms: new Date(2026, 11, 19).getTime() };
-  const devices = (desktop, list) => ({ desktop, list, setScope: (id, scope) => changed.push([id, scope]), release: (id) => released.push(id) });
+  const devices = (desktop, list) => ({ desktop, list, setScope: (id, scope) => changed.push([id, scope]), release: (id) => released.push(id), connect: () => released.push("connect") });
   const view = (desktop, list) => buildSettingsDialog(settings({ devices: devices(desktop, list) })).sections.find((s) => s.id === "devices");
   const desktop = view(true, [phone]);
   assert.equal(desktop.title, "기기");
@@ -120,7 +120,29 @@ test("the desktop manages paired devices in settings, while remote dialog lists 
   assert.equal(self.groups[0].items[1].buttons[0].label, "연결 해제");
   self.groups[0].items[1].buttons[0].run();
   assert.deepEqual(released, ["d1"]);
+  self.actions[0].run();
+  assert.deepEqual(released, ["d1", "connect"]);
   assert.equal(view(false, []), undefined);
+});
+
+test("a desktop is one row: its state, name and version, picked by the row and brought up to date by its button", () => {
+  const done = [];
+  const host = (id, over) => ({ id, name: id, version: "0.9.1", led: "on", state: "연결됨", current: false, open: () => done.push("open " + id), sync: null, syncing: false, ...over });
+  const view = (over) => buildHostsDialog({ hosts: [host("pc", { current: true, open: null }), host("mac", { version: "0.9.0", sync: () => done.push("sync mac") }), host("new", { version: null, led: "wait" })], failure: null, close() {}, ...over });
+  const rows = view().sections[0].items;
+  assert.deepEqual(rows.map((r) => [r.led, r.label, r.text, r.current, r.action.label, r.action.disabled]), [
+    ["on", "pc", "0.9.1", true, "동기화", true],
+    ["on", "mac", "0.9.0", false, "동기화", false],
+    ["wait", "new", "", false, "동기화", true],
+  ]);
+  assert.equal(rows[0].run, null);
+  rows[1].run();
+  rows[1].action.run();
+  assert.deepEqual(done, ["open mac", "sync mac"]);
+  assert.deepEqual(view().banner, []);
+  assert.equal(view({ failure: "NETWORK" }).banner[0].tone, "danger");
+  const busy = view({ hosts: [host("mac", { sync() {}, syncing: true })] }).sections[0].items[0].action;
+  assert.deepEqual([busy.label, busy.disabled], ["동기화 중…", true]);
 });
 
 test("remote dialog shows QR countdown + copy button, hides healthy relays, and puts key note in footer", () => {

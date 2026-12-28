@@ -53,7 +53,7 @@
     /shared : 2개 이상 화면·섹션이 공유하는 자산
         /components : 공용 원자·오버레이 컴포넌트(Firewall, Dropdown, CompactDropdown, WheelPicker, Sheet, SlideToggle, Snackbar, Dialog, ContextMenu, FolderPicker, FolderEntries, ProviderIcon, Tooltip, ModelPicker)
         /state : 앱 전역 설정 스토어(settings.ts), 에이전트 목록·옵션 저장소와 모델 키 읽기(agentRegistry.ts)
-        /interactions : 공용 다이얼로그·우클릭 메뉴·단축키·드로어 드래그·누르기·끌어 놓기 창구(dialog.ts, contextMenu.ts, shortcuts.ts, drawerPull.ts, press.ts, drag/{index,specs,list,drag.css}.ts, dialogs/{index,shared,settings,quota,remote,install}.ts, menus/)
+        /interactions : 공용 다이얼로그·우클릭 메뉴·단축키·드로어 드래그·누르기·끌어 놓기 창구(dialog.ts, contextMenu.ts, shortcuts.ts, drawerPull.ts, press.ts, drag/{index,specs,list,drag.css}.ts, dialogs/{index,shared,hosts,settings,quota,remote,install}.ts, menus/)
         /platform : 홈 화면 추가 판정(install.ts)과 브라우저별 전략(beforeInstallPrompt.ts, iosShareSheet.ts)
         /tokens : vanilla-extract 디자인 토큰(contract.css.ts, theme.css.ts, color.ts[tint·mix], responsive.ts, startup.ts)
         /gitFormat.ts · /quotaFormat.ts · /settingsCatalog.ts · /nodeKinds.ts : 화면·다이얼로그 공용 순수 포매터·카탈로그·라벨
@@ -65,7 +65,7 @@
 /app/tauri.release.json : 공개 릴리스 빌드에만 더하는 Tauri 설정 (서명된 업데이트 파일 생성)
 /LICENSE, /NOTICE : Apache 2.0, 함께 싣는 남의 글꼴·아이콘의 고지
 /ui/webgate : 공개 사이트의 전부. index.html·vite.config.ts(따로 빌드), webgate.ts(데스크톱 연결을 유지하고 그 화면을 열고 바꿈), page.ts(화면이 열리기 전의 표시와 물음, 화면 붙이기)
-/ui/shell : writeBundle.ts·signBundle.mjs(데스크톱에 담기는 화면의 파일 목록과 서명)
+/ui/shell : writeBundle.ts·signBundle.mjs(데스크톱에 담기는 화면의 버전·파일 목록과 서명)
 /ui/services/webgate : 화면 받기·보관(uiBundle.ts), 서명 확인(bundleSignature.ts), 연결에서 화면 파일 읽기(uiTap.ts), 웹게이트와 화면의 약속(pageWebgate.ts)
 /public : 웹 앱 매니페스트·서비스 워커(오프라인 셸, 알림 표시·누르면 앱 열기)·아이콘 (빌드 시 dist로 복사)
 /Cargo.toml : Rust 워크스페이스 루트

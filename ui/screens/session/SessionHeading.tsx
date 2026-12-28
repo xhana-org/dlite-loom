@@ -1,6 +1,7 @@
 import { onSettled, Show } from "solid-js";
 import { Portal, type JSX } from "@solidjs/web";
 import { hostStatus } from "../../services/host";
+import { Led } from "../../shared/components/Led";
 import { windowTitleSlot } from "../../shared/state/windowTitle";
 import * as css from "./SessionHeading.css";
 
@@ -34,8 +35,7 @@ function HeadingBar(props: { connected: boolean; inTitleBar: boolean; children: 
 
   return <header class={css.heading} data-in-titlebar={props.inTitleBar ? "" : undefined}
     data-tauri-drag-region={props.inTitleBar ? "" : undefined}>
-    <span class={css.led} role="status" data-online={online() ? "yes" : "no"}
-      aria-label={online() ? "연결됨" : "연결되지 않음"} />
+    <span class={css.led}><Led state={online() ? "on" : "off"} label={online() ? "연결됨" : "연결되지 않음"}/></span>
     <div ref={viewport} class={css.viewport} data-tauri-drag-region={props.inTitleBar ? "" : undefined}
       onPointerDown={begin} onPointerMove={move}
       onLostPointerCapture={() => { drag = undefined; }}

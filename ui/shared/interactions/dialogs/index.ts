@@ -1,5 +1,6 @@
 import type { DialogItem, DialogSection, DialogView } from "../dialog";
 import { FINISH_DIALOG_SPECS, type FinishDialogContext, type FinishDialogItemId, type FinishDialogSectionId } from "./finish.ts";
+import { HOSTS_DIALOG_SPECS, type HostsDialogContext, type HostsDialogItemId, type HostsDialogSectionId } from "./hosts.ts";
 import { INSTALL_DIALOG_SPECS, type InstallDialogContext, type InstallDialogItemId, type InstallDialogSectionId } from "./install.ts";
 import {
   LAUNCHER_BACKGROUND_DIALOG_SPECS,
@@ -26,6 +27,7 @@ export { parseCount } from "./shared.ts";
 export type { AgentAccounts, AgentModes, AppInstallContext, DevicesContext, SettingsDialogContext } from "./settings.ts";
 export type { QuotaDialogContext } from "./quota.ts";
 export type { RemoteDialogContext } from "./remote.ts";
+export type { HostRow, HostsDialogContext } from "./hosts.ts";
 export type { InstallDialogContext } from "./install.ts";
 export type { XhanaRuleDialogContext } from "./xhanaRule.ts";
 export type { PluginDialogContext } from "./plugin.ts";
@@ -74,6 +76,12 @@ const QUOTA_DIALOG: DialogBlueprint<QuotaDialogItemId, QuotaDialogSectionId> = {
 const REMOTE_DIALOG: DialogBlueprint<RemoteDialogItemId, RemoteDialogSectionId> = {
   title: "원격 접근", size: "narrow", nav: false,
   header: ["close"], banner: ["problem", "copy-link"], sections: ["easy", "access", "address", "code", "devices"], footer: ["keys"],
+};
+
+/** 기기 전환(사이드바의 기기 이름). 데스크톱마다 상태·이름·버전 한 줄. 조건부: failure(동기화나 전환이 되지 않았을 때). */
+const HOSTS_DIALOG: DialogBlueprint<HostsDialogItemId, HostsDialogSectionId> = {
+  title: "기기 전환", size: "narrow", nav: false,
+  header: ["close"], banner: ["failure"], sections: ["hosts"], footer: [],
 };
 
 /** 앱 설치 안내(브라우저 탭에서 연 등록 기기, 앱이 없을 때 한 번). iOS는 따라 할 순서를, 그 밖은 브라우저 설치 창 버튼을. */
@@ -148,6 +156,10 @@ export function buildQuotaDialog(ctx: QuotaDialogContext): DialogView {
 
 export function buildRemoteDialog(ctx: RemoteDialogContext): DialogView {
   return assemble(REMOTE_DIALOG, REMOTE_DIALOG_SPECS, ctx);
+}
+
+export function buildHostsDialog(ctx: HostsDialogContext): DialogView {
+  return assemble(HOSTS_DIALOG, HOSTS_DIALOG_SPECS, ctx);
 }
 
 export function buildInstallDialog(ctx: InstallDialogContext): DialogView {

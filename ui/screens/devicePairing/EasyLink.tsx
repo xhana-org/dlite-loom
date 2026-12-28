@@ -25,8 +25,8 @@ export function LinkPaste() {
   );
 }
 
-/** No desktop to reach yet (or the link was refused): say why and take a link. */
-export function NeedLink(props: { message: string }) {
+/** Say why a link is needed and take one. `back` where there is something behind to go back to. */
+export function NeedLink(props: { message: string; back?: () => void }) {
   return (
     <div class={css.page}>
       <div class={css.card}>
@@ -34,6 +34,7 @@ export function NeedLink(props: { message: string }) {
         <p>{props.message}</p>
         <p>홈 화면 앱이라면, QR로 연 브라우저 페이지의 "연결 링크 복사"로 복사한 링크를 붙여 넣으세요.</p>
         <LinkPaste/>
+        {props.back && <button type="button" onClick={() => props.back?.()}>돌아가기</button>}
       </div>
     </div>
   );

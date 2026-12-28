@@ -24,19 +24,22 @@
 //!   reconnects to read the current state again.
 //!
 //! Wire protocol (JSON text messages, the same on every link), owner: this crate.
-//! host → `{"t":"challenge","nonce":hex,"bundle":s}` first, then
-//! client → `{"t":"hello","protocol":N,"credential":string|null}`, then
+//! host → `{"t":"challenge","nonce":hex,"version":string|null}` first (null: it has no web UI), then
+//! client → `{"t":"hello","credential":string|null}`, then
 //! `{"t":"call","id":n,"name":s,"args":{…}}`.
 //! host → `{"t":"welcome","principal":{…},"name":string|null}` (the computer's name,
-//! null until the client is signed in) or `{"t":"incompatible"}`,
+//! null until the client is signed in),
 //! `{"t":"reply","id":n,"ok":…}` / `{"t":"reply","id":n,"err":…}`, `{"t":"event","name":s,"data":…}`.
 //!
 //! A peer link also carries the web UI, so a device shows the one built with this host. At any time,
-//! before `hello` and on another protocol too, client → `{"t":"asset","path":s,"at":n}`, host →
+//! before `hello` too, client → `{"t":"asset","path":s,"at":n}`, host →
 //! `{"t":"asset","path":s,"at":n,"size":n|null,"data":s}`: the piece of the file from byte `at`,
-//! deflated, in base64; `size` is the whole file's, null for none. `bundle` names the UI.
-//! These, `challenge`, `hello` and `incompatible` never change shape, whatever `protocol` says: a
-//! device uses them to get the UI that speaks the host's protocol.
+//! deflated, in base64; `size` is the whole file's, null for none.
+//!
+//! Client and host speak alike when they are the same version. A client on another one gets the UI of
+//! this one or stays out, which it sees by itself, so `challenge`, `hello`, `welcome` and `asset` never
+//! change shape. Neither do `call` and `reply`, nor the command `app_update`, which takes nothing: it is
+//! the one a client of another version may call.
 
 use axum::{
     Router,
@@ -58,8 +61,6 @@ use std::{
 };
 use tokio::sync::{Notify, mpsc, watch};
 
-/// Bumped when a message changes shape; a client on another protocol is told to reload.
-pub const PROTOCOL_VERSION: u32 = loom_contract::HOST_PROTOCOL;
 /// Frames a socket may have waiting to be sent.
 pub const SEND_QUEUE: usize = 256;
 /// Calls a socket may have running at once.
@@ -75,7 +76,6 @@ pub const ASSET_PIECE: usize = 128 << 10;
 /// Close codes the client acts on.
 pub const CLOSE_REVOKED: u16 = 4001;
 pub const CLOSE_SLOW: u16 = 4008;
-pub const CLOSE_INCOMPATIBLE: u16 = 4009;
 
 pub struct Asset {
     pub bytes: Cow<'static, [u8]>,
@@ -130,8 +130,8 @@ pub trait Service: Send + Sync + 'static {
     /// The remote host name while remote access is on, lowercase as `Host` headers are compared.
     fn remote_host(&self) -> Option<String>;
     fn asset(&self, path: &str) -> Option<Asset>;
-    /// Which web UI the host serves now: a page running another one is to be replaced.
-    fn bundle(&self) -> String;
+    /// The version of the web UI the host serves, which is the host's own; `None` when it has none.
+    fn version(&self) -> Option<String>;
     /// This computer's name, told only to signed-in clients.
     fn device_name(&self) -> Option<&str> { None }
 }
@@ -459,13 +459,11 @@ enum Stage<Id, Session> {
     /// The client has not said who it is.
     Hello,
     Session(Arc<Conn<Id, Session>>),
-    /// The client speaks another protocol: a peer may still take the UI that speaks this one.
-    Incompatible,
 }
 
 async fn connection<S: Service, L: Link>(inner: Arc<Inner<S>>, mut link: L, reach: Reach<String>) {
     let Some(challenge) = nonce() else { return link.close(1011, "random").await };
-    if !link.send(&json!({"t":"challenge","nonce":challenge,"bundle":inner.service.bundle()}).to_string()).await {
+    if !link.send(&json!({"t":"challenge","nonce":challenge,"version":inner.service.version()}).to_string()).await {
         return;
     }
     let peer = matches!(reach, Reach::Peer(_));
@@ -486,10 +484,7 @@ async fn connection<S: Service, L: Link>(inner: Arc<Inner<S>>, mut link: L, reac
                 Some(text) => text,
                 None => break None,
             },
-            () = tokio::time::sleep(patience), if !matches!(stage, Stage::Session(_)) => break Some(match stage {
-                Stage::Incompatible => (CLOSE_INCOMPATIBLE, "protocol"),
-                _ => (1008, "hello"),
-            }),
+            () = tokio::time::sleep(patience), if matches!(stage, Stage::Hello) => break Some((1008, "hello")),
             () = kill.notify.notified() => break Some(match kill.code.load(Ordering::Relaxed) {
                 CLOSE_REVOKED => (CLOSE_REVOKED, "revoked"),
                 _ => (CLOSE_SLOW, "resync"),
@@ -504,15 +499,8 @@ async fn connection<S: Service, L: Link>(inner: Arc<Inner<S>>, mut link: L, reac
         }
         match &stage {
             Stage::Session(conn) => handle(&inner, conn.clone(), message, &in_flight),
-            Stage::Incompatible => break Some((CLOSE_INCOMPATIBLE, "protocol")),
             Stage::Hello if message["t"] != "hello" => break Some((1008, "hello")),
             Stage::Hello => {
-                if message["protocol"].as_u64() != Some(u64::from(PROTOCOL_VERSION)) {
-                    if !link.send(&json!({"t":"incompatible"}).to_string()).await { break None }
-                    if !peer { break Some((CLOSE_INCOMPATIBLE, "protocol")) }
-                    stage = Stage::Incompatible;
-                    continue;
-                }
                 let credential = message["credential"].as_str();
                 let key = match &reach {
                     Reach::Local => Reach::Local,

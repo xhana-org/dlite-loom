@@ -156,6 +156,9 @@ export const banner = style({
   fontSize: font.size.xs,
 });
 
+/** The pairing screen over the app. */
+export const pairing = style({ position: "fixed", inset: 0, zIndex: zIndex.banner, background: color.bg });
+
 export const switchHost = style({
   position: "fixed", top: space[4], left: space[4], zIndex: zIndex.banner,
   background: color.surface, color: color.text, padding: space[2],

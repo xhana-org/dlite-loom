@@ -26,9 +26,8 @@ export function targets(): Target[] {
   } catch { return []; }
 }
 
-export function selectTarget(id:string, tab?:string) {
+export function selectTarget(id:string) {
   sessionStorage.setItem("loom.selected", id);
-  if (tab) sessionStorage.setItem("loom.open." + id, tab);
 }
 
 export function selectedTarget(desktop:boolean): Target|null {

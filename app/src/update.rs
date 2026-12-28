@@ -5,17 +5,29 @@
 use crate::{Host, app_data};
 use loom_storage_io::{AppData, Record};
 use std::sync::{Mutex, atomic::Ordering};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 /// The release downloaded last and its package.
 #[derive(Default)]
 pub struct Ready(Mutex<Option<(Update, Vec<u8>)>>);
 
-/// `UNSUPPORTED` where a release cannot take this app's place: the development app, and on Linux
-/// anything but the AppImage.
+/// Whether this runs from what a release replaces: on Linux the AppImage, on macOS the app bundle. The updater
+/// would put a release in the place of any other file or folder it runs from, a build's whole output too. On
+/// Windows an installer puts it in the app's own place.
+fn replaceable() -> bool {
+    if cfg!(target_os = "linux") {
+        std::env::var_os("APPIMAGE").is_some()
+    } else if cfg!(target_os = "macos") {
+        std::env::current_exe().is_ok_and(|exe| exe.parent().is_some_and(|folder| folder.ends_with("Contents/MacOS")))
+    } else {
+        true
+    }
+}
+
+/// `UNSUPPORTED` where this app is not [`replaceable`].
 async fn latest(app: &AppHandle) -> Result<Option<Update>, &'static str> {
-    if loom_host::DEV || cfg!(target_os = "linux") && std::env::var_os("APPIMAGE").is_none() {
+    if !replaceable() {
         return Err("UNSUPPORTED");
     }
     let ending = app.clone();
@@ -44,6 +56,13 @@ pub async fn update_download(app: AppHandle, ready: State<'_, Ready>) -> Result<
     let package = release.download(|_, _| {}, || {}).await.map_err(|e| said("DOWNLOAD", e))?;
     *ready.0.lock().unwrap_or_else(|e| e.into_inner()) = Some((release, package));
     Ok(())
+}
+
+/// A device asked for the latest release: gets it, then has the window save its work and call
+/// [`update_install`], as when the user presses it there. Blocks until it is here.
+pub(crate) fn requested(app: &AppHandle) -> Result<(), &'static str> {
+    tauri::async_runtime::block_on(update_download(app.clone(), app.state()))?;
+    app.emit("update-requested", ()).map_err(|e| said("INSTALL", e))
 }
 
 /// Puts the downloaded release in this app's place and starts it (the window saved its work before asking).

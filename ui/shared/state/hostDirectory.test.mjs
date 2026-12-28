@@ -9,7 +9,6 @@ const mocks = {
     runtimeTargets = async () => globalThis.targets,
     connectRuntime = async (_, id) => globalThis.connected.push(id.id)`,
   "../../services/workspaces": "export const loadLayout = async () => [1,{ workspaces:[] }]",
-  "./sessionIndex": "export const createSessionIndex = () => ({ sync() {} })",
 };
 registerHooks({
   resolve(specifier, context, next) {
@@ -55,6 +54,18 @@ test("host metadata is acquired once, retained through brief gaps and released a
   flush();
   assert.equal(directory().length, 0);
   assert.deepEqual(log, ["start","unsubscribe","stop"]);
+});
+
+test("the list of desktops holds their connections beside the other readers", async () => {
+  const { hosts, holdHosts } = await import("./hostDirectory.ts");
+  const log = [];
+  Object.assign(globalThis.host, { startHost() { log.push("start"); }, stopHost() { log.push("stop"); } });
+  assert.deepEqual(hosts, [globalThis.local, globalThis.host]);
+  const a = holdHosts(), b = holdHosts();
+  a();
+  assert.deepEqual(log.filter(l => l === "stop"), []);
+  b();
+  assert.equal(log.at(-1), "stop");
 });
 
 test("a worker connects only to its chosen, manageable host and shares the directory connection", async t => {

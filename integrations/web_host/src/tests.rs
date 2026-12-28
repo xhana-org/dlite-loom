@@ -51,8 +51,8 @@ impl Service for Fake {
             sandboxed_frame: path == "frame.html",
         })
     }
-    fn bundle(&self) -> String {
-        "b1".into()
+    fn version(&self) -> Option<String> {
+        Some("1.0.0-alpha".into())
     }
     fn device_name(&self) -> Option<&str> {
         Some("desk")
@@ -131,7 +131,7 @@ async fn signed_in(port: u16, credential: Option<&str>, extra: &[(&str, &str)]) 
     let mut ws = open(port, &host, Some(&format!("http://{host}")), extra).await.unwrap();
     let nonce = challenge(&mut ws).await;
     let credential = credential.map(|c| c.replace("{nonce}", &nonce));
-    say(&mut ws, json!({"t":"hello","protocol":PROTOCOL_VERSION,"credential":credential})).await;
+    say(&mut ws, json!({"t":"hello","credential":credential})).await;
     let welcome = next(&mut ws).await;
     (ws, welcome)
 }
@@ -184,18 +184,6 @@ async fn sockets_need_their_own_origin() {
 }
 
 #[tokio::test]
-async fn another_protocol_is_told_to_reload() {
-    let host = start().await;
-    let port = host.port();
-    let local = format!("127.0.0.1:{port}");
-    let mut ws = open(port, &local, Some(&format!("http://{local}")), &[]).await.unwrap();
-    challenge(&mut ws).await;
-    say(&mut ws, json!({"t":"hello","protocol":PROTOCOL_VERSION + 1,"credential":"local-secret"})).await;
-    assert_eq!(next(&mut ws).await["t"], "incompatible");
-    assert_eq!(next(&mut ws).await["code"], CLOSE_INCOMPATIBLE);
-}
-
-#[tokio::test]
 async fn local_needs_the_secret_and_no_proxy() {
     let host = start().await;
     let port = host.port();
@@ -234,7 +222,7 @@ async fn a_signature_is_good_for_its_own_connection_only() {
     let mut second = open(port, &local, Some(&format!("http://{local}")), &[]).await.unwrap();
     let (old, new) = (challenge(&mut first).await, challenge(&mut second).await);
     assert_ne!(old, new);
-    say(&mut second, json!({"t":"hello","protocol":PROTOCOL_VERSION,"credential":format!("signed:{old}")})).await;
+    say(&mut second, json!({"t":"hello","credential":format!("signed:{old}")})).await;
     assert_eq!(next(&mut second).await["rejected"], true);
 }
 
@@ -334,7 +322,7 @@ async fn peer(host: &Host<Fake>, key: &str) -> (mpsc::Sender<String>, mpsc::Rece
     tokio::spawn(async move { host.serve(Pipe { from, to }, key).await });
     let mut rx = rx;
     let first = heard(&mut rx).await;
-    assert_eq!((&first["t"], &first["bundle"]), (&json!("challenge"), &json!("b1")));
+    assert_eq!((&first["t"], &first["version"]), (&json!("challenge"), &json!("1.0.0-alpha")));
     (tx, rx)
 }
 
@@ -346,7 +334,7 @@ async fn heard(rx: &mut mpsc::Receiver<String>) -> Value {
 async fn a_peer_link_runs_the_same_session_with_its_key() {
     let host = start().await;
     let (tx, mut rx) = peer(&host, "device-key").await;
-    tx.send(json!({"t":"hello","protocol":PROTOCOL_VERSION,"credential":"peer-token"}).to_string()).await.unwrap();
+    tx.send(json!({"t":"hello","credential":"peer-token"}).to_string()).await.unwrap();
     assert_eq!(heard(&mut rx).await["principal"]["device"], 3);
     tx.send(json!({"t":"call","id":1,"name":"look","args":{}}).to_string()).await.unwrap();
     assert!(heard(&mut rx).await.get("ok").is_some());
@@ -354,10 +342,10 @@ async fn a_peer_link_runs_the_same_session_with_its_key() {
     assert_eq!(heard(&mut rx).await["err"], "DENIED");
     // The desktop's secret is nothing over a peer link, and a token is bound to its key.
     let (tx2, mut rx2) = peer(&host, "other-key").await;
-    tx2.send(json!({"t":"hello","protocol":PROTOCOL_VERSION,"credential":"peer-token"}).to_string()).await.unwrap();
+    tx2.send(json!({"t":"hello","credential":"peer-token"}).to_string()).await.unwrap();
     assert_eq!(heard(&mut rx2).await["rejected"], true);
     let (tx3, mut rx3) = peer(&host, "device-key").await;
-    tx3.send(json!({"t":"hello","protocol":PROTOCOL_VERSION,"credential":"local-secret"}).to_string()).await.unwrap();
+    tx3.send(json!({"t":"hello","credential":"local-secret"}).to_string()).await.unwrap();
     assert_eq!(heard(&mut rx3).await["principal"]["kind"], "anonymous");
     // Turning a way in off closes its links only.
     host.disconnect(|reach, _| matches!(reach, Reach::Peer(_)));
@@ -365,7 +353,7 @@ async fn a_peer_link_runs_the_same_session_with_its_key() {
 }
 
 #[tokio::test]
-async fn a_peer_gets_the_ui_in_pieces_whatever_its_protocol() {
+async fn a_peer_gets_the_ui_in_pieces_signed_in_or_not() {
     let host = start().await;
     let ask = |path: &str, at: usize| json!({"t":"asset","path":path,"at":at}).to_string();
     let inflate = |answer: &Value| {
@@ -374,10 +362,12 @@ async fn a_peer_gets_the_ui_in_pieces_whatever_its_protocol() {
         std::io::Read::read_to_string(&mut flate2::read::DeflateDecoder::new(&bytes[..]), &mut text).unwrap();
         text
     };
-    for (protocol, opening) in [(PROTOCOL_VERSION, "welcome"), (PROTOCOL_VERSION + 1, "incompatible")] {
+    for hello in [None, Some("peer-token")] {
         let (tx, mut rx) = peer(&host, "device-key").await;
-        tx.send(json!({"t":"hello","protocol":protocol,"credential":null}).to_string()).await.unwrap();
-        assert_eq!(heard(&mut rx).await["t"], opening);
+        if let Some(credential) = hello {
+            tx.send(json!({"t":"hello","credential":credential}).to_string()).await.unwrap();
+            assert_eq!(heard(&mut rx).await["t"], "welcome");
+        }
         tx.send(ask("index.html", 0)).await.unwrap();
         let whole = heard(&mut rx).await;
         assert_eq!((inflate(&whole).as_str(), &whole["size"]), ("<!doctype html>", &json!(15)));
@@ -389,18 +379,10 @@ async fn a_peer_gets_the_ui_in_pieces_whatever_its_protocol() {
         tx.send(ask("none.js", 0)).await.unwrap();
         assert_eq!(heard(&mut rx).await["size"], json!(null));
     }
-    // Before it says who it is, a peer may take the UI, and nothing else.
+    // Before it says who it is, a peer may do nothing else.
     let (tx, mut rx) = peer(&host, "device-key").await;
-    tx.send(ask("index.html", 0)).await.unwrap();
-    assert_eq!(inflate(&heard(&mut rx).await), "<!doctype html>");
     tx.send(json!({"t":"call","id":1,"name":"ping"}).to_string()).await.unwrap();
     assert_eq!(heard(&mut rx).await["code"], 1008);
-    // On another protocol nothing else is served.
-    let (tx, mut rx) = peer(&host, "device-key").await;
-    tx.send(json!({"t":"hello","protocol":PROTOCOL_VERSION + 1,"credential":"peer-token"}).to_string()).await.unwrap();
-    assert_eq!(heard(&mut rx).await["t"], "incompatible");
-    tx.send(json!({"t":"call","id":1,"name":"look"}).to_string()).await.unwrap();
-    assert_eq!(heard(&mut rx).await["code"], CLOSE_INCOMPATIBLE);
 }
 
 /// An agent's `xhana` on this computer: no origin, its session's credential, one call.
@@ -447,7 +429,7 @@ async fn a_program_here_makes_one_call_as_its_agent() {
 async fn who(port: u16, host: &str, origin: Option<&str>, extra: &[(&str, &str)], credential: &str) -> Option<String> {
     let mut ws = open(port, host, origin, extra).await.ok()?;
     challenge(&mut ws).await;
-    say(&mut ws, json!({"t":"hello","protocol":PROTOCOL_VERSION,"credential":credential})).await;
+    say(&mut ws, json!({"t":"hello","credential":credential})).await;
     Some(next(&mut ws).await["principal"]["kind"].as_str()?.to_owned())
 }
 

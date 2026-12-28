@@ -145,6 +145,9 @@ pub struct Config {
     pub cli_dir: Option<PathBuf>,
     /// Draws the user's eye to the app when an agent starts waiting on them; None without a window.
     pub attention: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Gets the app's latest release and has the window put it in the app's place. Errors are codes the device
+    /// that asked shows. None without the app.
+    pub update: Option<Arc<dyn Fn() -> Result<(), &'static str> + Send + Sync>>,
     /// Where signing keys rest; None for this computer's key store, under [`APP_ID`].
     pub keys: Option<Arc<dyn loom_contract::KeyStore + Send + Sync>>,
 }
@@ -175,6 +178,7 @@ pub(crate) struct Core {
     keys: Arc<dyn loom_contract::KeyStore + Send + Sync>,
     host: OnceLock<Host<Hub>>,
     device_name: Option<String>,
+    update: Option<Arc<dyn Fn() -> Result<(), &'static str> + Send + Sync>>,
     easy: easy::Slot,
     runtime_links: rtc_host::Negotiations,
     easy_site: String,
@@ -291,7 +295,7 @@ pub fn access(name: &str) -> Option<Access> {
         | "agent_start" | "agent_open_history" | "agent_prepare" | "agent_resume" | "agent_prompt" | "agent_cancel" | "agent_permission" | "agent_answer" | "agent_set_config"
         | "agent_forget_choice" | "agent_add" | "agent_remove" | "agent_try_model" | "agent_allow_xhana" | "agent_attach" | "agent_link" | "agent_refresh_options" | "agent_schedule_retry"
         | "agent_switch_account" | "account_add" | "account_remove" => Access::Device(Manage),
-        "runtime_identity" | "runtime_answer" => Access::Device(Manage),
+        "runtime_identity" | "runtime_answer" | "app_update" => Access::Device(Manage),
         "runtime_targets" | "runtime_offer" | "runtime_finish" => Access::Local,
         "remote_status" | "remote_enable" | "remote_disable" | "remote_code" | "remote_requests" | "remote_approve"
         | "remote_deny" | "remote_devices" | "remote_set_scope" | "remote_revoke" | "remote_easy_enable" | "remote_easy_disable"
@@ -357,12 +361,11 @@ impl Service for Hub {
         })
     }
 
-    /// The hash of the UI's file list (`writeBundle.ts`), as uiBundle.ts makes it. A development
-    /// build reads the UI from `dist`, which `pnpm build` replaces while it runs.
-    fn bundle(&self) -> String {
-        use sha2::Digest;
-        let Some(list) = Ui::get("bundle.json") else { return "dev".into() };
-        sha2::Sha256::digest(&list.data).iter().take(16).map(|b| format!("{b:02x}")).collect()
+    /// As its build wrote it in the UI's file list (`writeBundle.ts`). A development build reads the UI
+    /// from `dist`, which a build of the UI replaces while it runs.
+    fn version(&self) -> Option<String> {
+        let list: Value = serde_json::from_slice(&Ui::get("bundle.json")?.data).ok()?;
+        list["version"].as_str().map(Into::into)
     }
 
     fn device_name(&self) -> Option<&str> {
@@ -574,6 +577,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         keys,
         host: OnceLock::new(),
         device_name: config.device_name,
+        update: config.update,
         easy: Default::default(),
         runtime_links: rtc_host::Negotiations::new(config.stun.clone()),
         easy_site: config.easy_site,

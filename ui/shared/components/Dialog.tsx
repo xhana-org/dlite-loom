@@ -18,11 +18,12 @@ import Network from "@lucide/solid/icons/network";
 import Zap from "@lucide/solid/icons/zap";
 import { responsive } from "../tokens/responsive";
 import { Dropdown } from "./Dropdown";
+import { Led } from "./Led";
 import { ProviderIcon } from "./ProviderIcon";
 import { SlideToggle } from "./SlideToggle";
 import { WheelPicker } from "./WheelPicker";
 import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack, type Accessor, type Component } from "solid-js";
-import { closeDialog, openedDialog, type ActionRowField, type ChoiceField, type CountField, type DialogButton, type DialogIcon, type DialogItem, type DialogSection, type MeterField, type NoteField, type OpenDialog, type PictureField, type SelectField, type TextField, type TimeField } from "../interactions/dialog";
+import { closeDialog, openedDialog, type ActionRowField, type ChoiceField, type CountField, type DialogButton, type DialogIcon, type DialogItem, type DialogSection, type MeterField, type NoteField, type OpenDialog, type PictureField, type RowField, type SelectField, type TextField, type TimeField } from "../interactions/dialog";
 import { parseCount } from "../interactions/dialogs";
 import { dragSource, dropZone } from "../interactions/drag";
 import { attachSheetPull, type SheetPullHandle } from "../interactions/sheetPull";
@@ -189,6 +190,7 @@ function Section(props:{
   return (
     <section class={css.section} data-drag-id={props.section().id}
       aria-label={props.section().title}>
+      <Show when={props.section().title}>
       <div class={css.sectionHead} data-reorderable={props.reorderable?"":undefined}
         onPointerDown={e => {
           if (props.reorderable && !(e.target as Element | null)?.closest("button"))
@@ -205,6 +207,7 @@ function Section(props:{
         <Show when={props.section().aside}>{aside=><span class={css.muted}>{aside()}</span>}</Show>
         <Items items={props.section().actions ?? []}/>
       </div>
+      </Show>
       <Show when={props.section().groups?.length} fallback={
         <Show when={props.section().items.length}
           fallback={<Show when={props.section().empty}>{empty=><p class={css.muted}>{empty()}</p>}</Show>}>
@@ -239,6 +242,7 @@ function Item(props:{item:Accessor<DialogItem>}) {
   const as = <T extends DialogItem>() => props.item as Accessor<T>;
   switch(kind){
     case "button": return <Button item={as<DialogButton>()}/>;
+    case "row": return <Row item={as<RowField>()}/>;
     case "actions": return <ActionRow item={as<ActionRowField>()}/>;
     case "choice": return <Choice item={as<ChoiceField>()}/>;
     case "select": return <Select item={as<SelectField>()}/>;
@@ -267,6 +271,18 @@ function Button(props:{item:Accessor<DialogButton>}) {
         data-tip={props.item().title ?? props.item().label} onClick={()=>props.item().run()}><Icon aria-hidden="true"/></button>
     );
   }}</Show>;
+}
+
+function Row(props:{item:Accessor<RowField>}) {
+  return <div class={css.pickRow} data-current={props.item().current?"":undefined}>
+    <button class={css.pick} disabled={!props.item().run} aria-current={props.item().current?"true":undefined}
+      onClick={()=>props.item().run?.()}>
+      <Led state={props.item().led} label={props.item().state}/>
+      <span class={css.pickLabel}>{props.item().label}</span>
+      <span class={css.pickText}>{props.item().text}</span>
+    </button>
+    <Button item={()=>props.item().action}/>
+  </div>;
 }
 
 function ActionRow(props:{item:Accessor<ActionRowField>}) {

@@ -40,7 +40,7 @@ export interface AppUpdateContext extends AppUpdate {
   install: () => void;
 }
 
-const UPDATE_FAILURES: Record<string, string> = {
+export const UPDATE_FAILURES: Record<string, string> = {
   NETWORK: "새 버전을 확인하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.",
   DOWNLOAD: "새 버전을 받지 못했어요. 잠시 뒤 다시 해 주세요.",
   INSTALL: "새 버전을 설치하지 못했어요. dliteloom.com에서 직접 받아 설치해 주세요.",
@@ -126,6 +126,8 @@ export interface DevicesContext {
   setScope: (id: string, scope: Scope) => void;
   /** 데스크톱이 그 기기를, 기기가 자기를 해제한다. */
   release: (id: string) => void;
+  /** 다른 데스크톱을 등록하는 페어링 화면을 연다. */
+  connect: () => void;
 }
 
 function currentDeviceGroup(d: DevicesContext): DialogGroup | null {
@@ -531,7 +533,7 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
       groupCard("notifyKinds", ctx),
       groupCard("notifyQuiet", ctx),
     ]),
-    devices: (ctx) => tabSection(
+    devices: (ctx) => ({ ...tabSection(
       "devices",
       "기기",
       "mobile",
@@ -541,7 +543,7 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
         ...deviceGroups(ctx.devices),
       ],
       ctx.devices.desktop ? "아직 등록된 기기가 없어요." : undefined,
-    ),
+    ), actions: [{ kind: "button", id: "connect", label: "다른 데스크톱 연결", run: ctx.devices.connect }] }),
   },
   status: (ctx) => ctx.failure || undefined,
 };

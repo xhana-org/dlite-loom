@@ -24,7 +24,7 @@ test("host selection, credentials and one-time tickets are independent", () => {
   assert.equal(selectedTarget(true).ticket, "cc");
   assert.equal(selectedTarget(true).secret, first.secret);
   dropTicket(second);
-  selectTarget(b, "t1");
+  selectTarget(b);
   assert.equal(selectedTarget(false).ticket, null);
   assert.equal(selectedTarget(false).host, b);
   assert.equal(targets().length, 2);

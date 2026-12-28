@@ -3,14 +3,14 @@ import { activeHost, otherHosts, type Host } from "../../services/host";
 import { runtimeIdentity, runtimeTargets, connectRuntime } from "../../services/host/runtime";
 import type { RuntimeIdentity } from "../../services/agents";
 import { loadLayout, type Layout } from "../../services/workspaces";
-import type { Activity } from "../../services/agents";
-import { createSessionIndex } from "./sessionIndex";
 
 const backgroundHosts = otherHosts();
+/** Every desktop this page knows: its own first. */
+export const hosts = [activeHost, ...backgroundHosts];
 
 /** Directly authenticated connections only. Looking them up never opens a connection. */
 export function connectedHosts() {
-  return [activeHost, ...backgroundHosts].filter(host => host.canNow("view"));
+  return hosts.filter(host => host.canNow("view"));
 }
 const leases = new Map<Host, number>();
 function retain(host:Host) {
@@ -21,6 +21,12 @@ function retain(host:Host) {
     if (left) leases.set(host, left);
     else { leases.delete(host); host.stopHost(); }
   };
+}
+
+/** Connects to every desktop, for as long as their state is shown. Returns the release. */
+export function holdHosts() {
+  const releases = backgroundHosts.map(retain);
+  return () => { for (const release of releases) release(); };
 }
 
 /** Only a device chosen here may carry a saved runtime's offers. */
@@ -133,8 +139,6 @@ export function observeDirectory() {
 function observeHost(host:Host) {
   const [runtime, setRuntime] = createSignal<RuntimeIdentity|null>(null);
   const [layout, setLayout] = createSignal<Layout|null>(null);
-  const activity = new Map<string, ReturnType<typeof createSignal<Activity | undefined>>>();
-  const index = createSessionIndex(host, (tab, now) => activity.get(tab)?.[1](() => now));
   onSettled(() => {
     let live = true, reading = false, invalid = false;
     async function refresh() {
@@ -145,11 +149,6 @@ function observeHost(host:Host) {
         if (snapshot.link !== "open") return;
         const [, next] = await loadLayout(host);
         if (!live || host.currentStatus() !== snapshot) return;
-        const keys = next.workspaces.flatMap(w => w.tabs.filter(t => t.kind !== "terminal").map(t => t.id));
-        const kept = new Set(keys);
-        for (const id of activity.keys()) if (!kept.has(id)) activity.delete(id);
-        for (const id of keys) if (!activity.has(id)) activity.set(id, createSignal<Activity | undefined>(undefined));
-        index.sync(keys);
         setLayout(() => next);
       } catch { /* A new connection refreshes the layout. */ }
       finally {
@@ -165,19 +164,10 @@ function observeHost(host:Host) {
           if (live && host.currentStatus() === s) setRuntime(() => id);
         }).catch(() => {});
       }
-      if (s.link === "revoked" || s.link === "pairing") {
-        setLayout(() => null);
-        index.sync([]);
-        activity.clear();
-      }
+      if (s.link === "revoked" || s.link === "pairing") setLayout(() => null);
     });
     const release = retain(host);
     return () => { live = false; stop(); off(); release(); };
   });
-  return {
-    host, layout, runtime,
-    identity: (id:string) => index.identities().get(id),
-    activity: (id:string) => activity.get(id)?.[0](),
-  };
+  return { host, layout, runtime };
 }
-export type HostSummary = ReturnType<typeof observeHost>;
