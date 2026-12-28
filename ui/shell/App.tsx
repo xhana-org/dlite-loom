@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, lazy, Loading, Match, Show, Switch } from "solid-js";
+import { createEffect, createSignal, lazy, Loading, Match, Show, Switch } from "solid-js";
 import { PrismLoader } from "../shared/components/PrismLoader";
 import { PullRefresh } from "../shared/components/PullRefresh";
 import { peekPullRefresh, registerPullRefresh } from "../shared/interactions/pullRefresh";
@@ -18,6 +18,7 @@ import { NeedLink, Pairing } from "../screens/devicePairing/Pairing";
 import { startSettings } from "../shared/state/settings";
 import { Elsewhere } from "./Elsewhere";
 import * as css from "./App.css";
+import { createDesktopAway } from "./desktopAway";
 
 const [shellReady, setShellReady] = createSignal(false);
 // The main shell loads only once the host has let this page in: its screens call the host as they
@@ -29,9 +30,6 @@ const MainShell = lazy(
   }),
   { export: "MainShell" },
 );
-
-/** Brief drops reconnect silently without flashing an overlay. */
-const RECONNECT_OVERLAY_DELAY_MS = 600;
 
 /** Signed in at least once since the last pairing; the workspace then stays up across drops. */
 const [entered, setEntered] = createSignal(false);
@@ -72,15 +70,9 @@ export function App() {
   const offlineRetryable = () => link() === "offline" && !needLink();
   /** The start screen is up, with its own way to the other desktops. */
   const starting = () => !entered() && (link() === "connecting" || link() === "open" || offlineRetryable());
-  /** A disconnect inside the workspace that outlasts the silent grace window, tries to connect again included. */
-  const away = createMemo(() => entered() && (link() === "offline" || link() === "connecting"), { name: "App.away" });
-  const [reconnecting, setReconnecting] = createSignal(false);
-  createEffect(away, (gone) => {
-    if (!gone) return;
-    const timer = window.setTimeout(() => setReconnecting(() => true), RECONNECT_OVERLAY_DELAY_MS);
-    return () => { clearTimeout(timer); setReconnecting(() => false); };
-  });
+  const { reconnecting, lost } = createDesktopAway(entered, hostStatus);
   const retryIfEasy = () => { if (viaEasy && link() === "offline") retryNow(); };
+  const Start = () => <Splash caption={link() === "offline" ? "연결에 실패했어요" : undefined} onRetry={retryIfEasy} />;
 
   // Keep the browser status bar color aligned: full black on splash, app surface once MainShell enters.
   createEffect(() => entered() && shellReady() && !addingHost(), (inShell) => {
@@ -114,7 +106,7 @@ export function App() {
         </Match>
         <Match when={needLink()}><NeedLink message={NEED_LINK}/></Match>
         <Match when={true}>
-          <Splash caption={link() === "offline" ? "연결에 실패했어요" : undefined} onRetry={retryIfEasy} />
+          <Start />
         </Match>
       </Switch>
       <Show when={reconnecting()}>
@@ -122,6 +114,7 @@ export function App() {
           <PrismLoader size="lg" label="연결하는 중" />
         </div>
       </Show>
+      <Show when={lost()}><div class={css.over}><Start /></div></Show>
       <Show when={entered() && link() === "outdated"}>
         <div class={css.banner} role="status">
           {OUTDATED}

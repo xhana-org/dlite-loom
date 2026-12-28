@@ -142,6 +142,89 @@ test("permissions follow the live connection and unanswered calls expire indepen
   assert.equal(sent.filter(call => call.name === "agent_prompt").length, 31);
 });
 
+/** A page inside its desktop's workspace, that desktop gone, and what covers it. `connect` answers each try. */
+async function leftBy(target, connect) {
+  globalThis.window = Object.assign(new EventTarget(), { setTimeout });
+  globalThis.document = page({ visibilityState:"visible" });
+  globalThis.location = { protocol:"http:", host:"localhost" };
+  globalThis.sessionStorage = { removeItem() {} };
+  let wire, up = true;
+  globalThis.openWire = () => {
+    if (!up) throw connect;
+    return wire = { send() {}, close(code = 1000) { this.onclose(code); }, onclose() {} };
+  };
+  globalThis.WebSocket = class {
+    constructor() {
+      queueMicrotask(() => {
+        if (!up) return this.onclose({ code:1006 });
+        const own = openWire();
+        own.onmessage = data => this.onmessage({ data });
+        own.onclose = code => this.onclose({ code });
+        this.send = own.send;
+        this.close = () => own.close();
+        this.onopen();
+      });
+    }
+  };
+  const { createDesktopAway } = await import("../../shell/desktopAway.ts");
+  const host = createHost(target);
+  const [cover, end] = createRoot(dispose => [createDesktopAway(() => true, host.hostStatus), dispose]);
+  const signIn = async () => {
+    wire.onmessage(JSON.stringify({ t:"challenge", nonce:"n", version:"1.0.0" }));
+    await setImmediate();
+    flush();
+    const between = shown();
+    wire.onmessage(JSON.stringify({ t:"welcome", principal:target ? { kind:"device", scope:"manage" } : { kind:"local" } }));
+    flush();
+    return between;
+  };
+  const shown = () => cover.lost() ? "start" : cover.reconnecting() ? "veil" : null;
+  host.startHost();
+  await setImmediate();
+  await signIn();
+  assert.equal(shown(), null);
+  up = false;
+  wire.onclose(1006);
+  flush();
+  return { host, shown, signIn, back() { up = true; host.retryNow(); }, stop() { host.stopHost(); end(); } };
+}
+/** Lets timers that are due run, and what they start. */
+async function pass(t, ms) {
+  t.mock.timers.tick(ms);
+  for (let i = 0; i < 5; i++) await setImmediate();
+  flush();
+}
+
+test("another desktop that went away leaves the start screen once a try to reach it failed, until it is back", async t => {
+  t.mock.timers.enable({ apis:["setTimeout"] });
+  const { shown, signIn, back, stop } = await leftBy({ host:"gone", relays:[], ticket:null, secret:"" }, "NO_ANSWER");
+  assert.equal(shown(), null, "a brief drop shows nothing");
+  await pass(t, 500);
+  assert.equal(shown(), "start");
+  await pass(t, 60_000);
+  assert.equal(shown(), "start", "it stays through the tries after");
+  back();
+  await pass(t, 0);
+  assert.equal(await signIn(), "start", "the veil does not come back between the link and the sign-in");
+  assert.equal(shown(), null);
+  stop();
+});
+
+test("a page's own host that restarts is waited for behind the veil, never on the start screen", async t => {
+  t.mock.timers.enable({ apis:["setTimeout"] });
+  const { shown, signIn, back, stop } = await leftBy(null);
+  await pass(t, 500);
+  assert.equal(shown(), null);
+  await pass(t, 100);
+  assert.equal(shown(), "veil");
+  for (let i = 0; i < 6; i++) { await pass(t, 10_000); assert.equal(shown(), "veil"); }
+  back();
+  await pass(t, 0);
+  await signIn();
+  assert.equal(shown(), null);
+  stop();
+});
+
 test("a host's name is kept for while it is offline", async () => {
   const saved = new Map();
   globalThis.window = Object.assign(new EventTarget(), { setTimeout });

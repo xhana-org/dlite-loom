@@ -13,12 +13,17 @@ export { addingHost, setAddingHost };
 async function navigate(select:() => boolean) {
   setExitFailed(() => false);
   let valid = true;
+  const go = async () => {
+    valid = select();
+    if (!valid) return;
+    await targetsSaved();
+    location.reload();
+  };
   try {
-    await leavePage(async () => {
-      valid = select();
-      if (!valid) return;
-      await targetsSaved();
-      location.reload();
+    await leavePage(go).catch(why => {
+      if (activeHost.currentStatus().link === "open") throw why;
+      // What cannot be saved now, with the desktop away, does not hold the user here.
+      return go();
     });
   } catch { setExitFailed(() => true); }
   return valid;
