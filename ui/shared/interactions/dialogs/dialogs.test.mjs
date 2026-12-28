@@ -48,9 +48,21 @@ test("parseCount takes whole numbers within limits", () => {
 
 const settings = (over) => ({
   values: { "chat.historyLines": 5000, "usage.showUsed": false, "usage.autoPoll": true }, rules: [], problem: null,
-  failure: "", save() {}, close() {}, agents: [], allowXhana() {}, accounts: { agents: [], add() {}, login() {}, arming: null, arm() {}, remove() {} }, notify: notify(), devices: { desktop: false, list: [], setScope() {}, release() {}, connect() {} }, update: null, app: null, ...over,
+  failure: "", save() {}, close() {}, agents: [], allowXhana() {}, accounts: { agents: [], add() {}, login() {}, arming: null, arm() {}, remove() {} }, notify: notify(), devices: { desktop: false, list: [], setScope() {}, release() {}, connect() {} }, update: null, cache: null, app: null, ...over,
 });
 const notify = (over) => ({ desktop: false, support: "ok", subscribed: false, busy: false, result: "", toggle() {}, test() {}, ...over });
+
+test("the cache is cleared with one button, which says what stays", () => {
+  let cleared = 0;
+  const card = (cache) => buildSettingsDialog(settings({ cache })).sections.find((s) => s.id === "general")?.groups.find((g) => g.id === "cache");
+  assert.equal(card(null), undefined);
+  const [about, act] = card({ step: "idle", clear: () => cleared++ }).items;
+  assert.match(about.text, /로그인.*그대로/);
+  act.buttons[0].run();
+  assert.equal(cleared, 1);
+  assert.equal(card({ step: "clearing", clear() {} }).items.at(-1).buttons[0].disabled, true);
+  assert.equal(card({ step: "failed", clear() {} }).items[1].tone, "danger");
+});
 
 test("an update is installed only on a press, next to what it stops", () => {
   const pressed = [];

@@ -829,7 +829,8 @@ pub enum KeyProtection {
 
 /// Keeps this computer's 32-byte signing keys by name, out of the app's plain data files. The
 /// algorithms stay the protocols' own; only where the key rests changes. Each key's owner names
-/// it and reads it once. Owners: `remote_access` (Easy Connect's Nostr key), `push` (VAPID).
+/// it and reads it once. Owners: `remote_access` (Easy Connect's Nostr key), `push` (VAPID),
+/// `known_desktops` (a link key and a sign-in key for each desktop this one reaches).
 pub trait KeyStore {
     /// The key kept under `name`; `None` when none is kept yet.
     fn get(&self, name: &str) -> Result<Option<[u8; 32]>, &'static str>;

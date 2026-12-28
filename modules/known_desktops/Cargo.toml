@@ -1,0 +1,10 @@
+[package]
+name = "loom_known_desktops"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+
+[dependencies]
+loom_contract = { path = "../../core/contract", features = ["serde"] }
+aws-lc-rs = "1"
+serde.workspace = true

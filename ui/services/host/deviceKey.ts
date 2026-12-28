@@ -1,7 +1,8 @@
 // This device's key for signing in to its desktop: an ECDSA P-256 pair made here with the private
 // half not extractable, kept in IndexedDB, so script can sign with it but never read it out. Only
 // the public half goes to the desktop, once, when pairing; each connection is then signed in by
-// signing the challenge it opens with. Kept per desktop under `name`.
+// signing the challenge it opens with. Kept per desktop under `name`. For browsers: the desktop app's
+// window has its keys in the app (desktopKey.ts).
 
 const DB = "preset";
 const STORE = "device-keys";

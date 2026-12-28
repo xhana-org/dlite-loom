@@ -7,7 +7,8 @@ import { setImmediate } from "node:timers/promises";
 // Simulate the desktop window and the two transport boundaries, leaving the host protocol intact.
 const mocks = {
   "../native": 'export const desktop = true, localSession = async () => ({secret:"local-only"})',
-  "./deviceKey": 'export const signedHello = async name => name, forgetKey = async () => {}, paired = async () => false',
+  "./deviceKey": "",
+  "./desktopKey": 'export const signedHello = async name => name, forgetKey = async () => {}, paired = async () => false',
   "./easy": 'export const openEasy = async target => globalThis.openWire(target.host)',
 };
 registerHooks({
@@ -60,7 +61,7 @@ test("local and Easy connections isolate authentication, matching call IDs, even
   for (const host of hosts) send(host, { t:"challenge", nonce:"n", version:"1.0.0" });
   await setImmediate();
   assert.deepEqual(hosts.map(h => wires.get(h.id).sent[0].credential),
-    ["local-only", "loom.device.a", "loom.device.b"]);
+    ["local-only", "a", "b"]);
   for (const host of hosts) send(host, { t:"welcome", versions:{},
     principal:host === local ? { kind:"local" } : { kind:"device", scope:host === a ? "view" : "manage" } });
   assert.deepEqual(hosts.map(h => h.canNow("manage")), [true, false, true]);
@@ -212,7 +213,7 @@ test("the UI takes over the link of the webgate it runs in, and only for that de
   user.opened(wire);
   wire.onmessage(JSON.stringify({ t:"challenge", nonce:"n", version:"1.0.0" }));
   await setImmediate();
-  assert.deepEqual(sent, [{ t:"hello", credential:"loom.device.left" }]);
+  assert.deepEqual(sent, [{ t:"hello", credential:"left" }]);
   wire.onmessage(JSON.stringify({ t:"welcome", principal:{ kind:"device", scope:"manage" } }));
   assert.equal(host.currentStatus().link, "open");
   user.ended(4010);

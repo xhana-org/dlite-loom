@@ -174,7 +174,9 @@ pub(crate) struct Core {
     plugin_folders: OnceLock<file_watch::Guard>,
     remote: Remote,
     push: Push,
-    /// Where remote's and push's signing keys rest; Settings shows how well it guards them.
+    /// The desktops this one reaches; only its own window asks (IPC).
+    known_desktops: Arc<loom_known_desktops::KnownDesktops>,
+    /// Where the signing keys rest; Settings shows how well it guards them.
     keys: Arc<dyn loom_contract::KeyStore + Send + Sync>,
     host: OnceLock<Host<Hub>>,
     device_name: Option<String>,
@@ -424,6 +426,11 @@ impl Running {
         &self.core.secret
     }
 
+    /// The desktops this one reaches and its keys for them, handed to its window over IPC only.
+    pub fn known_desktops(&self) -> Arc<loom_known_desktops::KnownDesktops> {
+        self.core.known_desktops.clone()
+    }
+
     pub fn url(&self) -> String {
         format!("http://127.0.0.1:{}/", self.port())
     }
@@ -507,6 +514,8 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     let saved: loom_remote::Saved = data.access(Record::Remote, local_files::read_app_json).unwrap_or_default();
     let pushes: loom_push::Saved = data.access(Record::Push, local_files::read_app_json).unwrap_or_default();
     let keys: Arc<dyn loom_contract::KeyStore + Send + Sync> = config.keys.unwrap_or_else(|| Arc::new(os_keystore::OsKeystore::new(APP_ID, data.keys())));
+    let known = data.access(Record::KnownDesktops, local_files::read_app_json).unwrap_or_default();
+    let known_data = AppData(config.data.clone());
     let agents_data = AppData(config.data.clone());
     let acp = acp_runtime::AcpRuntime::default();
     let rt_handle = tokio::runtime::Handle::current();
@@ -574,6 +583,9 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         remote: Remote::new(config.exposure, saved, keys.clone()),
         // The push services see the web app's address as the contact, never a person's.
         push: Push::new(web_push::WebPush, OFFICIAL_SITE.to_owned(), pushes, keys.clone()),
+        known_desktops: Arc::new(loom_known_desktops::KnownDesktops::new(known, keys.clone(), Box::new(move |list| {
+            known_data.access(Record::KnownDesktops, |path| local_files::write_app_json(path, &list))
+        }))),
         keys,
         host: OnceLock::new(),
         device_name: config.device_name,

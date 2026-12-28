@@ -16,7 +16,17 @@ macro_rules! app_commands {
             update::update_download,
             update::update_install,
             browser::web_sync,
-            browser::web_step
+            browser::web_step,
+            webview_cache::clear_web_cache,
+            known_desktops::desktop_list,
+            known_desktops::desktop_add,
+            known_desktops::desktop_spend,
+            known_desktops::desktop_set_runtime,
+            known_desktops::desktop_link_key,
+            known_desktops::desktop_public_key,
+            known_desktops::desktop_approved,
+            known_desktops::desktop_sign,
+            known_desktops::desktop_unpaired
         ]
     };
 }

@@ -6,10 +6,36 @@
 // kept in this browser's storage, the ticket only until it is used. A home-screen app may not
 // share that storage (iOS) and opens without the fragment, so it takes the same link pasted in.
 
+//
+// The desktop app's window has them from the app instead (desktopKey.ts), read once as the page loads.
+
+import { desktop as inApp } from "../native.ts";
+import * as app from "./desktopKey.ts";
+
 const KEY = "loom.targets";
 
-/** The desktop's public key, its relays, the QR link's ticket and this device's secret key (hex). */
-export type Target = { host:string; relays:string[]; ticket:string|null; secret:string };
+/**
+ * The desktop's public key, its relays and the QR link's ticket. `secret`: this device's secret key
+ * (hex), in a browser; the app keeps its own (`targetSecret`). `runtime`: the one there that seats run
+ * on, kept by the app alone.
+ */
+export type Target = { host:string; relays:string[]; ticket:string|null; secret?:string; runtime?:string|null };
+
+/** What the app keeps, as this page last knew it; null in a browser. */
+let kept: Target[]|null = inApp ? await app.list().catch(() => []) : null;
+let saving: Promise<unknown> = Promise.resolve();
+
+/** Has the app keep a change, after the ones before it. */
+function save(change:() => Promise<void>) {
+  saving = saving.catch(() => {}).then(change);
+  saving.catch(() => {});
+}
+/** Settles once the last change is kept; rejects when it could not be. A page about to load again waits for it. */
+export const targetsSaved = () => saving;
+
+function put(list:Target[]) {
+  if (kept) kept = list; else localStorage.setItem(KEY, JSON.stringify(list));
+}
 
 /**
  * Why an Easy Connect attempt failed. DENIED: not let in (unpaired, or a ticket that expired) ·
@@ -20,10 +46,21 @@ export type Target = { host:string; relays:string[]; ticket:string|null; secret:
 export type EasyProblem = "DENIED"|"REMOTE_OFF"|"OUTDATED"|"NO_RELAY"|"NO_ANSWER"|"NO_ROUTE"|"BUSY"|"BAD"|"OFFER"|"FAILED";
 
 export function targets(): Target[] {
+  if (kept) return kept.map(t => ({ ...t }));
   try {
     const list = JSON.parse(localStorage.getItem(KEY) ?? "[]");
     return Array.isArray(list) ? list : [];
   } catch { return []; }
+}
+
+/** This device's secret key for a desktop. */
+export const targetSecret = async (target:Target) => target.secret ?? app.linkKey(target.host);
+
+/** Seats of `runtime` run on this desktop. Only the app carries them there. */
+export function setTargetRuntime(host:string, runtime:string) {
+  if (!kept?.some(t => t.host === host)) return;
+  put(kept.map(t => t.host === host ? { ...t, runtime } : t));
+  save(() => app.setRuntime(host, runtime));
 }
 
 export function selectTarget(id:string) {
@@ -51,16 +88,18 @@ function adopt(fragment:string): boolean {
   const saved = list.find(t => t.host === host);
   const relays = (hash.get("r") ?? "").split(",").filter((r) => /^wss?:\/\//.test(r));
   // A secp256k1 key: 32 random bytes (one outside the curve's range is too unlikely to matter).
-  const secret = saved?.secret ?? hex(crypto.getRandomValues(new Uint8Array(32)));
+  const secret = kept ? undefined : saved?.secret ?? hex(crypto.getRandomValues(new Uint8Array(32)));
   const ticket = hash.get("t");
   const next: Target = {
     host,
     relays: relays.length ? relays : saved?.relays ?? [],
     secret,
+    runtime: saved?.runtime,
     ticket: ticket && /^[0-9a-f]{1,64}$/.test(ticket) ? ticket : null,
   };
   if (!next.relays.length) return false;
-  localStorage.setItem(KEY, JSON.stringify([next, ...list.filter(t => t.host !== host)]));
+  put([next, ...list.filter(t => t.host !== host)]);
+  if (kept) save(() => app.add(next));
   selectTarget(host);
   return true;
 }
@@ -77,8 +116,10 @@ export function dropTicket(target:Target) {
   const list = targets();
   const saved = list.find(t => t.host === target.host);
   if (saved && saved.ticket === target.ticket) {
+    const spent = saved.ticket;
     saved.ticket = null;
-    localStorage.setItem(KEY, JSON.stringify(list));
+    put(list);
+    if (kept) save(() => app.spend(target.host, spent));
   }
   target.ticket = null;
 }
@@ -90,7 +131,7 @@ export function dropTicket(target:Target) {
 export function passOver(target:Target): boolean {
   const others = targets().filter(t => t.host !== target.host);
   const next = target.ticket ? others : [...others, target];
-  localStorage.setItem(KEY, JSON.stringify(next));
+  put(next);
   if (next[0]) selectTarget(next[0].host);
   return next[0]?.host !== target.host;
 }

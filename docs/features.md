@@ -155,11 +155,11 @@
 
 ## 5. 네이티브 IPC (데스크톱만, `app/src/lib.rs`)
 
-`local_session`(호스트 주소·시크릿), `quit_app`·`quit_cancelled`, `import_project`·`export_project`(프리셋 파일 `.toml` 사본 가져오기·내보내기), `import_documents`, `terminal_drop_text`(드롭 경로를 셸 규칙으로 인용), `workspace_pick_folder`, 웹 탭 자식 웹뷰 `web_sync {page,revision,tabs:[{id,url,visit,bounds,visible}]}`(있어야 할 웹뷰 전체. 빠진 탭은 닫고, 늦게 온 `revision`과 다시 불러오기 전 `page`의 말은 버린다)·`web_step {id, step: back|forward|reload}`(이벤트 `web-moved {id,url,title}`).
+`local_session`(호스트 주소·시크릿), `quit_app`·`quit_cancelled`, `import_project`·`export_project`(프리셋 파일 `.toml` 사본 가져오기·내보내기), `import_documents`, `terminal_drop_text`(드롭 경로를 셸 규칙으로 인용), `workspace_pick_folder`, 웹 탭 자식 웹뷰 `web_sync {page,revision,tabs:[{id,url,visit,bounds,visible}]}`(있어야 할 웹뷰 전체. 빠진 탭은 닫고, 늦게 온 `revision`과 다시 불러오기 전 `page`의 말은 버린다)·`web_step {id, step: back|forward|reload}`(이벤트 `web-moved {id,url,title}`), `clear_web_cache`(웹뷰의 디스크 캐시만 비움), 이 컴퓨터가 접속하는 데스크톱 `desktop_list`·`desktop_add {id,relays,ticket}`·`desktop_spend {id,ticket}`·`desktop_set_runtime {id,runtime}`·`desktop_link_key {id}`·`desktop_public_key {id}`·`desktop_approved {id,device}`·`desktop_sign {id,challenge}`·`desktop_unpaired {id}`(`id`는 상대의 Easy Connect 공개키).
 
 ## 6. 앱 데이터 (`core/storage_io` `Record`)
 
-`workspaces.json`, `settings.json`, `agent-options.json`(에이전트별 마지막 옵션·모델마다의 effort·직접 입력 값), `agent-adapters.json`(사용자 추가 프로바이더), `agent-recent.json`(마지막으로 쓴 모델들과 역할), `known-plugins.json`(사용자가 확인한 플러그인의 이름), `bundled-plugins.json`(한 번 설치한 기본 플러그인), `layouts.json`, `git-view.json`, `window.json`, `remote.json`, `push.json`(구독·받기로 한 리셋 알림 시각), `usage.json`(계정별 사용량의 마지막 답, 사용자 플러그인용으로 쓰기만 함). 서명 키(Easy Connect `easy-key`, VAPID `vapid`)는 json에 없고 운영체제 키 저장소에, 저장소가 없는 Linux 등에서만 `keys/<이름>`(나만 읽는 파일)에 둔다. 에이전트 세션은 `sessions/<탭>/`의 `meta.json`·`turns.jsonl`·`pending.json`. 참고 문서마다 에이전트가 남긴 기록은 `docs/<id>.md`.
+`workspaces.json`, `settings.json`, `agent-options.json`(에이전트별 마지막 옵션·모델마다의 effort·직접 입력 값), `agent-adapters.json`(사용자 추가 프로바이더), `agent-recent.json`(마지막으로 쓴 모델들과 역할), `known-plugins.json`(사용자가 확인한 플러그인의 이름), `bundled-plugins.json`(한 번 설치한 기본 플러그인), `layouts.json`, `git-view.json`, `window.json`, `remote.json`, `known-desktops.json`(이 컴퓨터가 접속하는 데스크톱의 릴레이·티켓·받은 기기 id·실행 위치로 고른 런타임), `push.json`(구독·받기로 한 리셋 알림 시각), `usage.json`(계정별 사용량의 마지막 답, 사용자 플러그인용으로 쓰기만 함). 서명 키(Easy Connect `easy-key`, VAPID `vapid`, 접속하는 데스크톱마다 `desktop-<공개키>-link`·`desktop-<공개키>-sign`)는 json에 없고 운영체제 키 저장소에, 저장소가 없는 Linux 등에서만 `keys/<이름>`(나만 읽는 파일)에 둔다. 에이전트 세션은 `sessions/<탭>/`의 `meta.json`·`turns.jsonl`·`pending.json`. 참고 문서마다 에이전트가 남긴 기록은 `docs/<id>.md`.
 
 ## 7. 에이전트에 보내는 것 (컨텍스트 주입 여부)
 

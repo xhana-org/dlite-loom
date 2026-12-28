@@ -1,5 +1,6 @@
 import { createRoot, createSignal, onSettled, runWithOwner } from "solid-js";
 import { activeHost, otherHosts, type Host } from "../../services/host";
+import { setTargetRuntime, targets as knownTargets } from "../../services/host/easyTarget";
 import { runtimeIdentity, runtimeTargets, connectRuntime } from "../../services/host/runtime";
 import type { RuntimeIdentity } from "../../services/agents";
 import { loadLayout, type Layout } from "../../services/workspaces";
@@ -29,9 +30,12 @@ export function holdHosts() {
   return () => { for (const release of releases) release(); };
 }
 
+/** The desktop `runtime` was chosen on; undefined when it was not chosen here. */
+const hostOf = (runtime:string) => knownTargets().find(t => t.runtime === runtime)?.host;
+
 /** Only a device chosen here may carry a saved runtime's offers. */
 export function rememberRuntime(runtime:string, host:Host) {
-  localStorage.setItem("loom.runtime." + runtime, host.id);
+  setTargetRuntime(host.id, runtime);
 }
 
 /** Borrow the authenticated connection for signaling only. The two runtimes own the channel. */
@@ -92,7 +96,7 @@ export function followExecutions() {
     }
     for (const id of targets) {
       if (pending.has(id)) continue;
-      const key = localStorage.getItem("loom.runtime." + id);
+      const key = hostOf(id);
       const host = backgroundHosts.find(h => h.viaEasy && h.id === key);
       if (host) pending.set(id, bootstrapExecution(host, id, () => release(id)));
     }
@@ -100,7 +104,7 @@ export function followExecutions() {
   activeHost.watchRecord("agent-identity-changed", refresh);
   void activeHost.listen("presets-changed", refresh);
   void activeHost.listen<string>("runtime-link-ended", id => {
-    if (!localStorage.getItem("loom.runtime." + id) || retry !== undefined) return;
+    if (!hostOf(id) || retry !== undefined) return;
     retry = window.setTimeout(() => { retry = undefined; void refresh(); }, 5000);
   });
 }

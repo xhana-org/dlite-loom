@@ -7,7 +7,9 @@
 mod commands;
 mod autostart;
 mod browser;
+mod known_desktops;
 mod update;
+mod webview_cache;
 
 use loom_storage_io::{AppData, Record};
 use std::sync::Arc;
@@ -230,6 +232,7 @@ pub fn run() {
                 .unwrap_or_default();
             let (width, height) = if size.0 >= 360 && size.1 >= 480 { size } else { (1664, 1040) };
             let window = WebviewWindowBuilder::new(app, "main", url)
+                .data_directory(AppData::webview(&app.path().app_local_data_dir()?))
                 .title(NAME)
                 .visible(shown)
                 .decorations(cfg!(target_os = "macos"))

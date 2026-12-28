@@ -3,7 +3,7 @@ import type { Wire } from "./keepLink";
 import { finalizeEvent, getPublicKey, verifyEvent } from "nostr-tools/pure";
 import { decrypt, encrypt, getConversationKey } from "nostr-tools/nip44";
 import { bytesToHex, hexToBytes } from "nostr-tools/utils";
-import type { Target } from "./easyTarget";
+import { targetSecret, type Target } from "./easyTarget";
 
 // Easy Connect, on a device: a direct WebRTC link to the desktop, negotiated over public Nostr
 // relays with messages only the two keys can read and both sides sign. The link then carries the
@@ -35,8 +35,7 @@ const LATE_MS = 10000;
  * the desktop's signed answer to it; `send` sends a later message of the same session; the
  * desktop's late candidates arrive at `onCandidates`.
  */
-function signaling(target:Target) {
-  const secret = hexToBytes(target.secret);
+function signaling(target:Target, secret:Uint8Array) {
   const me = getPublicKey(secret);
   const key = getConversationKey(secret, target.host);
   const session = randomHex(16);
@@ -110,10 +109,11 @@ function gathered(peer:RTCPeerConnection, wait:number) {
  * Rejects with an EasyProblem (easyTarget.ts).
  */
 export async function openEasy(target:Target): Promise<Wire> {
+  const secret = hexToBytes(await targetSecret(target));
   const peer = new RTCPeerConnection({ iceServers:[{ urls:STUN }] });
   const channel = peer.createDataChannel(CHANNEL);
   channel.binaryType = "arraybuffer";
-  const talk = signaling(target);
+  const talk = signaling(target, secret);
   const late: string[] = [];
   let offered = false;
   peer.addEventListener("icecandidate", (event) => { if (offered && event.candidate?.candidate) late.push(event.candidate.candidate); });

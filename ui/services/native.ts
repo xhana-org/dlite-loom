@@ -18,6 +18,9 @@ export const watchQuit = (heard:()=>void) => listen("quit-requested", () => hear
 export const quitApp = () => invoke<void>("quit_app");
 export const quitCancelled = () => invoke<void>("quit_cancelled");
 
+/** Clears what the webviews keep only to load pages faster. Sign-ins, pages' storage and the app's data stay. */
+export const clearWebCache = () => invoke<void>("clear_web_cache");
+
 /** The app's new version, or null when this is the latest. `UNSUPPORTED` where the app cannot replace itself. */
 export const findUpdate = () => invoke<string | null>("update_check");
 export const downloadUpdate = () => invoke<void>("update_download");

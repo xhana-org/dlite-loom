@@ -18,6 +18,8 @@ pub enum Record {
     CommandHistory,
     Settings,
     Remote,
+    /// The other desktops this computer reaches.
+    KnownDesktops,
     Push,
     /// The plugins the user was told of and let run.
     KnownPlugins,
@@ -36,6 +38,13 @@ pub enum Record {
 pub struct AppData(pub PathBuf);
 
 impl AppData {
+    /// The webviews' own folder (pages' cache, cookies and storage) under `local`, the system's folder for
+    /// this app's local data. On Linux that is the app's data folder itself, so they get one inside it.
+    /// macOS keeps them in a place of its own.
+    pub fn webview(local: &Path) -> PathBuf {
+        local.join("webview")
+    }
+
     pub fn plugins(&self) -> PathBuf {
         self.0.join("plugins")
     }
@@ -64,6 +73,7 @@ impl AppData {
             Record::CommandHistory => "command-history.json",
             Record::Settings => "settings.json",
             Record::Remote => "remote.json",
+            Record::KnownDesktops => "known-desktops.json",
             Record::Push => "push.json",
             Record::KnownPlugins => "known-plugins.json",
             Record::BundledPlugins => "bundled-plugins.json",

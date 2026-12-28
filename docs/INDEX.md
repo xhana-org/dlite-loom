@@ -9,6 +9,7 @@
 /core/policy : 사용자 설정 키 표(기본값·한도), settings.json 읽기·쓰기, 모듈이 구독하는 설정 스토어
 /core/storage_io : 앱 데이터 레코드(Record)별 경로와 낙관적 잠금 리비전, 에이전트 계정 폴더(accounts/<agent>-<n>: 목록·추가·삭제)
 /modules/remote_access : 원격 접근 켬/끔, 페어링 코드·요청·승인, 기기 공개키 등록부와 챌린지 서명 인증·철회·마지막으로 들어온 길(remote.json), 주소 QR, Easy Connect 키·티켓·협상 수락
+/modules/known_desktops : 이 컴퓨터가 접속하는 다른 데스크톱 목록(known-desktops.json)과 데스크톱별 협상 키·로그인 키, 챌린지 서명
 /modules/agent_session : 탭별 ACP 에이전트 세션(src/lib.rs 세션·워커·큐·권한·취소·생명주기), 대화 턴과 업데이트 투영(src/entry.rs), 리더용 스냅샷·세션 상태 타입(src/store.rs), 세션 폴더 저장·복구와 좌석(역할·그룹·영단어 주소)(src/saved.rs), 좌석 간 요청·응답·조회(peek)·좌석 열기·닫기·압축·재개 예약·워커 왕복 한도·중단 이유·자격 정보(src/talk.rs), 사용자에게 묻는 질문지와 답 편지(src/ask.rs), 도구 호출 대상 경로 해석(src/target.rs), 가짜 런타임 테스트(src/tests.rs)
 /modules/push : 알림의 VAPID 키·기기별 구독(push.json), 세션 사실(SessionFact) → 알림(한도 해제·작업 완료·응답 대기), 방해 금지 시간, 시험 알림 전송과 사라진 구독 정리
 /modules/quota : 에이전트별 마지막 사용량 답을 두고 다시 읽을 때를 정함

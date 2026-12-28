@@ -30,9 +30,26 @@ export interface SettingsDialogContext {
   devices: DevicesContext;
   /** 이 데스크톱 앱의 업데이트(스스로 바뀔 수 없는 앱이면 null). */
   update: AppUpdateContext | null;
+  /** 이 데스크톱 앱의 웹 캐시(데스크톱 창이 아니면 null). */
+  cache: WebCacheContext | null;
   /** 이 기기의 홈 화면 앱(데스크톱 창이면 null). */
   app: AppInstallContext | null;
   close: () => void;
+}
+
+export interface WebCacheContext {
+  step: "idle" | "clearing" | "cleared" | "failed";
+  clear: () => void;
+}
+
+function cacheItems(c: WebCacheContext): DialogItem[] {
+  const clearing = c.step === "clearing";
+  return [
+    { kind: "note", id: "cache-about", text: "웹페이지를 보면서 쌓인 임시 파일을 지워 저장 공간을 비워요. 대화, 설정, 로그인, 연결된 기기는 그대로 남아요." },
+    ...(c.step === "cleared" ? [{ kind: "note", id: "cache-state", text: "캐시를 지웠어요." } satisfies DialogItem] : []),
+    ...(c.step === "failed" ? [{ kind: "note", id: "cache-state", tone: "danger", text: "캐시를 지우지 못했어요. 잠시 뒤 다시 해 주세요." } satisfies DialogItem] : []),
+    { kind: "actions", id: "cache-actions", buttons: [{ kind: "button", id: "clear-cache", label: clearing ? "지우는 중…" : "캐시 삭제", disabled: clearing, run: c.clear }] },
+  ];
 }
 
 export interface AppUpdateContext extends AppUpdate {
@@ -516,6 +533,7 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
       groupCard("appearance", ctx),
       groupCard("terminal", ctx),
       groupCard("git", ctx),
+      ctx.cache ? card("cache", "저장 공간", cacheItems(ctx.cache)) : null,
     ]),
     chat: (ctx) => tabSection("chat", "채팅", "chat", [
       groupCard("chatGeneral", ctx),

@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { activeHost, type Status } from "../../services/host";
-import { adoptLink, selectTarget } from "../../services/host/easyTarget";
+import { adoptLink, selectTarget, targetsSaved } from "../../services/host/easyTarget";
 import { leavePage } from "./pageExit";
 
 const [exitFailed, setExitFailed] = createSignal(false);
@@ -14,9 +14,11 @@ async function navigate(select:() => boolean) {
   setExitFailed(() => false);
   let valid = true;
   try {
-    await leavePage(() => {
+    await leavePage(async () => {
       valid = select();
-      if (valid) location.reload();
+      if (!valid) return;
+      await targetsSaved();
+      location.reload();
     });
   } catch { setExitFailed(() => true); }
   return valid;

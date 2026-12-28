@@ -5,6 +5,7 @@ import { createRoot, flush, onCleanup } from "solid-js";
 
 const mocks = {
   "../../services/host": "export const activeHost = globalThis.local, otherHosts = () => [globalThis.host]",
+  "../../services/host/easyTarget": 'export const targets = () => [{ host:"mac1", runtime:"one" }], setTargetRuntime = () => {}',
   "../../services/host/runtime": `export const runtimeIdentity = async () => globalThis.identity,
     runtimeTargets = async () => globalThis.targets,
     connectRuntime = async (_, id) => globalThis.connected.push(id.id)`,
@@ -83,7 +84,6 @@ test("a worker connects only to its chosen, manageable host and shares the direc
     id:"mac1", viaEasy:true, currentStatus: () => open, watchStatus,
     can: () => false, canNow: () => manages, startHost() {}, stopHost() { stopped++; },
   });
-  globalThis.localStorage = { getItem: key => key === "loom.runtime.one" ? "mac1" : null };
   globalThis.targets = ["one", "two"];
   globalThis.identity = { id:"two", platform:"macos" };
   globalThis.connected = [];

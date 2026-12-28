@@ -8,6 +8,7 @@
 //! A page here never gets the app's IPC: the capability covers the main webview only. The worker runs
 //! off the main thread, where a webview must not be made (WebView2 deadlocks there).
 
+use loom_storage_io::AppData;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -280,6 +281,8 @@ impl Native for tauri::AppHandle {
         let (moved, titled, opened) = (self.clone(), self.clone(), self.clone());
         let (moved_key, titled_key, opened_key) = (key.clone(), key.clone(), key.clone());
         let builder = WebviewBuilder::new(key.label(), WebviewUrl::External(url))
+            // The main webview's: one browser process, and signing in to a site lasts.
+            .data_directory(AppData::webview(&self.path().app_local_data_dir().map_err(said)?))
             // The page goes anywhere on the web; anything else (files, custom schemes) stays put.
             .on_navigation(|to| matches!(to.scheme(), "http" | "https"))
             // WebKit also checks subframe requests. Only the main document owns the tab address.

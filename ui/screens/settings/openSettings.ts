@@ -8,12 +8,13 @@ import { changeSetting, settingsView } from "../../shared/state/settings";
 import { activeHost, currentStatus, type Scope } from "../../services/host";
 import { hostFallbackName, readHostAlias, writeHostAlias } from "../../shared/state/hostAlias";
 import { localDesktop } from "../../services/host";
+import { clearWebCache, desktop as inApp } from "../../services/native";
 import {
   installWay,
   watchInstall,
   type InstallWay,
 } from "../../shared/platform/install";
-import type { AgentAccounts, AgentModes, AppInstallContext } from "../../shared/interactions/dialogs";
+import type { AgentAccounts, AgentModes, AppInstallContext, WebCacheContext } from "../../shared/interactions/dialogs";
 import { leave, remoteDevices, revokeDevice, setDeviceScope, thisDevice, watchRemote, type RemoteDevice } from "../../services/remote";
 import { accountLabel, addAccountFor, allowXhanaFor, ensureRegistry, registry, removeAccountOf } from "../../shared/state/agentRegistry";
 import { runInNewTerminal } from "../../shared/state/terminalRun";
@@ -232,10 +233,20 @@ function updateCard() {
   return update && { ...update, check: () => void checkAppUpdate(), install: () => void installAppUpdate() };
 }
 
+const [cacheStep, setCacheStep] = createSignal<WebCacheContext["step"]>("idle");
+async function clearCache() {
+  setCacheStep(() => "clearing");
+  try {
+    await clearWebCache();
+    setCacheStep(() => "cleared");
+  } catch { setCacheStep(() => "failed"); }
+}
+
 /** The settings window (title bar gear). Values and limits follow state/settings as they change. */
 export function openSettings(section?: string) {
   setFailure(() => "");
   setArming(() => null);
+  if (cacheStep() !== "clearing") setCacheStep(() => "idle");
   void ensureRegistry().catch(() => {});
   setResult(() => "");
   void readPush();
@@ -295,6 +306,7 @@ export function openSettings(section?: string) {
         connect: () => { closeDialog("settings"); setAddingHost(() => true); },
       },
       update: updateCard(),
+      cache: inApp ? { step: cacheStep(), clear: () => void clearCache() } : null,
       app: localDesktop ? null : appInstall(install()),
       close: () => closeDialog("settings"),
     }),
