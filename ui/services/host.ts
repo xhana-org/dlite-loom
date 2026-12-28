@@ -8,7 +8,7 @@ const selected = selectedTarget(desktop);
 
 /** A page keeps one immutable command destination, including for delayed callbacks. */
 export const activeHost = createHost(selected);
-export const { local:localDesktop, viaEasy, easyTicket, easyShareLink, hostStatus, currentStatus, watchStatus, can,
+export const { local:localDesktop, viaEasy, easyTicket, hostStatus, currentStatus, watchStatus, can,
   pairingKey, signIn, retryNow, startHost, call, listen, watchRecord } = activeHost;
 
 /** Which desktops are there. The webgate asks where there is one, and this page itself where there is none. */

@@ -508,8 +508,10 @@ fn offers_are_read_strictly() {
 
 #[test]
 fn the_link_keeps_its_secrets_after_the_hash() {
-    let link = easy_link("https://me.github.io/loom/#old", "ab", "cd", &["wss://r.example/x".into()]);
+    let link = easy_link("https://me.github.io/loom/#old", "ab", "cd", &["wss://r.example/x".into()], None);
     assert_eq!(link, "https://me.github.io/loom/#h=ab&t=cd&r=wss%3A%2F%2Fr.example%2Fx");
+    let named = easy_link("https://me.github.io/loom/", "ab", "cd", &["wss://r.example".into()], Some("집 PC\n&t=x"));
+    assert_eq!(named, "https://me.github.io/loom/#h=ab&t=cd&r=wss%3A%2F%2Fr.example&n=%EC%A7%91%20PC%26t%3Dx");
 }
 
 #[test]

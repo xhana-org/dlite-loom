@@ -2,18 +2,15 @@
 // code is there, so this is plain DOM.
 import { address, type Kept } from "../services/webgate/uiBundle";
 import * as led from "../shared/components/Led.css";
+import { addDesktop } from "../shared/components/AddDesktop";
+import { installGuide } from "../shared/components/InstallGuide";
+import { make } from "../shared/components/make";
 import * as start from "../shared/components/StartScreen.css";
 import type { LedState } from "../shared/interactions/dialog";
 import { inStep } from "../shared/tokens/startup";
 import { themeClass } from "../shared/tokens/theme.css";
 import * as css from "./page.css";
 
-function make<K extends keyof HTMLElementTagNameMap>(tag:K, look:string, ...inside:(Node|string)[]) {
-  const made = document.createElement(tag);
-  made.className = look;
-  made.append(...inside);
-  return made;
-}
 /** Lucide's chevron-down. Its component would bring Solid along, three times this page's own code. */
 function chevron() {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS(svg.namespaceURI, "path");
@@ -45,20 +42,19 @@ export function say(words:string) {
 /** Leaves the page to the UI, when one is open. */
 export function lower() { if (mounted) page.remove(); }
 
-export type Device = { name:string; /** Left out for the one this page is on. */ go?:()=>void };
 /**
- * Says which desktop this page is on, the first of `all`. Pressed, it shows them all, to go to another:
- * `unfolded` hears that. Answers what sets their lights, in the same order.
+ * Says which desktop this page is on. Pressed, it shows the others under it, to go to with `go`: `unfolded`
+ * hears that. Answers what draws them all, that one first.
  */
-export function devices(all:Device[], unfolded:()=>void) {
-  const lights = all.map(() => make("span", led.led));
-  const list = make("div", css.list, ...all.map(({ name, go }, i) => {
-    const row = make("button", `${start.press} ${css.row}`, lights[i]!, make("span", start.name, name));
+export function devices(go:(()=>void)[], unfolded:()=>void) {
+  const rows = [undefined, ...go].map(go => {
+    const light = make("span", led.led), name = make("span", start.name), row = make("button", `${start.press} ${css.row}`, light, name);
     row.onclick = () => { fold(true); go?.(); };
-    return row;
-  }));
-  const more = all.length > 1;
-  const shown = make("button", start.device, make("span", start.name, all[0]!.name), ...more ? [chevron()] : []);
+    return { light, name, row };
+  });
+  const list = make("div", css.list, ...rows.map(({ row }) => row));
+  const more = go.length > 0, current = make("span", start.name);
+  const shown = make("button", start.device, current, ...more ? [chevron()] : []);
   shown.disabled = !more;
   shown.onclick = () => { fold(!list.hidden); if (!list.hidden) unfolded(); };
   function fold(away:boolean) {
@@ -68,7 +64,10 @@ export function devices(all:Device[], unfolded:()=>void) {
   }
   fold(true);
   device.replaceChildren(shown, list);
-  return (states:LedState[]) => states.forEach((state, i) => { lights[i]!.dataset.state = state; });
+  return (all:{ name:string; state:LedState }[]) => {
+    current.textContent = all[0]!.name;
+    all.forEach(({ name, state }, i) => { rows[i]!.name.textContent = name; rows[i]!.light.dataset.state = state; });
+  };
 }
 
 export function button(label:string, press:()=>void) {
@@ -105,17 +104,13 @@ export function ask(title:string, words:string, choices:(string|{ label:string; 
   return new Promise<string>(resolve => { box.onclose = () => { box.remove(); resolve(box.returnValue); }; });
 }
 
-/** A home-screen app that does not share the browser's storage (iOS) takes the link by hand. `take` says whether it is one. */
-export function linkField(take:(link:string)=>boolean) {
-  const input = document.createElement("input");
-  input.className = css.input;
-  input.type = "url";
-  input.placeholder = "연결 링크 붙여넣기";
-  input.setAttribute("aria-label", "연결 링크");
-  actions.append(input);
-  button("연결", () => {
-    if (!take(input.value)) text.textContent = "Easy Connect 링크가 아니에요. QR로 연 페이지에서 복사한 링크를 붙여 넣어 주세요.";
-  });
+/** Takes a desktop's link here. `take` says whether it is one. */
+export function askLink(take:(link:string)=>boolean) { actions.append(addDesktop(take)); }
+
+/** Shows how to install the app, in place of everything else. */
+export function guide(linked:boolean) {
+  page.replaceChildren(installGuide(linked));
+  document.body.append(page);
 }
 
 /** Opens a kept UI in this page, in place of this one's own. Rejects when it does not open. */

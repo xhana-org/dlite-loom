@@ -19,19 +19,6 @@ export const actions = style({ display: "grid", gap: space[3], justifyItems: "ce
 export const list = style({ display: "grid", maxWidth: "100%", selectors: { "&[hidden]": { display: "none" } } });
 export const row = style({ gap: space[3] });
 
-export const input = style({
-  boxSizing: "border-box",
-  width: "100%",
-  minHeight: size[10],
-  padding: `0 ${space[3]}`,
-  borderRadius: radius.xl,
-  border: `${stroke[1]} solid ${color.border}`,
-  background: color.surface,
-  color: color.text,
-  // Smaller text makes iOS zoom the page in.
-  fontSize: font.size.base,
-});
-
 /** A question over the page. The page shows how the link is doing behind it. */
 export const question = style({
   boxSizing: "border-box",

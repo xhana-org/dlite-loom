@@ -480,7 +480,7 @@ fn easy_link(core: &Core) -> Answer {
     let public = easy::public(core).ok_or_else(|| json!("REMOTE_OFF"))?;
     let relays = core.remote.easy().map(|setup| setup.relays).unwrap_or_default();
     let ticket = core.remote.ticket(now_ms()).map_err(|e| json!(e))?;
-    let url = loom_remote::easy_link(&core.easy_site, &public, &ticket.ticket, &relays);
+    let url = loom_remote::easy_link(&core.easy_site, &public, &ticket.ticket, &relays, core.device_name.as_deref());
     let qr = loom_remote::address_qr(&url).map_err(|e| json!(e))?;
     ok(json!({ "url": url, "qr": qr, "expires_ms": ticket.expires_ms }))
 }

@@ -1,18 +1,67 @@
-import { style } from "@vanilla-extract/css";
+import { globalStyle, style } from "@vanilla-extract/css";
 import { vars } from "../../shared/tokens/theme.css";
 
-const { font, space, stroke, color } = vars;
-export { page, card, form, primary, danger } from "./connectionForm.css";
+const { color, font, radius, space, size, stroke, container } = vars;
+
+export const page = style({
+  height: "100%",
+  display: "flex",
+  justifyContent: "center",
+  alignItems: "flex-start",
+  padding: `max(${space[5]}, env(safe-area-inset-top)) ${space[5]} max(${space[5]}, env(safe-area-inset-bottom))`,
+  overflowY: "auto",
+});
+export const card = style({
+  width: `min(100%, ${container.md})`,
+  marginTop: "8vh",
+  display: "flex",
+  flexDirection: "column",
+  gap: space[3],
+  padding: space[5],
+  background: color.surface,
+  border: `${stroke[1]} solid ${color.border}`,
+  borderRadius: radius["3xl"],
+});
+globalStyle(`${card} h1`, { margin: 0, fontSize: font.size.base });
+globalStyle(`${card} p`, {
+  margin: 0,
+  color: color.textMuted,
+  fontSize: font.size.xs,
+  lineHeight: 1.5,
+});
+globalStyle(`${card} button, ${card} input`, {
+  minHeight: size[12],
+  fontSize: font.size.base,
+  fontFamily: "inherit",
+  color: color.text,
+  background: color.bg,
+  border: `${stroke[1]} solid ${color.border}`,
+  borderRadius: radius.lg,
+  padding: `0 ${space[3]}`,
+});
+globalStyle(`${card} button:disabled`, { opacity: 0.5 });
+export const form = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: space[2],
+});
+globalStyle(`${form} label`, {
+  display: "flex",
+  flexDirection: "column",
+  gap: space[1],
+  fontSize: font.size.xs,
+});
+export const primary = style({});
+globalStyle(`${card} button.${primary}`, {
+  background: color.accent,
+  color: color.onAccent,
+  borderColor: color.accent,
+  fontWeight: font.weight.semibold,
+});
+export const danger = style({ color: color.danger });
 export const code = style({
   letterSpacing: "0.4em",
   textAlign: "center",
   fontVariantNumeric: "tabular-nums",
   fontSize: `calc(${font.size.base} * 1.5)`,
-});
-export const section = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: space[2],
-  paddingTop: space[3],
-  borderTop: `${stroke[1]} solid ${color.border}`,
 });

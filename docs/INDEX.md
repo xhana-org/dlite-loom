@@ -35,8 +35,7 @@
     /shell : 진입점(main.tsx)·전역 스타일(global.css.ts)·연결 상태 분기(App.tsx)·로그인 후 메인 프레임(MainShell.tsx)
         /titleBar : 상단 타이틀바 섹션(TitleBar.tsx — 화면 전환·설정·원격·창 조작)
         /sidebar : 좌측 워크스페이스·탭 사이드바 섹션(Sidebar.tsx) 및 배치 순수 함수(workspaces.ts)
-        /install : 브라우저 홈 화면 추가 제안(offerInstall.ts)
-    /screens/devicePairing : 미등록 기기 페어링 코드 입력(Pairing.tsx) 및 Easy Connect 링크 붙여넣기(EasyLink.tsx)
+    /screens/devicePairing : 미등록 기기 등록과 데스크톱 추가 화면(Pairing.tsx)
     /screens/session : 배치(SessionStage.tsx), 에이전트 탭(AgentSession.tsx)·터미널 탭(Session.tsx) 화면, labels.ts, imeInput.ts, SourcePreview.tsx
         /chat : 에이전트 대화(ChatView.tsx, Message.tsx, PermissionDialog.tsx, QuestionSheet.tsx, Composer.tsx, StartPanel.tsx, markdown.ts, diff.ts, attachments.ts)
         /preview : 미리보기 탭(PreviewPane.tsx), 고정 패널과 손잡이(PinPane.tsx, PinHandle.tsx), 공용 본문(ViewBody.tsx)과 웹·폴더·코드·3D 모델 보기(WebView.tsx, FolderView.tsx, CodePreview.tsx, ModelViewport.tsx), 북마크 메뉴(BookmarkMenu.tsx)
@@ -55,7 +54,7 @@
         /components : 공용 원자·오버레이 컴포넌트(Firewall, Dropdown, CompactDropdown, WheelPicker, Sheet, SlideToggle, Snackbar, Dialog, ContextMenu, FolderPicker, FolderEntries, ProviderIcon, Tooltip, ModelPicker)
         /state : 앱 전역 설정 스토어(settings.ts), 에이전트 목록·옵션 저장소와 모델 키 읽기(agentRegistry.ts)
         /interactions : 공용 다이얼로그·우클릭 메뉴·단축키·드로어 드래그·누르기·끌어 놓기 창구(dialog.ts, contextMenu.ts, shortcuts.ts, drawerPull.ts, press.ts, drag/{index,specs,list,drag.css}.ts, dialogs/{index,shared,hosts,settings,quota,remote,install}.ts, menus/)
-        /platform : 홈 화면 추가 판정(install.ts)과 브라우저별 전략(beforeInstallPrompt.ts, iosShareSheet.ts)
+        /platform : 홈 화면 추가 판정(install.ts)과 브라우저별 전략(beforeInstallPrompt.ts, iosShareSheet.ts), 설치한 앱인지·폰 브라우저인지(installed.ts)
         /tokens : vanilla-extract 디자인 토큰(contract.css.ts, theme.css.ts, color.ts[tint·mix], responsive.ts, startup.ts)
         /gitFormat.ts · /quotaFormat.ts · /settingsCatalog.ts · /nodeKinds.ts : 화면·다이얼로그 공용 순수 포매터·카탈로그·라벨
     /services : 백엔드 경계 어댑터 (host.ts, host/, native.ts, window.ts, remote.ts, push.ts, terminal.ts, agents.ts, workspaces.ts, bookmarks.ts, commandHistory.ts, git.ts, quota.ts, settings.ts, bake.ts, external.ts, files.ts)

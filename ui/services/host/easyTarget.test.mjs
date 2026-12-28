@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { nameOf, saveAlias } from "./hostName.ts";
 import { adoptLink, dropTicket, passOver, selectTarget, selectedTarget, targets } from "./easyTarget.ts";
 
 function storage() {
@@ -59,4 +60,19 @@ test("a desktop the user would not open does not stand in the way of the others"
   adoptLink(link(b));
   assert.equal(passOver(selectedTarget(false)), true);
   assert.equal(selectedTarget(false), null);
+});
+
+test("a desktop goes by the name its link tells, and by the user's own for it before that", () => {
+  globalThis.location = { hash:"" };
+  globalThis.localStorage = storage();
+  globalThis.sessionStorage = storage();
+  const a = "a".repeat(64), link = name => "#h=" + a + "&t=aa&r=wss://relay.example" + name;
+  adoptLink(link(""));
+  assert.equal(nameOf(a), "aaaaaaaaaa");
+  adoptLink(link("&n=" + encodeURIComponent("거실 PC & 서버")));
+  assert.equal(nameOf(a), "거실 PC & 서버");
+  adoptLink(link(""));
+  assert.equal(nameOf(a), "거실 PC & 서버", "a link without one leaves the one there");
+  saveAlias(a, " 집 ");
+  assert.equal(nameOf(a), "집");
 });

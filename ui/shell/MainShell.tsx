@@ -31,7 +31,7 @@ import { NoticeSlot } from "../shared/components/NoticeSlot";
 import { Tooltip } from "../shared/components/Tooltip";
 import { closeMenu, openedMenu } from "../shared/interactions/contextMenu";
 import { clearNotice, postNotice } from "../shared/interactions/notices";
-import { installed } from "../shared/platform/install";
+import { installed } from "../shared/platform/installed";
 import { watchMobileBack } from "./nav/mobileBack";
 import { registerPullRefresh } from "../shared/interactions/pullRefresh";
 import { watchTextSelection } from "../shared/interactions/textSelection";
@@ -45,7 +45,6 @@ import Menu from "@lucide/solid/icons/text-align-start";
 import Settings from "@lucide/solid/icons/settings";
 import Smartphone from "@lucide/solid/icons/smartphone";
 import { StatusBar } from "./footer/StatusBar";
-import { offerInstall } from "./install/offerInstall";
 import { offerXhanaRule } from "./xhanaRule/offerXhanaRule";
 import * as css from "./MainShell.css";
 import { ScreenNav, type Screen } from "./nav/ScreenNav";
@@ -362,7 +361,6 @@ export function MainShell(props: { splash: JSX.Element }) {
     if (version) postNotice(shellNotices.updateReady(version, () => { clearNotice("global", undefined, "update"); openSettings("general"); }));
   });
   onSettled(watchTextSelection);
-  onSettled(() => offerInstall());
   offerXhanaRule();
 
   function failed() {

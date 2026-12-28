@@ -1,6 +1,6 @@
 import type { DialogButton, DialogItem, DialogSection } from "../dialog";
 
-// 로직부 공용 타입·칸. 각 도메인 스펙(settings.ts, quota.ts, remote.ts, install.ts)이 공유한다.
+// 로직부 공용 타입·칸. 각 도메인 스펙(settings.ts, quota.ts, remote.ts)이 공유한다.
 // 규칙:
 // - 정의는 문맥만 읽는 순수 함수다. 신호·저장·호출은 다이얼로그를 여는 자리가 문맥에 담아 넘긴다.
 // - run·pick·save는 한 줄이다. 핸들러를 하나 부른다.

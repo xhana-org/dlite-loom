@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assemble, buildFinishDialog, buildInstallDialog, buildLauncherBackgroundDialog, buildLauncherPluginsDialog, buildLauncherRenameDialog, buildPluginDialog, buildQuotaDialog, buildRemoteDialog, buildSettingsDialog, buildHostsDialog, buildXhanaRuleDialog, parseCount } from "./index.ts";
+import { assemble, buildFinishDialog, buildLauncherBackgroundDialog, buildLauncherPluginsDialog, buildLauncherRenameDialog, buildPluginDialog, buildQuotaDialog, buildRemoteDialog, buildSettingsDialog, buildHostsDialog, buildXhanaRuleDialog, parseCount } from "./index.ts";
 import { moveId, resetTime, sortReports } from "../../quotaFormat.ts";
 import { readFileSync } from "node:fs";
 import { GROUPS, SPECS } from "../../settingsCatalog.ts";
@@ -529,24 +529,6 @@ test("sortReports and moveId keep agent order consistent across dialog and foote
   assert.deepEqual(sortReports(reports, ["codex", "antigravity"]).map((r) => r.account), ["codex", "antigravity", "claude", "claude:1"]);
   assert.deepEqual(moveId(["claude", "codex", "antigravity"], "antigravity", 0), ["antigravity", "claude", "codex"]);
   assert.deepEqual(moveId(["claude", "codex", "antigravity"], "claude", 2), ["codex", "antigravity", "claude"]);
-});
-
-test("the install offer asks the browser, or lists the steps where it cannot", () => {
-  const ran = [];
-  const ctx = (way, later = false) => ({ way, later, install: () => ran.push("install"), postpone: () => ran.push("later"), close: () => ran.push("close") });
-  const prompt = buildInstallDialog(ctx({ kind: "prompt" }));
-  assert.deepEqual(prompt.footer.map((i) => i.id), ["later", "install"]);
-  prompt.footer[1].run();
-  prompt.footer[0].run();
-  assert.deepEqual(ran, ["install", "later"]);
-  // After "later": where to install from any time, and only a way out.
-  const after = buildInstallDialog(ctx({ kind: "prompt" }, true));
-  assert.match(after.sections[0].items[0].text, /설정 → 기기/);
-  assert.deepEqual(after.footer.map((i) => i.label), ["확인"]);
-  const steps = buildInstallDialog(ctx({ kind: "steps", steps: ["a", "b"] }));
-  assert.deepEqual(steps.footer.map((i) => i.label), ["확인"]);
-  assert.deepEqual(steps.sections[0].items.slice(1, 3).map((i) => i.text), ["1. a", "2. b"]);
-  assert.match(steps.sections[0].items.at(-1).text, /설정 → 기기/);
 });
 
 test("the settings window's device section installs the app, or says it is installed", () => {

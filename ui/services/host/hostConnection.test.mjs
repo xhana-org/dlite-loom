@@ -20,7 +20,7 @@ registerHooks({
     if (context.parentURL?.endsWith("/hostConnection.ts")) {
       if (Object.hasOwn(mocks, specifier))
         return { shortCircuit:true, url:"data:text/javascript," + encodeURIComponent(mocks[specifier]) };
-      if (["./easyTarget", "./keepLink", "./reach", "./version"].includes(specifier)) return next(specifier + ".ts", context);
+      if (["./easyTarget", "./hostName", "./keepLink", "./reach", "./version"].includes(specifier)) return next(specifier + ".ts", context);
     }
     return next(specifier, context);
   },
