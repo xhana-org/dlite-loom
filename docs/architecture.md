@@ -389,6 +389,7 @@
 | --- | --- |
 | `pnpm tauri dev` | 개발 앱 실행. 설치된 앱과 함께 켤 수 있다(§7 개발 앱 분리) (Vite `1420`, `/ws` → `127.0.0.1:${LOOM_HOST_PORT:-47841}` 프록시) |
 | `pnpm tauri build` | 배포 번들 빌드 |
+| `pnpm dev` → `http://localhost:1420/ui/phonePages.html` | 설치 안내·등록·연결·기기 추가 화면을 상태별로 한눈에 보며 고치기. 데스크톱도 인증도 필요 없다. `pnpm tauri dev`가 켜져 있으면 주소만 연다 |
 | `pnpm typecheck` | TypeScript 타입 검사 |
 | `pnpm test` | 화면 상태 테스트 (Node 24) |
 | `cargo test -p skill_bake` | 문서 변환 테스트 |

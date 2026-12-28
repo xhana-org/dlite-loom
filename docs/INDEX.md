@@ -65,6 +65,7 @@
 /app/tauri.release.json : 공개 릴리스 빌드에만 더하는 Tauri 설정 (서명된 업데이트 파일 생성)
 /LICENSE, /NOTICE : Apache 2.0, 함께 싣는 남의 글꼴·아이콘의 고지
 /ui/webgate : 공개 사이트의 전부. index.html·vite.config.ts(따로 빌드), webgate.ts(데스크톱 연결을 유지하고 그 화면을 열고 바꿈), page.ts(연결되지 않았을 때의 표시와 기기 선택, 물음, 화면 붙이기)
+/ui/phonePages.html : 데스크톱에 닿기 전에 폰에 뜨는 화면을 상태별로 늘어놓은 개발 서버 전용 페이지
 /ui/shell : writeBundle.ts·signBundle.mjs(데스크톱에 담기는 화면의 버전·파일 목록과 서명)
 /ui/services/webgate : 화면 받기·보관(uiBundle.ts), 서명 확인(bundleSignature.ts), 연결에서 화면 파일 읽기(uiTap.ts), 웹게이트와 화면의 약속(pageWebgate.ts)
 /public : 웹 앱 매니페스트·서비스 워커(오프라인 셸, 알림 표시·누르면 앱 열기)·아이콘 (빌드 시 dist로 복사)
