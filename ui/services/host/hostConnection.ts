@@ -3,21 +3,19 @@ import { localSession, desktop } from "../native";
 import { dropTicket, shareLink, type Target, type EasyProblem } from "./easyTarget";
 import { ELSEWHERE, keepLink, type Why, type Wire } from "./keepLink";
 import * as deviceKey from "./deviceKey";
-
-/** Must match web_host::PROTOCOL_VERSION. */
-export const PROTOCOL = 4;
+import { runsOn } from "./version";
 
 export type Scope = "view"|"manage";
 export type Principal = { kind:"local" } | { kind:"device"; device:string; scope:Scope } | { kind:"anonymous" };
 /**
  * connecting: not signed in yet · open: signed in · pairing: reachable, but this device is not
- * paired · offline: lost, retrying · revoked: this device was removed · outdated: the host has
- * another UI than this page runs, or speaks another protocol · elsewhere: another window of this device took the
+ * paired · offline: lost, retrying · revoked: this device was removed · outdated: the host is of
+ * another version than this page's UI, which signs in to its own only · elsewhere: another window of this device took the
  * connection, and this one leaves it there until the user asks.
  */
 export type Link = "connecting"|"open"|"pairing"|"offline"|"revoked"|"outdated"|"elsewhere";
-/** `bundle`: the UI the host has, once it is not the one it served this page. `problem`: why the page is not getting through, when Easy Connect knows. */
-export type Status = { link:Link; principal:Principal; bundle:string|null; problem:EasyProblem|null };
+/** `version`: what the host said it is, last. `problem`: why the page is not getting through, when Easy Connect knows. */
+export type Status = { link:Link; principal:Principal; version:string|null; problem:EasyProblem|null };
 
 // Match web_host::CALLS_IN_FLIGHT per connection.
 const CALLS_IN_FLIGHT = 32;
@@ -56,7 +54,7 @@ export function createHost(easy:Target|null) {
   }
   const RANK: Record<Scope,number> = { view:0, manage:1 };
 
-  let status: Status = { link:"connecting", principal:{ kind:"anonymous" }, bundle:null, problem:null };
+  let status: Status = { link:"connecting", principal:{ kind:"anonymous" }, version:null, problem:null };
   const [hostStatus, setHostStatus] = createSignal(status);
 
   const watchers = new Set<(status:Status)=>void>();
@@ -65,8 +63,6 @@ export function createHost(easy:Target|null) {
   let socket: Wire|null = null;
   let sequence = 0;
   let started = false;
-  /** The UI the host had when it served this page. */
-  let served: string|null = null;
 
   function set(next: Partial<Status>) {
     const snapshot = { ...status, ...next };
@@ -111,7 +107,7 @@ export function createHost(easy:Target|null) {
   async function hello(wire: Wire, challenge: string) {
     let secret: string|null;
     try { secret = await credential(challenge); } catch { wire.close(); return; }
-    if (socket === wire) wire.send(JSON.stringify({ t:"hello", protocol:PROTOCOL, credential:secret }));
+    if (socket === wire) wire.send(JSON.stringify({ t:"hello", credential:secret }));
   }
 
   function take(id:number) {
@@ -130,10 +126,9 @@ export function createHost(easy:Target|null) {
   function receive(message: any, wire: Wire) {
     switch (message?.t) {
       case "challenge": {
-        const bundle = String(message.bundle);
-        served ??= bundle;
-        // Only a page from this host itself runs the host's UI; Easy Connect's webgate keeps its own page on it.
-        if (!easy && served !== bundle) { set({ link:"outdated", bundle }); return; }
+        const version: string|null = message.version ?? null;
+        if (!runsOn(version)) { set({ link:"outdated", version }); return; }
+        set({ version });
         void hello(wire, String(message.nonce));
         return;
       }
@@ -146,9 +141,6 @@ export function createHost(easy:Target|null) {
         set({ principal, problem:null, link: principal.kind === "anonymous" ? "pairing" : "open" });
         return;
       }
-      case "incompatible":
-        set({ link:"outdated" });
-        return;
       case "reply": {
         const call = take(message.id);
         if (!call) return;

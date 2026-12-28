@@ -14,8 +14,6 @@ pub enum Unanswered {
     Unreachable,
     /// The call may have reached the host, but no reply was received.
     Unconfirmed,
-    /// The host speaks another protocol version.
-    Outdated,
     /// The host did not take the credential.
     Rejected,
 }
@@ -33,7 +31,7 @@ pub fn call(address: &str, credential: &str, name: &str, args: Value, more: Dura
     stream.set_read_timeout(Some(WAIT)).map_err(|_| Unanswered::Unreachable)?;
     let (mut socket, _) = tungstenite::client(format!("ws://{address}/ws"), stream).map_err(|_| Unanswered::Unreachable)?;
     // A session's credential is not signed over the connection's challenge, so it goes at once.
-    send(&mut socket, json!({"t": "hello", "protocol": loom_contract::HOST_PROTOCOL, "credential": credential}))?;
+    send(&mut socket, json!({"t": "hello", "credential": credential}))?;
     let welcome = loop {
         let message = receive(&mut socket)?;
         if message.get("t").and_then(Value::as_str) != Some("challenge") {
@@ -43,7 +41,6 @@ pub fn call(address: &str, credential: &str, name: &str, args: Value, more: Dura
     match welcome.get("t").and_then(Value::as_str) {
         Some("welcome") if welcome.get("rejected") != Some(&Value::Bool(true)) => {}
         Some("welcome") => return Err(Unanswered::Rejected),
-        Some("incompatible") => return Err(Unanswered::Outdated),
         _ => return Err(Unanswered::Unreachable),
     }
     let timeout = WAIT.checked_add(more).ok_or(Unanswered::Unreachable)?;

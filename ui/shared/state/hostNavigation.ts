@@ -27,15 +27,15 @@ export const openEasyLink = (text:string) => navigate(() => adoptLink(text));
 // The webgate this UI runs in replaces it when the desktop has another: it leaves the way a host switch does.
 if (globalThis.loomWebgate) globalThis.loomWebgate.leave = leavePage;
 
-/** A page its host served itself reloads when that host has another UI, once for each. */
+/** A page its host served itself reloads when that host is of another version, once for each. */
 export function followPageVersion(status:Status) {
   if (activeHost.viaEasy) return;
   const key = "loom.reloadedFor." + activeHost.id;
   if (status.link === "open") sessionStorage.removeItem(key);
-  const { bundle } = status;
-  if (status.link !== "outdated" || !bundle || sessionStorage.getItem(key) === bundle) return;
+  const { version } = status;
+  if (status.link !== "outdated" || !version || sessionStorage.getItem(key) === version) return;
   void leavePage(async () => {
-    sessionStorage.setItem(key, bundle);
+    sessionStorage.setItem(key, version);
     try { await (await navigator.serviceWorker?.getRegistration())?.update(); } catch { /* reload anyway */ }
     location.reload();
   }).catch(() => setExitFailed(() => true));

@@ -357,12 +357,11 @@ impl Service for Hub {
         })
     }
 
-    /// The hash of the UI's file list (`writeBundle.ts`), as uiBundle.ts makes it. A development
-    /// build reads the UI from `dist`, which `pnpm build` replaces while it runs.
-    fn bundle(&self) -> String {
-        use sha2::Digest;
-        let Some(list) = Ui::get("bundle.json") else { return "dev".into() };
-        sha2::Sha256::digest(&list.data).iter().take(16).map(|b| format!("{b:02x}")).collect()
+    /// As its build wrote it in the UI's file list (`writeBundle.ts`). A development build reads the UI
+    /// from `dist`, which a build of the UI replaces while it runs.
+    fn version(&self) -> Option<String> {
+        let list: Value = serde_json::from_slice(&Ui::get("bundle.json")?.data).ok()?;
+        list["version"].as_str().map(Into::into)
     }
 
     fn device_name(&self) -> Option<&str> {

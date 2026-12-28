@@ -35,7 +35,9 @@ jobs:
           version=$(jq -er .version app/tauri.conf.json)
           released=$(gh release list --limit 100 --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')
           released=${released#v}
-          if [ "$version" = "$released" ] || [ "$(printf '%s\n' "$version" "$released" | sort -V | tail -n 1)" != "$version" ]; then
+          # sort -V takes 0.9.1-alpha for the later of it and 0.9.1, unless its hyphen is a tilde.
+          newest=$(printf '%s\n' "$version" "$released" | sed 's/-/~/' | sort -V | tail -n 1)
+          if [ "$version" = "$released" ] || [ "${newest/\~/-}" != "$version" ]; then
             echo "::error file=app/tauri.conf.json::version $version is not above the released $released"
             exit 1
           fi

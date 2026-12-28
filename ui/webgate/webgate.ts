@@ -1,11 +1,12 @@
 // All the public site holds. It keeps the link to the desktop, and the page on the UI built with that
-// desktop: whenever the desktop names a UI other than the one running, that one is got and takes its
-// place. This page stays for as long as the UI does, so no UI has to replace itself. What is kept from
+// desktop: whenever the desktop is of another version than the UI running, its own is got and takes that
+// one's place. This page stays for as long as the UI does, so no UI has to replace itself. What is kept from
 // an earlier visit opens at once, without the network. A UI without the official signature opens only
 // when the user says so twice, in every page anew. Pairing and everything after is the UI's own.
 import { adoptLink, dropTicket, passOver, selectedTarget, type Target } from "../services/host/easyTarget";
 import { ELSEWHERE, keepLink, type LinkUser } from "../services/host/keepLink";
-import { currentId, drop, forget, keep, kept, prune, serveMissing, takeBundle, type Kept } from "../services/webgate/uiBundle";
+import { pageVersion, runsOn } from "../services/host/version";
+import { currentVersion, drop, forget, isVersion, keep, kept, keptAny, prune, serveMissing, takeBundle, type Kept } from "../services/webgate/uiBundle";
 import { tapUi, type TappedLink } from "../services/webgate/uiTap";
 import { ask, button, linkField, mount, say } from "./page";
 
@@ -51,29 +52,27 @@ async function served() {
 }
 
 function open(target:Target) {
-  /** The link the desktop named its UI on, last. */
+  /** The link the desktop said its version on, last. */
   let live: TappedLink|null = null;
-  /** The UI in this page. */
-  let running: string|null = null;
-  let job: { link:TappedLink; id:unknown }|null = null;
-  /** The UI asked about, and the answer: links come and go while the question is up. */
-  let asked: { id:string; use:Promise<boolean> }|null = null;
+  let job: { link:TappedLink; version:unknown }|null = null;
+  /** The version asked about, and the answer: links come and go while the question is up. */
+  let asked: { version:string; use:Promise<boolean> }|null = null;
 
   const link = keepLink(async () => {
     const { openEasy } = await import("../services/host/easy");
-    const tapped = tapUi(await openEasy(target), id => { live = tapped; void follow(tapped, id); });
+    const tapped = tapUi(await openEasy(target), version => { live = tapped; void follow(tapped, version); });
     return tapped.wire;
   }, () => {
     // Getting a UI finds a dead link by itself.
     const now = live;
-    if (now && !job) void currentId(now.read, ALIVE_MS).then(id => follow(now, id)).catch(() => { /* closed */ });
+    if (now && !job) void currentVersion(now.read, ALIVE_MS).then(version => follow(now, version)).catch(() => { /* closed */ });
   });
   const webgate = globalThis.loomWebgate = { host:target.host, link, leave:null } as NonNullable<typeof globalThis.loomWebgate>;
 
   /** Until a UI is open, the link is this page's. */
   const own: LinkUser = {
     trying: () => say("데스크톱에 연결하고 있어요"),
-    opened() { /* `follow` hears which UI the desktop has */ },
+    opened() { /* `follow` hears which version the desktop is */ },
     ended: tell,
   };
   function tell(why:unknown) {
@@ -82,27 +81,28 @@ function open(target:Target) {
     else button(why === ELSEWHERE ? "여기서 사용" : "다시 시도", () => location.reload());
   }
 
-  /** Works on until the page runs the UI `id` and has all its files, or the desktop names another or is gone. */
-  async function follow(link:TappedLink, id:unknown) {
-    if (job?.link === link && job.id === id) return;
-    const mine = job = { link, id };
+  /** Works on until the page runs the UI of `version` and has all its files, or the desktop says another or is gone. */
+  async function follow(link:TappedLink, version:unknown) {
+    if (job?.link === link && job.version === version) return;
+    const mine = job = { link, version };
+    const getting = keptAny() ? "버전 불일치로 앱 버전 동기화중." : "화면을 받고 있어요";
     while (job === mine && link.open) {
       try {
-        if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id)) throw "NO_UI";
-        if (!running) await served();
-        await takeBundle({
-          id, read:link.read, key:__LOOM_UPDATE_KEY__,
-          unsigned: () => allowed(id),
-          progress: done => { if (!running) say(`화면을 받고 있어요 ${Math.floor(done * 100)}%`); },
+        if (!isVersion(version)) throw "NO_UI";
+        if (!pageVersion()) await served();
+        const folder = await takeBundle({
+          version, host:target.host, read:link.read, key:__LOOM_UPDATE_KEY__,
+          unsigned: () => allowed(version),
+          progress: done => { if (!pageVersion()) say(`${getting} ${Math.floor(done * 100)}%`); },
           ready: async (bundle, official) => {
             if (job !== mine) return;
             if (official) keep(target.host, bundle);
             await show(bundle);
           },
         });
-        if (running === id) { await prune(id); break; }
+        if (runsOn(version)) { await prune(version, folder); break; }
       } catch (why) {
-        if (!running && link.open) tell(why);
+        if (!pageVersion() && link.open) tell(why);
         if (FINAL.has(why)) break;
       }
       await new Promise(resolve => setTimeout(resolve, AGAIN_MS));
@@ -112,8 +112,8 @@ function open(target:Target) {
 
   /** Puts a UI in the page; one that is there leaves first, with what is being written saved. */
   async function show(bundle:Kept) {
-    if (!running) return start(bundle);
-    if (running !== bundle.id) await renew();
+    if (!pageVersion()) return start(bundle);
+    if (!runsOn(bundle.version)) await renew();
   }
   async function renew() {
     const go = () => location.reload();
@@ -121,13 +121,13 @@ function open(target:Target) {
   }
 
   /**
-   * Throws unless the user lets the UI `id` open without the official signature. A page that runs
+   * Throws unless the user lets the UI of `version` open without the official signature. A page that runs
    * another leaves the question to the next.
    */
-  async function allowed(id:string) {
-    if (asked?.id !== id) {
-      if (running) { forget(target.host); await renew(); throw "UNSIGNED"; }
-      asked = { id, use:askUnsigned() };
+  async function allowed(version:string) {
+    if (asked?.version !== version) {
+      if (pageVersion()) { forget(target.host); await renew(); throw "UNSIGNED"; }
+      asked = { version, use:askUnsigned() };
     }
     if (await asked.use) return;
     link.stop();
@@ -136,16 +136,17 @@ function open(target:Target) {
   }
 
   async function start(bundle:Kept) {
-    running = bundle.id;
+    const page = document.documentElement.dataset;
+    page.version = bundle.version;
     try { await mount(bundle); }
     catch {
-      running = null;
-      await drop(target.host, bundle.id);
+      delete page.version;
+      await drop(target.host, bundle.version);
       throw "UNOPENED";
     }
   }
 
-  serveMissing(() => running, path => live ? live.read(path) : Promise.reject("OFFLINE"));
+  serveMissing(target.host, pageVersion, path => live ? live.read(path) : Promise.reject("OFFLINE"));
   link.start(own);
   const last = kept(target.host);
   // Its files are only there through the service worker.

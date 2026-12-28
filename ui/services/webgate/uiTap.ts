@@ -9,10 +9,10 @@ const PIECE_MS = 30_000;
 
 /**
  * Reads the desktop's UI over a link that the UI itself also uses (`asset`, web_host's server.rs).
- * `wire` carries everything else, kept until the UI listens. `named` hears which UI the desktop has,
+ * `wire` carries everything else, kept until the UI listens. `named` hears which version the desktop is,
  * from the first message.
  */
-export function tapUi(raw:Wire, named:(bundle:unknown)=>void) {
+export function tapUi(raw:Wire, named:(version:unknown)=>void) {
   const pieces = new Map<string, { timer:number; resolve:(piece:Piece)=>void; reject:(why:unknown)=>void }>();
   const unheard: string[] = [];
   let hear: ((text:string)=>void)|null = null;
@@ -30,7 +30,7 @@ export function tapUi(raw:Wire, named:(bundle:unknown)=>void) {
   raw.onmessage = text => {
     if (!begun) {
       begun = true;
-      named(JSON.parse(text).bundle);
+      named(JSON.parse(text).version);
     } else if (pieces.size && text.includes('"t":"asset"')) {
       const message = JSON.parse(text);
       if (message.t === "asset") {

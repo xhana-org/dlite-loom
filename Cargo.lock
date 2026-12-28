@@ -3715,7 +3715,6 @@ dependencies = [
  "script_process",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "skill_bake",
  "tailscale",
  "tempfile",

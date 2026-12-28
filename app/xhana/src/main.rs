@@ -39,7 +39,6 @@ fn main() -> ExitCode {
         }
         Err(web_host::client::Unanswered::Unconfirmed) => refuse("UNCONFIRMED", &[]),
         Err(web_host::client::Unanswered::Unreachable) => refuse("UNREACHABLE", &[]),
-        Err(web_host::client::Unanswered::Outdated) => refuse("OUTDATED", &[]),
         Err(web_host::client::Unanswered::Rejected) => refuse("NO_SEAT", &[]),
     }
 }

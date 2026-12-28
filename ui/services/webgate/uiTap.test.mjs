@@ -7,21 +7,21 @@ function setup() {
   globalThis.window = { setTimeout };
   const asked = [], named = [], heard = [];
   const raw = { send: text => asked.push(JSON.parse(text)), close(code) { this.onclose(code); } };
-  const link = tapUi(raw, bundle => named.push(bundle));
+  const link = tapUi(raw, version => named.push(version));
   return { raw, link, asked, named, heard, say: message => raw.onmessage(JSON.stringify(message)) };
 }
 const piece = (path, at, size, text) => ({ t:"asset", path, at, size, data:deflateRawSync(text).toString("base64") });
 
 test("files come over the link beside everything else, which waits for the UI to listen", async () => {
   const { link, asked, named, heard, say } = setup();
-  say({ t:"challenge", bundle:"b1" });
-  assert.deepEqual(named, ["b1"]);
+  say({ t:"challenge", version:"1.0.0" });
+  assert.deepEqual(named, ["1.0.0"]);
   const file = link.read("a.js");
   say(piece("a.js", 0, 5, "abc"));
   for (let i = 0; i < 200 && asked.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 10));
   assert.deepEqual(asked.map(a => a.at), [0, 3]);
   link.wire.onmessage = text => heard.push(JSON.parse(text));
-  assert.deepEqual(heard, [{ t:"challenge", bundle:"b1" }]);
+  assert.deepEqual(heard, [{ t:"challenge", version:"1.0.0" }]);
   say({ t:"event", data:{ t:"asset" } });
   say(piece("a.js", 3, 5, "de"));
   assert.equal(new TextDecoder().decode(await file), "abcde");

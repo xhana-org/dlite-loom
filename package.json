@@ -1,7 +1,6 @@
 {
   "name": "dliteloom",
   "private": true,
-  "version": "0.1.0",
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
@@ -9,6 +8,7 @@
     "dev": "node ui/shell/generateIcons.mjs && vite",
     "test": "node --conditions=browser --test ui/screens/session/state/chatSubscription.test.mjs ui/shared/state/pageExit.test.mjs ui/shared/state/hostDirectory.test.mjs ui/services/host/rtcWire.test.mjs ui/services/host/hostConnection.test.mjs ui/services/host/keepLink.test.mjs ui/services/webgate/uiTap.test.mjs ui/services/host/easyTarget.test.mjs ui/services/webgate/uiBundle.test.mjs ui/componentStyles.test.mjs ui/screens/skillBake/state/graph.test.mjs ui/shared/interactions/menus/menus.test.mjs ui/shared/interactions/notices/notices.test.mjs ui/screens/session/state/chatHistory.test.mjs ui/screens/session/state/jsonc.test.mjs ui/screens/session/state/hostHolds.test.mjs ui/screens/session/state/viewList.test.mjs ui/screens/session/state/commandLine.test.mjs ui/shared/state/pinRules.test.mjs ui/screens/session/chat/markdown.test.mjs ui/screens/session/chat/toolFormat.test.mjs ui/screens/session/chat/copySelection.test.mjs ui/shell/nav/mobileBack.test.mjs ui/shell/sidebar/workspaces.test.mjs ui/shell/sidebar/gitTree.test.mjs ui/screens/git/gitState.test.mjs ui/screens/git/fileTree.test.mjs ui/shared/interactions/dialogs/dialogs.test.mjs ui/shared/interactions/drag/list.test.mjs ui/shared/interactions/horizontalPull.test.mjs ui/shared/interactions/pullRefresh.test.mjs ui/shared/interactions/sheetPull.test.mjs ui/shared/interactions/sheetPlace.test.mjs",
     "build": "node ui/shell/generateIcons.mjs && tsc --noEmit && vite build && node ui/shell/signBundle.mjs",
+    "build:dev": "node ui/shell/generateIcons.mjs && vite build --mode dev && node ui/shell/signBundle.mjs",
     "build:webgate": "vite build --config ui/webgate/vite.config.ts",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",

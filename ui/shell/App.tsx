@@ -62,8 +62,8 @@ function Splash(props: { caption?: string; onRetry?: () => void }) {
   );
 }
 
-/** The webgate gets the desktop's UI by itself; anywhere else the app has to be updated. */
-const OUTDATED = globalThis.loomWebgate ? "데스크톱에 맞는 화면을 받고 있어요." : "데스크톱 앱과 버전이 달라요. 데스크톱 앱을 업데이트한 뒤 다시 열어 주세요.";
+/** The webgate gets the desktop's UI, and a host's own page reloads; a desktop's page on another desktop stays as it is. */
+const OUTDATED = viaEasy && !globalThis.loomWebgate ? "기기간 버전 동기화를 진행해주세요." : "버전 불일치로 앱 버전 동기화중.";
 
 export function App() {
   let rootEl: HTMLElement | undefined;
