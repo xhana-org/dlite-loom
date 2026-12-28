@@ -34,7 +34,7 @@ export function createHost(easy:Target|null) {
   /** The page's own desktop is reached over the link of the webgate this UI runs in, when there is one. */
   const link = !easy ? keepLink(openSocket)
     : globalThis.loomWebgate?.host === easy.host ? globalThis.loomWebgate.link
-    : keepLink(async () => (await import("./easy")).openEasy(easy));
+    : keepLink(async failed => (await import("./easy")).openEasy(easy, failed));
 
   /** The ticket is spent: this device signed in with the key it paired, or the desktop refused it. */
   function spendTicket() {

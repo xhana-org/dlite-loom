@@ -4,20 +4,21 @@
 // an earlier visit opens at once, without the network. A UI without the official signature opens only
 // when the user says so twice, in every page anew. Pairing and everything after is the UI's own.
 //
-// Opening and connecting are apart. While the desktop is out of reach this page is up, over the UI too once
-// connecting failed, with the other desktops paired here to go to: it needs neither a link nor a UI for that.
+// Opening and connecting are apart. This page is up, over a kept UI too, until the desktop is reached, and
+// again once connecting to it failed. The other desktops paired here are there to go to all the while: that
+// needs neither a link nor a UI.
 import { adoptLink, dropTicket, passOver, selectTarget, selectedTarget, targetName, targets, type Target } from "../services/host/easyTarget";
 import { ELSEWHERE, keepLink, type LinkUser } from "../services/host/keepLink";
 import { pageVersion, runsOn } from "../services/host/version";
 import { currentVersion, drop, forget, isVersion, keep, kept, keptAny, prune, serveMissing, takeBundle, type Kept } from "../services/webgate/uiBundle";
 import { tapUi, type TappedLink } from "../services/webgate/uiTap";
-import { ask, button, choice, linkField, lower, mount, say } from "./page";
+import type { LedState } from "../shared/interactions/dialog";
+import { ask, button, devices, linkField, lower, mount, say } from "./page";
 
 // The browser offers the installation once, maybe before the UI is there to hear it (beforeInstallPrompt.ts).
 window.addEventListener("beforeinstallprompt", event => { event.preventDefault(); globalThis.loomInstallPrompt = event; });
 
 const LINK = "데스크톱 원격 접근 창의 Easy Connect QR을 휴대폰 카메라로 찍어 열어 주세요.";
-const CONNECTING = "데스크톱에 연결하고 있어요";
 const NOT_GOT = "데스크톱에서 화면을 받지 못했어요.";
 const SAID: Record<string|number, string> = {
   DENIED: "이 링크로는 연결할 수 없어요. 데스크톱 원격 접근 창에서 새 QR을 받아 다시 열어 주세요.",
@@ -59,14 +60,18 @@ async function served() {
 function open(target:Target) {
   /** The link the desktop said its version on, last. */
   let live: TappedLink|null = null;
+  /** The last try to connect came through. */
+  let reached = false;
   let job: { link:TappedLink; version:unknown }|null = null;
   /** The version asked about, and the answer: links come and go while the question is up. */
   let asked: { version:string; use:Promise<boolean> }|null = null;
 
-  const link = keepLink(async () => {
-    const wire = await import("../services/host/easy").then(easy => easy.openEasy(target))
+  const link = keepLink(async failed => {
+    const wire = await import("../services/host/easy").then(easy => easy.openEasy(target, failed))
       .catch(why => { if (pageVersion()) tell(why); throw why; });
+    reached = true;
     lower();
+    show("on");
     const tapped = tapUi(wire, version => { live = tapped; void follow(tapped, version); });
     return tapped.wire;
   }, () => {
@@ -83,24 +88,21 @@ function open(target:Target) {
     ended: tell,
   };
   function tell(why:unknown) {
+    reached = live?.open ?? false;
+    show(reached ? "on" : "off");
     say(SAID[why as string] ?? "연결하지 못했어요. 다시 시도하고 있어요.");
     if (why === "DENIED") { dropTicket(target); linkField(paste); }
-    else button(why === ELSEWHERE ? "여기서 사용" : "다시 시도", again);
-    others();
+    else button(why === ELSEWHERE ? "여기서 사용" : "다시 시도", reached || FINAL.has(why) ? () => location.reload() : () => { connecting(); link.retry(); });
   }
-  /** What a UI has open stays: only the link is tried again. */
-  function again() {
-    if (!pageVersion()) return location.reload();
-    connecting();
-    link.retry();
-  }
-  function connecting() { say(CONNECTING); others(); }
-  function others() {
-    for (const { host } of targets()) if (host !== target.host) choice(`${targetName(host)}에 연결`, () => {
+  function connecting() { say(""); show("wait"); }
+  /** Says how it stands with this desktop. How it does with the others nobody asked. */
+  function show(led:LedState) {
+    const others = targets().filter(({ host }) => host !== target.host);
+    devices([{ name:targetName(target.host), led }, ...others.map(({ host }) => ({ name:targetName(host), go() {
       const go = () => { selectTarget(host); location.reload(); };
       // What cannot be saved now, with the desktop away, does not hold the user here.
       void renew(go).catch(go);
-    });
+    } }))]);
   }
 
   /** Works on until the page runs the UI of `version` and has all its files, or the desktop says another or is gone. */
@@ -119,7 +121,7 @@ function open(target:Target) {
           ready: async (bundle, official) => {
             if (job !== mine) return;
             if (official) keep(target.host, bundle);
-            await show(bundle);
+            await take(bundle);
           },
         });
         if (runsOn(version)) { await prune(version, folder); break; }
@@ -133,7 +135,7 @@ function open(target:Target) {
   }
 
   /** Puts a UI in the page; one that is there leaves first, with what is being written saved. */
-  async function show(bundle:Kept) {
+  async function take(bundle:Kept) {
     if (!pageVersion()) return start(bundle);
     if (!runsOn(bundle.version)) await renew();
   }
@@ -165,6 +167,7 @@ function open(target:Target) {
       await drop(target.host, bundle.version);
       throw "UNOPENED";
     }
+    if (reached) lower();
   }
 
   serveMissing(target.host, pageVersion, path => live ? live.read(path) : Promise.reject("OFFLINE"));

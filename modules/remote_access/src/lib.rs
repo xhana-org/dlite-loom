@@ -40,7 +40,7 @@ pub const OFFERS_PER_MINUTE: usize = 30;
 /// Refusals sent back per minute: anyone can sign an offer, and each refusal is a message this
 /// computer publishes to the relays.
 pub const REFUSALS_PER_MINUTE: usize = 10;
-/// The Easy Connect envelope version both sides speak; a device on another one is told to update.
+/// The Easy Connect envelope version both sides speak.
 pub const EASY_VERSION: u64 = 1;
 /// Relays used when `remote.json` names none.
 pub const DEFAULT_RELAYS: [&str; 3] = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net"];
@@ -252,7 +252,7 @@ impl Offer {
     }
 }
 
-/// Candidates one side found after its offer or answer went out, sent once, together:
+/// Candidates one side found after its offer or answer went out, a few together:
 /// `{v, type:"candidates", session, candidates:["candidate:…", …]}`.
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 pub struct Candidates {

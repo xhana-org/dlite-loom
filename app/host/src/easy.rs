@@ -1,6 +1,6 @@
 //! Easy Connect wiring: a signed, encrypted offer from the relays is read and admitted by
 //! remote access, answered by WebRTC, and its channel runs the same session as every other
-//! client. Candidates either side finds after its message went out follow in one batch. A
+//! client. Candidates either side finds after its message went out follow as they are found. A
 //! refusal goes back to the device as a code, within remote access's refusal budget.
 
 use crate::{Core, now_ms};
@@ -77,11 +77,10 @@ async fn answer(core: Weak<Core>, signal: Arc<nostr_signal::Signal>, rtc: Arc<rt
             Ok(answer) => {
                 signal.send(&from, &offer.answer(&answer.sdp));
                 let Some(host) = core.host.get().cloned() else { continue };
-                let (late, signal, to) = (answer.late, signal.clone(), from.clone());
+                let (mut found, signal, to) = (answer.found, signal.clone(), from.clone());
                 tokio::spawn(async move {
-                    let found = late.found().await;
-                    if !found.is_empty() {
-                        signal.send(&to, &loom_remote::Candidates::text(&offer.session, &found));
+                    while let Some(candidates) = found.next().await {
+                        signal.send(&to, &loom_remote::Candidates::text(&offer.session, &candidates));
                     }
                 });
                 tokio::spawn(async move {

@@ -5,11 +5,11 @@ async fn runtimes_exchange_framed_messages_in_both_directions() {
     let a = Negotiations::new(vec![]);
     let b = Negotiations::new(vec![]);
     let offer = a.offer("b", "1").await.unwrap();
-    let answer = b.answer("a", "1", &offer).await.unwrap();
-    assert_eq!(a.finish("b", "stale", answer.sdp.clone()).await.err(), Some("EXPIRED"));
-    let opening = a.finish("b", "1", answer.sdp.clone()).await.unwrap();
-    assert_eq!(a.finish("b", "1", answer.sdp).await.err(), Some("EXPIRED"));
-    let (left, right) = tokio::join!(opening.opened(), answer.opening.opened());
+    let (sdp, answering) = b.answer("a", "1", &offer).await.unwrap();
+    assert_eq!(a.finish("b", "stale", sdp.clone()).await.err(), Some("EXPIRED"));
+    let opening = a.finish("b", "1", sdp.clone()).await.unwrap();
+    assert_eq!(a.finish("b", "1", sdp).await.err(), Some("EXPIRED"));
+    let (left, right) = tokio::join!(opening.opened(), answering.opened());
     let (mut left, mut right) = (left.unwrap(), right.unwrap());
     let text = "역할".repeat(8000);
     assert!(left.send(&text).await);
@@ -160,6 +160,17 @@ async fn candidates_that_come_after_the_offer_are_still_used() {
     peer.set_remote_description(RTCSessionDescription::answer(sdp).unwrap()).await.unwrap();
     rtc.add_candidates("phone", "another session", &candidates).await;
     rtc.add_candidates("phone", "s1", &candidates).await;
+    assert!(opening.opened().await.is_some());
+    let _ = peer.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_does_not_wait_for_a_stun_server_out_of_reach() {
+    let rtc = Rtc::new(vec!["stun:127.0.0.1:9".into()]);
+    let (peer, _channel, offer) = device().await;
+    let Answer { sdp, opening, mut found } = tokio::time::timeout(Duration::from_secs(1), rtc.answer("phone", "s1", &offer)).await.unwrap().unwrap();
+    peer.set_remote_description(RTCSessionDescription::answer(sdp).unwrap()).await.unwrap();
+    tokio::spawn(async move { while found.next().await.is_some() {} });
     assert!(opening.opened().await.is_some());
     let _ = peer.close().await;
 }
