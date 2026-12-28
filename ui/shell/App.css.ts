@@ -1,5 +1,6 @@
 import { keyframes, style } from "@vanilla-extract/css";
 import { backdropBlur } from "../shared/tokens/glass";
+import { splashBackground } from "../shared/tokens/startup";
 import { vars } from "../shared/tokens/theme.css";
 
 export { lift } from "../shared/components/StartScreen.css";
@@ -65,8 +66,8 @@ export const banner = style({
   fontSize: font.size.xs,
 });
 
-/** A whole screen over the app: pairing another desktop, or the start screen while this one is lost. */
-export const over = style({ position: "fixed", inset: 0, zIndex: zIndex.banner, background: color.bg });
+/** A whole screen over the app, black like those before it. */
+export const over = style({ position: "fixed", inset: 0, zIndex: zIndex.banner, background: splashBackground });
 
 export const switchHost = style({
   position: "fixed", top: space[4], left: space[4], zIndex: zIndex.banner,
