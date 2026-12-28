@@ -369,7 +369,7 @@
 | 브라우저 | 지원 수준 | 홈 화면 추가 |
 | --- | --- | --- |
 | **iOS Safari 16.4+** | 1차 | 공유 시트 수동 안내 (`platform/iosShareSheet.ts`) |
-| **Android Chrome** | 1차 | `beforeinstallprompt` 버튼 (`platform/beforeInstallPrompt.ts`) |
+| **Android Chrome** | 1차 | "앱 설치하기" 버튼(`platform/beforeInstallPrompt.ts`). 누를 때 `beforeinstallprompt`가 와 있으면 그 창을 띄우고, 없으면 접혀 있던 메뉴 순서를 펼친다. 허락했거나 취소한 것은 기억하지 않는다 |
 | Firefox·기타 | 웹 표준 범위 | 브라우저 메뉴 안내(공통) |
 
 * **웹 자산 & 캐시:** `ui/shell/manifest.json` → `dist/manifest.webmanifest`, `public/sw.js`(화면은 네트워크 우선·오프라인 시 마지막 셸, 해시 번들은 캐시 우선, `/ws` 비캐시), `public/icons/`. 아이콘 원본은 `app/icons/logo-source/`의 `logo-background.png`(배경 있음)·`logo-transparent.png`(투명)·`logo-header.png`(창 헤더) 셋뿐이며, `pnpm icons`가 데스크톱·PWA·앱 내부 로고를 모두 생성한다. 서비스 워커는 데스크톱 창이 아닐 때만 등록한다.

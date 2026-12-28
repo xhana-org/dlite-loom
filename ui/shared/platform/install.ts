@@ -37,6 +37,12 @@ export function installWay(): InstallWay {
   return touch() ? { kind: "manual", steps: MENU_STEPS } : { kind: "none" };
 }
 
+/** The steps by hand, whatever the browser offers now. `asks`: it is one that may ask itself, at some time. */
+export function manualInstall(): { steps: readonly string[]; asks: boolean } {
+  const way = iosShareSheet.way();
+  return way?.kind === "manual" ? { steps: way.steps, asks: false } : { steps: MENU_STEPS, asks: true };
+}
+
 /** Calls `heard` with the new way whenever it may have changed (read `installWay` for now). */
 export function watchInstall(heard: (way: InstallWay) => void): () => void {
   const tell = () => heard(installWay());

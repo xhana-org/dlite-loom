@@ -21,6 +21,7 @@ export const icon = style({ width: "72px", height: "72px", borderRadius: radius[
 export const title = style({ margin: 0, fontSize: `calc(${font.size.base} * 1.25)`, fontWeight: font.weight.semibold });
 export const how = style({ display: "grid", gap: space[3], width: "100%" });
 export const install = style({
+  width: "100%",
   minHeight: size[12],
   border: 0,
   borderRadius: radius.full,
@@ -30,6 +31,17 @@ export const install = style({
   fontSize: font.size.base,
   fontWeight: font.weight.semibold,
   cursor: "pointer",
+});
+export const fold = style({ width: "100%" });
+export const more = style({
+  display: "grid",
+  placeItems: "center",
+  minHeight: size[10],
+  color: color.textMuted,
+  textDecoration: "underline",
+  textUnderlineOffset: "0.25em",
+  cursor: "pointer",
+  selectors: { "&::-webkit-details-marker": { display: "none" }, "[open] > &": { marginBottom: space[2] } },
 });
 export const steps = style({ margin: 0, padding: 0, display: "grid", gap: space[2], listStyle: "none", counterReset: "step", textAlign: "start" });
 export const step = style({
