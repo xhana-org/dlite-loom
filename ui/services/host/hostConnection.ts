@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { localSession, desktop } from "../native";
-import { dropTicket, shareLink, type Target, type EasyProblem } from "./easyTarget";
+import { dropTicket, NAME_PREFIX, shareLink, type Target, type EasyProblem } from "./easyTarget";
 import { ELSEWHERE, keepLink, type Why, type Wire } from "./keepLink";
 import * as browserKey from "./deviceKey";
 import * as desktopKey from "./desktopKey";
@@ -43,7 +43,7 @@ export function createHost(easy:Target|null) {
   /** Where this device's key is kept, and which desktop it is for. */
   const deviceKey = desktop ? desktopKey : browserKey;
   const KEY_NAME = desktop ? id : easy ? `loom.device.${easy.host}` : "loom.device";
-  const NAME_KEY = `loom.hostName.${id}`;
+  const NAME_KEY = NAME_PREFIX + id;
   const [hostName, setHostName] = createSignal(savedName());
   /** The host computer's name as it last told this device, kept for while it is offline. */
   function savedName(): string {

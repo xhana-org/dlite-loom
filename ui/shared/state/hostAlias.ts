@@ -1,8 +1,8 @@
 import { createSignal } from "solid-js";
 import type { Host } from "../../services/host";
+import { ALIAS_PREFIX } from "../../services/host/easyTarget";
 import { desktop } from "../../services/native";
 
-const ALIAS_PREFIX = "loom.hostAlias.";
 const [aliasRev, setAliasRev] = createSignal(0);
 
 export function readHostAlias(id: string): string {

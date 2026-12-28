@@ -15,14 +15,23 @@ text.setAttribute("role", "status");
 const actions = document.createElement("div");
 actions.className = css.actions;
 page.append(mark, text, actions);
-document.body.append(page);
+let mounted = false;
 
-/** Shows `words` and nothing to press. */
-export function say(words:string) { text.textContent = words; actions.replaceChildren(); }
+/** Shows `words` and nothing to press, over the UI when one is open. */
+export function say(words:string) {
+  text.textContent = words;
+  actions.replaceChildren();
+  if (!page.isConnected) document.body.append(page);
+}
+/** Leaves the page to the UI, when one is open. */
+export function lower() { if (mounted) page.remove(); }
 
-export function button(label:string, press:()=>void) {
+export const button = (label:string, press:()=>void) => put(label, press, css.button);
+/** One of several to choose from. */
+export const choice = (label:string, press:()=>void) => put(label, press, css.choice);
+function put(label:string, press:()=>void, look:string) {
   const made = document.createElement("button");
-  made.className = css.button;
+  made.className = look;
   made.textContent = label;
   made.onclick = press;
   actions.append(made);
@@ -81,5 +90,6 @@ export async function mount({ entry, css:sheets }:Kept) {
   })));
   // Its first screen is drawn by the time this is done (ui/shell/main.tsx).
   await import(/* @vite-ignore */ address(entry));
-  page.remove();
+  mounted = true;
+  lower();
 }

@@ -1,0 +1,114 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { setTimeout as pause } from "node:timers/promises";
+
+// The webgate's own code, on a page that writes down what it shows and a link that answers as told.
+const PAGE = `const { seen } = globalThis;
+export const say = words => { seen.words = words; seen.up = true; seen.press = {}; };
+export const button = (label, press) => { seen.press[label] = press; }, choice = button;
+export const lower = () => { if (seen.mounted) seen.up = false; };
+export const linkField = () => {}, ask = async () => "";
+export const mount = async ({ version }) => { if (globalThis.gone) throw "gone"; seen.mounted = version; seen.up = false; };`;
+const mock = code => ({ shortCircuit:true, url:"data:text/javascript," + encodeURIComponent(code) });
+registerHooks({ resolve(specifier, context, next) {
+  const from = context.parentURL ?? "";
+  // Each webgate has a page of its own.
+  if (from.includes("/webgate.ts") && specifier === "./page") return mock(PAGE + "//" + from);
+  if (specifier.endsWith("/host/easy")) return mock("export const openEasy = target => globalThis.reach(target.host)");
+  return next(/^\.\.?\//.test(specifier) && !/\.\w+$/.test(specifier) ? specifier + ".ts" : specifier, context);
+} });
+
+const A = "a".repeat(64), B = "b".repeat(64);
+const storage = (entries = {}) => {
+  const items = new Map(Object.entries(entries));
+  return { getItem:k => items.get(k) ?? null, setItem:(k, v) => void items.set(k, v) };
+};
+let visits = 0;
+/** Opens the site on a phone paired with B, which it reaches first, and A. */
+async function visit({ kept = {}, reach, gone = false }) {
+  const seen = { up:false, mounted:null, press:{}, reloads:0 };
+  Object.assign(globalThis, { seen, reach, gone, __LOOM_UPDATE_KEY__:"" });
+  globalThis.window = Object.assign(new EventTarget(), { setTimeout, clearTimeout, caches:{} });
+  globalThis.caches = { open:async () => ({ match:async () => undefined, keys:async () => [], delete:async () => true }) };
+  globalThis.document = Object.assign(new EventTarget(), { visibilityState:"visible", documentElement:{ dataset:{} } });
+  globalThis.location = { href:"https://app.example/", pathname:"/", search:"", hash:"", reload() { seen.reloads++; } };
+  globalThis.sessionStorage = storage();
+  globalThis.localStorage = storage({
+    "loom.targets":JSON.stringify([B, A].map(host => ({ host, relays:["wss://r"], secret:"0", ticket:null }))),
+    "loom.uiBundles":JSON.stringify(kept), [`loom.hostName.${A}`]:"집",
+  });
+  const serviceWorker = Object.assign(new EventTarget(), { controller:{}, register:async () => {}, startMessages() {} });
+  Object.defineProperty(globalThis, "navigator", { configurable:true, value:{ serviceWorker } });
+  delete globalThis.loomWebgate;
+  await import(`./webgate.ts?${visits++}`);
+  await pause(20);
+  return seen;
+}
+const off = async () => { throw "NO_ANSWER"; };
+const bundle = { version:"1.0.0", entry:"m.js", css:[] };
+const selected = () => sessionStorage.getItem("loom.selected");
+const stop = () => globalThis.loomWebgate.link.stop();
+
+test("with the desktop off and no UI kept, the other desktops are there to go to", async () => {
+  const seen = await visit({ reach:off });
+  assert.match(seen.words, /응답하지 않아요/);
+  assert.deepEqual(Object.keys(seen.press), ["다시 시도", "집에 연결"]);
+  seen.press["집에 연결"]();
+  assert.deepEqual([selected(), seen.reloads], [A, 1]);
+  stop();
+});
+
+test("they are there while it is still connecting, and stay as they are when it tries again", async () => {
+  let fail;
+  const seen = await visit({ reach:() => new Promise((_, reject) => { fail = reject; }) });
+  assert.deepEqual(Object.keys(seen.press), ["집에 연결"]);
+  fail("NO_ANSWER");
+  await pause(10);
+  const { press } = seen;
+  await pause(600);
+  assert.equal(seen.press, press);
+  stop();
+});
+
+test("the UI kept from the last visit opens with the desktop off, and the choice comes over it until it connects", async () => {
+  let reach = off;
+  const seen = await visit({ kept:{ [B]:bundle }, reach:() => reach() });
+  assert.equal(seen.mounted, "1.0.0");
+  // The UI has the link from here on; the choice is the webgate's all the same.
+  globalThis.loomWebgate.link.start({ trying() {}, opened() {}, ended() {} });
+  await pause(600);
+  assert.deepEqual([seen.up, Object.keys(seen.press)], [true, ["다시 시도", "집에 연결"]]);
+  reach = async () => ({ send() {}, close() {}, onmessage() {}, onclose() {} });
+  seen.press["다시 시도"]();
+  await pause(10);
+  assert.deepEqual([seen.up, seen.reloads], [false, 0]);
+  stop();
+});
+
+test("a UI that saves before it leaves does so, and one that cannot does not hold the user", async () => {
+  for (const leave of [async go => go(), async () => { throw "UNSAVED"; }]) {
+    const seen = await visit({ kept:{ [B]:bundle }, reach:off });
+    let asked = 0;
+    globalThis.loomWebgate.leave = go => { asked++; return leave(go); };
+    await pause(600);
+    seen.press["집에 연결"]();
+    await pause(10);
+    assert.deepEqual([asked, selected(), seen.reloads], [1, A, 1]);
+    stop();
+  }
+});
+
+test("a kept UI whose files the browser dropped is forgotten, and the page starts over without it", async () => {
+  const seen = await visit({ kept:{ [B]:bundle }, reach:off, gone:true });
+  assert.deepEqual([seen.reloads, localStorage.getItem("loom.uiBundles")], [1, "{}"]);
+  stop();
+});
+
+test("a desktop that gives no UI is told of as just that", async () => {
+  const wire = { send() {}, close() {}, onmessage() {}, onclose() {} };
+  const seen = await visit({ reach:async () => { setTimeout(() => wire.onmessage('{"t":"challenge","nonce":"n"}')); return wire; } });
+  assert.equal(seen.words, "데스크톱에서 화면을 받지 못했어요.");
+  assert.deepEqual(Object.keys(seen.press), ["다시 시도", "집에 연결"]);
+  stop();
+});

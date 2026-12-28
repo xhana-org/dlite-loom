@@ -39,7 +39,7 @@ function put(list:Target[]) {
 
 /**
  * Why an Easy Connect attempt failed. DENIED: not let in (unpaired, or a ticket that expired) ·
- * REMOTE_OFF: Easy Connect is off on the desktop · OUTDATED: the desktop speaks another version ·
+ * REMOTE_OFF: Easy Connect is off on the desktop · OUTDATED: the desktop reads another form of offer ·
  * NO_RELAY: no relay reachable · NO_ANSWER: the desktop did not answer · NO_ROUTE: no direct path
  * between the two (Private Connect is the way then) · BUSY, BAD, OFFER, FAILED: from the desktop.
  */
@@ -62,6 +62,11 @@ export function setTargetRuntime(host:string, runtime:string) {
   put(kept.map(t => t.host === host ? { ...t, runtime } : t));
   save(() => app.setRuntime(host, runtime));
 }
+
+/** Where this device keeps the name the user gave a desktop, and the one the desktop told, each before its key. */
+export const ALIAS_PREFIX = "loom.hostAlias.", NAME_PREFIX = "loom.hostName.";
+export const targetName = (host:string) =>
+  localStorage.getItem(ALIAS_PREFIX + host) || localStorage.getItem(NAME_PREFIX + host) || host.slice(0, 10);
 
 export function selectTarget(id:string) {
   sessionStorage.setItem("loom.selected", id);

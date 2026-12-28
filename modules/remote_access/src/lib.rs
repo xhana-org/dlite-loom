@@ -230,7 +230,7 @@ struct Envelope {
 }
 
 impl Offer {
-    /// Reads an offer. `OUTDATED` for another envelope version (the device is told to update);
+    /// Reads an offer. `OUTDATED` for another envelope version;
     /// `BAD` for anything else that is not a usable offer, including an SDP with no DTLS
     /// fingerprint, which the signed envelope is there to vouch for.
     pub fn parse(text: &str) -> Result<Offer> {

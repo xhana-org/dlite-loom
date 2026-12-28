@@ -14,6 +14,7 @@ export default defineConfig({
   publicDir: here("../../public"),
   base: "./",
   define: { __LOOM_UPDATE_KEY__: JSON.stringify(tauri.plugins.updater.pubkey) },
-  plugins: [vanillaExtractPlugin(), pageIdentity()],
+  // The page is up over UIs of other versions, whose names for other tokens would be the same.
+  plugins: [vanillaExtractPlugin({ identifiers: ({ hash }) => `webgate_${hash}` }), pageIdentity()],
   build: { target: "es2022", outDir: here("../../dist-site"), emptyOutDir: true },
 });

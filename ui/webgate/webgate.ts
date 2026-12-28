@@ -3,26 +3,31 @@
 // one's place. This page stays for as long as the UI does, so no UI has to replace itself. What is kept from
 // an earlier visit opens at once, without the network. A UI without the official signature opens only
 // when the user says so twice, in every page anew. Pairing and everything after is the UI's own.
-import { adoptLink, dropTicket, passOver, selectedTarget, type Target } from "../services/host/easyTarget";
+//
+// Opening and connecting are apart. While the desktop is out of reach this page is up, over the UI too once
+// connecting failed, with the other desktops paired here to go to: it needs neither a link nor a UI for that.
+import { adoptLink, dropTicket, passOver, selectTarget, selectedTarget, targetName, targets, type Target } from "../services/host/easyTarget";
 import { ELSEWHERE, keepLink, type LinkUser } from "../services/host/keepLink";
 import { pageVersion, runsOn } from "../services/host/version";
 import { currentVersion, drop, forget, isVersion, keep, kept, keptAny, prune, serveMissing, takeBundle, type Kept } from "../services/webgate/uiBundle";
 import { tapUi, type TappedLink } from "../services/webgate/uiTap";
-import { ask, button, linkField, mount, say } from "./page";
+import { ask, button, choice, linkField, lower, mount, say } from "./page";
 
 // The browser offers the installation once, maybe before the UI is there to hear it (beforeInstallPrompt.ts).
 window.addEventListener("beforeinstallprompt", event => { event.preventDefault(); globalThis.loomInstallPrompt = event; });
 
 const LINK = "데스크톱 원격 접근 창의 Easy Connect QR을 휴대폰 카메라로 찍어 열어 주세요.";
-const UPDATE = "데스크톱 앱을 업데이트해 주세요.";
+const CONNECTING = "데스크톱에 연결하고 있어요";
+const NOT_GOT = "데스크톱에서 화면을 받지 못했어요.";
 const SAID: Record<string|number, string> = {
   DENIED: "이 링크로는 연결할 수 없어요. 데스크톱 원격 접근 창에서 새 QR을 받아 다시 열어 주세요.",
   REMOTE_OFF: "데스크톱에서 Easy Connect가 꺼져 있어요.",
   NO_RELAY: "인터넷 연결을 확인해 주세요.",
   NO_ANSWER: "데스크톱이 응답하지 않아요. 앱이 켜져 있는지 확인해 주세요.",
   NO_ROUTE: "이 네트워크에서는 데스크톱에 직접 연결할 수 없어요. 다른 네트워크나 Private Connect를 사용해 주세요.",
-  OUTDATED: UPDATE,
-  NO_UI: UPDATE,
+  NO_UI: NOT_GOT,
+  LIST: NOT_GOT,
+  FILE: NOT_GOT,
   UNSIGNED: "공식 서명이 없는 화면이라 열지 않았어요.",
   BROWSER: "이 브라우저에서는 열 수 없어요. 시크릿 창이 아닌 일반 창에서 열어 주세요.",
   UNOPENED: "화면을 열지 못했어요.",
@@ -59,8 +64,10 @@ function open(target:Target) {
   let asked: { version:string; use:Promise<boolean> }|null = null;
 
   const link = keepLink(async () => {
-    const { openEasy } = await import("../services/host/easy");
-    const tapped = tapUi(await openEasy(target), version => { live = tapped; void follow(tapped, version); });
+    const wire = await import("../services/host/easy").then(easy => easy.openEasy(target))
+      .catch(why => { if (pageVersion()) tell(why); throw why; });
+    lower();
+    const tapped = tapUi(wire, version => { live = tapped; void follow(tapped, version); });
     return tapped.wire;
   }, () => {
     // Getting a UI finds a dead link by itself.
@@ -71,14 +78,29 @@ function open(target:Target) {
 
   /** Until a UI is open, the link is this page's. */
   const own: LinkUser = {
-    trying: () => say("데스크톱에 연결하고 있어요"),
+    trying() { /* what is said stays, so what can be pressed does not move */ },
     opened() { /* `follow` hears which version the desktop is */ },
     ended: tell,
   };
   function tell(why:unknown) {
     say(SAID[why as string] ?? "연결하지 못했어요. 다시 시도하고 있어요.");
     if (why === "DENIED") { dropTicket(target); linkField(paste); }
-    else button(why === ELSEWHERE ? "여기서 사용" : "다시 시도", () => location.reload());
+    else button(why === ELSEWHERE ? "여기서 사용" : "다시 시도", again);
+    others();
+  }
+  /** What a UI has open stays: only the link is tried again. */
+  function again() {
+    if (!pageVersion()) return location.reload();
+    connecting();
+    link.retry();
+  }
+  function connecting() { say(CONNECTING); others(); }
+  function others() {
+    for (const { host } of targets()) if (host !== target.host) choice(`${targetName(host)}에 연결`, () => {
+      const go = () => { selectTarget(host); location.reload(); };
+      // What cannot be saved now, with the desktop away, does not hold the user here.
+      void renew(go).catch(go);
+    });
   }
 
   /** Works on until the page runs the UI of `version` and has all its files, or the desktop says another or is gone. */
@@ -115,8 +137,7 @@ function open(target:Target) {
     if (!pageVersion()) return start(bundle);
     if (!runsOn(bundle.version)) await renew();
   }
-  async function renew() {
-    const go = () => location.reload();
+  async function renew(go = () => location.reload()) {
     if (webgate.leave) await webgate.leave(go); else go();
   }
 
@@ -147,6 +168,7 @@ function open(target:Target) {
   }
 
   serveMissing(target.host, pageVersion, path => live ? live.read(path) : Promise.reject("OFFLINE"));
+  connecting();
   link.start(own);
   const last = kept(target.host);
   // Its files are only there through the service worker.
