@@ -6,9 +6,5 @@
   "build": { "command": "pnpm build:opener" },
   "assets": { "directory": "./dist-site" },
   "workers_dev": false,
-  "routes": [{ "pattern": "app.dliteloom.com", "custom_domain": true }],
-  // `wrangler deploy --env dev`: the Worker `dliteloom-dev`, the development app's site. The rest is inherited.
-  "env": {
-    "dev": { "routes": [{ "pattern": "dev.dliteloom.com", "custom_domain": true }] }
-  }
+  "routes": [{ "pattern": "app.dliteloom.com", "custom_domain": true }]
 }

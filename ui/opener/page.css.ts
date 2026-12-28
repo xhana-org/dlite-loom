@@ -1,10 +1,11 @@
 import { style } from "@vanilla-extract/css";
 import logo from "../shared/dlite-loom.png";
 import { tint } from "../shared/tokens/color";
+import { dialogScrim } from "../shared/tokens/dialog";
 import { splashBackground } from "../shared/tokens/startup";
 import { vars } from "../shared/tokens/theme.css";
 
-const { color, font, radius, size, space, stroke, zIndex } = vars;
+const { color, container, font, radius, shadow, size, space, stroke, zIndex } = vars;
 
 // It looks like the UI's splash (ui/shell/App.css.ts), which follows it.
 export const page = style({
@@ -58,3 +59,23 @@ export const button = style({
   font: "inherit",
   cursor: "pointer",
 });
+
+/** A question over the page. The page shows how the link is doing behind it. */
+export const question = style({
+  boxSizing: "border-box",
+  width: container.sm,
+  padding: space[6],
+  border: `${stroke[1]} solid ${color.border}`,
+  borderRadius: radius["3xl"],
+  background: color.surface,
+  boxShadow: shadow.float,
+  color: color.text,
+  selectors: {
+    "&[open]": { display: "grid", gap: space[3] },
+    "&::backdrop": dialogScrim,
+  },
+});
+
+const wide = { boxSizing: "border-box", display: "grid", placeItems: "center", width: "100%" } as const;
+export const advised = style([button, { ...wide, textDecoration: "none" }]);
+export const choice = style([button, { ...wide, background: color.raised, color: color.text }]);

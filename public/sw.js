@@ -1,6 +1,6 @@
 // DliteLoom service worker: lets the home-screen app open its shell when the desktop is out of
 // reach. Pages: network first, the last shell when offline. Hashed bundles: cache first (their
-// names change with their content). The host's API and socket are never cached.
+// names change with their content). The host's socket is never cached.
 // It also shows the desktop's notifications (Web Push): a push carries only a code, worded here,
 // and tapping the notification opens the app.
 const CACHE = "loom-shell";
@@ -62,7 +62,7 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (!url.pathname.startsWith(BASE)) return;
   const path = url.pathname.slice(BASE.length);
-  if (path === "ws" || path.startsWith("api/") || request.destination === "iframe") return;
+  if (path === "ws" || request.destination === "iframe") return;
   if (request.mode === "navigate") event.respondWith(page(request));
   else if (path.startsWith("b/")) event.respondWith(kept(event));
   else if (path.startsWith("assets/")) event.respondWith(bundle(request));

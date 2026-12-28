@@ -18,8 +18,8 @@ use std::{
 };
 use web_host::{Asset, Event, Host, Service};
 
-/// A debug build is the development app: its own data, keys, port and site, so it runs beside the
-/// installed app.
+/// A debug build is the development app: its own data, keys and port, so it runs beside the installed
+/// app.
 pub const DEV: bool = cfg!(debug_assertions);
 /// The app's identifier: names its data folder and its signing keys in the system key store.
 pub const APP_ID: &str = if DEV { "xhana.dlightloom.dev" } else { "xhana.dlightloom" };
@@ -27,7 +27,7 @@ pub const APP_ID: &str = if DEV { "xhana.dlightloom.dev" } else { "xhana.dlightl
 pub const HOST_PORT: u16 = if DEV { loom_contract::HOST_PORT + PORT_TRIES + 1 } else { loom_contract::HOST_PORT };
 /// Where the official web app is published (`wrangler.jsonc`, deployed by Cloudflare Workers
 /// Builds), the same address for every release.
-pub const OFFICIAL_SITE: &str = if DEV { "https://dev.dliteloom.com/" } else { "https://app.dliteloom.com/" };
+pub const OFFICIAL_SITE: &str = "https://app.dliteloom.com/";
 /// The web app Easy Connect's links open: the official site, or another one named at build time
 /// (`LOOM_EASY_SITE`).
 pub const EASY_SITE: &str = match option_env!("LOOM_EASY_SITE") {

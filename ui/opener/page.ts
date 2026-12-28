@@ -28,6 +28,34 @@ export function button(label:string, press:()=>void) {
   actions.append(made);
 }
 
+/**
+ * Asks over the page and answers the choice pressed, or "" when the question is put away. One with a
+ * `href` opens it and leaves the question up. A question still up is taken away and never answered.
+ */
+export function ask(title:string, words:string, choices:(string|{ label:string; href:string })[]) {
+  page.querySelector("dialog")?.remove();
+  const box = document.createElement("dialog");
+  box.className = css.question;
+  box.setAttribute("role", "alertdialog");
+  box.setAttribute("aria-label", title);
+  const head = document.createElement("strong");
+  head.textContent = title;
+  const body = document.createElement("p");
+  body.className = css.text;
+  body.textContent = words;
+  box.append(head, body, ...choices.map(choice => {
+    if (typeof choice !== "string") return Object.assign(document.createElement("a"), {
+      className:css.advised, textContent:choice.label, href:choice.href, target:"_blank", rel:"noopener",
+    });
+    return Object.assign(document.createElement("button"), {
+      className:css.choice, textContent:choice, onclick:() => box.close(choice),
+    });
+  }));
+  page.append(box);
+  box.showModal();
+  return new Promise<string>(resolve => { box.onclose = () => { box.remove(); resolve(box.returnValue); }; });
+}
+
 /** A home-screen app that does not share the browser's storage (iOS) takes the link by hand. `take` says whether it is one. */
 export function linkField(take:(link:string)=>boolean) {
   const input = document.createElement("input");

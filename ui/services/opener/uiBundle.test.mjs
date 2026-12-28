@@ -4,7 +4,7 @@ import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import { readFileSync } from "node:fs";
 import { blake2b } from "@noble/hashes/blake2.js";
 import { signed } from "./bundleSignature.ts";
-import { drop, keep, kept, prune, takeBundle } from "./uiBundle.ts";
+import { drop, keep, kept, prune, serveMissing, takeBundle } from "./uiBundle.ts";
 
 const pair = generateKeyPairSync("ed25519"), keyId = randomBytes(8);
 const text = (kind, body) => btoa(`untrusted comment: x\n${Buffer.concat([Buffer.from(kind), keyId, body]).toString("base64")}\n`);
@@ -34,7 +34,8 @@ function desktop(files, change = {}) {
     return served[path] === undefined ? null : new Uint8Array(Buffer.from(served[path]));
   } };
 }
-const get = (from, more = {}) => takeBundle({ id:from.id, read:from.read, key:KEY, progress() {}, ready: async bundle => keep("pc", bundle), ...more });
+const get = (from, more = {}) => takeBundle({ id:from.id, read:from.read, key:KEY, progress() {},
+  unsigned: async () => { throw "UNSIGNED"; }, ready: async (bundle, official) => { if (official) keep("pc", bundle); }, ...more });
 const FILES = { "assets/main.js":"main", "assets/a.js":"a", "assets/b.js":"b" };
 
 test("the first screen's files open the UI, the rest follow, and the one before it is dropped", async () => {
@@ -70,19 +71,49 @@ test("a cut transfer goes on where it stopped and is not opened before its first
   assert.deepEqual(again.asked, ["assets/b.js"]);
 });
 
-test("nothing that is not signed or not as listed is kept", async () => {
+test("nothing that is not as listed is kept, nor what the user did not allow", async () => {
   const other = generateKeyPairSync("ed25519").privateKey;
   const evil = desktop(FILES);
   const forged = text("ED", sign(null, blake2b(Buffer.from(await evil.read("bundle.json")), { dkLen:64 }), other));
   for (const [change, why] of [[{ "bundle.json.sig":undefined }, "UNSIGNED"], [{ "bundle.json.sig":forged }, "UNSIGNED"],
     [{ "assets/a.js":"x" }, "FILE"], [{ "bundle.json":"{}" }, "LIST"]]) {
-    page();
-    await assert.rejects(get(desktop(FILES, change)), e => e === why, why);
+    const cache = page(), from = desktop(FILES, change);
+    await assert.rejects(get(from), e => e === why, why);
+    if (why === "UNSIGNED") assert.deepEqual([cache.size, from.asked], [0, ["bundle.json", "bundle.json.sig"]]);
   }
+  // Not what the list says: broken, not a question of who made it.
   page();
-  // Only the development site takes an unsigned one.
-  await get(desktop(FILES, { "bundle.json.sig":undefined }), { key:null });
-  assert.ok(kept("pc"));
+  await assert.rejects(get(desktop(FILES, { "bundle.json.sig":undefined, "assets/a.js":"x" }), { unsigned: async () => {} }), e => e === "FILE");
+});
+
+test("an allowed UI lies apart from the official ones and is asked about each time", async () => {
+  const cache = page(), at = url => cache.get(`https://app.example/b/${url}`)?.clone().text();
+  // The same file names, with other content.
+  const own = desktop({ ...FILES, "assets/a.js":"own a" }, { "bundle.json.sig":undefined }), official = desktop(FILES);
+  let asked = 0, opened;
+  const allow = { unsigned: async () => { asked++; }, ready: async (bundle, signed) => { opened = [bundle, signed]; } };
+  await get(own, allow);
+  await get(own, allow);
+  assert.equal(asked, 2);
+  assert.deepEqual(opened, [{ id:own.id, entry:`${own.id}/assets/main.js`, css:[] }, false]);
+  assert.equal(kept("pc"), null);
+  await get(official, { ...allow, unsigned: () => assert.fail() });
+  assert.equal(opened[1], true);
+  assert.deepEqual([await at("assets/a.js"), await at(`${own.id}/assets/a.js`)], ["a", "own a"]);
+
+  // Its missing files come from the desktop to its own folder.
+  let hear;
+  Object.defineProperty(globalThis, "navigator", { configurable:true, value:{ serviceWorker:{ addEventListener:(_, f) => { hear = f; }, startMessages() {} } } });
+  serveMissing(() => own.id, own.read);
+  const miss = path => new Promise(resolve => hear({ data:{ loomMissing:path }, ports:[{ postMessage:resolve }] }));
+  cache.delete(`https://app.example/b/${own.id}/assets/b.js`);
+  assert.deepEqual([await miss(`${own.id}/assets/b.js`), await miss("assets/b.js")], [true, false]);
+  assert.equal(await at(`${own.id}/assets/b.js`), "b");
+
+  await prune(own.id);
+  assert.ok([...cache.keys()].every(url => url.includes(`/b/${own.id}/`)) && cache.size === 4);
+  await prune(official.id);
+  assert.ok([...cache.keys()].every(url => !url.includes(own.id)));
 });
 
 test("the app's update key reads as one and signs nothing here", () => {

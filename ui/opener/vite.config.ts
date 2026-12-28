@@ -14,6 +14,6 @@ export default defineConfig({
   publicDir: here("../../public"),
   base: "./",
   define: { __LOOM_UPDATE_KEY__: JSON.stringify(tauri.plugins.updater.pubkey) },
-  plugins: [vanillaExtractPlugin(), pageIdentity(process.env.WORKERS_CI_BRANCH === "dev" ? "DliteLoom Dev" : "DliteLoom")],
+  plugins: [vanillaExtractPlugin(), pageIdentity()],
   build: { target: "es2022", outDir: here("../../dist-site"), emptyOutDir: true },
 });
