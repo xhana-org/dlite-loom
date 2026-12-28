@@ -1,8 +1,7 @@
 import { keyframes, style } from "@vanilla-extract/css";
 import { backdropBlur } from "../shared/tokens/glass";
+import { splashBackground } from "../shared/tokens/startup";
 import { vars } from "../shared/tokens/theme.css";
-
-export { lift } from "../shared/components/StartScreen.css";
 
 const { stroke, zIndex, color, font, motion, space, radius } = vars;
 
@@ -11,15 +10,16 @@ const fadeIn = keyframes({
   to: { opacity: 1 },
 });
 
+/** Black until a desktop is connected; the shell brings its own surface. */
 export const root = style({
   height: "100%",
-  background: color.bg,
+  background: splashBackground,
   color: color.text,
   fontFamily: font.family.ui,
   fontSize: font.size.sm,
 });
 
-/** Fades MainShell cleanly over the already-lifted root surface without exposing black underneath. */
+/** Fades MainShell in over the black of the pages before it. */
 export const shellStage = style({
   height: "100%",
   background: color.bg,
@@ -65,8 +65,8 @@ export const banner = style({
   fontSize: font.size.xs,
 });
 
-/** The pairing screen over the app. */
-export const pairing = style({ position: "fixed", inset: 0, zIndex: zIndex.banner, background: color.bg });
+/** A whole screen over the app, black like those before it. */
+export const over = style({ position: "fixed", inset: 0, zIndex: zIndex.banner, background: splashBackground });
 
 export const switchHost = style({
   position: "fixed", top: space[4], left: space[4], zIndex: zIndex.banner,

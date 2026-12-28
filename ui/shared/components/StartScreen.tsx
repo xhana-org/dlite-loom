@@ -1,10 +1,11 @@
 import { Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import ChevronDown from "@lucide/solid/icons/chevron-down";
 import { inStep } from "../tokens/startup";
 import * as css from "./StartScreen.css";
 
 /** The logo, the desktop it is waiting for, and why when it cannot be reached. */
-export function StartScreen(props: { device?: string; choose?: () => void; caption?: string; retry?: () => void }) {
+export function StartScreen(props: { device?: string; choose?: () => void; caption?: string; retry?: () => void; children?: JSX.Element }) {
   return (
     <div class={css.screen} role="status" aria-label={props.caption ?? "불러오는 중"} onClick={() => props.retry?.()}>
       <div class={css.center}>
@@ -21,6 +22,7 @@ export function StartScreen(props: { device?: string; choose?: () => void; capti
             </button>}
           </Show>
           <Show when={props.caption}>{text => <p class={css.caption}>{text()}</p>}</Show>
+          {props.children}
         </div>
       </div>
     </div>

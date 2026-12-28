@@ -7,9 +7,9 @@ import { setTimeout as pause } from "node:timers/promises";
 const PAGE = `const { seen } = globalThis;
 export const say = words => { seen.words = words; seen.up = true; seen.press = {}; };
 export const button = (label, press) => { seen.press[label] = press; };
-export const devices = (all, unfold) => { Object.assign(seen, { devices:all, unfold }); return lights => { seen.lights = lights; }; };
+export const devices = (go, unfold) => { Object.assign(seen, { go, unfold }); return rows => { seen.devices = rows; }; };
 export const lower = () => { if (seen.mounted) seen.up = false; };
-export const linkField = () => {}, ask = async () => "";
+export const askLink = take => { seen.take = take; }, guide = () => { seen.guide = true; }, ask = async () => "";
 export const mount = async ({ version }) => { if (globalThis.gone) throw "gone"; seen.mounted = version; };`;
 const mock = code => ({ shortCircuit:true, url:"data:text/javascript," + encodeURIComponent(code) });
 registerHooks({ resolve(specifier, context, next) {
@@ -27,22 +27,32 @@ const storage = (entries = {}) => {
   const items = new Map(Object.entries(entries));
   return { getItem:k => items.get(k) ?? null, setItem:(k, v) => void items.set(k, v) };
 };
+const paired = kept => storage({
+  "loom.targets":JSON.stringify([B, A].map(host => ({ host, relays:["wss://r"], secret:"0", ticket:null }))),
+  "loom.uiBundles":JSON.stringify(kept), [`loom.hostName.${A}`]:"집",
+});
 let visits = 0;
 /** Opens the site on a phone paired with B, which it reaches first, and A. */
-async function visit({ kept = {}, reach, gone = false, there = null, session = storage() }) {
+async function visit({ kept = {}, reach, gone = false, there = null, session = storage(), local = paired(kept), hash = "", cookies = {}, app = false, finger = false }) {
   const seen = { up:false, mounted:null, press:{}, reloads:0 };
   Object.assign(globalThis, { seen, reach, gone, there, __LOOM_UPDATE_KEY__:"" });
   globalThis.window = Object.assign(new EventTarget(), { setTimeout, clearTimeout, caches:{} });
   globalThis.caches = { open:async () => ({ match:async () => undefined, keys:async () => [], delete:async () => true }) };
   globalThis.document = Object.assign(new EventTarget(), { visibilityState:"visible", documentElement:{ dataset:{} } });
-  globalThis.location = { href:"https://app.example/", pathname:"/", search:"", hash:"", reload() { seen.reloads++; } };
-  globalThis.sessionStorage = session;
-  globalThis.localStorage = storage({
-    "loom.targets":JSON.stringify([B, A].map(host => ({ host, relays:["wss://r"], secret:"0", ticket:null }))),
-    "loom.uiBundles":JSON.stringify(kept), [`loom.hostName.${A}`]:"집",
+  Object.defineProperty(document, "cookie", {
+    get:() => Object.entries(cookies).map(pair => pair.join("=")).join("; "),
+    set(text) {
+      const [, name, value, age] = text.match(/^([^=]+)=([^;]*);.*Max-Age=(\d+)$/);
+      if (age === "0") delete cookies[name]; else cookies[name] = value;
+    },
   });
+  globalThis.matchMedia = query => ({ matches:query.includes("standalone") ? app : finger });
+  globalThis.history = { state:null, replaceState() { location.hash = ""; } };
+  globalThis.location = { href:"https://app.example/", pathname:"/", search:"", hash, reload() { seen.reloads++; } };
+  globalThis.sessionStorage = session;
+  globalThis.localStorage = local;
   const serviceWorker = Object.assign(new EventTarget(), { controller:{}, register:async () => {}, startMessages() {} });
-  Object.defineProperty(globalThis, "navigator", { configurable:true, value:{ serviceWorker } });
+  Object.defineProperty(globalThis, "navigator", { configurable:true, value:{ serviceWorker, userAgent:"" } });
   delete globalThis.loomWebgate;
   await import(`./webgate.ts?${visits++}`);
   await pause(20);
@@ -54,8 +64,9 @@ const selected = () => sessionStorage.getItem("loom.selected");
 const stop = () => globalThis.loomWebgate.link.stop();
 
 /** The desktops shown, each with the state it is given. */
-const shown = ({ devices, lights }) => devices.map(({ name }, i) => [name, lights[i]]);
-const goHome = seen => seen.devices[1].go();
+const shown = ({ devices }) => devices.map(({ name, state }) => [name, state]);
+const lights = ({ devices }) => devices.map(({ state }) => state);
+const goHome = seen => seen.go[0]();
 const wire = () => ({ send() {}, close() {}, onmessage() {}, onclose() {} });
 
 test("with the desktop off and no UI kept, the other desktops are there to go to", async () => {
@@ -76,9 +87,9 @@ test("they are there while it is still connecting, and stay as they are when it 
   assert.deepEqual([seen.words, seen.press, shown(seen)], ["", {}, [["bbbbbbbbbb", "wait"], ["집", "none"]]]);
   fail("NO_ANSWER");
   await pause(10);
-  const { press, devices, lights } = seen;
+  const { press, devices } = seen;
   await pause(600);
-  assert.deepEqual([seen.press, seen.devices, seen.lights], [press, devices, lights]);
+  assert.deepEqual([seen.press, seen.devices], [press, devices]);
   stop();
 });
 
@@ -95,7 +106,7 @@ test("the UI kept from the last visit opens with the desktop off, with the choic
   seen.press["다시 시도"]();
   await pause(10);
   link.onmessage('{"t":"challenge","nonce":"n","version":"1.0.0"}');
-  assert.deepEqual([seen.up, seen.reloads, seen.lights[0]], [false, 0, "on"]);
+  assert.deepEqual([seen.up, seen.reloads, lights(seen)[0]], [false, 0, "on"]);
   stop();
 });
 
@@ -122,7 +133,7 @@ test("a desktop that gives no UI is told of as just that", async () => {
   const link = wire();
   const seen = await visit({ reach:async () => { setTimeout(() => link.onmessage('{"t":"challenge","nonce":"n"}')); return link; } });
   assert.equal(seen.words, "데스크톱에서 화면을 받지 못했어요.");
-  assert.deepEqual([Object.keys(seen.press), seen.lights[0]], [["다시 시도"], "on"]);
+  assert.deepEqual([Object.keys(seen.press), lights(seen)[0]], [["다시 시도"], "on"]);
   stop();
 });
 
@@ -138,18 +149,18 @@ test("the others are asked when they are shown, and the one just left stays as i
   let answer;
   const there = host => { asked.push(host); return new Promise((resolve, reject) => { answer = { resolve, reject }; }); };
   let seen = await visit({ there, session, reach:async () => { setTimeout(() => link.onmessage('{"t":"challenge","nonce":"n","version":"1.0.0"}')); return link; } });
-  assert.deepEqual([asked, seen.lights], [[], ["on", "none"]]);
+  assert.deepEqual([asked, lights(seen)], [[], ["on", "none"]]);
   seen.unfold();
   await pause(5);
-  assert.deepEqual([asked, seen.lights], [[A], ["on", "wait"]]);
+  assert.deepEqual([asked, lights(seen)], [[A], ["on", "wait"]]);
   answer.reject("NO_ANSWER");
   await pause(5);
-  assert.deepEqual(seen.lights, ["on", "off"]);
+  assert.deepEqual(lights(seen), ["on", "off"]);
   stop();
   goHome(seen);
   // The page of the one gone to: nothing is asked, and what was known is shown.
   seen = await visit({ there, session, reach:() => new Promise(() => {}) });
-  assert.deepEqual([asked.length, seen.devices.length, seen.lights], [1, 2, ["off", "on"]]);
+  assert.deepEqual([asked.length, seen.devices.length, lights(seen)], [1, 2, ["off", "on"]]);
   stop();
 });
 
@@ -163,6 +174,72 @@ test("an earlier try that runs out does not cover the UI the later one reached t
   link.onmessage('{"t":"challenge","nonce":"n","version":"1.0.0"}');
   tries[0].fail("NO_ANSWER");
   await pause(10);
-  assert.deepEqual([seen.up, seen.lights[0]], [false, "on"]);
+  assert.deepEqual([seen.up, lights(seen)[0]], [false, "on"]);
+  stop();
+});
+
+const C = "c".repeat(64), QR = `#h=${C}&t=aa&r=wss%3A%2F%2Fr&n=${encodeURIComponent("집 PC")}`;
+const waits = () => new Promise(() => {});
+const inCookie = () => ({ "loom-link":encodeURIComponent(QR) });
+const PHONE = { finger:true, reach:waits }, APP = { ...PHONE, app:true };
+
+test("a phone's browser gets the guide whatever it knows, and nothing is registered or tried there", async () => {
+  for (const local of [storage(), paired({})]) for (const hash of ["", QR]) {
+    const cookies = {}, before = local.getItem("loom.targets");
+    const seen = await visit({ ...PHONE, hash, cookies, local });
+    assert.deepEqual([seen.guide, seen.up, local.getItem("loom.targets"), cookies], [true, false, before, hash ? inCookie() : {}]);
+  }
+});
+
+test("a link in hand comes first, opened or handed over, with desktops registered or none, and is taken once", async () => {
+  for (const known of [0, 2]) for (const given of [{ hash:QR }, { cookies:inCookie() }, { hash:QR, cookies:{ "loom-link":"%23h%3Dold" } }]) {
+    const cookies = { ...given.cookies };
+    const seen = await visit({ ...APP, ...given, cookies, local:known ? paired({}) : storage() });
+    assert.equal(seen.guide, undefined);
+    assert.deepEqual([shown(seen)[0], seen.devices.length, cookies, location.hash], [["집 PC", "wait"], known + 1, {}, ""]);
+    assert.deepEqual([selectedTarget(false).host, selectedTarget(false).ticket], [C, "aa"]);
+    stop();
+  }
+});
+
+test("a registered desktop is connected to, and a link that is none does not stand in its way", async () => {
+  for (const given of [{}, { hash:"#h=x" }, { cookies:{ "loom-link":"%23h%3Dx" } }]) {
+    const seen = await visit({ ...APP, ...given });
+    assert.deepEqual([seen.guide, seen.take, shown(seen)[0]], [undefined, undefined, ["bbbbbbbbbb", "wait"]]);
+    stop();
+  }
+});
+
+test("with nothing it asks for a desktop, and starts over with the link it gets", async () => {
+  const seen = await visit({ ...APP, local:storage() });
+  assert.equal(seen.guide, undefined);
+  assert.equal(seen.take("https://example.com/"), false);
+  assert.deepEqual([seen.take("https://app.example/" + QR), seen.reloads, selectedTarget(false).host], [true, 1, C]);
+});
+
+test("a computer's browser goes on like the app", async () => {
+  let seen = await visit({ reach:waits, hash:QR, local:storage() });
+  assert.deepEqual([seen.guide, shown(seen)], [undefined, [["집 PC", "wait"]]]);
+  stop();
+  seen = await visit({ reach:waits, local:storage() });
+  assert.deepEqual([seen.guide, typeof seen.take], [undefined, "function"]);
+});
+
+test("a ticket that is over leaves adding a desktop and one line why", async () => {
+  const seen = await visit({ ...APP, cookies:inCookie(), local:storage(), reach:async () => { throw "DENIED"; } });
+  assert.match(seen.words, /새 QR/);
+  assert.deepEqual([typeof seen.take, selectedTarget(false).ticket], ["function", null]);
+  stop();
+});
+
+test("a link opened while the page is up starts it over", async () => {
+  const seen = await visit(APP);
+  location.hash = "#top";
+  window.dispatchEvent(new Event("hashchange"));
+  assert.equal(seen.reloads, 0);
+  location.hash = QR;
+  window.dispatchEvent(new Event("hashchange"));
+  await pause(5);
+  assert.equal(seen.reloads, 1);
   stop();
 });

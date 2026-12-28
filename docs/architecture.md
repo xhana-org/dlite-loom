@@ -246,7 +246,7 @@
 * **단축키 라우팅 (UI 3-3):** `ui/shared/interactions/shortcuts.ts`에서 단일 `keydown`, 물리 키(`KeyboardEvent.code`), `Mod`(Ctrl/Meta)로 처리한다. 적용 범위는 Graph 캔버스 포커스 스코프(삭제·전체 선택·취소·확대/축소)와 열린 모델 창(방향키)이며, Graph 키 목록은 메뉴 안내 표(`shared/interactions/menus/items.ts`의 `GRAPH_KEYS`)와 단일 데이터를 공유한다.
 * **화면 상태 & 스타일:**
 * `screens/skillBake` 메모리 편집 → `services/bake.ts` 단건 호스트 조회 → Shiki JS 강조. 문서 모드(edit/preview)와 그래프 조작(idle/move/connect)은 독립 상태다.
-* **테마 & 강조색:** 루트 `themeClass`가 기본색과 브라우저 `scheme`을 결정한다. 고대비는 `[data-contrast]`에서 `vars.contrast`로 `color.text`/`color.textMuted`를 스왑하고, 코드 강조는 Shiki CSS 변수를 따른다. HTML·PWA 매니페스트 초기 배경색은 빌드 시 `ui/shared/tokens/startup.ts`에서 주입한다. 주요 강조(선택·포커스)는 `vars.color.accent`(`theme.css.ts`)를 쓴다.
+* **테마 & 강조색:** 루트 `themeClass`가 기본색과 브라우저 `scheme`을 결정한다. 고대비는 `[data-contrast]`에서 `vars.contrast`로 `color.text`/`color.textMuted`를 스왑하고, 코드 강조는 Shiki CSS 변수를 따른다. HTML·PWA 매니페스트 초기 배경색은 빌드 시 `ui/shared/tokens/startup.ts`에서 주입한다. 데스크톱에 연결되기 전의 화면(설치 안내·등록·연결·기기 추가·QR 촬영)도 같은 `splashBackground`(#000000)를 쓰고, 브라우저 상단 막대도 그동안 이 색이다. 주요 강조(선택·포커스)는 `vars.color.accent`(`theme.css.ts`)를 쓴다.
 * **반응형 (`ui/shared/tokens/responsive.ts`):** 소수점 너비 공백을 막기 위해 범위 비교(`width < 768px` 등)를 사용한다.
 * `compact` (`< 768px`, 모바일 단일 패널) / `medium` (`768px ~ < 1024px`, 태블릿 축소 사이드바) / `expanded` (`>= 1024px`, 데스크톱 멀티패널) / `mediumUp` (`>= 768px`).
 * `touch`(거친 주 포인터)와 `hover`(호버 지원)는 화면 너비와 독립적으로 사용한다.
@@ -276,12 +276,14 @@
 | `services/host/deviceKey.ts` | 브라우저의 기기 키: WebCrypto ECDSA P-256(비공개 키 `extractable:false`)을 IndexedDB `preset`/`device-keys`에 데스크톱별로 보관. 공개키 내보내기(페어링), 승인된 기기 id 기록, 챌린지 서명. 키가 없으면(만든 적 없음·브라우저가 지움) 자격 정보 없이 접속해 등록 화면으로 간다 |
 | `services/native.ts` | 데스크톱 창 판별(`desktop`), 로컬 세션 시크릿 수신, 종료 요청 구독·확정·취소 IPC |
 | `services/window.ts` | 창 최소화·최대화·트레이 닫기 요청 |
-| `services/host/easyTarget.ts` | Easy Connect 주소 조각(`#h=…&t=…&r=…`)·붙여넣기 링크 파싱, 데스크톱 공개키별 릴레이·티켓 보관(브라우저는 기기 Nostr 키와 함께 `loom.targets`, 데스크톱 창은 앱이 보관하고 페이지를 열 때 한 번 읽음) 및 URL 정리, 홈 화면 앱용 링크 생성 |
+| `services/host/easyTarget.ts` | Easy Connect 주소 조각(`#h=…&t=…&r=…&n=…`) 파싱. 열린 주소, 찍은 QR, 붙여 넣은 링크, 홈 화면 앱으로 넘어온 링크가 모두 `adoptLink` 하나로 들어온다, 데스크톱 공개키별 릴레이·티켓 보관(브라우저는 기기 Nostr 키와 함께 `loom.targets`, 데스크톱 창은 앱이 보관하고 페이지를 열 때 한 번 읽음) 및 URL 정리 |
+| `services/host/hostName.ts` | 데스크톱 이름을 저장하고 고르는 유일한 곳(별명 → 데스크톱이 알린 이름 → 공개키 앞자리). 이름은 QR 링크의 `n`과 로그인 때마다의 `welcome`으로 온다. 웹게이트와 화면이 함께 쓴다 |
+| `shared/components/QrScan.ts` | 카메라로 QR을 읽는 전체 화면. 웹게이트와 화면이 함께 쓰는 순수 DOM이고, 해독(`qr` 패키지)은 누를 때 받는다. 카메라가 있는지는 미리 묻지 않고, 열지 못하면 그 화면이 말한다 |
 | `services/host/easy.ts` | 지연 로드 청크. Nostr 서명·암호화 오퍼/답 교환, `RTCPeerConnection`·DataChannel 연결. 웹 호스트가 제공하는 페이지의 신호 릴레이는 `DEFAULT_RELAYS`로 제한한다. |
 | `services/host/rtcWire.ts` | RTC 조각 분할·재조립. 단일 조각은 직접 디코딩한다. 수신 메시지당 최대 96 MiB, 조각 수는 이 크기를 16,383바이트로 나눠 올린 값까지 허용하며 초과 시 연결을 닫는다. |
 | `services/remote.ts` | 원격 접근 상태·토글, Easy Connect 설정·QR 링크, 페어링 코드·승인·거절, 기기 목록·권한·철회(설정 창이 씀), 이 기기 정보·해제, `remote-changed` 구독 |
-| `screens/devicePairing/Pairing.tsx` | 미등록 기기 화면(홈 화면 추가 안내, 6자리 코드·기기명·공개키 전송, 2초 간격 승인 폴링, 승인 시 기기 id 기록 및 영속 저장소 요청) |
-| `screens/devicePairing/EasyLink.tsx` | Easy Connect 링크 수동 붙여넣기(대상 없음·거절·티켓 없는 홈 화면 앱 대응) |
+| `screens/devicePairing/Pairing.tsx` | 미등록 기기 화면(6자리 코드·기기명·공개키 전송, 2초 간격 승인 폴링, 승인 시 기기 id 기록 및 영속 저장소 요청)과 데스크톱 추가 화면(`NeedLink`: 추가·거절·티켓이 끝난 때). Private Connect로 온 폰 브라우저에는 등록 대신 설치 안내 |
+| `shared/components/InstallGuide.ts` · `shared/components/AddDesktop.ts` | 설치 안내와 데스크톱 추가(QR 찍기, 그 아래 링크 붙여넣기. 어디서나 둘 다). 웹게이트와 화면이 같은 것을 쓰는 순수 DOM |
 | `screens/remoteAccess/openRemote.ts` | 원격 접근 다이얼로그(Easy/Private Connect 토글·QR·링크 복사·사이트/릴레이 상태, 페어링 코드·권한별 승인/거절, `remote-changed` 재조회). 등록된 기기는 설정 창 "연결된 기기"에서 |
 
 #### 메인 프레임 · 섹션 · 공용 인터랙션
@@ -387,6 +389,7 @@
 | --- | --- |
 | `pnpm tauri dev` | 개발 앱 실행. 설치된 앱과 함께 켤 수 있다(§7 개발 앱 분리) (Vite `1420`, `/ws` → `127.0.0.1:${LOOM_HOST_PORT:-47841}` 프록시) |
 | `pnpm tauri build` | 배포 번들 빌드 |
+| `pnpm dev` → `http://localhost:1420/ui/phonePages.html` | 설치 안내·등록·연결·기기 추가 화면을 상태별로 한눈에 보며 고치기. 데스크톱도 인증도 필요 없다. `pnpm tauri dev`가 켜져 있으면 주소만 연다 |
 | `pnpm typecheck` | TypeScript 타입 검사 |
 | `pnpm test` | 화면 상태 테스트 (Node 24) |
 | `cargo test -p skill_bake` | 문서 변환 테스트 |
@@ -552,19 +555,21 @@
 * **DataChannel & 복구:** 채널명 `preset`, 16383바이트 조각 + 연속 플래그 1바이트로 분할 전송(최대 16 MiB). 서버 종료 시 `{"t":"closed", code}` 선행 전송. 피어 최대 16개, 키당 연결 1개(새 채널이 열리면 `rtc_host`가 기존 것에 `4010`을 알리고 닫음; 열리지 못한 시도는 기존 연결을 건드리지 않음), 열림 대기 30초. 재시도는 `keepLink.ts`를 따른다.
 * **데스크톱이 주는 화면 (Easy Connect):** 공개 사이트에는 화면이 없다. 웹게이트(`ui/webgate/webgate.ts`)만 있고, 화면은 늘 접속하는 데스크톱과 같은 빌드의 것이다. 데스크톱은 연결의 첫 메시지 `challenge`에서 자기 버전을 알리고, 기기는 `asset{path, at}` → `asset{path, at, size, data}`(128 KiB 조각, deflate)로 파일을 받는다. Peer 연결에서는 `hello` 전에도 답한다. 화면의 이름은 이 `version` 하나뿐이다.
 * 열기(`webgate.ts`): 웹게이트는 화면이 열린 뒤에도 페이지에 남아 데스크톱 연결을 유지한다. 보관된 화면이 있으면 비교와 네트워크 없이 연다. 열리지 않은 화면은 파일까지 버린다: 보관된 것이었으면 페이지를 다시 열어 새로 받고, 방금 받은 것이었으면 사용자에게 알린다. 파일 이름에 내용의 해시가 있으므로 공식 화면의 파일은 모두 한 폴더(`b/`)에 두고, 이름이 같으면 다시 받지 않는다. 등록부터는 화면이 한다.
+* 처음 뜨는 것(`webgate.ts`의 `PAGES`): 표 하나를 위에서부터 보고 처음 맞는 줄을 띄운다. ① 폰·태블릿의 브라우저(주 입력이 손가락이고 설치한 앱이 아님) → 설치 안내, ② 링크를 들고 있음 → 그 데스크톱에 연결해 등록, ③ 등록된 데스크톱이 있음 → 연결, ④ 아무것도 없음 → 데스크톱 추가. 컴퓨터의 브라우저는 ①에 걸리지 않아 앱과 같다. 화면끼리는 서로 모른다: 사실이 바뀌면(링크를 받음, 등록이 끝남) 페이지를 다시 열어 표를 다시 본다. "설치했음"이나 "닫았음"은 저장하지 않는다.
 * 연결과 기기 선택(`webgate.ts`의 `tell`·`show`): 여는 것과 연결하는 것은 따로다. 데스크톱에 닿을 때까지 웹게이트의 화면이 보관된 화면 위에도 떠 있고, 닿으면 물러난다. 로고와 기기 이름뿐이며, 이름을 누르면 등록된 데스크톱이 상태 점과 함께 펼쳐지고 고르면 시도 중이라도 바로 그 데스크톱으로 페이지를 다시 연다. 실패하면 같은 화면에 이유와 "다시 시도"가 더해지고, 떠 있던 화면에서도 연결 시도가 실패하면 다시 덮는다. 상태 점은 `presence`가 준 값이고, 펼칠 때 다른 데스크톱에 한 번 묻는다. 계속 다시 연결하는 것은 고른 데스크톱뿐이다. 옮길 때 화면이 저장하지 못한 것이 있어도 옮긴다. 화면이 스스로 띄우는 시작 화면(`shared/components/StartScreen`)과 같은 스타일을 써서 바뀌는 것이 보이지 않는다. 웹게이트의 스타일 이름은 `webgate_`로 시작해 버전이 다른 화면의 토큰과 섞이지 않는다.
 * 처음 여는 데스크톱: 마지막에 고른 것이다. 고르거나 새로 등록하면 목록(`loom.targets`)의 맨 앞으로 오고(`selectTarget`), 새 창은 맨 앞에서 시작한다. 창마다의 선택은 그 창의 `loom.selected`가 새로고침 동안 지킨다.
 * 교체(`webgate.ts`의 `follow`): 규칙은 하나다. 데스크톱이 말한 버전이 지금 화면의 것과 다르면 첫 화면에 필요한 파일(`first`)을 받아 그것을 열고, 나머지를 뒤에서 받는다. 처음 여는 것도, 데스크톱 업데이트도, 다른 데스크톱으로 옮기는 것도 같다. 떠 있는 화면은 그동안 "버전 불일치로 앱 버전 동기화중."을 띄우고 기다린다. 연결될 때마다, 그리고 화면이 다시 보일 때마다(목록을 다시 읽으며 연결이 살아 있는지도 확인) 비교하고, 실패하면 5초 뒤 다시 한다. 떠 있던 화면은 쓰던 글과 첨부를 남기고 물러난다(`leave`). 아직 오지 않은 파일은 서비스 워커가 웹게이트에 부탁해 먼저 받는다.
 * 서명: 버전을 비교한 뒤 화면을 받는 단계의 규칙이다. 받은 코드는 사이트의 권한(등록된 모든 데스크톱의 키)으로 돌기 때문에 앱 업데이트와 같은 키로 서명된 목록만 바로 연다. 빌드와 주소에 따른 예외는 없다. 그 서명이 없거나 맞지 않으면 웹게이트가 묻고("그냥 사용" 뒤에 한 번 더), 두 번 다 허락해야 파일을 받기 시작한다. 답은 그 페이지에서 그 버전에만 쓰고 저장하지 않는다: 연결이 끊겼다 이어지면 다시 묻지 않고, 페이지를 새로 열거나 다른 서명 없는 화면이 오면 다시 묻는다. 허락한 화면의 파일은 준 데스크톱의 폴더(`b/<데스크톱 공개키>/`)에 따로 두고, 다음에 열 화면으로 기억하지 않는다. 그래서 같은 버전이라고 말하는 다른 데스크톱에서 열리지 않는다. 취소하면 연결을 놓고 등록된 다른 데스크톱으로 넘어간다(`passOver`). 공식이든 아니든 SHA-256이 목록과 맞는 파일만 쓰며, 안 맞으면 묻지 않고 다시 받는다. 서명은 `pnpm build`와 `pnpm build:dev`가 `TAURI_SIGNING_PRIVATE_KEY`가 있을 때 한다(`signBundle.mjs`).
-* 사이트 빌드: 웹게이트는 자기 페이지와 설정(`ui/webgate/index.html`·`vite.config.ts`)으로 따로 빌드된다. `ui/webgate`는 `shell`과 나란한 두 번째 진입점이며 `services`, `shared/tokens`와 시작 화면·상태 점의 스타일(`StartScreen.css`·`Led.css`)만 import하고, 어느 것도 이것을 import하지 않는다(`pnpm build:webgate` → `dist-site/`). `wrangler deploy`가 이 명령을 스스로 돌려 그 결과만 올린다. `pnpm build`(`dist/`)는 데스크톱에 담기는 화면이다. 데스크톱 창과 Private Connect는 데스크톱이 직접 주는 화면을 쓰므로 웹게이트를 거치지 않는다.
-* **영구 고정:** `challenge`·`hello`·`welcome`·`asset`·`call`·`reply` 메시지와 명령 `app_update`(버전이 다른 기기가 부를 수 있는 유일한 명령), Easy Connect 봉투(`ask`·`here` 포함)와 DataChannel 분할 형식, `bundle.json`의 모양, `loomWebgate`(연결 `KeptLink`·`LinkUser`·`Wire`, `leave`, 기기 상태 `presence`)·`loomInstallPrompt`, 서비스 워커의 `loomMissing`, 브라우저 저장소의 `loom.targets`·`loom.uiBundles`·`loom.hostName.*`·`loom.hostAlias.*`·기기 키·`loom-ui` 캐시 주소, 사이트의 `plugin-frame.html`은 공개 뒤 바꾸지 않는다. 서로 다른 버전의 웹게이트·화면·데스크톱이 함께 쓴다.
+* 사이트 빌드: 웹게이트는 자기 페이지와 설정(`ui/webgate/index.html`·`vite.config.ts`)으로 따로 빌드된다. `ui/webgate`는 `shell`과 나란한 두 번째 진입점이며 `services`, `shared/tokens`와 시작 화면·상태 점의 스타일(`StartScreen.css`·`Led.css`), 순수 DOM 화면(`InstallGuide`·`AddDesktop`), `shared/platform`만 import하고, 어느 것도 이것을 import하지 않는다(`pnpm build:webgate` → `dist-site/`). `wrangler deploy`가 이 명령을 스스로 돌려 그 결과만 올린다. `pnpm build`(`dist/`)는 데스크톱에 담기는 화면이다. 데스크톱 창과 Private Connect는 데스크톱이 직접 주는 화면을 쓰므로 웹게이트를 거치지 않는다.
+* **영구 고정:** `challenge`·`hello`·`welcome`·`asset`·`call`·`reply` 메시지와 명령 `app_update`(버전이 다른 기기가 부를 수 있는 유일한 명령), Easy Connect 봉투(`ask`·`here` 포함)와 DataChannel 분할 형식, `bundle.json`의 모양, `loomWebgate`(연결 `KeptLink`·`LinkUser`·`Wire`, `leave`, 기기 상태 `presence`)·`loomInstallPrompt`, QR 링크의 조각 이름(`h`·`t`·`r`·`n`), 서비스 워커의 `loomMissing`, 브라우저 저장소의 `loom.targets`·`loom.uiBundles`·`loom.hostName.*`·`loom.hostAlias.*`·기기 키·`loom-ui` 캐시 주소, 사이트의 `plugin-frame.html`은 공개 뒤 바꾸지 않는다. 서로 다른 버전의 웹게이트·화면·데스크톱이 함께 쓴다.
 * **개발 앱 분리:** 디버그 빌드(`loom_host::DEV`)는 식별자·키 저장소 이름 `xhana.dlightloom.dev`(앱 데이터·웹뷰 데이터·서명 키), 기본 포트 `47841`, 실행 파일 `DliteLoom-dev`를 쓴다. Easy Connect 사이트는 설치된 앱과 같고, 휴대폰에는 별도의 데스크톱으로 등록된다. Tailscale Serve의 443은 하나뿐이라 두 앱 중 하나만 Private Connect를 쓸 수 있다.
 * **정적 사이트 배포:** 웹게이트의 빌드(`dist-site/`, 상대 경로)를 그대로 호스팅한다. `webgate` 브랜치 푸시 시 Cloudflare Workers Builds가 `wrangler.jsonc`(Worker `dliteloom`, Static Assets 전용, 미존재 경로 404)로 공식 주소 `[https://app.dliteloom.com/](https://app.dliteloom.com/)`(`loom_host::OFFICIAL_SITE`)에 배포한다. 자체 호스팅 주소는 빌드 시 `LOOM_EASY_SITE`로 정한다. 기본 릴레이는 `damus`·`nos.lol`·`primal`.
 
 ### 페어링 · PWA 설치 · Web Push
 
-* **Easy Connect 페어링:** QR(`사이트#데스크톱키&티켓&릴레이`)을 열면 URL 조각을 저장소로 옮긴 뒤 주소에서 제거하고 티켓으로 협상한다(1회용 승인 요청). 승인·거절 후 티켓은 폐기하며 이후 기기 키로 재접속한다. iOS처럼 홈 화면 앱(`manifest`의 `id`·`start_url`·`scope` 모두 `./`)이 브라우저 저장소를 공유하지 않으면 브라우저의 '연결 링크 복사'로 앱에 붙여 넣어 완료한다.
+* **Easy Connect 페어링:** QR(`사이트#데스크톱키&티켓&릴레이&이름`)을 열면 URL 조각을 저장소로 옮긴 뒤 주소에서 제거하고 티켓으로 협상한다(1회용 승인 요청). 승인·거절 후 티켓은 폐기하며 이후 기기 키로 재접속한다. 다른 데스크톱을 더하거나 티켓이 끝났을 때는 앱 안에서 QR을 찍는다. 링크 붙여넣기는 카메라가 없을 때의 방법이다. 티켓만으로는 등록되지 않는다: 승인(`remote_approve`)은 데스크톱 창만 부를 수 있다.
+* **폰의 첫 등록:** 폰은 QR을 브라우저로 연다(설치한 앱이 있는 Android는 앱으로). 브라우저에서는 등록하지도 연결하지도 않고 설치 안내만 띄우면서 링크를 5분짜리 쿠키(`Secure`·`SameSite=Strict`)에 둔다(`ui/webgate/handOver.ts`). Android의 앱은 브라우저와 쿠키를 같이 쓰고, iOS는 17.2부터 홈 화면에 추가할 때 쿠키만 앱으로 복사한다. 앱은 열릴 때 쿠키를 꺼내 지우고 그 링크를 `adoptLink`에 넘긴다. 넘어온 것이 없으면 데스크톱 추가 화면이 뜬다. 쿠키는 그동안 이 사이트로 가는 요청에 실린다.
 * **Private Connect 페어링:** 자격 정보 없는 주소 QR 스캔 → 홈 화면 추가 → 앱에서 6자리 코드·기기명 제출 (기기가 만든 키쌍의 공개키 동봉) → 데스크톱에서 권한 선택 후 승인 → 기기 id 1회 수령, 이후 연결마다 챌린지 서명.
 * **비활성 정리:** Private Connect 해제 시 Tailscale 연결 종료, Easy Connect 해제 시 Peer 연결·티켓 제거, 둘 다 해제 시 코드·대기 요청 전체 삭제.
-* **홈 화면 추가 유도:** 등록 기기가 설치 앱 밖의 브라우저 탭으로 접속하면 설치 다이얼로그를 표시한다(Chromium은 설치 이벤트 존재 시 버튼, iOS는 수동 절차, 30일 재표시 억제, "나중에" 선택 시 설정→모바일 경로 안내). 설치 앱·데스크톱 창에서는 띄우지 않는다.
+* **설치 안내:** 브라우저가 설치 창을 줄 수 있으면 버튼, 아니면 따라 할 순서와 "Chrome이나 Safari에서 열어 주세요"를 보여 준다(앱 안 브라우저는 설치할 수 없다). 앱에 들어온 뒤에는 묻지 않고, 설정 → 기기에만 설치 카드가 있다.
 * **Web Push 알림:** 설정의 "알림" 섹션에서 기기는 구독 활성화(권한 요청 및 데스크톱 VAPID 공개키 등록·교체)와 자기 기기 시험 전송을, 데스크톱은 전체 활성 기기 시험 전송을 제공한다. `public/sw.js`가 알림 코드를 문구로 렌더링하며(잠금 화면 민감 내용 미노출) 클릭 시 앱을 연다. iOS/iPadOS는 홈 화면 추가 앱(16.4+)에서만 수신한다.

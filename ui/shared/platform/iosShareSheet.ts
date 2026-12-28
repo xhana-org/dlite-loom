@@ -4,9 +4,8 @@ import type { InstallStrategy } from "./install";
 // iOS browsers only from 16.4 on as well. iPadOS reports itself as a Mac with touch.
 
 const STEPS = [
-  "Safari 아래쪽(아이패드는 위쪽)의 공유 버튼(□↑)을 누릅니다.",
-  "'홈 화면에 추가'를 고른 뒤 '추가'를 누릅니다.",
-  "홈 화면에 생긴 DliteLoom 아이콘으로 다시 엽니다.",
+  "공유 버튼(□↑)을 누릅니다. 안 보이면 ⋯ 안에 있어요.",
+  "목록을 내려 '홈 화면에 추가'를 고르고 '추가'를 누릅니다.",
 ] as const;
 
 export function apple(): boolean {

@@ -1,0 +1,97 @@
+<!doctype html>
+<!--
+  Every page a phone shows until its desktop is reached, side by side, for writing their words:
+  `pnpm dev`, then http://localhost:1420/ui/phonePages.html. No desktop is needed and no network is used. Only the
+  development server has this page: no build starts from it.
+
+  These are the pages themselves, each in a frame that is told, before their code runs, what its phone would say.
+-->
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
+    <!-- The pages name their icons from the site's root. -->
+    <base href="/" />
+    <title>폰 화면</title>
+    <style>
+      html, body, #root { margin: 0; height: 100%; background: #000; }
+      .all { display: flex; flex-wrap: wrap; gap: 32px 24px; padding: 24px; font: 14px system-ui; }
+      .all a { display: block; margin-bottom: 8px; color: #ccc; }
+      .all iframe { width: 390px; height: 720px; border: 1px solid #444; border-radius: 24px; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      const IPHONE = "iPhone", ANDROID = "Android";
+      const HOST = "a1".repeat(32), NAME = "거실 PC";
+      /** An address no socket takes: nothing goes out. */
+      const target = (host, ticket = null) => ({ host, ticket, relays:["wss://"], secret:"01".repeat(32) });
+      const PAIRED = { "loom.targets":JSON.stringify([target(HOST), target("b2".repeat(32))]), ["loom.hostName." + HOST]:NAME, ["loom.hostName." + "b2".repeat(32)]:"회사 PC" };
+      const INVITED = { ...PAIRED, "loom.targets":JSON.stringify([target(HOST, "aa")]) };
+
+      const webgate = () => import("/ui/webgate/webgate.ts");
+      const register = revoked => async () => {
+        const [{ createComponent, render }, { Pairing }, { root }, { themeClass }] = await Promise.all([import("@solidjs/web"), import("/ui/screens/devicePairing/Pairing.tsx"),
+          import("/ui/shell/App.css.ts"), import("/ui/shared/tokens/theme.css.ts"), import("/ui/shell/global.css.ts")]);
+        document.documentElement.classList.add(themeClass);
+        const page = document.createElement("main");
+        page.className = root;
+        document.getElementById("root").append(page);
+        render(() => createComponent(Pairing, { revoked }), page);
+      };
+      const addInApp = async () => {
+        await import("/ui/shell/main.tsx");
+        (await import("/ui/shared/state/hostNavigation.ts")).setAddingHost(() => true);
+      };
+
+      /**
+       * `browser`: a phone's browser, else the installed app. `prompt`: Chrome offers to install.
+       * `kept`: what the device has kept. `problem`: why connecting fails, else it goes on.
+       */
+      const PAGES = {
+        "설치 안내 · 아이폰": { show:webgate, browser:IPHONE },
+        "설치 안내 · 안드로이드 설치 버튼": { show:webgate, browser:ANDROID, prompt:true },
+        "설치 안내 · 안드로이드 메뉴": { show:webgate, browser:ANDROID },
+        "등록 · 이름 정하기": { show:register(false), kept:INVITED },
+        "등록 · 승인 기다리기": { show:register(false), kept:{ ...INVITED, ["loom.pairing." + HOST]:"1" } },
+        "등록 · 해제된 기기": { show:register(true), kept:PAIRED },
+        "연결 · 연결하는 중": { show:webgate, kept:PAIRED },
+        "연결 · 응답 없음": { show:webgate, kept:PAIRED, problem:"NO_ANSWER" },
+        "연결 · QR 거절됨": { show:webgate, kept:INVITED, problem:"DENIED" },
+        "기기 추가 · 처음": { show:webgate },
+        "기기 추가 · 앱 안에서": { show:addInApp, kept:PAIRED },
+      };
+
+      const name = decodeURIComponent(location.search.slice(1)), page = PAGES[name];
+      if (page) {
+        document.title = name;
+        const say = (of, key, value) => Object.defineProperty(of, key, { configurable:true, ...value });
+        // Kept for this frame alone: the frames, and the app developed at this address, share the browser's.
+        for (const key of ["localStorage", "sessionStorage"]) {
+          const kept = new Map(Object.entries(page.kept ?? {}));
+          say(window, key, { value:{ getItem:key => kept.get(key) ?? null, setItem:(key, value) => void kept.set(key, String(value)), removeItem:key => void kept.delete(key) } });
+        }
+        say(document, "cookie", { get:() => "", set:() => {} });
+        say(navigator, "userAgent", { value:page.browser ?? IPHONE });
+        const real = matchMedia.bind(window), so = { "(pointer: coarse)":true, "(display-mode: standalone)":!page.browser };
+        window.matchMedia = query => real(query in so ? so[query] ? "all" : "not all" : query);
+        if (page.prompt) globalThis.loomInstallPrompt = { prompt:async () => {}, userChoice:Promise.resolve({ outcome:"dismissed" }) };
+        RTCPeerConnection.prototype.createOffer = () => page.problem ? Promise.reject(page.problem) : new Promise(() => {});
+        await page.show();
+      } else {
+        const all = document.getElementById("root");
+        all.className = "all";
+        for (const name of Object.keys(PAGES)) {
+          const box = document.createElement("div"), alone = document.createElement("a"), frame = document.createElement("iframe");
+          alone.href = frame.src = `${location.pathname}?${encodeURIComponent(name)}`;
+          alone.textContent = name;
+          alone.target = "_blank";
+          box.append(alone, frame);
+          all.append(box);
+        }
+      }
+    </script>
+  </body>
+</html>

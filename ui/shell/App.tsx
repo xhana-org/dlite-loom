@@ -14,9 +14,8 @@ import { hostLabel } from "../shared/state/hostAlias";
 import { Firewall } from "../shared/components/Firewall";
 import { HostPicker } from "./sidebar/HostPicker";
 import { openHosts } from "./sidebar/openHosts";
-import { Pairing } from "../screens/devicePairing/Pairing";
+import { NeedLink, Pairing } from "../screens/devicePairing/Pairing";
 import { startSettings } from "../shared/state/settings";
-import { NeedLink } from "../screens/devicePairing/EasyLink";
 import { Elsewhere } from "./Elsewhere";
 import * as css from "./App.css";
 
@@ -53,10 +52,10 @@ followExecutions();
 // The theme sits on the root element, so the page behind the app (an overscroll, a portal) has its colors too.
 document.documentElement.classList.add(themeClass);
 
-/** Only a new QR link helps. */
-const NEED_LINK = "이 링크로는 연결할 수 없어요. 데스크톱 원격 접근 창에서 새 QR을 받아 다시 열어 주세요.";
+/** Only a new link helps. */
+const NEED_LINK = "이 QR로는 연결할 수 없어요. 데스크톱 원격 접근 창에서 새 QR을 받아 주세요.";
 
-const ADD_HOST = "추가할 데스크톱의 원격 접근 창에서 QR 링크를 복사해 붙여 넣으세요.";
+const ADD_HOST = "추가할 데스크톱의 원격 접근 창에 있는 QR이나 링크로 연결해요.";
 
 /** Only a page that knows other desktops, or reaches its own from afar, says which one it is. */
 const Splash = (props: { caption?: string; onRetry?: () => void }) =>
@@ -84,7 +83,7 @@ export function App() {
   const retryIfEasy = () => { if (viaEasy && link() === "offline") retryNow(); };
 
   // Keep the browser status bar color aligned: full black on splash, app surface once MainShell enters.
-  createEffect(() => entered() && shellReady(), (inShell) => {
+  createEffect(() => entered() && shellReady() && !addingHost(), (inShell) => {
     const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (meta) meta.content = inShell ? startupBackground : splashBackground;
   });
@@ -98,7 +97,7 @@ export function App() {
   });
 
   return (
-    <main ref={el => { rootEl = el; }} class={[css.root, { [css.lift]: !globalThis.loomWebgate }]}>
+    <main ref={el => { rootEl = el; }} class={css.root}>
       <Switch>
         <Match when={entered()}>
           <Loading fallback={<Splash />}>
@@ -129,11 +128,11 @@ export function App() {
         </div>
       </Show>
       <Show when={link() === "elsewhere"}><Elsewhere /></Show>
-      <Show when={hasOtherHosts && !starting() && (!entered() || reconnecting() || link() === "outdated" || link() === "elsewhere")}>
+      <Show when={hasOtherHosts && !starting() && (!entered() || link() === "outdated" || link() === "elsewhere")}>
         <div class={css.switchHost}><HostPicker /></div>
       </Show>
       <Show when={addingHost()}>
-        <div class={css.pairing}><NeedLink message={ADD_HOST} back={() => setAddingHost(() => false)}/></div>
+        <div class={css.over}><NeedLink message={ADD_HOST} back={() => setAddingHost(() => false)}/></div>
       </Show>
       <Firewall label="다이얼로그"><Dialog /></Firewall>
       <PullRefresh surface={() => rootEl} />

@@ -1,7 +1,6 @@
 import type { DialogItem, DialogSection, DialogView } from "../dialog";
 import { FINISH_DIALOG_SPECS, type FinishDialogContext, type FinishDialogItemId, type FinishDialogSectionId } from "./finish.ts";
 import { HOSTS_DIALOG_SPECS, type HostsDialogContext, type HostsDialogItemId, type HostsDialogSectionId } from "./hosts.ts";
-import { INSTALL_DIALOG_SPECS, type InstallDialogContext, type InstallDialogItemId, type InstallDialogSectionId } from "./install.ts";
 import {
   LAUNCHER_BACKGROUND_DIALOG_SPECS,
   LAUNCHER_PLUGINS_DIALOG_SPECS,
@@ -28,7 +27,6 @@ export type { AgentAccounts, AgentModes, AppInstallContext, DevicesContext, Sett
 export type { QuotaDialogContext } from "./quota.ts";
 export type { RemoteDialogContext } from "./remote.ts";
 export type { HostRow, HostsDialogContext } from "./hosts.ts";
-export type { InstallDialogContext } from "./install.ts";
 export type { XhanaRuleDialogContext } from "./xhanaRule.ts";
 export type { PluginDialogContext } from "./plugin.ts";
 export type { LauncherBackgroundDialogContext, LauncherPluginEntry, LauncherPluginsDialogContext, LauncherRenameDialogContext } from "./launcher.ts";
@@ -82,12 +80,6 @@ const REMOTE_DIALOG: DialogBlueprint<RemoteDialogItemId, RemoteDialogSectionId> 
 const HOSTS_DIALOG: DialogBlueprint<HostsDialogItemId, HostsDialogSectionId> = {
   title: "기기 전환", size: "narrow", nav: false,
   header: ["close"], banner: ["failure"], sections: ["hosts"], footer: [],
-};
-
-/** 앱 설치 안내(브라우저 탭에서 연 등록 기기, 앱이 없을 때 한 번). iOS는 따라 할 순서를, 그 밖은 브라우저 설치 창 버튼을. */
-const INSTALL_DIALOG: DialogBlueprint<InstallDialogItemId, InstallDialogSectionId> = {
-  title: "앱 설치 하기", size: "narrow", nav: false,
-  header: ["close"], banner: [], sections: ["why"], footer: ["later", "install"],
 };
 
 /** xhana 허용(설치된 에이전트의 규칙 파일에 xhana 규칙이 없을 때 실행마다 한 번, "허용 안 함"을 고른 에이전트는 다시 묻지 않음). */
@@ -160,10 +152,6 @@ export function buildRemoteDialog(ctx: RemoteDialogContext): DialogView {
 
 export function buildHostsDialog(ctx: HostsDialogContext): DialogView {
   return assemble(HOSTS_DIALOG, HOSTS_DIALOG_SPECS, ctx);
-}
-
-export function buildInstallDialog(ctx: InstallDialogContext): DialogView {
-  return assemble(INSTALL_DIALOG, INSTALL_DIALOG_SPECS, ctx);
 }
 
 export function buildXhanaRuleDialog(ctx: XhanaRuleDialogContext): DialogView {

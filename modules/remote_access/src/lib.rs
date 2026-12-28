@@ -307,10 +307,11 @@ pub fn refusal(session: Option<&str>, code: &str) -> String {
 }
 
 /// The link the QR code carries: the web app at `site`, with this computer's public key, the
-/// relays and the ticket after `#`, so they never reach the site's server.
-pub fn easy_link(site: &str, host_key: &str, ticket: &str, relays: &[String]) -> String {
+/// relays, the ticket and its name after `#`, so they never reach the site's server.
+pub fn easy_link(site: &str, host_key: &str, ticket: &str, relays: &[String], name: Option<&str>) -> String {
     let relays: Vec<String> = relays.iter().map(|r| percent(r)).collect();
-    format!("{}#h={host_key}&t={ticket}&r={}", site.split('#').next().unwrap_or(site), relays.join(","))
+    let name = name.map(|n| format!("&n={}", percent(&clean_name(n)))).unwrap_or_default();
+    format!("{}#h={host_key}&t={ticket}&r={}{name}", site.split('#').next().unwrap_or(site), relays.join(","))
 }
 
 fn percent(text: &str) -> String {

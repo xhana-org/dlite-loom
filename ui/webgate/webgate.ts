@@ -2,26 +2,31 @@
 // desktop: whenever the desktop is of another version than the UI running, its own is got and takes that
 // one's place. This page stays for as long as the UI does, so no UI has to replace itself. What is kept from
 // an earlier visit opens at once, without the network. A UI without the official signature opens only
-// when the user says so twice, in every page anew. Pairing and everything after is the UI's own.
+// when the user says so twice, in every page anew. Registering and everything after is the UI's own.
+//
+// `PAGES` says what comes up first.
 //
 // Opening and connecting are apart. This page is up, over a kept UI too, until the desktop is reached, and
 // again once connecting to it failed. The other desktops paired here are there to go to all the while: that
 // needs neither a link nor a UI.
-import { adoptLink, dropTicket, passOver, selectTarget, selectedTarget, targetName, targets, type Target } from "../services/host/easyTarget";
+import { adoptLink, dropTicket, passOver, selectTarget, selectedTarget, targets, type Target } from "../services/host/easyTarget";
+import { nameOf } from "../services/host/hostName";
 import { ELSEWHERE, keepLink, type LinkUser } from "../services/host/keepLink";
 import { createPresence } from "../services/host/presence";
 import { heardVersion, isVersion, pageVersion, runsOn } from "../services/host/version";
 import { currentVersion, drop, forget, keep, kept, keptAny, prune, serveMissing, takeBundle, type Kept } from "../services/webgate/uiBundle";
 import { tapUi, type TappedLink } from "../services/webgate/uiTap";
-import { ask, button, devices, linkField, lower, mount, say } from "./page";
+import { inPhoneBrowser } from "../shared/platform/installed";
+import { handedOver, handOver } from "./handOver";
+import { ask, askLink, button, devices, guide, lower, mount, say } from "./page";
 
 // The browser offers the installation once, maybe before the UI is there to hear it (beforeInstallPrompt.ts).
 window.addEventListener("beforeinstallprompt", event => { event.preventDefault(); globalThis.loomInstallPrompt = event; });
 
-const LINK = "데스크톱 원격 접근 창의 Easy Connect QR을 휴대폰 카메라로 찍어 열어 주세요.";
+const LINK = "연결할 데스크톱의 원격 접근 창에 있는 QR이나 링크로 연결해요.";
 const NOT_GOT = "데스크톱에서 화면을 받지 못했어요.";
 const SAID: Record<string|number, string> = {
-  DENIED: "이 링크로는 연결할 수 없어요. 데스크톱 원격 접근 창에서 새 QR을 받아 다시 열어 주세요.",
+  DENIED: "이 QR로는 연결할 수 없어요. 데스크톱 원격 접근 창에서 새 QR을 받아 주세요.",
   REMOTE_OFF: "데스크톱에서 Easy Connect가 꺼져 있어요.",
   NO_RELAY: "인터넷 연결을 확인해 주세요.",
   NO_ANSWER: "데스크톱이 응답하지 않아요. 앱이 켜져 있는지 확인해 주세요.",
@@ -57,6 +62,14 @@ async function served() {
   await Promise.race([taken, new Promise((_, reject) => setTimeout(() => reject("BROWSER"), 10_000))]);
 }
 
+/** Leaves this page; a UI in it has what is being written saved first. */
+async function renew(go = () => location.reload()) {
+  const leave = globalThis.loomWebgate?.leave;
+  if (leave) await leave(go); else go();
+}
+/** What cannot be saved now, with the desktop away, does not hold the user here. */
+const goAnyway = (go?:() => void) => void renew(go).catch(go ?? (() => location.reload()));
+
 function open(target:Target) {
   /** The link the desktop said its version on, last. */
   let live: TappedLink|null = null;
@@ -82,7 +95,7 @@ function open(target:Target) {
     const now = live;
     if (now && !job) void currentVersion(now.read, ALIVE_MS).then(version => follow(now, version)).catch(() => { /* closed */ });
   }, why => { presence.failed(target.host, why); if (pageVersion()) tell(why); });
-  const webgate = globalThis.loomWebgate = { host:target.host, link, presence, leave:null } as NonNullable<typeof globalThis.loomWebgate>;
+  globalThis.loomWebgate = { host:target.host, link, presence, leave:null } as NonNullable<typeof globalThis.loomWebgate>;
 
   /** Until a UI is open, the link is this page's. */
   const own: LinkUser = {
@@ -93,19 +106,16 @@ function open(target:Target) {
   function tell(why:unknown) {
     reached = live?.open ?? false;
     say(SAID[why as string] ?? "연결하지 못했어요. 다시 시도하고 있어요.");
-    if (why === "DENIED") { dropTicket(target); linkField(paste); }
+    if (why === "DENIED") { dropTicket(target); askLink(paste); }
     else button(why === ELSEWHERE ? "여기서 사용" : "다시 시도", reached || FINAL.has(why) ? () => location.reload() : () => { connecting(); link.retry(); });
   }
   function connecting() { say(""); presence.asked(target.host); }
   /** Puts up the desktops paired here, this one first, each as it was last heard of. */
   function show() {
     const others = targets().map(({ host }) => host).filter(host => host !== target.host);
-    const light = devices([{ name:targetName(target.host) }, ...others.map(host => ({ name:targetName(host), go() {
-      const go = () => { selectTarget(host); location.reload(); };
-      // What cannot be saved now, with the desktop away, does not hold the user here.
-      void renew(go).catch(go);
-    } }))], () => presence.ask(others));
-    presence.watch(seen => light([target.host, ...others].map(host => seen[host]?.light ?? "none")));
+    const draw = devices(others.map(host => () => goAnyway(() => { selectTarget(host); location.reload(); })), () => presence.ask(others));
+    // A name may have come since, with the last sign-in.
+    presence.watch(seen => draw([target.host, ...others].map(host => ({ name:nameOf(host), state:seen[host]?.light ?? "none" }))));
   }
 
   /** Works on until the page runs the UI of `version` and has all its files, or the desktop says another or is gone. */
@@ -141,9 +151,6 @@ function open(target:Target) {
   async function take(bundle:Kept) {
     if (!pageVersion()) return start(bundle);
     if (!runsOn(bundle.version)) await renew();
-  }
-  async function renew(go = () => location.reload()) {
-    if (webgate.leave) await webgate.leave(go); else go();
   }
 
   /**
@@ -187,6 +194,27 @@ function open(target:Target) {
 }
 
 const paste = (link:string) => { const taken = adoptLink(link); if (taken) location.reload(); return taken; };
-const target = selectedTarget(false);
-if (target) open(target);
-else { say(LINK); linkField(paste); }
+/** The link this page was opened with, "" when none. */
+const opened = () => location.hash.startsWith("#h=") ? location.hash : "";
+// One opened while the app is up may change only what follows `#`, which loads nothing by itself.
+window.addEventListener("hashchange", () => { if (opened()) goAnyway(); });
+
+/** Takes the link in hand, and says whether there was one: the desktop it is of is the one chosen then. */
+function tookLink() {
+  // The page's own is newer. One handed over is used up all the same.
+  const handed = handedOver(), took = adoptLink(opened() || handed);
+  if (opened()) history.replaceState(history.state, "", location.pathname + location.search);
+  return took;
+}
+const chosen = () => selectedTarget(false);
+const openChosen = () => open(chosen()!);
+
+/** What comes up, by what is so now: the first that holds. None knows the next, it changes what is so and the page starts over. */
+const PAGES: [when:() => boolean, show:() => void][] = [
+  [inPhoneBrowser, () => { if (opened()) handOver(opened()); guide(); }],
+  // The desktop's UI registers this device, as it does not know it yet.
+  [tookLink, openChosen],
+  [() => !!chosen(), openChosen],
+  [() => true, () => { say(LINK); askLink(paste); }],
+];
+PAGES.find(([when]) => when())![1]();

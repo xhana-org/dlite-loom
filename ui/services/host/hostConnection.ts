@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js";
 import { localSession, desktop } from "../native";
-import { dropTicket, NAME_PREFIX, shareLink, type Target, type EasyProblem } from "./easyTarget";
+import { dropTicket, type Target, type EasyProblem } from "./easyTarget";
+import { keepName, savedName } from "./hostName";
 import { ELSEWHERE, keepLink, type Why, type Wire } from "./keepLink";
 import * as browserKey from "./deviceKey";
 import * as desktopKey from "./desktopKey";
@@ -30,8 +31,6 @@ export function createHost(easy:Target|null) {
   const viaEasy = easy !== null;
   /** The QR link's one-time ticket, which pairs this device in place of the code. */
   const easyTicket = easy?.ticket ?? null;
-  /** The QR link again, for pasting into the home-screen app (which may not share this storage). */
-  const easyShareLink = easy ? shareLink(easy) : null;
   /** The page's own desktop is reached over the link of the webgate this UI runs in, when there is one. */
   const link = !easy ? keepLink(openSocket)
     : globalThis.loomWebgate?.host === easy.host ? globalThis.loomWebgate.link
@@ -44,19 +43,8 @@ export function createHost(easy:Target|null) {
   /** Where this device's key is kept, and which desktop it is for. */
   const deviceKey = desktop ? desktopKey : browserKey;
   const KEY_NAME = desktop ? id : easy ? `loom.device.${easy.host}` : "loom.device";
-  const NAME_KEY = NAME_PREFIX + id;
-  const [hostName, setHostName] = createSignal(savedName());
-  /** The host computer's name as it last told this device, kept for while it is offline. */
-  function savedName(): string {
-    try { return localStorage.getItem(NAME_KEY) ?? ""; } catch { return ""; }
-  }
-  function keepName(told: unknown) {
-    // One line, as long as a desktop lets a device's be.
-    const name = typeof told === "string" ? [...told.replace(/\p{Cc}/gu, "")].slice(0, 40).join("").trim() : "";
-    if (!name) return;
-    setHostName(() => name);
-    try { localStorage.setItem(NAME_KEY, name); } catch { /* told again on the next connection */ }
-  }
+  /** The host computer's name as it last told this device. */
+  const [hostName, setHostName] = createSignal(savedName(id));
   const RANK: Record<Scope,number> = { view:0, manage:1 };
 
   let status: Status = { link:"connecting", principal:{ kind:"anonymous" }, version:null, problem:null };
@@ -139,7 +127,8 @@ export function createHost(easy:Target|null) {
       case "welcome": {
         if (message.rejected && !local) forget();
         const principal: Principal = message.principal;
-        keepName(message.name);
+        const name = keepName(id, message.name);
+        if (name) setHostName(() => name);
         // Signed in as a paired device: its key is bound now, so the ticket is no longer needed.
         if (principal.kind === "device") spendTicket();
         set({ principal, link: status.link === "outdated" ? "outdated" : principal.kind === "anonymous" ? "pairing" : "open" });
@@ -244,7 +233,7 @@ export function createHost(easy:Target|null) {
     return () => { stop(); void off.then(dispose=>dispose()); };
   }
 
-  return { id, local, viaEasy, hostName, easyTicket, easyShareLink, hostStatus, currentStatus, watchStatus, can, canNow,
+  return { id, local, viaEasy, hostName, easyTicket, hostStatus, currentStatus, watchStatus, can, canNow,
     pairingKey, signIn, retryNow:link.retry, startHost, stopHost, call, listen, watchRecord };
 }
 

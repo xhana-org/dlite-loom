@@ -1,5 +1,6 @@
 import { responsive } from "../../shared/tokens/responsive";
 import { chromiumPrompt } from "./beforeInstallPrompt";
+import { installed } from "./installed";
 import { iosShareSheet } from "./iosShareSheet";
 
 // Adding the page to the home screen. One common flow; each browser difference that the common
@@ -24,11 +25,6 @@ const STRATEGIES: readonly InstallStrategy[] = [chromiumPrompt, iosShareSheet];
 
 /** Browsers that install from their menu without an event (Firefox on Android, Samsung Internet). */
 const MENU_STEPS = ["브라우저 메뉴(⋮)를 엽니다.", "'홈 화면에 추가' 또는 '설치'를 누릅니다."] as const;
-
-export function installed(): boolean {
-  return matchMedia("(display-mode: standalone)").matches
-    || (navigator as Navigator & { standalone?: boolean }).standalone === true;
-}
 
 const touch = () => matchMedia(responsive.touch).matches;
 

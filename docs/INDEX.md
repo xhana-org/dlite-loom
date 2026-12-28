@@ -35,8 +35,7 @@
     /shell : 진입점(main.tsx)·전역 스타일(global.css.ts)·연결 상태 분기(App.tsx)·로그인 후 메인 프레임(MainShell.tsx)
         /titleBar : 상단 타이틀바 섹션(TitleBar.tsx — 화면 전환·설정·원격·창 조작)
         /sidebar : 좌측 워크스페이스·탭 사이드바 섹션(Sidebar.tsx) 및 배치 순수 함수(workspaces.ts)
-        /install : 브라우저 홈 화면 추가 제안(offerInstall.ts)
-    /screens/devicePairing : 미등록 기기 페어링 코드 입력(Pairing.tsx) 및 Easy Connect 링크 붙여넣기(EasyLink.tsx)
+    /screens/devicePairing : 미등록 기기 등록과 데스크톱 추가 화면(Pairing.tsx)
     /screens/session : 배치(SessionStage.tsx), 에이전트 탭(AgentSession.tsx)·터미널 탭(Session.tsx) 화면, labels.ts, imeInput.ts, SourcePreview.tsx
         /chat : 에이전트 대화(ChatView.tsx, Message.tsx, PermissionDialog.tsx, QuestionSheet.tsx, Composer.tsx, StartPanel.tsx, markdown.ts, diff.ts, attachments.ts)
         /preview : 미리보기 탭(PreviewPane.tsx), 고정 패널과 손잡이(PinPane.tsx, PinHandle.tsx), 공용 본문(ViewBody.tsx)과 웹·폴더·코드·3D 모델 보기(WebView.tsx, FolderView.tsx, CodePreview.tsx, ModelViewport.tsx), 북마크 메뉴(BookmarkMenu.tsx)
@@ -55,7 +54,7 @@
         /components : 공용 원자·오버레이 컴포넌트(Firewall, Dropdown, CompactDropdown, WheelPicker, Sheet, SlideToggle, Snackbar, Dialog, ContextMenu, FolderPicker, FolderEntries, ProviderIcon, Tooltip, ModelPicker)
         /state : 앱 전역 설정 스토어(settings.ts), 에이전트 목록·옵션 저장소와 모델 키 읽기(agentRegistry.ts)
         /interactions : 공용 다이얼로그·우클릭 메뉴·단축키·드로어 드래그·누르기·끌어 놓기 창구(dialog.ts, contextMenu.ts, shortcuts.ts, drawerPull.ts, press.ts, drag/{index,specs,list,drag.css}.ts, dialogs/{index,shared,hosts,settings,quota,remote,install}.ts, menus/)
-        /platform : 홈 화면 추가 판정(install.ts)과 브라우저별 전략(beforeInstallPrompt.ts, iosShareSheet.ts)
+        /platform : 홈 화면 추가 판정(install.ts)과 브라우저별 전략(beforeInstallPrompt.ts, iosShareSheet.ts), 설치한 앱인지·폰 브라우저인지(installed.ts)
         /tokens : vanilla-extract 디자인 토큰(contract.css.ts, theme.css.ts, color.ts[tint·mix], responsive.ts, startup.ts)
         /gitFormat.ts · /quotaFormat.ts · /settingsCatalog.ts · /nodeKinds.ts : 화면·다이얼로그 공용 순수 포매터·카탈로그·라벨
     /services : 백엔드 경계 어댑터 (host.ts, host/, native.ts, window.ts, remote.ts, push.ts, terminal.ts, agents.ts, workspaces.ts, bookmarks.ts, commandHistory.ts, git.ts, quota.ts, settings.ts, bake.ts, external.ts, files.ts)
@@ -66,6 +65,7 @@
 /app/tauri.release.json : 공개 릴리스 빌드에만 더하는 Tauri 설정 (서명된 업데이트 파일 생성)
 /LICENSE, /NOTICE : Apache 2.0, 함께 싣는 남의 글꼴·아이콘의 고지
 /ui/webgate : 공개 사이트의 전부. index.html·vite.config.ts(따로 빌드), webgate.ts(데스크톱 연결을 유지하고 그 화면을 열고 바꿈), page.ts(연결되지 않았을 때의 표시와 기기 선택, 물음, 화면 붙이기)
+/ui/phonePages.html : 데스크톱에 닿기 전에 폰에 뜨는 화면을 상태별로 늘어놓은 개발 서버 전용 페이지
 /ui/shell : writeBundle.ts·signBundle.mjs(데스크톱에 담기는 화면의 버전·파일 목록과 서명)
 /ui/services/webgate : 화면 받기·보관(uiBundle.ts), 서명 확인(bundleSignature.ts), 연결에서 화면 파일 읽기(uiTap.ts), 웹게이트와 화면의 약속(pageWebgate.ts)
 /public : 웹 앱 매니페스트·서비스 워커(오프라인 셸, 알림 표시·누르면 앱 열기)·아이콘 (빌드 시 dist로 복사)
