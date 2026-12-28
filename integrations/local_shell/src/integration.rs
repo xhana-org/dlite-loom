@@ -23,7 +23,7 @@ fn powershell_prompt() -> String {
         "$l=$executionContext.SessionState.Path.CurrentLocation;",
         "$m=\"$e]133;D;$([int]!$ok)$b$e]133;A$b\";",
         "if($l.Provider.Name -eq 'FileSystem'){",
-        "$m+=\"$e]7;file://localhost/\"+($l.ProviderPath -replace '\\\\','/')+$b};",
+        "$m+=\"$e]7;file://localhost\"+($l.ProviderPath -replace '\\\\','/' -replace '^(?!/)','/')+$b};",
         "\"$m$p$e]133;B$b\"}",
     );
     let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
