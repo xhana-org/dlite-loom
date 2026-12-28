@@ -61,6 +61,20 @@ test("what is known stays while it is asked again, over a change of desktop too,
   assert.deepEqual(open().seen, [{}]);
 });
 
+test("a question asked again is answered by the last: the one before runs out unheard", async t => {
+  const { answers, settle, open } = setup(t);
+  const { presence, light } = open();
+  presence.ask(["a"]);
+  await settle();
+  const first = answers.a;
+  presence.ask(["a"]);
+  await settle();
+  answers.a.resolve("0.9.1");
+  first.reject("NO_ANSWER");
+  await settle();
+  assert.equal(light("a"), "on");
+});
+
 test("a device that cannot ask says nothing of the desktop", async t => {
   const { answers, settle, open } = setup(t);
   const { presence, light } = open();

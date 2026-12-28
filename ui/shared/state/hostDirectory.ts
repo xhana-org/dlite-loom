@@ -39,6 +39,18 @@ export async function visit<T>(host:Host, work:()=>Promise<T>) {
   } finally { release(); }
 }
 
+/** How long a desktop may take to put a release in its place and be back. */
+const BACK_MS = 300_000;
+/** Settles once the desktop says another version than it does now, or after `BACK_MS`. */
+export function renewed(host:Host) {
+  const { version } = host.currentStatus();
+  return new Promise<void>(resolve => {
+    const off = host.watchStatus(now => { if (now.version !== version) done(); });
+    const timer = setTimeout(done, BACK_MS);
+    function done() { clearTimeout(timer); off(); resolve(); }
+  });
+}
+
 /** The desktop `runtime` was chosen on; undefined when it was not chosen here. */
 const hostOf = (runtime:string) => knownTargets().find(t => t.runtime === runtime)?.host;
 

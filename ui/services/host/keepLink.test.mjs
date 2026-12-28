@@ -86,3 +86,21 @@ test("whoever takes the link over hears where it stands", async t => {
   assert.deepEqual(late(), [1006]);
   link.stop();
 });
+
+test("a try that a later one took the place of says nothing when it fails", async t => {
+  const missed = [], tries = [];
+  setup(t);
+  const link = keepLink(() => new Promise((open, fail) => tries.push({ open, fail })), undefined, why => missed.push(why));
+  link.start({ trying() {}, opened() {}, ended() {} });
+  window.dispatchEvent(new Event("online"));
+  tries[1].open({ send() {}, close() {}, onclose() {} });
+  await setImmediate();
+  tries[0].fail("NO_ANSWER");
+  await setImmediate();
+  assert.deepEqual([tries.length, missed], [2, []]);
+  link.retry();
+  tries[2].fail("NO_ROUTE");
+  await setImmediate();
+  assert.deepEqual(missed, ["NO_ROUTE"]);
+  link.stop();
+});

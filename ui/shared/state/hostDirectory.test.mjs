@@ -79,6 +79,26 @@ test("a visit links to the desktop once it is signed in, and lets go of it after
   assert.equal(log.at(-1), "stop");
 });
 
+test("a desktop that updates is waited for until it says another version, or for five minutes", async t => {
+  t.mock.timers.enable({ apis:["setTimeout"] });
+  const { renewed } = await import("./hostDirectory.ts");
+  let hear, now = { link:"open", version:"1" }, watched = 0, back = 0;
+  Object.assign(globalThis.host, { currentStatus:() => now, watchStatus(f) { watched++; hear = next => f(now = next); f(now); return () => watched--; } });
+  const wait = async () => { renewed(globalThis.host).then(() => back++); await Promise.resolve(); };
+  await wait();
+  hear({ link:"offline", version:"1" });
+  hear({ link:"connecting", version:"1" });
+  await Promise.resolve();
+  assert.deepEqual([back, watched], [0, 1]);
+  hear({ link:"outdated", version:"2" });
+  await Promise.resolve();
+  assert.deepEqual([back, watched], [1, 0]);
+  await wait();
+  t.mock.timers.tick(300_000);
+  await Promise.resolve();
+  assert.deepEqual([back, watched], [2, 0]);
+});
+
 test("a worker connects only to its chosen, manageable host and shares the directory connection", async t => {
   t.mock.timers.enable({ apis:["setTimeout"] });
   const { followExecutions, observeDirectory, directory } = await import("./hostDirectory.ts");
