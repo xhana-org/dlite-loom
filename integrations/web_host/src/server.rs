@@ -24,8 +24,7 @@
 //!   reconnects to read the current state again.
 //!
 //! Wire protocol (JSON text messages, the same on every link), owner: this crate.
-//! host → `{"t":"challenge","nonce":hex,"version":string|null,"updates":bool}` first (`version` is null when
-//! it has no web UI; `updates`: it takes `app_update`), then
+//! host → `{"t":"challenge","nonce":hex,"version":string|null}` first (null: it has no web UI), then
 //! client → `{"t":"hello","credential":string|null}`, then
 //! `{"t":"call","id":n,"name":s,"args":{…}}`.
 //! host → `{"t":"welcome","principal":{…},"name":string|null}` (the computer's name,
@@ -133,8 +132,6 @@ pub trait Service: Send + Sync + 'static {
     fn asset(&self, path: &str) -> Option<Asset>;
     /// The version of the web UI the host serves, which is the host's own; `None` when it has none.
     fn version(&self) -> Option<String>;
-    /// Whether the app can put its latest release in its own place (`app_update`).
-    fn updates(&self) -> bool { false }
     /// This computer's name, told only to signed-in clients.
     fn device_name(&self) -> Option<&str> { None }
 }
@@ -466,7 +463,7 @@ enum Stage<Id, Session> {
 
 async fn connection<S: Service, L: Link>(inner: Arc<Inner<S>>, mut link: L, reach: Reach<String>) {
     let Some(challenge) = nonce() else { return link.close(1011, "random").await };
-    if !link.send(&json!({"t":"challenge","nonce":challenge,"version":inner.service.version(),"updates":inner.service.updates()}).to_string()).await {
+    if !link.send(&json!({"t":"challenge","nonce":challenge,"version":inner.service.version()}).to_string()).await {
         return;
     }
     let peer = matches!(reach, Reach::Peer(_));

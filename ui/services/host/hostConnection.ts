@@ -14,8 +14,8 @@ export type Principal = { kind:"local" } | { kind:"device"; device:string; scope
  * connection, and this one leaves it there until the user asks.
  */
 export type Link = "connecting"|"open"|"pairing"|"offline"|"revoked"|"outdated"|"elsewhere";
-/** `version`: what the host said it is, last. `updates`: its app can put its latest release in place. `problem`: why the page is not getting through, when Easy Connect knows. */
-export type Status = { link:Link; principal:Principal; version:string|null; updates:boolean; problem:EasyProblem|null };
+/** `version`: what the host said it is, last. `problem`: why the page is not getting through, when Easy Connect knows. */
+export type Status = { link:Link; principal:Principal; version:string|null; problem:EasyProblem|null };
 
 // Match web_host::CALLS_IN_FLIGHT per connection.
 const CALLS_IN_FLIGHT = 32;
@@ -54,7 +54,7 @@ export function createHost(easy:Target|null) {
   }
   const RANK: Record<Scope,number> = { view:0, manage:1 };
 
-  let status: Status = { link:"connecting", principal:{ kind:"anonymous" }, version:null, updates:false, problem:null };
+  let status: Status = { link:"connecting", principal:{ kind:"anonymous" }, version:null, problem:null };
   const [hostStatus, setHostStatus] = createSignal(status);
 
   const watchers = new Set<(status:Status)=>void>();
@@ -127,7 +127,7 @@ export function createHost(easy:Target|null) {
     switch (message?.t) {
       case "challenge": {
         const version: string|null = message.version ?? null;
-        set({ version, updates: message.updates === true, problem:null, link: runsOn(version) ? status.link : "outdated" });
+        set({ version, problem:null, link: runsOn(version) ? status.link : "outdated" });
         void hello(wire, String(message.nonce));
         return;
       }

@@ -51,10 +51,10 @@ test("the first screen's files open the UI, the rest follow, and the one before 
   const second = desktop({ ...FILES, "assets/c.js":"c" }, {}, "1.0.1");
   await get(second);
   assert.deepEqual(second.asked, ["bundle.json", "bundle.json.sig", "assets/c.js"]);
-  const third = desktop({ "assets/main.js":"main" }, {}, "1.0.2-dev-0a");
+  const third = desktop({ "assets/main.js":"main" }, {}, "1.0.2+dev.0a");
   assert.equal(await get(third), "");
   await prune(third.version, "");
-  assert.deepEqual([...cache.keys()].map(url => url.split("/b/")[1]).sort(), ["1.0.2-dev-0a.json", "assets/main.js"].sort());
+  assert.deepEqual([...cache.keys()].map(url => url.split("/b/")[1]).sort(), ["1.0.2+dev.0a.json", "assets/main.js"].sort());
   await drop("pc", third.version);
   assert.deepEqual([kept("pc"), cache.size], [null, 0]);
 });
@@ -128,7 +128,7 @@ test("a desktop built anew as the same version in the middle of a transfer is re
 });
 
 test("a version is safe in an address", () => {
-  for (const good of ["0.9.1-alpha", "0.9.1-alpha-dev-0a1b2c3d", "1.0.0+x"]) assert.ok(isVersion(good), good);
+  for (const good of ["0.9.1-alpha", "0.9.1-alpha+dev.0a1b2c3d", "1.0.0+x"]) assert.ok(isVersion(good), good);
   for (const bad of [null, undefined, "", "../x", "1/2", ".5", "1 0", 1]) assert.ok(!isVersion(bad), String(bad));
 });
 

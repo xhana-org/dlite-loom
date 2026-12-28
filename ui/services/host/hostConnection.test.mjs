@@ -228,7 +228,7 @@ test("a page opens a host of its own version only, whoever serves the page", asy
     const sent = [];
     globalThis.openWire = () => wire = { send(text) { sent.push(JSON.parse(text)); }, close() {} };
     const host = createHost(target);
-    for (const [version, link] of [["1.0.0-alpha", "connecting"], ["1.0.0", "outdated"], ["1.0.0-alpha-dev-0a", "outdated"], [null, "outdated"]]) {
+    for (const [version, link] of [["1.0.0-alpha", "connecting"], ["1.0.0", "outdated"], ["1.0.0-alpha+dev.0a", "outdated"], [null, "outdated"]]) {
       if (wire) host.retryNow(); else host.startHost();
       await setImmediate();
       wire.onmessage(JSON.stringify({ t:"challenge", nonce:"n", version }));
@@ -250,11 +250,11 @@ test("a host of another version takes the update alone, and nothing it says is h
   host.listen("workspaces-changed", () => heard++);
   host.startHost();
   await setImmediate();
-  send({ t:"challenge", nonce:"n", version:"0.9.0", updates:true });
+  send({ t:"challenge", nonce:"n", version:"0.9.0" });
   await setImmediate();
   send({ t:"welcome", principal:{ kind:"device", scope:"manage" } });
   send({ t:"event", name:"workspaces-changed", data:1 });
-  assert.deepEqual([host.currentStatus().link, host.currentStatus().updates, host.canNow("view"), heard], ["outdated", true, false, 0]);
+  assert.deepEqual([host.currentStatus().link, host.canNow("view"), heard], ["outdated", false, 0]);
   await assert.rejects(host.call("workspace_layout"), e => e === "OFFLINE");
   const asked = host.call("app_update");
   assert.deepEqual(sent.map(m => m.name ?? m.t), ["hello", "app_update"]);

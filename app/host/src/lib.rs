@@ -146,7 +146,7 @@ pub struct Config {
     /// Draws the user's eye to the app when an agent starts waiting on them; None without a window.
     pub attention: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Gets the app's latest release and has the window put it in the app's place. Errors are codes the device
-    /// that asked shows. None where a release cannot take this app's place.
+    /// that asked shows. None without the app.
     pub update: Option<Arc<dyn Fn() -> Result<(), &'static str> + Send + Sync>>,
     /// Where signing keys rest; None for this computer's key store, under [`APP_ID`].
     pub keys: Option<Arc<dyn loom_contract::KeyStore + Send + Sync>>,
@@ -366,10 +366,6 @@ impl Service for Hub {
     fn version(&self) -> Option<String> {
         let list: Value = serde_json::from_slice(&Ui::get("bundle.json")?.data).ok()?;
         list["version"].as_str().map(Into::into)
-    }
-
-    fn updates(&self) -> bool {
-        self.0.update.is_some()
     }
 
     fn device_name(&self) -> Option<&str> {

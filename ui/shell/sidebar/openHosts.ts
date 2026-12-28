@@ -23,10 +23,10 @@ const LINKS: Record<Link, { led: LedState; state: string }> = {
 const [syncing, setSyncing] = createSignal<readonly Host[]>([]);
 const [failure, setFailure] = createSignal<string | null>(null);
 
-/** Whether a desktop a release can be put on has an older one than another such desktop. */
+/** Whether another desktop has a newer version. */
 const behind = (version: string) => hosts.some(host => {
-  const other = host.hostStatus();
-  return other.updates && other.version !== null && versionOrder(version, other.version) < 0;
+  const other = host.hostStatus().version;
+  return other !== null && versionOrder(version, other) < 0;
 });
 
 async function sync(host: Host) {
@@ -38,7 +38,7 @@ async function sync(host: Host) {
 }
 
 function row(host: Host): HostRow {
-  const { link, version, updates } = host.hostStatus();
+  const { link, version } = host.hostStatus();
   // The webgate gives this page the UI of the desktop it opens; a page without one keeps its own.
   const opens = !host.viaEasy || Boolean(globalThis.loomWebgate) || version === null || runsOn(version);
   return {
@@ -48,7 +48,7 @@ function row(host: Host): HostRow {
     ...LINKS[link],
     current: host === activeHost,
     open: host !== activeHost && opens ? () => void openHost(host.id) : null,
-    sync: (link === "open" || link === "outdated") && updates && version !== null && behind(version) ? () => void sync(host) : null,
+    sync: (link === "open" || link === "outdated") && version !== null && behind(version) ? () => void sync(host) : null,
     syncing: syncing().includes(host),
   };
 }

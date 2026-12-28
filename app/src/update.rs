@@ -12,13 +12,10 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 #[derive(Default)]
 pub struct Ready(Mutex<Option<(Update, Vec<u8>)>>);
 
-/// Whether a release can take this app's place: not the development app's, and on Linux only the AppImage's.
-pub(crate) fn supported() -> bool {
-    !(loom_host::DEV || cfg!(target_os = "linux") && std::env::var_os("APPIMAGE").is_none())
-}
-
+/// `UNSUPPORTED` where a release cannot take this app's place: the development app, and on Linux
+/// anything but the AppImage.
 async fn latest(app: &AppHandle) -> Result<Option<Update>, &'static str> {
-    if !supported() {
+    if loom_host::DEV || cfg!(target_os = "linux") && std::env::var_os("APPIMAGE").is_none() {
         return Err("UNSUPPORTED");
     }
     let ending = app.clone();

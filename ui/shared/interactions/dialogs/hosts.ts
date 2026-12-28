@@ -17,7 +17,7 @@ export interface HostRow {
   current: boolean;
   /** null: 이 화면으로는 열 수 없다(버전이 다름). */
   open: (() => void) | null;
-  /** null: 최신이거나, 지금 업데이트를 받을 수 없는 상태다. */
+  /** null: 뒤처지지 않았거나 연결돼 있지 않다. */
   sync: (() => void) | null;
   syncing: boolean;
 }
@@ -36,6 +36,7 @@ const FAILURES: Record<string, string> = {
   ...UPDATE_FAILURES,
   UNSAVED: "변경 사항을 저장하지 못해 전환을 중단했어요.",
   NONE: "아직 공개된 새 버전이 없어요.",
+  UNSUPPORTED: "이 앱은 스스로 업데이트할 수 없어요. 그 기기에서 직접 설치해 주세요.",
   DENIED: "이 기기에는 완전 권한이 없어 업데이트할 수 없어요.",
   OFFLINE: "연결이 끊겼어요. 다시 연결되면 시도해 주세요.",
 };

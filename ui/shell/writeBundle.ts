@@ -11,7 +11,7 @@ const SLOT = "%LOOM_VERSION%";
 /**
  * Writes `bundle.json`, the list a device takes this UI by (ui/services/webgate/uiBundle.ts): its version and
  * all the build put in `assets/`. The version is the app's. Only a build in the mode `dev`, which `tauri dev`
- * makes as it starts, adds `-dev-` and a hash of the files, and nothing else tells the two apart.
+ * makes as it starts, adds `+dev.` and a hash of the files: another version, of the same precedence (Semantic Versioning).
  */
 export function writeBundle(): Plugin {
   let dist = "", mode = "";
@@ -40,7 +40,7 @@ export function writeBundle(): Plugin {
         const bytes = Buffer.from(file.type === "chunk" ? file.code : file.source);
         return [file.fileName, [bytes.length, sha256(bytes)]] as const;
       }).sort(([a], [b]) => a < b ? -1 : 1));
-      const version = mode === "dev" ? `${tauri.version}-dev-${sha256(JSON.stringify(all)).slice(0, 8)}` : tauri.version;
+      const version = mode === "dev" ? `${tauri.version}+dev.${sha256(JSON.stringify(all)).slice(0, 8)}` : tauri.version;
       writeFileSync(join(dist, "bundle.json"), JSON.stringify({ version, entry, css, first, files: all }));
       const page = join(dist, "index.html");
       writeFileSync(page, readFileSync(page, "utf8").replace(SLOT, version));
