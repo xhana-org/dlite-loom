@@ -17,8 +17,8 @@ else window.addEventListener("contextmenu", (e) => {
     e.preventDefault();
 });
 // The home-screen app keeps its shell for when the desktop is out of reach (public/sw.js). The
-// opener has registered it for its own page.
-if (!desktop && !globalThis.loomOpener && import.meta.env.PROD && "serviceWorker" in navigator)
+// webgate has registered it for its own page.
+if (!desktop && !globalThis.loomWebgate && import.meta.env.PROD && "serviceWorker" in navigator)
   void navigator.serviceWorker.register("sw.js").catch(() => {});
 render(() => <App />, root, undefined, {
   onError: (error) => {

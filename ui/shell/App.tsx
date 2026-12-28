@@ -62,8 +62,8 @@ function Splash(props: { caption?: string; onRetry?: () => void }) {
   );
 }
 
-/** The opener gets the desktop's UI by itself; anywhere else the app has to be updated. */
-const OUTDATED = globalThis.loomOpener ? "데스크톱에 맞는 화면을 받고 있어요." : "데스크톱 앱과 버전이 달라요. 데스크톱 앱을 업데이트한 뒤 다시 열어 주세요.";
+/** The webgate gets the desktop's UI by itself; anywhere else the app has to be updated. */
+const OUTDATED = globalThis.loomWebgate ? "데스크톱에 맞는 화면을 받고 있어요." : "데스크톱 앱과 버전이 달라요. 데스크톱 앱을 업데이트한 뒤 다시 열어 주세요.";
 
 export function App() {
   let rootEl: HTMLElement | undefined;

@@ -1,9 +1,9 @@
-// Easy Connect's public site on Cloudflare Workers Static Assets: the opener alone (ui/opener), built
+// Easy Connect's public site on Cloudflare Workers Static Assets: the webgate alone (ui/webgate), built
 // here by the deploy itself, no Worker script. A missing path answers 404 (the default).
 {
   "name": "dliteloom",
   "compatibility_date": "2026-12-01",
-  "build": { "command": "pnpm build:opener" },
+  "build": { "command": "pnpm build:webgate" },
   "assets": { "directory": "./dist-site" },
   "workers_dev": false,
   "routes": [{ "pattern": "app.dliteloom.com", "custom_domain": true }]
