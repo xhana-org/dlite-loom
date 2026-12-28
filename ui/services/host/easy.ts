@@ -4,7 +4,8 @@ import { ANSWER_MS, within } from "./reach";
 import { finalizeEvent, getPublicKey, verifyEvent } from "nostr-tools/pure";
 import { decrypt, encrypt, getConversationKey } from "nostr-tools/nip44";
 import { bytesToHex, hexToBytes } from "nostr-tools/utils";
-import { targetSecret, type Target } from "./easyTarget";
+import { heardProblem, targetSecret, type EasyProblem, type Target } from "./easyTarget";
+import { heardVersion } from "./version";
 
 // Easy Connect, on a device: a direct WebRTC link to the desktop, negotiated over public Nostr
 // relays with messages only the two keys can read and both sides sign. The link then carries the
@@ -56,7 +57,7 @@ function signaling(target:Target, secret:Uint8Array) {
   const ready: string[] = [];
   let failed = 0;
   const opened = later<void>(), answer = later<string|null>();
-  const refused = (problem:string) => { opened.reject(problem); answer.reject(problem); };
+  const refused = (problem:EasyProblem) => { opened.reject(problem); answer.reject(problem); };
   const talk = {
     opened: opened.promise,
     onCandidates: (_candidates:string[]) => {},
@@ -81,9 +82,9 @@ function signaling(target:Target, secret:Uint8Array) {
     try { message = JSON.parse(decrypt(event.content, key)); } catch { return; }
     if (message?.session !== session) return;
     if (message.type === "answer" && typeof message.sdp === "string") answer.resolve(message.sdp);
-    else if (message.type === "here") answer.resolve(message.version ?? null);
+    else if (message.type === "here") answer.resolve(heardVersion(message.version));
     else if (message.type === "candidates" && Array.isArray(message.candidates)) talk.onCandidates(message.candidates.filter((c:unknown) => typeof c === "string"));
-    else if (message.type === "error") refused(message.code ?? "FAILED");
+    else if (message.type === "error") refused(heardProblem(message.code));
   };
   for (const url of target.relays) {
     let socket: WebSocket;

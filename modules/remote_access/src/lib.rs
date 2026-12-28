@@ -37,6 +37,8 @@ pub const MAX_DEVICES: usize = 32;
 pub const TICKET_TTL_MS: u64 = 5 * 60 * 1000;
 /// Easy Connect offers answered per minute (from paired keys and ticket holders together).
 pub const OFFERS_PER_MINUTE: usize = 30;
+/// Questions whether this computer is there answered per minute; a person opens a list far less often.
+pub const ASKS_PER_MINUTE: usize = 60;
 /// Refusals sent back per minute: anyone can sign an offer, and each refusal is a message this
 /// computer publishes to the relays.
 pub const REFUSALS_PER_MINUTE: usize = 10;
@@ -280,7 +282,7 @@ impl Candidates {
 
 /// `{v, type:"ask", session}`: a device asks whether this computer is there. The answer is
 /// `{v, type:"here", session, version}`, and says nothing else. Neither ever changes: devices and
-/// computers of any version ask each other.
+/// computers of any version ask each other. It is for a list of computers on a screen: no command goes by it.
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 pub struct Ask {
     pub session: String,
@@ -336,6 +338,7 @@ struct State {
     requests: Vec<Pending>,
     ticket: Option<LiveTicket>,
     offers: Vec<u64>,
+    asks: Vec<u64>,
     refusals: Vec<u64>,
     host: Option<String>,
     problem: Option<(&'static str, Option<String>)>,
@@ -591,6 +594,7 @@ impl<E: RemoteExposure> Remote<E> {
             state.ticket = None;
         }
         state.offers.retain(|&at| now < at + 60_000);
+        state.asks.retain(|&at| now < at + 60_000);
         state.refusals.retain(|&at| now < at + 60_000);
         state.claims.retain(|&at| now < at + 60_000);
         state.requests.retain(|p| now < p.request.created_ms + REQUEST_TTL_MS);
@@ -835,11 +839,14 @@ impl<E: RemoteExposure> Remote<E> {
         Ok(Ticket { ticket: value, expires_ms })
     }
 
-    /// Whether `from` is a paired device's key, while Easy Connect is on. Anyone else who asks is not
-    /// even told that this computer is there.
-    pub fn knows(&self, from: &str, now: u64) -> bool {
-        let state = self.lock();
-        state.saved.easy && Self::paired(&state, from, now)
+    /// Whether an [`Ask`] signed by `from` is answered now: only from a paired device's key, and up to
+    /// [`ASKS_PER_MINUTE`]. Past it, and for a stranger, this computer says nothing.
+    pub fn admit_ask(&self, from: &str, now: u64) -> bool {
+        let mut state = self.lock();
+        Self::prune(&mut state, now);
+        let admitted = state.saved.easy && Self::paired(&state, from, now) && state.asks.len() < ASKS_PER_MINUTE;
+        if admitted { state.asks.push(now); }
+        admitted
     }
 
     fn paired(state: &State, from: &str, now: u64) -> bool {

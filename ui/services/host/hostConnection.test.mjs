@@ -160,6 +160,13 @@ test("a host's name is kept for while it is offline", async () => {
   welcome({ kind:"device", scope:"view" }, "DESKTOP");
   flush();
   assert.equal(host.hostName(), "DESKTOP");
+  for (const name of [{ a:1 }, 7, "\n\u0000 ", ""]) welcome({ kind:"device", scope:"view" }, name);
+  flush();
+  assert.equal(host.hostName(), "DESKTOP", "what is no name leaves the one there");
+  welcome({ kind:"device", scope:"view" }, "<b>\n" + "가".repeat(100));
+  flush();
+  assert.equal(host.hostName(), "<b>" + "가".repeat(37), "one line of text");
+  welcome({ kind:"device", scope:"view" }, "DESKTOP");
   host.stopHost();
   assert.equal(createHost(target).hostName(), "DESKTOP");
   delete globalThis.localStorage;
@@ -236,6 +243,10 @@ test("a page opens a host of its own version only, whoever serves the page", asy
       await setImmediate();
       assert.deepEqual([host.currentStatus().link, host.currentStatus().version], [link, version]);
     }
+    host.retryNow();
+    await setImmediate();
+    wire.onmessage(JSON.stringify({ t:"challenge", nonce:"n", version:"1.0.0-alpha<script>" }));
+    assert.deepEqual([host.currentStatus().link, host.currentStatus().version], ["outdated", null]);
     host.stopHost();
   }
 });

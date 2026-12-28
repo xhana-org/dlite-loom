@@ -1,17 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import { setImmediate } from "node:timers/promises";
 import { keepLink } from "./keepLink.ts";
 
+registerHooks({ resolve: (specifier, context, next) => context.parentURL?.endsWith("/keepLink.ts?desktop") && specifier === "../native.ts"
+  ? { shortCircuit:true, url:"data:text/javascript,export const desktop = true" } : next(specifier, context) });
+
 /** A page, and a desktop that is `there` or not. */
-function setup(t, check) {
+function setup(t, check, keep = keepLink) {
   t.mock.timers.enable({ apis:["setTimeout", "Date"] });
   globalThis.window = Object.assign(new EventTarget(), { setTimeout });
   globalThis.document = Object.assign(new EventTarget(), { visibilityState:"visible" });
   const seen = [], wires = [];
   const at = { there:true, tries:0 };
   const user = { trying: () => seen.push("trying"), opened: () => seen.push("opened"), ended: why => seen.push(why) };
-  const link = keepLink(async failed => {
+  const link = keep(async failed => {
     at.tries++;
     at.failed = failed;
     if (!at.there) throw "NO_ANSWER";
@@ -39,6 +43,16 @@ test("a desktop that is away is looked for without end, seldom while nobody look
   at.there = true;
   await show("visible");
   assert.deepEqual([seen.at(-1), at.failed], ["opened", 0]);
+  link.stop();
+});
+
+test("the desktop's window looks as often from the tray", async t => {
+  const { link, user, at, pass, show } = setup(t, undefined, (await import("./keepLink.ts?desktop")).keepLink);
+  at.there = false;
+  link.start(user);
+  await show("hidden");
+  await pass(10_000, 60);
+  assert.ok(at.tries > 50, `${at.tries} tries`);
   link.stop();
 });
 

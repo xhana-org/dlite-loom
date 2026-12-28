@@ -49,7 +49,7 @@ where R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
     }
 
     pub async fn serve_runtime(self: Arc<Self>, link: impl Link<Text=String>, remote: RuntimeIdentity<String>, device: Option<String>, until: impl Future<Output = ()>) {
-        if self.identity().is_ok_and(|me| me.id == remote.id) { return; }
+        if !remote.is_plain() || self.identity().is_ok_and(|me| me.id == remote.id) { return; }
         let sessions = self.clone();
         super::runtime_link::serve(link, remote, device, until, |peer| {
             if peer.device.is_some() { return; }
@@ -108,7 +108,7 @@ where R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
     }
 
     pub(super) fn open_worker_on(&self, preset: String, group: String, worker: OpenSeat, target: loom_contract::ExecutionTarget<String>) -> Result<String, Refusal> {
-        let peer = lock(&self.executors).get(&target.runtime).cloned().ok_or("UNAVAILABLE")?;
+        let peer = lock(&self.executors).get(&target.runtime).cloned().ok_or("NOT_CONNECTED")?;
         let places = lock(&self.places).clone().ok_or("FULL")?;
         let groups = self.groups()?;
         let logical = places.place(&group)?.tab;
@@ -123,7 +123,7 @@ where R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
         };
         match self.connect(&logical, &seat, &peer, Some((&target.workspace, worker.model, worker.branch))) {
             Ok(()) => Ok(seat.address),
-            // The execution may already have committed. Reattach by the same binding, never replay Start.
+            // The execution may already have committed: its seat stays, and Start is never replayed.
             Err(error) if error.code == "START_UNCONFIRMED" =>
                 Err(Refusal { peer: Some(seat.address), ..error }),
             Err(error) => {
@@ -145,7 +145,7 @@ where R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
     fn connect(&self, tab: &str, seat: &Seat, peer: &Arc<Peer>, start: Option<(&str, String, Option<String>)>) -> Result<(), Refusal> {
         {
             let peers = lock(&self.executors);
-            if !peers.get(&seat.execution.runtime.id).is_some_and(|p| Arc::ptr_eq(p, peer)) { return Err("UNAVAILABLE".into()); }
+            if !peers.get(&seat.execution.runtime.id).is_some_and(|p| Arc::ptr_eq(p, peer)) { return Err("NOT_CONNECTED".into()); }
             let mut routes = lock(&self.destinations);
             if routes.get(tab).is_some_and(|d| Arc::ptr_eq(&d.peer, peer)) { return Err("BUSY".into()); }
             routes.insert(tab.into(), Destination { binding: seat.binding, peer: peer.clone(), agent: None, status: None, document_refresh: 0 });
@@ -158,10 +158,8 @@ where R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
         let key = Key { tab: seat.execution.tab.clone(), binding: seat.binding };
         let unknown = if matches!(request, Request::Start { .. }) { "START_UNCONFIRMED" } else { "UNAVAILABLE" };
         let (agent, title, status): (String, Option<String>, WorkerStatus) = peer.call(key, request)
-            .inspect_err(|error| {
-                self.disconnect_link(tab, peer);
-                if error.code == "START_UNCONFIRMED" { peer.stop(); }
-            })?;
+            // Without a receipt the other side may have the seat all the same, and tells of it once it does.
+            .inspect_err(|error| if error.code != unknown { self.disconnect_link(tab, peer) })?;
         let (activity, refresh) = {
             let mut routes = lock(&self.destinations);
             let d = routes.get_mut(tab).filter(|d| Arc::ptr_eq(&d.peer, peer)).ok_or(unknown)?;
@@ -215,7 +213,11 @@ where R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
 
     pub(super) fn destination(&self, tab: &str, seat: &Seat) -> Result<(Arc<Peer>, Key), &'static str> {
         let routes = lock(&self.destinations);
-        let d = routes.get(tab).filter(|d| d.binding == seat.binding).ok_or("UNAVAILABLE")?;
+        let Some(d) = routes.get(tab).filter(|d| d.binding == seat.binding) else {
+            drop(routes);
+            // As the link ping has it. A computer that is linked and does not have the seat has lost it.
+            return Err(if self.connected(&seat.execution.runtime.id) { "ENDED" } else { "NOT_CONNECTED" });
+        };
         Ok((d.peer.clone(), Key { tab: seat.execution.tab.clone(), binding: seat.binding }))
     }
 
@@ -256,8 +258,10 @@ where R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
                 if let Request::Changed(change, agent, status) = request {
                     let refresh = status.as_ref().is_some_and(|s| s.activity.waiting || d.status.as_ref().is_some_and(|s| s.activity.waiting));
                     if status.is_some() { d.status = status; }
+                    let late = d.agent.is_none() && agent.is_some() && d.document_refresh != 0;
                     if agent.is_some() { d.agent = agent; }
                     drop(routes);
+                    if late && let Some(seat) = self.groups()?.seat(&tab) { self.refresh_assignment(&tab, &seat); }
                     if refresh { self.wake_root(&tab); }
 
                     (self.wake)(&tab, change);

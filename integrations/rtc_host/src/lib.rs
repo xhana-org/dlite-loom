@@ -265,6 +265,8 @@ impl PeerConnectionEventHandler for Handler {
         }
     }
 
+    /// The link ping, WebRTC's own (every 2 s, over the link itself), went unanswered for 30 s, or the link
+    /// was closed. It says that the two are no longer connected, not that the other computer is off.
     async fn on_connection_state_change(&self, state: RTCPeerConnectionState) {
         if matches!(state, RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed) {
             self.candidates().take();

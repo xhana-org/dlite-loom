@@ -144,7 +144,7 @@ async fn a_relay_that_answers_is_kept() {
     let pings = std::sync::Arc::new(AtomicUsize::new(0));
     let count = pings.clone();
     // Reading is what answers a ping.
-    tokio::spawn(async move { while let Some(Ok(frame)) = ws.next().await { if frame.is_ping() { count.fetch_add(1, Ordering::Relaxed); } } });
+    tokio::spawn(async move { while let Some(Ok(frame)) = ws.next().await { if frame.is_ping() { assert!(frame.is_empty(), "it carries nothing"); count.fetch_add(1, Ordering::Relaxed); } } });
     tokio::time::sleep(Duration::from_millis(100)).await;
     tokio::time::pause();
     for _ in 0..40 {

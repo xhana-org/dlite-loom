@@ -43,7 +43,10 @@ function put(list:Target[]) {
  * NO_RELAY: no relay reachable · NO_ANSWER: the desktop did not answer · NO_ROUTE: no direct path
  * between the two (Private Connect is the way then) · BUSY, BAD, OFFER, FAILED: from the desktop.
  */
-export type EasyProblem = "DENIED"|"REMOTE_OFF"|"OUTDATED"|"NO_RELAY"|"NO_ANSWER"|"NO_ROUTE"|"BUSY"|"BAD"|"OFFER"|"FAILED";
+const PROBLEMS = ["DENIED", "REMOTE_OFF", "OUTDATED", "NO_RELAY", "NO_ANSWER", "NO_ROUTE", "BUSY", "BAD", "OFFER", "FAILED"] as const;
+export type EasyProblem = typeof PROBLEMS[number];
+/** The one a desktop names by `code`. */
+export const heardProblem = (code:unknown): EasyProblem => PROBLEMS.find(problem => problem === code) ?? "FAILED";
 
 export function targets(): Target[] {
   if (kept) return kept.map(t => ({ ...t }));

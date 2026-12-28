@@ -1,4 +1,5 @@
 import type { EasyProblem } from "./easyTarget";
+import { desktop } from "../native.ts";
 
 /** A message link, open. */
 export type Wire = {
@@ -35,8 +36,11 @@ export type KeptLink = {
 /** Connecting again by itself would not help: another window has it, the desktop refused, or what it sends cannot be read. */
 const FOR_THE_USER = new Set<Why>([ELSEWHERE, "DENIED", 1002, 1009]);
 const FIRST_MS = 500;
-/** The longest wait between tries: while the page is looked at, and while it is not. */
-const MOST_MS = { visible:10_000, hidden:300_000 };
+/**
+ * The longest wait between tries: while the page is looked at, and while it is not. The desktop's window in
+ * the tray looks as often as an open one: its agents work on, and wait for the other computer.
+ */
+const MOST_MS = { visible:10_000, hidden:desktop ? 10_000 : 300_000 };
 /** A link that lasted this long was a good one: the waits start over. */
 const STEADY_MS = 10_000;
 

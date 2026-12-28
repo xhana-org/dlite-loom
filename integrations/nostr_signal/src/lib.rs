@@ -30,8 +30,9 @@ pub const INBOX: usize = 64;
 const MAX_CONTENT: usize = 128 * 1024;
 const SEEN_KEPT: usize = 4096;
 const CONNECT_WAIT: Duration = Duration::from_secs(10);
-/// How often a relay is pinged, and how long it has to answer before it is dead. A computer that
-/// slept, or changed networks, is not told that its connections are gone.
+/// The relay ping: whether this computer is still on a relay. How often it goes out, and how long the relay
+/// has to answer before that one connection is made anew. A computer that slept, or changed networks, is not
+/// told that its connections are gone. It carries nothing, and says nothing of any other computer.
 const PING_EVERY: Duration = Duration::from_secs(15);
 const PONG_WAIT: Duration = Duration::from_secs(5);
 const RETRY_MAX: Duration = Duration::from_secs(60);

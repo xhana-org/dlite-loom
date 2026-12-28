@@ -28,6 +28,7 @@ export const errors: Record<string, string> = {
   BUSY: "보낼 메시지가 너무 많이 쌓였습니다. 앞의 답을 기다린 뒤 보내세요.",
   FULL: "이 그룹에 더 둘 수 있는 에이전트 주소가 없습니다.",
   UNCONFIRMED: "처리 결과를 확인하지 못했습니다. 다시 보내기 전에 세션을 확인하세요.",
+  NOT_CONNECTED: "이 에이전트가 실행되는 컴퓨터와 연결되어 있지 않아 보내지 못했습니다.",
   UNAVAILABLE: "이 워크스페이스의 프리셋에 진단 없이 저장된 버전이 없습니다. 스킬빌더에서 진단을 해결하세요.",
   // Plugins.
   PLUGIN_RUN: "플러그인의 스크립트를 실행하지 못했습니다. 실행할 프로그램(PowerShell, Python, Node 등)이 설치되어 있는지 확인하세요.",

@@ -52,7 +52,8 @@ impl Request {
         loom_contract::xhana_group_timeout_secs(wait).map(Duration::from_secs).ok_or_else(|| "ARGS".into())
     }
 
-    /// Only after the transport accepted a call can its outcome be uncertain.
+    /// What it is when no receipt came. Only a call that the link took can be uncertain, and a missing
+    /// receipt says nothing of the link or the other computer: that is for the link ping alone to tell.
     fn lost_reply(&self) -> &'static str {
         match self {
             Self::Start { .. } => "START_UNCONFIRMED",
@@ -145,6 +146,10 @@ impl Peer {
 
     pub fn stop(&self) { self.stop.notify_one(); }
 
+    /// As when no receipt comes in time.
+    #[cfg(test)]
+    pub fn lose_receipts(&self) { lock(&self.pending).clear(); }
+
     fn enqueue(&self, frame: Outgoing) {
         if self.outgoing.try_send(frame).is_err() { self.stop(); }
     }
@@ -190,9 +195,11 @@ impl Peer {
         let code = match self.outgoing.try_send(Outgoing::Call(id, key, request)) {
             Ok(()) => match rx.recv_timeout(timeout) {
                 Ok(answer) => return answer,
+                // The link ended. What only reads has done nothing there.
+                Err(mpsc::RecvTimeoutError::Disconnected) if lost == "UNAVAILABLE" => "NOT_CONNECTED",
                 Err(_) => lost,
             },
-            Err(queue::error::TrySendError::Closed(_)) => "UNAVAILABLE",
+            Err(queue::error::TrySendError::Closed(_)) => "NOT_CONNECTED",
             Err(_) => "BUSY",
         };
         lock(&self.pending).remove(&id);

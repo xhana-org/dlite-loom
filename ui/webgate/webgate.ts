@@ -10,8 +10,8 @@
 import { adoptLink, dropTicket, passOver, selectTarget, selectedTarget, targetName, targets, type Target } from "../services/host/easyTarget";
 import { ELSEWHERE, keepLink, type LinkUser } from "../services/host/keepLink";
 import { createPresence } from "../services/host/presence";
-import { pageVersion, runsOn } from "../services/host/version";
-import { currentVersion, drop, forget, isVersion, keep, kept, keptAny, prune, serveMissing, takeBundle, type Kept } from "../services/webgate/uiBundle";
+import { heardVersion, isVersion, pageVersion, runsOn } from "../services/host/version";
+import { currentVersion, drop, forget, keep, kept, keptAny, prune, serveMissing, takeBundle, type Kept } from "../services/webgate/uiBundle";
 import { tapUi, type TappedLink } from "../services/webgate/uiTap";
 import { ask, button, devices, linkField, lower, mount, say } from "./page";
 
@@ -74,7 +74,7 @@ function open(target:Target) {
     lower();
     const tapped = tapUi(wire, version => {
       live = tapped;
-      presence.learn(target.host, "on", isVersion(version) ? version : null);
+      presence.learn(target.host, "on", heardVersion(version));
       void follow(tapped, version);
     });
     return tapped.wire;

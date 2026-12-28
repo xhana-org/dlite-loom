@@ -67,3 +67,4 @@ NO_OWNER = "No open session owns this plugin. The user or an agent gives it one 
 TOO_MANY = "This plugin wrote to its session too often since the user last wrote there. It can again once they do."
 UNCONFIRMED = "No receipt. Check the result before retrying."
 WAIT_INTERRUPTED = "Delivered. Reply wait interrupted. Do not resend."
+NOT_CONNECTED = "The other computer is not connected to this one, so the command did not go through. Ask the user if you cannot go on without it."

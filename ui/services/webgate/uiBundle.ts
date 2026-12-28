@@ -26,8 +26,6 @@ const LANES = 6;
 const hex = (bytes:ArrayBuffer) => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
 const sha256 = async (bytes:Uint8Array<ArrayBuffer>) => hex(await crypto.subtle.digest("SHA-256", bytes));
 const parsed = (list:Uint8Array<ArrayBuffer>): List => JSON.parse(new TextDecoder().decode(list));
-/** A version is part of an address here. */
-export const isVersion = (version:unknown): version is string => typeof version === "string" && /^[0-9A-Za-z][0-9A-Za-z.+-]*$/.test(version);
 /** The version of the UI the desktop has now, asked over a link that should answer within `wait`. */
 export async function currentVersion(read:ReadFile, wait:number) {
   const list = await read(LIST, wait);

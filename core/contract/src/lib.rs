@@ -83,6 +83,15 @@ pub struct RuntimeIdentity<S> {
     pub platform: S,
 }
 
+impl<S: AsRef<str>> RuntimeIdentity<S> {
+    /// Whether it is written as every host writes its own. The other computer says it, and agents read it.
+    pub fn is_plain(&self) -> bool {
+        let (id, platform) = (self.id.as_ref(), self.platform.as_ref());
+        id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit())
+            && (1..=16).contains(&platform.len()) && platform.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct SessionRef<S> {

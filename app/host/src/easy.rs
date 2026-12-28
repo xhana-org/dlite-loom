@@ -59,7 +59,7 @@ async fn answer(core: Weak<Core>, signal: Arc<nostr_signal::Signal>, rtc: Arc<rt
             continue;
         }
         if let Some(ask) = loom_remote::Ask::parse(&message.text) {
-            if core.remote.knows(&from, now_ms()) {
+            if core.remote.admit_ask(&from, now_ms()) {
                 signal.send(&from, &ask.here(crate::version().as_deref()));
             }
             continue;
