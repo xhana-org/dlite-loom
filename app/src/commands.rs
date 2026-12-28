@@ -12,6 +12,9 @@ macro_rules! app_commands {
             import_documents,
             terminal_drop_text,
             workspace_pick_folder,
+            update::update_check,
+            update::update_download,
+            update::update_install,
             browser::web_sync,
             browser::web_step
         ]

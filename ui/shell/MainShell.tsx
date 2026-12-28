@@ -40,6 +40,7 @@ import { shellNotices } from "./notices";
 import { createSidebarDrawer } from "./sidebar/sidebarDrawer";
 import { setting } from "../shared/state/settings";
 import { startUserActivity } from "../shared/state/userActivity";
+import { appUpdate, followAppUpdate } from "../shared/state/appUpdate";
 import { responsive } from "../shared/tokens/responsive";
 import Menu from "@lucide/solid/icons/text-align-start";
 import Settings from "@lucide/solid/icons/settings";
@@ -360,6 +361,10 @@ export function MainShell(props: { splash: JSX.Element }) {
   startFileSession();
   onSettled(() => subscribe(() => watchQuit(() => void fileSession.exitWindow()), () => fileSession.fail("IPC")));
   onSettled(startUserActivity);
+  onSettled(followAppUpdate);
+  createEffect(() => appUpdate()?.version, version => {
+    if (version) postNotice(shellNotices.updateReady(version, () => { clearNotice("global", undefined, "update"); openSettings("general"); }));
+  });
   onSettled(watchTextSelection);
   onSettled(() => offerInstall());
   offerXhanaRule();
