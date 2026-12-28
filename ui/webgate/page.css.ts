@@ -11,7 +11,7 @@ const { color, container, font, radius, shadow, size, space, stroke, zIndex } = 
 export const page = style({
   position: "fixed",
   inset: 0,
-  zIndex: zIndex.raised,
+  zIndex: zIndex.banner,
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
