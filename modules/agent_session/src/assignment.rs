@@ -4,7 +4,7 @@ use crate::talk::{OpenSeat, Party};
 use crate::runtime_link::{Destination, Grant, Key, Peer, Request, Encoded, Reply};
 use loom_contract::{Membership, SessionRef, RuntimeIdentity, Link};
 use serde_json::Value;
-use std::sync::Arc;
+use std::sync::{Arc, atomic::Ordering};
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub enum GroupCommand {
@@ -65,6 +65,7 @@ where R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
                 for (tab, seat) in saved.into_iter().filter(|(_, s)| s.execution.runtime.id == peer.identity.id) {
                     let _ = owner.connect(&tab, &seat, &peer, None);
                 }
+                peer.settled.store(true, Ordering::Release);
             });
         }, move |peer, key, request, reply| sessions.receive(peer, key, request, reply), |peer| {
             if peer.device.is_none() {
@@ -215,8 +216,9 @@ where R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
         let routes = lock(&self.destinations);
         let Some(d) = routes.get(tab).filter(|d| d.binding == seat.binding) else {
             drop(routes);
-            // As the link ping has it. A computer that is linked and does not have the seat has lost it.
-            return Err(if self.connected(&seat.execution.runtime.id) { "ENDED" } else { "NOT_CONNECTED" });
+            // As the link ping has it. A computer that is linked and was asked for the seat, and has none, has lost it.
+            let settled = lock(&self.executors).get(&seat.execution.runtime.id).is_some_and(|p| p.settled.load(Ordering::Acquire));
+            return Err(if settled { "ENDED" } else { "NOT_CONNECTED" });
         };
         Ok((d.peer.clone(), Key { tab: seat.execution.tab.clone(), binding: seat.binding }))
     }
@@ -295,12 +297,18 @@ where R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
         match request {
             Request::Start { grant, workspace, model, branch } => {
                 let assignment = assignment(grant)?;
+                let seat = assignment.key();
                 let (agent, model, effort) = self.split_model_key(model.trim()).ok_or("ARGS")?;
                 let places = lock(&self.places).clone().ok_or("FULL")?;
                 let target = places.execution(&workspace, &tab)?;
                 let opened = self.seat_folder(target.folder, branch.as_deref().map(str::trim).filter(|b| !b.is_empty()))
                     .and_then(|folder| Ok(self.launch(&tab, &agent, folder.as_deref(), super::model_settings(model, effort), super::Placement::Assigned(assignment))?));
-                if let Err(error) = opened { places.remove(&tab); return Err(error); }
+                if let Err(error) = opened {
+                    places.remove(&tab);
+                    // The owner may have stopped waiting for the reply.
+                    peer.notify(seat, Request::Closed);
+                    return Err(error);
+                }
             }
             Request::Resume(grant) => {
                 let a = assignment(grant)?;

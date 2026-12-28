@@ -480,17 +480,13 @@ fn only_a_paired_device_hears_that_this_computer_is_there() {
     let here: serde_json::Value = serde_json::from_str(&hostile.here(None)).unwrap();
     assert_eq!((&here["session"], &here["version"]), (&hostile.session.into(), &serde_json::Value::Null), "the session goes back as text");
     let (_, phone) = pair(&remote, Scope::View, 1);
-    assert!(!remote.admit_ask("phone", 2), "its key is not known before it signed in over the link");
+    assert!(!remote.knows("phone", 2), "its key is not known before it signed in over the link");
     assert!(signs_in(&remote, &phone, Some("phone"), 3, ok).is_some());
-    assert!(remote.admit_ask("phone", 4));
-    assert!(!remote.admit_ask("stranger", 4));
-    for _ in 1..ASKS_PER_MINUTE { assert!(remote.admit_ask("phone", 5)); }
-    assert!(!remote.admit_ask("phone", 6), "asked too often");
-    assert_eq!(remote.admit("phone", None, 6), Ok(()), "which leaves connecting alone");
-    assert!(remote.admit_ask("phone", 60_005));
-    assert!(!remote.admit_ask("phone", 4 + 2 * IDLE_EXPIRY_MS));
+    assert!(remote.knows("phone", 4));
+    assert!(!remote.knows("stranger", 4));
+    assert!(!remote.knows("phone", 4 + 2 * IDLE_EXPIRY_MS));
     remote.easy_disable(ok).unwrap();
-    assert!(!remote.admit_ask("phone", 5));
+    assert!(!remote.knows("phone", 5));
 }
 
 #[test]

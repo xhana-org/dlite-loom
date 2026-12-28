@@ -1582,15 +1582,16 @@ fn only_here(owner: &Sessions<Fake>, peer: &str) -> [Result<String, Refusal>; 2]
     [owner.compact("g", peer), owner.resume_later("g", peer, Some(1))]
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_missing_receipt_leaves_the_link_and_the_seat_it_was_for() {
-    let data = folder("slow-execution");
+/// A worker's start on `branch` that got no receipt, and what the other computer does once it gets to it.
+async fn unheard_start(name: &str, branch: Option<&str>) -> (Arc<Sessions<Fake>>, String, impl FnOnce()) {
+    let data = folder(&format!("{name}-execution"));
     std::fs::create_dir_all(&data).unwrap();
     let execution = Arc::new(sessions(&script(false), &data));
     execution.set_places(Places { folder: Some(data), ..Places::default() });
+    execution.set_worktrees(Trees);
     let host = execution.identity().unwrap();
     let target = loom_contract::ExecutionTarget { runtime: host.id.clone(), workspace: "project".into() };
-    let (_, owner) = team_with_target(&folder("slow-owner"), Some(target)).await;
+    let (_, owner) = team_with_target(&folder(&format!("{name}-owner")), Some(target)).await;
     let owner = Arc::new(owner);
     owner.set_places(Places::default());
     let (a, b) = tokio::sync::mpsc::channel(32);
@@ -1598,21 +1599,64 @@ async fn a_missing_receipt_leaves_the_link_and_the_seat_it_was_for() {
     tokio::spawn(owner.clone().serve_runtime(TestLink(a, d, None), host.clone(), None, std::future::pending()));
     until("linked", || owner.connected(&host.id)).await;
     let opened = {
-        let owner = owner.clone();
-        tokio::task::spawn_blocking(move || owner.open_seat("g", OpenSeat { role: "worker".into(), model: "claude/smart".into(), branch: None }))
+        let (owner, branch) = (owner.clone(), branch.map(str::to_owned));
+        tokio::task::spawn_blocking(move || owner.open_seat("g", OpenSeat { role: "worker".into(), model: "claude/smart".into(), branch }))
     };
     until("start in transit", || !b.is_empty()).await;
-    let link = lock(&owner.executors)[&host.id].clone();
-    link.lose_receipts();
+    lock(&owner.executors)[&host.id].lose_receipts();
     let error = opened.await.unwrap().unwrap_err();
     assert_eq!(error.code, "START_UNCONFIRMED");
-    let seat = error.peer.unwrap();
-    let state = || owner.peers("g").unwrap().peers.into_iter().find(|p| p.address == seat).unwrap().state;
-    assert_eq!(state(), "starting");
-    tokio::spawn(execution.clone().serve_runtime(TestLink(c, b, None), owner.identity().unwrap(), Some("approved".into()), std::future::pending()));
-    until("the seat tells of itself", || state().starts_with("idle")).await;
+    let me = owner.identity().unwrap();
+    (owner, error.peer.unwrap(), move || drop(tokio::spawn(execution.serve_runtime(TestLink(c, b, None), me, Some("approved".into()), std::future::pending()))))
+}
+
+fn state_of(owner: &Sessions<Fake>, address: &str) -> String {
+    owner.peers("g").unwrap().peers.into_iter().find(|p| p.address == address).unwrap().state
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_missing_receipt_leaves_the_link_and_the_seat_it_was_for() {
+    let (owner, seat, go_on) = unheard_start("slow", None).await;
+    let link = lock(&owner.executors).values().next().unwrap().clone();
+    assert_eq!(state_of(&owner, &seat), "starting");
+    go_on();
+    until("the seat tells of itself", || state_of(&owner, &seat).starts_with("idle")).await;
     assert!(owner.request(&seat_at("g"), &seat, "go".into(), vec![], None).is_ok());
-    assert!(Arc::ptr_eq(&link, &lock(&owner.executors)[&host.id]), "over the same link");
+    assert!(Arc::ptr_eq(&link, lock(&owner.executors).values().next().unwrap()), "over the same link");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_start_that_fails_after_its_receipt_was_given_up_is_told_of() {
+    let (owner, seat, go_on) = unheard_start("slow-failure", Some("taken")).await;
+    assert_eq!(state_of(&owner, &seat), "starting");
+    go_on();
+    until("the failure is heard", || state_of(&owner, &seat) == "ended").await;
+    assert_eq!(owner.request(&seat_at("g"), &seat, "go".into(), vec![], None), Err(refused("ENDED")));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_seat_that_waits_for_its_turn_after_a_new_link_has_not_ended() {
+    let execution = Arc::new(sessions(&script(false), &folder("turn-execution")));
+    let host = execution.identity().unwrap();
+    let (_, owner) = team_with_target(&folder("turn-owner"), None).await;
+    let owner = Arc::new(owner);
+    let seats = ["away1", "away2"].map(|tab| {
+        let seating = Seating { preset: "default".into(), role: "worker".into(), group: "g".into() };
+        let at = loom_contract::SessionRef { runtime: host.clone(), tab: format!("r-{tab}") };
+        owner.groups().unwrap().place(tab, Some(seating), Some(at)).unwrap().unwrap().address
+    });
+    let states = || seats.each_ref().map(|seat| state_of(&owner, seat));
+    assert_eq!(states(), ["offline", "offline"]);
+    let (a, b) = tokio::sync::mpsc::channel(32);
+    let (c, d) = tokio::sync::mpsc::channel(32);
+    tokio::spawn(owner.clone().serve_runtime(TestLink(a, d, None), host, None, std::future::pending()));
+    until("the first is asked for", || !b.is_empty()).await;
+    let mut now = states();
+    now.sort();
+    assert_eq!(now, ["offline", "starting"]);
+    // The other computer has neither.
+    tokio::spawn(execution.serve_runtime(TestLink(c, b, None), owner.identity().unwrap(), Some("approved".into()), std::future::pending()));
+    until("both were asked for", || states() == ["ended", "ended"]).await;
 }
 
 #[tokio::test]

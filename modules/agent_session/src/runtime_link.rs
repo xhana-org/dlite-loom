@@ -122,6 +122,9 @@ pub(super) struct Peer {
     pub identity: RuntimeIdentity<String>,
     /// Present on the side that admitted the controlling device.
     pub device: Option<String>,
+    /// Every seat that was there has been asked for again since the link came up. Until then a seat without a
+    /// [`Destination`] may only be waiting for its turn.
+    pub settled: AtomicBool,
     outgoing: queue::Sender<Outgoing>,
     pending: Mutex<HashMap<u64, mpsc::SyncSender<Outcome>>>,
     next: AtomicU64,
@@ -140,7 +143,7 @@ fn refusal(error: Value) -> Refusal {
 impl Peer {
     fn new(identity: RuntimeIdentity<String>, device: Option<String>) -> (Arc<Self>, queue::Receiver<Outgoing>) {
         let (outgoing, rx) = queue::channel(LIMIT);
-        let peer = Self { identity, device, outgoing, pending: Mutex::default(), next: AtomicU64::new(1), stop: Default::default() };
+        let peer = Self { identity, device, settled: AtomicBool::new(false), outgoing, pending: Mutex::default(), next: AtomicU64::new(1), stop: Default::default() };
         (Arc::new(peer), rx)
     }
 
