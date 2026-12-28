@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <!-- Also where the page is served without the host's headers (Easy Connect's static web app). -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss: ipc: http://ipc.localhost; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+    <meta name="theme-color" content="%LOOM_BACKGROUND%" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="%LOOM_NAME%" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="32x32" href="icons/loom-favicon.png" />
+    <link rel="apple-touch-icon" href="icons/loom-apple-touch-180.png" />
+    <style>html,body,#root{margin:0;height:100%;background:%LOOM_BACKGROUND%}</style>
+    <title>%LOOM_NAME%</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./opener.ts"></script>
+  </body>
+</html>
