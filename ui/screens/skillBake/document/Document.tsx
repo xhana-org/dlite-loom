@@ -9,6 +9,7 @@ import Terminal from "@lucide/solid/icons/terminal";
 import Puzzle from "@lucide/solid/icons/puzzle";
 import AlignLeft from "@lucide/solid/icons/text-align-start";
 import Pencil from "@lucide/solid/icons/pencil";
+import Plus from "@lucide/solid/icons/plus";
 import RotateCcw from "@lucide/solid/icons/rotate-ccw";
 import { bake, isAuto, type AutoSlot, type Block, type Result, type Words } from "../../../services/bake";
 import { work as w } from "../state/workspaceStore";
@@ -24,6 +25,7 @@ import { pluginsOf } from "../../../shared/state/pins";
 import { RoleModels } from "./RoleModels";
 import { SystemPage } from "./SystemPage";
 import { isSystemNode } from "../../../shared/state/systemNodes";
+import { NODE_KINDS } from "../../../shared/nodeKinds";
 import { checkId, commitId, ID_RULE } from "../state/idInput";
 
 const slotLabels: Record<AutoSlot, string> = {
@@ -133,55 +135,66 @@ function Editor(props: { id: string }) {
   });
 
   return <>
-    <div class={css.bar}>
-      <strong class={css.grow}>{result()?.read ?? ""}</strong>
+    <div class={[css.bar, css.docBar]}>
+      <strong class={[css.grow, css.readPath]}>{result()?.read ?? ""}</strong>
       <Show when={error()}><span role="alert" class={css.errorText}>{error()}</span></Show>
-      <Show when={!preview()}>
-        <Show when={!showingEnglish()}>
-          <button type="button" onClick={() => w.addBlock()}>＋ 본문 블록</button>
+      <div class={css.barControls}>
+        <Show when={!preview()}>
+          <div role="group" aria-label="표시 언어" class={css.toggle} data-second={showingEnglish() ? "true" : "false"}>
+            <button type="button" aria-pressed={showingEnglish() ? "false" : "true"} onClick={() => w.showEnglish(false)}>원문</button>
+            <button type="button" aria-pressed={showingEnglish() ? "true" : "false"} onClick={() => w.showEnglish(true)}>EN</button>
+          </div>
         </Show>
-        <div role="group" aria-label="표시 언어" class={css.toggle} data-second={showingEnglish() ? "true" : "false"}>
-          <button aria-pressed={showingEnglish() ? "false" : "true"} onClick={() => w.showEnglish(false)}>원문</button>
-          <button aria-pressed={showingEnglish() ? "true" : "false"} onClick={() => w.showEnglish(true)}>EN</button>
+        <div role="group" aria-label="문서 보기" class={css.toggle} data-second={preview() ? "true" : "false"}>
+          <button type="button" aria-pressed={preview() ? "false" : "true"} onClick={() => w.send({ type: "edit" })}>블록뷰</button>
+          <button type="button" aria-pressed={preview() ? "true" : "false"}
+            onClick={() => { w.send({ type: "preview" }); void refresh(); }}>미리보기</button>
         </div>
-      </Show>
-      <div role="group" aria-label="문서 보기" class={css.toggle} data-second={preview() ? "true" : "false"}>
-        <button aria-pressed={preview() ? "false" : "true"} onClick={() => w.send({ type: "edit" })}>블록뷰</button>
-        <button aria-pressed={preview() ? "true" : "false"}
-          onClick={() => { w.send({ type: "preview" }); void refresh(); }}>미리보기</button>
       </div>
     </div>
 
-    <Show when={preview()}>
-      <div class={css.paper} aria-label="미리보기">{result()?.text ?? ""}</div>
-    </Show>
+    <div class={css.bodyWrap}>
+      <Show when={preview()}>
+        <div class={css.paper} aria-label="미리보기">{result()?.text ?? ""}</div>
+      </Show>
 
-    <div hidden={preview()} class={css.paper}>
-      <div class={css.stack} ref={(el) => dropZone(el, "docBlocks", {
-        // 화면의 자리(at)를 데이터의 자리로 — 비어서 그리지 않는 자동 블록이 사이에 있을 수 있다.
-        onDrop: (item, at, ids) => {
-          const order = blocks().map((_, i) => String(i));
-          const others = ids.filter((id) => id !== item.id);
-          const without = order.filter((id) => id !== item.id);
-          const to = at < others.length ? without.indexOf(others[at]!) : without.indexOf(others.at(-1)!) + 1;
-          place(order.indexOf(item.id), to);
-        },
-      })}>
+      <div hidden={preview()} class={css.paper}>
+        <div class={css.stack} ref={(el) => dropZone(el, "docBlocks", {
+          // 화면의 자리(at)를 데이터의 자리로 — 비어서 그리지 않는 자동 블록이 사이에 있을 수 있다.
+          onDrop: (item, at, ids) => {
+            const order = blocks().map((_, i) => String(i));
+            const others = ids.filter((id) => id !== item.id);
+            const without = order.filter((id) => id !== item.id);
+            const to = at < others.length ? without.indexOf(others[at]!) : without.indexOf(others.at(-1)!) + 1;
+            place(order.indexOf(item.id), to);
+          },
+        })}>
         <div class={css.pageInfo} role="group" aria-label="문서 정보">
-          <div class={css.titleRow}>
+          <div class={css.metaField}>
+            <div class={css.metaLabel}>
+              <span>{entry() ? "진입점" : "노드 이름"}</span>
+              <span class={css.metaHint}>
+                {entry() ? "작업을 분배하는 루트 노드" : <>에이전트가 <code>xhana read</code>로 참조하는 식별자</>}
+              </span>
+            </div>
             <input class={css.titleInput} aria-label="문서 이름" placeholder="이름" data-tip={ID_RULE}
               readonly={showingEnglish() || entry()} value={idOf(props.id)}
               onInput={(e) => checkId(e.currentTarget, props.id)}
               onChange={(e) => commitId(e.currentTarget, props.id)}
               onKeyDown={(e) => { if (!e.isComposing && e.key === "Enter") e.currentTarget.blur(); }} />
-            <span class={css.hint}>{entry() ? "작업을 분배하는 진입점 노드" : "에이전트가 읽는 이름(`xhana read`)과 상위 문서에 주입되는 설명"}</span>
           </div>
           <Show when={!entry()}>
-            <input class={css.descriptionInput} aria-label="문서 설명" placeholder={hint("상위 문서에 표시될 한 줄 설명")}
-              data-stale={stale("description") ? "" : undefined} title={stale("description") ? STALE : undefined}
-              readonly={untranslatable(description())}
-              value={text(description())}
-              onInput={(e) => w.describe(e.currentTarget.value)} />
+            <div class={css.metaField}>
+              <div class={css.metaLabel}>
+                <span>읽기 기준</span>
+                <span class={css.metaHint}>상위 에이전트가 이 문서를 언제 읽을지 판단하는 한 줄 안내</span>
+              </div>
+              <input class={css.descriptionInput} aria-label="문서 설명" placeholder={hint("이 문서를 언제 읽어야 하는지 한 줄로 적어주세요")}
+                data-stale={stale("description") ? "" : undefined} title={stale("description") ? STALE : undefined}
+                readonly={untranslatable(description())}
+                value={text(description())}
+                onInput={(e) => w.describe(e.currentTarget.value)} />
+            </div>
           </Show>
         </div>
 
@@ -261,8 +274,34 @@ function Editor(props: { id: string }) {
                   <For each={items()} keyed={false}>
                     {(item) => {
                       const label = () => instructionLabel(item().kind);
+                      const itemTone = () => {
+                        const target = item().target;
+                        if (target) {
+                          const kind = at(w.state.preset, target)?.kind;
+                          if (kind) return NODE_KINDS[kind].tone;
+                        }
+                        if (block.slot === "commands") return NODE_KINDS.Command.tone;
+                        if (block.slot === "plugins") return NODE_KINDS.PluginDoc.tone;
+                        return "accent";
+                      };
+                      const linked = () => {
+                        const h = w.hovered;
+                        if (!h || h.source !== "graph") return false;
+                        const target = item().target;
+                        if (!target) return false;
+                        const hoveredNode = at(w.state.preset, h.path);
+                        return target === h.path
+                          || (block.slot === "commands" && hoveredNode?.kind === "Command" && target.startsWith("commands."));
+                      };
                       return (
                         <div class={css.blockItem}
+                          data-tone={itemTone()}
+                          data-linked={linked() ? "true" : undefined}
+                          onPointerEnter={() => { const target = item().target; if (target) w.hover(target, "doc"); }}
+                          onPointerLeave={() => {
+                            const target = item().target;
+                            if (target && w.hovered?.source === "doc" && w.hovered.path === target) w.hover(null);
+                          }}
                           onDblClick={() => { const target = item().target; if (target) openDocument(target); }}>
                           <Show when={label()}>{value => <span class={css.language}>{value()}</span>}</Show>
                           {item().text}
@@ -277,6 +316,13 @@ function Editor(props: { id: string }) {
           }}
         </For>
       </div>
+      </div>
+      <Show when={!preview() && !showingEnglish()}>
+        <button type="button" class={css.addBlockFab} aria-label="본문 블록 추가" data-tip="본문 블록 추가"
+          onClick={() => w.addBlock()}>
+          <Plus aria-hidden="true" />
+        </button>
+      </Show>
     </div>
   </>;
 }

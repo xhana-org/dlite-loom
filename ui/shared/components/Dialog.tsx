@@ -1,4 +1,5 @@
 import { shouldReduceMotion } from "../state/settings";
+import ChevronDown from "@lucide/solid/icons/chevron-down";
 import ChevronLeft from "@lucide/solid/icons/chevron-left";
 import ChevronRight from "@lucide/solid/icons/chevron-right";
 import Bell from "@lucide/solid/icons/bell";
@@ -15,16 +16,19 @@ import Smartphone from "@lucide/solid/icons/smartphone";
 import SquareTerminal from "@lucide/solid/icons/square-terminal";
 import Type from "@lucide/solid/icons/type";
 import Network from "@lucide/solid/icons/network";
+import Unplug from "@lucide/solid/icons/unplug";
 import Zap from "@lucide/solid/icons/zap";
 import { responsive } from "../tokens/responsive";
+import { CyclePicker } from "./CyclePicker";
 import { Dropdown } from "./Dropdown";
 import { Led } from "./Led";
+import { MatrixToggle } from "./MatrixToggle";
+import { NumberStepper } from "./NumberStepper";
 import { ProviderIcon } from "./ProviderIcon";
 import { SlideToggle } from "./SlideToggle";
 import { WheelPicker } from "./WheelPicker";
 import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack, type Accessor, type Component } from "solid-js";
-import { closeDialog, openedDialog, type ActionRowField, type ChoiceField, type CountField, type DialogButton, type DialogIcon, type DialogItem, type DialogSection, type MeterField, type NoteField, type OpenDialog, type PictureField, type RowField, type SelectField, type TextField, type TimeField } from "../interactions/dialog";
-import { parseCount } from "../interactions/dialogs";
+import { closeDialog, openedDialog, type ActionRowField, type ChoiceField, type CountField, type CycleField, type DialogButton, type DialogIcon, type DialogItem, type DialogSection, type MeterField, type NoteField, type OpenDialog, type PictureField, type RowField, type SelectField, type SwitchField, type TextField, type TimeField } from "../interactions/dialog";
 import { dragSource, dropZone } from "../interactions/drag";
 import { attachSheetPull, type SheetPullHandle } from "../interactions/sheetPull";
 import { moveId } from "../quotaFormat";
@@ -39,7 +43,7 @@ export function Dialog() {
 
 const ICONS: Record<DialogIcon, Component<{"aria-hidden"?:"true"}>> = {
   settings: Settings, close: X, refresh: RotateCw, chart: ChartColumn, "text-size": Type, chat: MessagesSquare, usage: Gauge, terminal: SquareTerminal, mobile: Smartphone, notify: Bell, agent: Bot,
-  tailnet: Network, direct: Zap,
+  tailnet: Network, direct: Zap, unlink: Unplug,
 };
 /** 섹션 그림(없으면 아무것도). */
 function SectionIcon(props:{icon?:DialogIcon}) {
@@ -49,7 +53,6 @@ function SectionIcon(props:{icon?:DialogIcon}) {
   }}</Show>;
 }
 
-const number = (n:number) => n.toLocaleString("ko-KR");
 /** 같은 id의 칸은 값이 바뀌어도 제자리에서 고친다 — 입력 중인 칸이 다시 만들어지지 않게. */
 const itemKey = (item:DialogItem) => `${item.kind}:${item.id}`;
 
@@ -133,16 +136,16 @@ function Panel(props:{open:OpenDialog}) {
     <dialog class={view().size==="wide"?css.wide:css.narrow} data-paged={navigable()?"":undefined} aria-labelledby={heading()} ref={panel}>
       <div class={css.grabber} aria-hidden="true"/>
       <div class={css.header}>
-        <Show when={navigable() && compact() && current()}>
-          <button class={css.back} aria-label={`${view().title} 목록`} onClick={()=>open("")}><ChevronLeft/></button>
-        </Show>
-        <Show when={!(navigable() && compact() && current()) && view().icon} keyed>{icon=>{
+        <Show when={(navigable() && compact() ? current()?.icon : undefined) ?? view().icon} keyed>{icon=>{
           const Icon = ICONS[icon];
           return <span class={css.titleIcon}><Icon aria-hidden="true"/></span>;
         }}</Show>
         <strong id={heading()}>{navigable() && compact() ? current()?.title ?? view().title : view().title}</strong>
         <Show when={view().status}>{status=><span class={css.danger} role="status">{status()}</span>}</Show>
         <Items items={view().header}/>
+        <Show when={navigable() && compact() && current()}>
+          <button class={css.back} aria-label={`${view().title} 목록`} onClick={()=>open("")}><ChevronLeft aria-hidden="true"/></button>
+        </Show>
       </div>
       <div class={css.body}>
         <Show when={navigable() && (!compact() || onList())}>
@@ -217,13 +220,22 @@ function Section(props:{
         <div class={css.groupList}>
           <For each={props.section().groups} keyed={g => g.id}>{group => (
             <div class={css.group}>
-              <Show when={group().title || group().hint}>
+              <Show when={group().title || group().hint || group().badge || group().actions?.length}>
                 <div class={css.groupHead}>
+                  <Show when={group().badge} keyed>{badge => {
+                    const Icon = ICONS[badge.icon];
+                    return <span class={css.groupBadge} data-tip={badge.label} role="img" aria-label={badge.label}><Icon aria-hidden="true"/></span>;
+                  }}</Show>
                   <Show when={group().title}>{t => <h4>{t()}</h4>}</Show>
                   <Show when={group().hint}>{h => <span class={css.groupHint}>{h()}</span>}</Show>
+                  <Show when={group().actions?.length}>
+                    <span class={css.groupActions}><Items items={group().actions ?? []}/></span>
+                  </Show>
                 </div>
               </Show>
-              <div class={css.card}><Items items={group().items}/></div>
+              <Show when={group().items.length}>
+                <div class={css.card}><Items items={group().items}/></div>
+              </Show>
             </div>
           )}</For>
         </div>
@@ -246,6 +258,8 @@ function Item(props:{item:Accessor<DialogItem>}) {
     case "actions": return <ActionRow item={as<ActionRowField>()}/>;
     case "choice": return <Choice item={as<ChoiceField>()}/>;
     case "select": return <Select item={as<SelectField>()}/>;
+    case "cycle": return <Cycle item={as<CycleField>()}/>;
+    case "switch": return <Switch item={as<SwitchField>()}/>;
     case "count": return <Count item={as<CountField>()}/>;
     case "time": return <Time item={as<TimeField>()}/>;
     case "text": return <Text item={as<TextField>()}/>;
@@ -267,6 +281,7 @@ function Button(props:{item:Accessor<DialogButton>}) {
       <button class={css.iconButton} disabled={props.item().disabled} aria-label={props.item().label}
         aria-pressed={props.item().pressed===undefined?undefined:props.item().pressed?"true":"false"}
         data-tone={props.item().tone}
+        data-danger={props.item().danger?"":undefined}
         data-spinning={props.item().spinning?"":undefined}
         data-tip={props.item().title ?? props.item().label} onClick={()=>props.item().run()}><Icon aria-hidden="true"/></button>
     );
@@ -294,11 +309,23 @@ function ActionRow(props:{item:Accessor<ActionRowField>}) {
 }
 
 /** 이름·설명이 왼쪽, 고르는 것이 오른쪽에 서는 한 줄. */
-function Labeled(props:{id:string; label:string; hint?:string; children:any}) {
+function Labeled(props:{
+  id:string;
+  label:string;
+  hint?:string;
+  status?:{text:string; onClick:()=>void; disabled?:boolean};
+  children:any;
+}) {
   return (
     <div class={css.row}>
       <div class={css.text} id={`field-${props.id}`}>
-        <b>{props.label}</b>
+        <div class={css.titleLine}>
+          <b>{props.label}</b>
+          <Show when={props.status}>{status=>(
+            <button type="button" class={css.inlineStatus} disabled={status().disabled}
+              onClick={()=>status().onClick()}>{status().text}</button>
+          )}</Show>
+        </div>
         <Show when={props.hint}>{hint=><span>{hint()}</span>}</Show>
       </div>
       {props.children}
@@ -319,45 +346,103 @@ function Choice(props:{item:Accessor<ChoiceField>}) {
 }
 
 function Select(props:{item:Accessor<SelectField>}) {
+  const media = window.matchMedia(responsive.compact);
+  const [compact, setCompact] = createSignal(media.matches);
+  onSettled(() => {
+    const sync = () => setCompact(() => media.matches);
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  });
   const picked = () => props.item().options.find(option=>option.value===props.item().value);
   return (
     <Labeled id={props.item().id} label={props.item().label} hint={picked()?.hint ?? props.item().hint}>
-      <Dropdown class={css.select} aria-labelledby={`field-${props.item().id}`} disabled={props.item().disabled}
-        value={props.item().value} onChange={e=>props.item().pick(e.currentTarget.value)}>
-        <For each={props.item().options} keyed={option=>option.value}>{option=>
-          <option value={option().value} selected={option().value===props.item().value}>{option().label}</option>}
-        </For>
-      </Dropdown>
+      <Show when={compact()} fallback={
+        <Dropdown data-dropdown="quiet" class={css.select} aria-labelledby={`field-${props.item().id}`} disabled={props.item().disabled}
+          value={props.item().value} onChange={e=>props.item().pick(e.currentTarget.value)}>
+          <For each={props.item().options} keyed={option=>option.value}>{option=>
+            <option value={option().value} selected={option().value===props.item().value}>{option().label}</option>}
+          </For>
+        </Dropdown>
+      }>
+        <WheelPicker
+          title={props.item().label}
+          loop={false}
+          disabled={props.item().disabled}
+          columns={[{ label: props.item().label, options: props.item().options, value: props.item().value }]}
+          trigger={open => (
+            <button type="button" class={css.selectTrigger} data-select-trigger=""
+              aria-labelledby={`field-${props.item().id}`} aria-haspopup="dialog"
+              disabled={props.item().disabled} onClick={open}>
+              <span>{picked()?.label ?? props.item().value}</span>
+              <ChevronDown aria-hidden="true"/>
+            </button>
+          )}
+          confirm={([next]) => {
+            if (next !== undefined && next !== props.item().value) props.item().pick(next);
+          }}
+        />
+      </Show>
+    </Labeled>
+  );
+}
+
+function Cycle(props:{item:Accessor<CycleField>}) {
+  const picked = () => props.item().options.find(option=>option.value===props.item().value);
+  const advance = () => {
+    const item = props.item();
+    if (item.disabled || item.options.length < 2) return;
+    const idx = item.options.findIndex(o => o.value === item.value);
+    const next = item.options[(idx < 0 ? 0 : idx + 1) % item.options.length];
+    if (next) item.pick(next.value);
+  };
+  const status = () => ({
+    text: picked()?.label ?? "",
+    disabled: props.item().disabled || props.item().options.length < 2,
+    onClick: advance,
+  });
+  const control = () => (
+    <CyclePicker
+      label={props.item().inline ? props.item().label : undefined}
+      aria-labelledby={props.item().inline ? undefined : `field-${props.item().id}`}
+      disabled={props.item().disabled}
+      options={props.item().options}
+      value={props.item().value}
+      pick={value=>props.item().pick(value)}
+    />
+  );
+  return <Show when={props.item().inline} fallback={
+    <Labeled id={props.item().id} label={props.item().label} hint={picked()?.hint ?? props.item().hint} status={status()}>
+      {control()}
+    </Labeled>
+  }>{control()}</Show>;
+}
+
+function Switch(props:{item:Accessor<SwitchField>}) {
+  const status = () => ({
+    text: props.item().checked ? "On" : "Off",
+    disabled: props.item().disabled,
+    onClick: () => { if (!props.item().disabled) props.item().toggle(!props.item().checked); },
+  });
+  return (
+    <Labeled id={props.item().id} label={props.item().label} hint={props.item().hint} status={status()}>
+      <MatrixToggle aria-labelledby={`field-${props.item().id}`} disabled={props.item().disabled}
+        checked={props.item().checked} toggle={next => props.item().toggle(next)} />
     </Labeled>
   );
 }
 
 function Count(props:{item:Accessor<CountField>}) {
-  const [wrong,setWrong] = createSignal(false);
-  function commit(input:HTMLInputElement) {
-    const field = props.item();
-    const next = parseCount(input.value,field);
-    if(next===null){ setWrong(()=>true); input.value = String(field.value); return; }
-    setWrong(()=>false);
-    input.value = String(next);
-    if(next!==field.value)field.save(next);
-  }
   return (
     <Labeled id={props.item().id} label={props.item().label} hint={props.item().hint}>
-      <div class={css.stack}>
-        <div class={css.numericInputRow}>
-          <input aria-labelledby={`field-${props.item().id}`} aria-invalid={wrong()?"true":undefined} inputmode="numeric" value={String(props.item().value)}
-            onBlur={e=>commit(e.currentTarget)}
-            onKeyDown={e=>{
-              if(e.key==="Enter" && !e.isComposing)commit(e.currentTarget);
-              if(e.key==="Escape"){ e.stopPropagation(); e.currentTarget.value = String(props.item().value); setWrong(()=>false); }
-            }}/>
-          <Show when={props.item().unit}>{unit=><span class={css.unit}>{unit()}</span>}</Show>
-          <button disabled={props.item().value===props.item().fallback} data-tip={`기본값 ${number(props.item().fallback)}`}
-            onClick={()=>{ setWrong(()=>false); props.item().save(props.item().fallback); }}>기본값</button>
-        </div>
-        <span class={wrong()?css.danger:css.muted}>{number(props.item().min)}~{number(props.item().max)} 사이 정수</span>
-      </div>
+      <NumberStepper
+        aria-labelledby={`field-${props.item().id}`}
+        value={props.item().value}
+        min={props.item().min}
+        max={props.item().max}
+        fallback={props.item().fallback}
+        unit={props.item().unit}
+        save={next => props.item().save(next)}
+      />
     </Labeled>
   );
 }

@@ -54,12 +54,12 @@ export interface DialogBlueprint<Item extends string, Section extends string> {
 
 // ── 다이얼로그 목록 ────────────────────────────────────────────────────────────
 
-/** 설정 창(타이틀바 톱니). 5개 탭(일반·채팅·에이전트·알림·기기)으로 묶고 각 탭 내부를 하위 섹션 카드로 분리한다. 조건부: problem(settings.json을 못 쓸 때만). */
+/** 설정 창(타이틀바 톱니). 7개 탭(일반·채팅·작업 환경·에이전트·계정 및 사용량·알림·기기)으로 묶고 각 탭 내부를 하위 섹션 카드로 분리한다. 조건부: problem(settings.json을 못 쓸 때만). */
 // prettier-ignore
 const SETTINGS_DIALOG: DialogBlueprint<SettingsDialogItemId, SettingsDialogSectionId> = {
   title: "설정", icon: "settings", size: "wide", nav: true,
   header: ["close"], banner: ["problem"],
-  sections: ["general", "chat", "agents", "notify", "devices"], footer: [],
+  sections: ["general", "chat", "workspace", "agents", "accounts", "notify", "devices"], footer: [],
 };
 
 /** 에이전트 사용량(하단바를 누르면). 섹션은 보이는 에이전트마다 하나. */

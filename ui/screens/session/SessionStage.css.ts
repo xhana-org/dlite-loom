@@ -68,7 +68,12 @@ export const box = style({
           zIndex: zIndex.drawer, visibility: "hidden", background: color.bg,
         },
         "&[data-page=column]": { transform: "translateY(100dvh)" },
-        "&[data-page=preview]": { position: "fixed", borderLeft: "none", transform: "translateX(100%)" },
+        "&[data-page=preview]": {
+          position: "fixed",
+          borderLeft: "none",
+          paddingTop: "env(safe-area-inset-top)",
+          transform: "translateX(100%)",
+        },
         [`${stage}[data-column] > &[data-page=column]`]: { transform: "none", visibility: "visible" },
         [`${stage} > &[data-page][data-sliding=vertical]`]: {
           transform: `translateY(${pageShift})`, visibility: "visible", transition: "none",

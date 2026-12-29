@@ -94,18 +94,28 @@ export function Card(props: {
     </Show>
     </Show>
   );
+  const linked = () => {
+    if (props.ghost) return false;
+    const h = w.hovered;
+    if (!h || h.source !== "doc") return false;
+    if (h.path === props.card.id) return true;
+    return node()?.kind === "Command" && props.card.host === w.page?.path && h.path.startsWith("commands.");
+  };
   return (
     <Show when={node()}>
       <g
         data-node={props.card.id}
         data-receiving={props.receiving ? "true" : "false"}
         data-connecting={props.connecting ? "true" : "false"}
+        data-linked={linked() ? "true" : undefined}
         data-host={props.card.host}
         data-system={isSystemNode(props.card.id) ? "" : undefined}
         class={[css.card({ tone: NODE_KINDS[node()?.kind ?? "Skill"].tone }), { [css.ghost]: !!props.ghost }]}
         data-active={!props.ghost && w.state.session.selected.includes(props.card.id) && !w.state.session.edge
           ? "true" : "false"}
         transform={transform()}
+        onPointerEnter={() => { if (!props.ghost) w.hover(props.card.id, "graph"); }}
+        onPointerLeave={() => { if (!props.ghost && w.hovered?.source === "graph" && w.hovered.path === props.card.id) w.hover(null); }}
         onPointerDown={(e) => props.onPointerDown?.(e)}
         onDblClick={() => props.onDblClick?.()}
       >

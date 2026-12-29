@@ -60,6 +60,8 @@ function readFixed() {
 }
 /** Whether the editor shows and writes the English translation instead of the text as written. */
 const [english, setEnglish] = createSignal(false);
+/** Node path currently hovered in the graph or an injected document block item (for cross-highlighting). */
+const [hovered, setHovered] = createSignal<{ path: string; source: "graph" | "doc" } | null>(null);
 /** Writes a field in the language the editor shows: the text (dropping a stale translation), or its English. */
 const put = (w: Words | undefined, value: string) => english() ? translate(w, value) : rewrite(w, value);
 let presetRevision:number|undefined;
@@ -494,5 +496,9 @@ export const work = {
   settingOf(path: string, key: string): unknown {
     const found = at(state.preset, path);
     return found && "node" in found ? (found.node.settings as Record<string, unknown> | undefined)?.[key] : undefined;
+  },
+  get hovered() { return hovered(); },
+  hover(path: string | null, source: "graph" | "doc" = "graph") {
+    setHovered(() => (path ? { path, source } : null));
   },
 };

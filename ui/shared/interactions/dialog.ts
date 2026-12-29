@@ -50,6 +50,31 @@ export interface SelectField {
   disabled?: boolean;
 }
 
+/** 평평한 `< 항목 >` 선택기 — 방향키·화살표 클릭·스와이프로 순환한다. */
+export interface CycleField {
+  kind: "cycle";
+  id: string;
+  label: string;
+  hint?: string;
+  /** true면 이름 줄(Labeled) 없이 선택기만 그린다(머리줄 등). */
+  inline?: boolean;
+  options: readonly { value: string; label: string; hint?: string }[];
+  value: string;
+  pick: (value: string) => void;
+  disabled?: boolean;
+}
+
+/** 끔/켬 이진 스위치 — 매트릭스 스타일 토글로 그린다. */
+export interface SwitchField {
+  kind: "switch";
+  id: string;
+  label: string;
+  hint?: string;
+  checked: boolean;
+  disabled?: boolean;
+  toggle: (checked: boolean) => void;
+}
+
 /** 범위가 있는 정수. 범위 밖이나 정수가 아닌 입력은 껍데기가 되돌리고 범위를 붉게 보인다. */
 export interface CountField {
   kind: "count";
@@ -149,16 +174,20 @@ export interface RowField {
   action: DialogButton;
 }
 
-export type DialogItem = DialogButton | RowField | ActionRowField | ChoiceField | SelectField | CountField | TimeField | TextField | NoteField | MeterField | PictureField;
+export type DialogItem = DialogButton | RowField | ActionRowField | ChoiceField | SelectField | CycleField | SwitchField | CountField | TimeField | TextField | NoteField | MeterField | PictureField;
 
 /** 섹션 머리·목차에 서는 그림 이름 — 그림 자체는 껍데기(dialog/Dialog.tsx)가 고른다. */
-export type DialogIcon = "settings" | "close" | "refresh" | "chart" | "text-size" | "chat" | "usage" | "terminal" | "mobile" | "notify" | "agent" | "tailnet" | "direct";
+export type DialogIcon = "settings" | "close" | "refresh" | "chart" | "text-size" | "chat" | "usage" | "terminal" | "mobile" | "notify" | "agent" | "tailnet" | "direct" | "unlink";
 
 /** 섹션 안의 하위 카드 묶음 — 소제목과 독립 카드로 나뉜다. */
 export interface DialogGroup {
   id: string;
   title?: string;
+  /** 소제목 앞 작은 그림(연결 경로 등). */
+  badge?: { icon: DialogIcon; label: string };
   hint?: string;
+  /** 소제목 줄 오른쪽 끝에 서는 동작(아이콘 버튼 등). */
+  actions?: DialogButton[];
   items: DialogItem[];
 }
 

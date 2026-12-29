@@ -33,6 +33,11 @@ globalStyle(`${base}:hover > ${frame}`, {
   stroke: "currentColor",
   fill: mix("currentColor", 8, color.surface),
 });
+globalStyle(`${base}[data-linked=true] > ${frame}`, {
+  stroke: "currentColor",
+  strokeWidth: 1.75,
+  fill: mix("currentColor", 14, color.surface),
+});
 globalStyle(`${base}[data-active=true] > ${frame}`, {
   stroke: "currentColor",
   strokeWidth: 1.75,

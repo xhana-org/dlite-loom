@@ -1,8 +1,14 @@
 import Trash from "@lucide/solid/icons/trash";
 import { Show } from "solid-js";
+import { CyclePicker } from "../../../shared/components/CyclePicker";
 import { work as w } from "../state/workspaceStore";
 import { Checks } from "./Checks";
 import * as css from "./CommandDocs.css";
+
+const INLINE_MODES = [
+  { value: "progressive", label: "점진적 공개" },
+  { value: "inline", label: "상위 본문에 인라인" },
+] as const;
 
 /** The preset's command documents. Only a user's own document can be deleted. */
 export function CommandDocs() {
@@ -12,17 +18,18 @@ export function CommandDocs() {
       <Checks label="명령 문서" section="commands" ids={Object.keys(w.state.preset.commands)} checked={(id) => picks().includes(id)}
         onCheck={w.check} beside={(id) =>
         <>
-          <label class={css.inline} title="명령 설명과 사용법을 역할 문서에 포함합니다">
-            <input type="checkbox" aria-label={id + " 인라인"} disabled={!picks().includes(id)}
-              checked={w.node?.kind === "Command" && !!w.node.holder.inlineCommands?.includes(id)}
-              onChange={(e) => w.inlineCommand(id, e.currentTarget.checked)} />
-            인라인
-          </label>
+          <CyclePicker
+            label={`${id} 포함 방식`}
+            options={INLINE_MODES}
+            disabled={!picks().includes(id)}
+            value={w.node?.kind === "Command" && w.node.holder.inlineCommands?.includes(id) ? "inline" : "progressive"}
+            pick={(next) => w.inlineCommand(id, next === "inline")}
+          />
           <Show when={!w.fixed(id)}>
-            <button aria-label="문서 삭제" class={css.danger} onClick={() => w.removeDoc(id)}><Trash /></button>
+            <button type="button" aria-label="문서 삭제" data-tip="문서 삭제" class={css.danger} onClick={() => w.removeDoc(id)}><Trash aria-hidden="true" /></button>
           </Show>
         </>} />
-      <div class={css.row}><button onClick={() => w.addDoc()}>+ 문서</button></div>
+      <div class={css.row}><button type="button" onClick={() => w.addDoc()}>+ 문서</button></div>
     </div>
   );
 }

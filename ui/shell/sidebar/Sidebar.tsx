@@ -591,7 +591,7 @@ export function Sidebar(props:{
       <NodeCarousel />
     </Show>
     <Show when={footer()}>
-      {content => <footer class={css.footer}>{content()}</footer>}
+      {content => <footer class={css.footer} data-plain={props.screen === "bake" ? "" : undefined}>{content()}</footer>}
     </Show>
     <div class={css.popcat} data-shown={popcatShown() ? "" : undefined} aria-hidden="true">
       <img class={css.popcatImg} src={popcatOpen() ? popImg : catImg} alt="" draggable={false} />

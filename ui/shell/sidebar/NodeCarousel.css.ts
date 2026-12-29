@@ -240,7 +240,7 @@ export const preview = style({
   justifyContent: "space-between",
   gap: space[1.5],
   padding: `${space[1.5]} ${space[2]}`,
-  marginBottom: space[1],
+  marginBottom: `calc(${size[8]} + ${space[4]})`,
   borderTop: `${stroke[1]} solid ${mix(color.border, 70, "transparent")}`,
   color: color.textMuted,
   fontSize: "0.85em",

@@ -86,7 +86,7 @@ export const scroll = style({
   overflowY: "auto",
   overscrollBehavior: "contain",
   scrollbarWidth: "none",
-  padding: `${space[1]} ${space[1]} ${space[3]}`,
+  padding: `${space[1]} ${space[1]} calc(${size[8]} + ${space[6]})`,
 });
 
 
@@ -317,9 +317,12 @@ export const hash = style({
   opacity: 0.85,
   transition: `color ${motion.duration.base} ${motion.ease.standard}`,
   selectors: {
-    "&[data-remote=yes]": { color: palette.violet },
     "&[data-kind=staged]": { color: vars.git.added },
     "&[data-kind=unstaged]": { color: color.warning },
+    "&[data-tone='0']": { color: palette.sky },
+    "&[data-tone='1']": { color: palette.mint },
+    "&[data-tone='2']": { color: palette.gold },
+    "&[data-remote=yes]": { color: palette.violet },
   },
 });
 
@@ -334,8 +337,9 @@ export const subject = style({
 });
 
 export const sideTag = style({
-  flexShrink: 0,
-  maxWidth: "7em",
+  flex: "0 1 auto",
+  minWidth: 0,
+  maxWidth: "40%",
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
@@ -359,6 +363,7 @@ export const rowBottom = style({
 });
 
 export const subMeta = style({
+  flex: "0 1 auto",
   minWidth: 0,
   overflow: "hidden",
   textOverflow: "ellipsis",
@@ -369,8 +374,8 @@ export const subMeta = style({
 });
 
 export const remoteTag = style({
-  flexShrink: 0,
-  maxWidth: "10em",
+  flex: "0 10 auto",
+  minWidth: 0,
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",

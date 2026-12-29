@@ -69,6 +69,11 @@ export const banner = style({
 export const over = style({ position: "fixed", inset: 0, zIndex: zIndex.banner, background: splashBackground });
 
 export const switchHost = style({
-  position: "fixed", top: space[4], left: space[4], zIndex: zIndex.banner,
-  background: color.surface, color: color.text, padding: space[2],
+  position: "fixed",
+  top: `calc(${space[4]} + env(safe-area-inset-top))`,
+  left: space[4],
+  zIndex: zIndex.banner,
+  background: color.surface,
+  color: color.text,
+  padding: space[2],
 });

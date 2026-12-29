@@ -63,8 +63,8 @@ export const UPDATE_FAILURES: Record<string, string> = {
   INSTALL: "새 버전을 설치하지 못했어요. dliteloom.com에서 직접 받아 설치해 주세요.",
 };
 
-/** 누르기 전에 멈추는 것을 알리는 줄이 확인을 대신한다. */
-function updateItems(u: AppUpdateContext): DialogItem[] {
+/** 누르기 전에 멈추는 것을 알리는 줄이 확인을 대신한다. 버튼은 헤더 우측 끝에 두고 상태·경고문만 카드에 띄운다. */
+function updateGroup(u: AppUpdateContext): DialogGroup {
   const installing = u.step === "installing", checking = u.step === "checking";
   const text = u.version
     ? `새 버전 ${u.version}이 있어요. 설치하면 앱이 다시 시작하고, 작업 중인 에이전트와 터미널은 멈춰요.`
@@ -72,11 +72,15 @@ function updateItems(u: AppUpdateContext): DialogItem[] {
   const button: DialogButton = u.version
     ? { kind: "button", id: "update", label: installing ? "받아서 설치하는 중…" : "설치하고 다시 시작", primary: true, disabled: installing, run: u.install }
     : { kind: "button", id: "update", label: checking ? "확인 중…" : "새 버전 확인", disabled: checking, run: u.check };
-  return [
-    ...(text ? [{ kind: "note", id: "update-state", text } satisfies DialogItem] : []),
-    ...(u.failure ? [{ kind: "note", id: "update-failure", tone: "danger", text: UPDATE_FAILURES[u.failure] ?? "업데이트하지 못했어요. 잠시 뒤 다시 해 주세요." } satisfies DialogItem] : []),
-    { kind: "actions", id: "update-actions", buttons: [button] },
-  ];
+  return {
+    id: "update",
+    title: "업데이트",
+    actions: [button],
+    items: [
+      ...(text ? [{ kind: "note", id: "update-state", text } satisfies DialogItem] : []),
+      ...(u.failure ? [{ kind: "note", id: "update-failure", tone: "danger", text: UPDATE_FAILURES[u.failure] ?? "업데이트하지 못했어요. 잠시 뒤 다시 해 주세요." } satisfies DialogItem] : []),
+    ],
+  };
 }
 
 /** 기기 탭의 앱 설치 카드 문맥. installed = 홈 화면 앱으로 열림, prompt = 브라우저 설치 창, steps = 따라 할 순서. */
@@ -130,7 +134,7 @@ function appItems(app: AppInstallContext): DialogItem[] {
   ];
 }
 export type SettingsDialogItemId = "close" | "problem";
-export type SettingsDialogSectionId = "general" | "chat" | "agents" | "notify" | "devices";
+export type SettingsDialogSectionId = "general" | "chat" | "workspace" | "agents" | "accounts" | "notify" | "devices";
 
 /** 연결된 기기 칸 문맥. 등록된 기기를 관리하는 곳은 여기 하나다: 데스크톱 창은 모두를 보고 권한을 바꾸며, 기기는 자기 자신만 본다. */
 export interface DevicesContext {
@@ -152,14 +156,14 @@ function currentDeviceGroup(d: DevicesContext): DialogGroup | null {
   const { name, alias, setAlias } = d.current;
   return {
     id: "device-current",
-    title: `${alias || name} · 현재 기기`,
+    title: "현재 기기",
+    hint: name,
     items: [
-      { kind: "note", id: "device-current-name", label: "기기 이름", text: name },
       {
         kind: "text",
         id: "device-current-alias",
         label: "별명",
-        hint: "사이드바에 표시할 이름이에요. 비워두면 기기 이름을 그대로 써요.",
+        hint: "사이드바 표시 이름 (비우면 기기 이름 사용)",
         value: alias,
         placeholder: name,
         save: setAlias,
@@ -174,47 +178,58 @@ const day = (ms: number) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-/** 기기마다 독립 카드: 데스크톱은 처음 연결·마지막 접속(로그인) 날짜와 권한·해제 버튼을, 기기는 이 기기 정보와 연결 해제를. */
+/** 기기마다 독립 카드: 데스크톱은 헤더에 경로·날짜·해제 아이콘 버튼을 두고 권한을 인라인 사이클로, 기기는 한 줄 상태+해제 버튼으로. */
 function deviceGroups(d: DevicesContext): DialogGroup[] {
   return d.list.map((device): DialogGroup => {
     const name = device.name || "이름 없는 기기";
-    const items: DialogItem[] = [
-      {
-        kind: "note",
+    if (!d.desktop) {
+      return {
         id: `device:${device.id}`,
-        label: d.desktop ? "연결 기록" : "기기",
-        text: d.desktop ? `처음 연결 ${day(device.created_ms)} · 마지막 접속 ${day(device.last_seen_ms)}` : "이 기기",
-        hint: d.desktop ? "30일 동안 쓰지 않으면 해제돼요." : undefined,
-        badge: d.desktop && device.way ? WAYS[device.way] : undefined,
-      },
-    ];
-    if (d.desktop) {
-      items.push({
-        kind: "select",
-        id: `scope:${device.id}`,
-        label: "권한",
-        options: SCOPES,
-        value: device.scope,
-        pick: (value: string) => d.setScope(device.id, value as Scope),
-      });
+        title: name,
+        items: [
+          {
+            kind: "note",
+            id: `device:${device.id}`,
+            text: "현재 연결된 기기",
+            action: {
+              kind: "button",
+              id: `release:${device.id}`,
+              label: "연결 해제",
+              danger: true,
+              run: () => d.release(device.id),
+              title: "이 기기의 등록을 해제하고 등록 화면으로 돌아가요.",
+            },
+          },
+        ],
+      };
     }
-    items.push({
-      kind: "actions",
-      id: `device-actions:${device.id}`,
-      buttons: [
+    return {
+      id: `device:${device.id}`,
+      title: name,
+      badge: device.way ? WAYS[device.way] : undefined,
+      hint: `${day(device.created_ms)} ~ ${day(device.last_seen_ms)}`,
+      actions: [
         {
           kind: "button",
           id: `release:${device.id}`,
-          label: d.desktop ? "해제" : "연결 해제",
+          label: "연결 해제",
+          icon: "unlink",
           danger: true,
           run: () => d.release(device.id),
-          title: d.desktop
-            ? "이 기기의 등록을 해제해요. 다시 쓰려면 새로 등록해야 해요."
-            : "이 기기의 등록을 해제하고 등록 화면으로 돌아가요.",
+          title: "연결 해제 (30일 미접속 시 자동 해제)",
         },
       ],
-    });
-    return { id: `device:${device.id}`, title: name, items };
+      items: [
+        {
+          kind: "cycle",
+          id: `scope:${device.id}`,
+          label: "권한",
+          options: SCOPES,
+          value: device.scope,
+          pick: (value: string) => d.setScope(device.id, value as Scope),
+        },
+      ],
+    };
   });
 }
 
@@ -402,16 +417,12 @@ function notifyItems(n: NotifyContext): DialogItem[] {
   const items: DialogItem[] = [];
   if (n.support === "ok")
     items.push({
-      kind: "choice",
+      kind: "switch",
       id: "notify-here",
       label: "현재 기기에서 알림 활성화",
       hint: "활성화할 디바이스에서 알림을 허용해주세요",
-      options: [
-        { value: "off", label: "끔" },
-        { value: "on", label: "켬" },
-      ],
-      value: n.subscribed ? "on" : "off",
-      pick: (value) => n.toggle(value === "on"),
+      checked: Boolean(n.subscribed),
+      toggle: (on) => n.toggle(on),
     });
   else if (!n.desktop)
     items.push({
@@ -461,7 +472,7 @@ function settingItem(key: SettingKey, ctx: SettingsDialogContext): DialogItem | 
   if (rule.kind === "count" && spec.kind === "count") {
     if (spec.steps)
       return {
-        ...head, kind: "choice",
+        ...head, kind: spec.cycle ? "cycle" : "choice",
         options: spec.steps.map((label, i) => ({ value: String(rule.min + i), label })),
         value: String(value),
         pick: (next) => ctx.save(key, Number(next)),
@@ -475,7 +486,7 @@ function settingItem(key: SettingKey, ctx: SettingsDialogContext): DialogItem | 
   }
   if (rule.kind === "choice" && spec.kind === "choice")
     return {
-      ...head, kind: spec.dropdown ? "select" : "choice",
+      ...head, kind: spec.cycle ? "cycle" : spec.dropdown ? "select" : "choice",
       options: rule.choices.map((choice, i) => ({ value: choice, label: spec.choices[i] ?? choice })),
       value: String(value),
       pick: (next) => ctx.save(key, next),
@@ -484,8 +495,15 @@ function settingItem(key: SettingKey, ctx: SettingsDialogContext): DialogItem | 
     return { ...head, kind: "text", placeholder: spec.placeholder, value: String(value), save: (next) => ctx.save(key, next) };
   if (rule.kind === "toggle" && spec.kind === "toggle") {
     const [off, on] = spec.choices ?? ["끔", "켬"];
+    if (!spec.cycle && off === "끔" && on === "켬") {
+      return {
+        ...head, kind: "switch",
+        checked: Boolean(value),
+        toggle: (next) => ctx.save(key, next),
+      };
+    }
     return {
-      ...head, kind: "choice",
+      ...head, kind: spec.cycle ? "cycle" : "choice",
       options: [{ value: "off", label: off }, { value: "on", label: on }],
       value: value ? "on" : "off",
       pick: (next) => ctx.save(key, next === "on"),
@@ -528,22 +546,27 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
   },
   sections: {
     general: (ctx) => tabSection("general", "일반", "settings", [
-      ctx.update ? card("update", "업데이트", updateItems(ctx.update)) : null,
-      groupCard("app", ctx),
+      ctx.update ? updateGroup(ctx.update) : null,
       groupCard("appearance", ctx),
-      groupCard("terminal", ctx),
-      groupCard("git", ctx),
+      groupCard("app", ctx),
       ctx.cache ? card("cache", "저장 공간", cacheItems(ctx.cache)) : null,
     ]),
     chat: (ctx) => tabSection("chat", "채팅", "chat", [
-      groupCard("chatGeneral", ctx),
+      groupCard("chatHistory", ctx),
       groupCard("chatMeta", ctx),
       groupCard("chatFold", ctx),
+      groupCard("chatSession", ctx),
+    ]),
+    workspace: (ctx) => tabSection("workspace", "작업 환경", "terminal", [
+      groupCard("terminal", ctx),
+      groupCard("git", ctx),
     ]),
     agents: (ctx) => tabSection("agents", "에이전트", "agent", [
       card("permissions", "권한", agentModeItems(ctx)),
-      ...accountGroups(ctx),
       ctx.accounts.agents.some((a) => a.accounts.length > 1) ? groupCard("relay", ctx) : null,
+    ]),
+    accounts: (ctx) => tabSection("accounts", "계정 및 사용량", "usage", [
+      ...accountGroups(ctx),
       groupCard("usage", ctx),
     ]),
     notify: (ctx) => tabSection("notify", "알림", "notify", [

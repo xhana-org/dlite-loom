@@ -1,7 +1,8 @@
 import { globalStyle, style } from "@vanilla-extract/css";
+import { responsive } from "../tokens/responsive";
 import { vars } from "../tokens/theme.css";
 
-const { color, font, radius, shadow, space, stroke, zIndex, layout } = vars;
+const { color, font, motion, radius, shadow, space, stroke, zIndex, layout } = vars;
 
 
 export const menu = style({
@@ -21,17 +22,45 @@ export const menu = style({
   fontSize: font.size.xs,
   userSelect: "none",
 });
-/** 하위 메뉴 — 부모 항목 오른쪽에 붙고, 화면을 넘으면 왼쪽으로 뒤집는다(data-flip). */
+/** 하위 메뉴 — 데스크톱에선 부모 오른쪽(넘으면 왼쪽)에 붙고, 터치·좁은 화면에선 아래로 인라인 확장된다. */
 export const submenu = style([menu, {
   position: "absolute",
-  top: `calc(-1 * ${space[1]} - ${stroke[1]})`,
+  top: `calc(-1 * ${space[1]} - ${stroke[1]} + var(--sub-y, 0px))`,
   left: "100%",
-  selectors: { "&[data-flip=true]": { left: "auto", right: "100%" } },
+  selectors: {
+    "&[data-flip=true]": { left: "auto", right: "100%" },
+    "&[data-inline=true]": {
+      position: "static",
+      minWidth: 0,
+      marginTop: space[0.5],
+      marginLeft: space[3],
+      padding: `${space[0.5]} 0 ${space[0.5]} ${space[1.5]}`,
+      background: "transparent",
+      border: "none",
+      borderLeft: `${stroke[1]} solid ${color.border}`,
+      borderRadius: 0,
+      boxShadow: "none",
+    },
+  },
 }]);
 export const row = style({ position: "relative" });
 export const item = style({});
 export const separator = style({ height: stroke[1], margin: `${space[1]} 0`, background: color.border });
 export const keys = style({ marginLeft: "auto", paddingLeft: space[5], color: color.textMuted });
+export const arrow = style([keys, {
+  display: "inline-flex",
+  alignItems: "center",
+}]);
+globalStyle(`${arrow} > svg.lucide`, {
+  display: "block",
+  width: vars.icon.sm,
+  height: vars.icon.sm,
+  transition: `transform ${motion.duration.fast} ${motion.ease.out}`,
+  "@media": { [responsive.reducedMotion]: { transition: "none" } },
+});
+globalStyle(`${row}:has(> ${submenu}[data-inline=true]) > ${item} > ${arrow}[data-open] > svg.lucide`, {
+  transform: "rotate(90deg)",
+});
 // Workspace의 전역 button 규칙(.layout button)보다 구체적이어야 한다.
 globalStyle(`${menu} button.${item}`, {
   display: "flex",

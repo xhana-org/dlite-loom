@@ -4,11 +4,11 @@ import * as css from "./ScreenNav.css";
 
 export type Screen = "session" | "bake" | "git";
 
-const ITEMS = [
+export const SCREENS = [
   { id: "session", label: "Session" },
   { id: "git", label: "Git" },
   { id: "bake", label: "Node" },
-] as const;
+] as const satisfies readonly { id: Screen; label: string }[];
 
 type Point = { x: number; y: number };
 type Particle = {
@@ -129,8 +129,8 @@ export function ScreenNav(props: {
     const toBtn = buttons.get(next);
     if (!fromBtn || !toBtn) return;
 
-    const fromItem = ITEMS.find(i => i.id === from);
-    const toItem = ITEMS.find(i => i.id === next);
+    const fromItem = SCREENS.find(i => i.id === from);
+    const toItem = SCREENS.find(i => i.id === next);
     if (!fromItem || !toItem) return;
 
     const origin = groupEl.getBoundingClientRect();
@@ -218,7 +218,7 @@ export function ScreenNav(props: {
 
   return (
     <div ref={groupEl} class={css.group} role="group" aria-label="화면 전환" data-tauri-drag-region>
-      <For each={ITEMS}>{(item, idx) => {
+      <For each={SCREENS}>{(item, idx) => {
         const active = () => props.screen === item.id;
         return <>
           <Show when={idx() > 0}>

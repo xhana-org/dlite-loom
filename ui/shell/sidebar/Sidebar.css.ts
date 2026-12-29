@@ -142,7 +142,7 @@ globalStyle(`${title} h2`, {
 export const list = style({
   listStyle: "none",
   margin: 0,
-  padding: `0 0 ${space[3]}`,
+  padding: `0 0 calc(${size[8]} + ${space[6]})`,
   overflowY: "auto",
   flex: 1,
   minHeight: 0,
@@ -151,14 +151,28 @@ export const list = style({
 globalStyle(`${list}::-webkit-scrollbar`, { display: "none" });
 
 export const footer = style({
+  position: "absolute",
+  insetInline: 0,
+  bottom: 0,
+  zIndex: zIndex.raised,
   display: "flex",
   alignItems: "center",
   justifyContent: "flex-end",
   gap: space[1],
-  flex: "0 0 auto",
-  padding: `${space[2]} ${space[3]}`,
+  padding: `${space[12]} ${space[3]} ${space[2]}`,
+  background: `linear-gradient(to bottom, transparent 0%, ${tint(surface.sidebar, 80)} 38%, ${surface.sidebar} 58%, ${surface.sidebar} 100%)`,
+  pointerEvents: "none",
+  selectors: {
+    "&[data-plain]": {
+      paddingTop: space[2],
+      background: "transparent",
+    },
+  },
 });
-buttonRule(`${footer} button`, {
+globalStyle(`${footer} > *`, {
+  pointerEvents: "auto",
+});
+buttonRule(`${footer} > button`, {
   ...bareButton,
   display: "grid",
   placeItems: "center",
@@ -168,9 +182,13 @@ buttonRule(`${footer} button`, {
   borderRadius: radius.lg,
   color: color.textMuted,
   transition: `background ${ease}, color ${ease}`,
+  "@media": {
+    [responsive.touch]: { width: size[9], height: size[9] },
+    [responsive.compact]: { width: size[9], height: size[9] },
+  },
 });
-buttonRule(`${footer} button:hover:enabled`, { background: surface.hover, color: color.text });
-buttonRule(`${footer} button:focus-visible`, { boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}` });
+buttonRule(`${footer} > button:hover:enabled`, { background: surface.hover, color: color.text });
+buttonRule(`${footer} > button:focus-visible`, { boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}` });
 
 // ── 워크스페이스 박스 & 자식 리스트 ───────────────────────────────
 
@@ -432,7 +450,11 @@ buttonRule(`${title} ${icon}`, {
 buttonRule(`${title} ${icon}:hover:enabled`, { background: color.selected });
 
 /** 아이콘 크기 통일: 헤더/푸터·워크스페이스 아이콘은 lg, 행 내부 아이콘은 md */
-globalStyle(`${sidebar}[data-appearance] :is(${title}, ${footer}) button[aria-label] > svg.lucide`, {
+globalStyle(`${sidebar}[data-appearance] ${title} button[aria-label] > svg.lucide`, {
+  width: vars.icon.lg,
+  height: vars.icon.lg,
+});
+globalStyle(`${sidebar}[data-appearance] ${footer} > button[aria-label] > svg.lucide`, {
   width: vars.icon.lg,
   height: vars.icon.lg,
 });

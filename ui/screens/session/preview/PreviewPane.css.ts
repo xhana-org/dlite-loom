@@ -286,6 +286,7 @@ export const switcher = style({
   zIndex: zIndex.drawer,
   display: "flex",
   flexDirection: "column",
+  paddingTop: "env(safe-area-inset-top)",
   background: page,
 });
 

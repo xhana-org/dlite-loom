@@ -112,7 +112,7 @@ export const QUOTA_DIALOG_SPECS: DialogSpecs<
       run: ctx.refreshAll,
     }),
     "display-mode": (ctx) => ({
-      kind: "choice",
+      kind: "cycle",
       id: "display-mode",
       label: "표시 방식",
       inline: true,

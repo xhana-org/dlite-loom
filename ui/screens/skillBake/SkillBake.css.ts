@@ -112,6 +112,8 @@ export const sideScroll = style({
   overflow: "auto",
   scrollbarGutter: "stable",
   overscrollBehavior: "contain",
+  scrollbarWidth: "thin",
+  scrollbarColor: `rgb(from ${color.text} r g b / 0.1) transparent`,
   "@media": {
     [responsive.compact]: {
       overflow: "hidden",
@@ -119,6 +121,27 @@ export const sideScroll = style({
       overscrollBehavior: "auto",
     },
   },
+});
+globalStyle(`${sideScroll}:hover`, {
+  scrollbarColor: `rgb(from ${color.text} r g b / 0.24) transparent`,
+});
+globalStyle(`${sideScroll}::-webkit-scrollbar`, {
+  width: size[1.5],
+  height: size[1.5],
+  background: "transparent",
+});
+globalStyle(`${sideScroll}::-webkit-scrollbar-track`, {
+  background: "transparent",
+});
+globalStyle(`${sideScroll}::-webkit-scrollbar-thumb`, {
+  background: `rgb(from ${color.text} r g b / 0.1)`,
+  borderRadius: vars.radius.full,
+});
+globalStyle(`${sideScroll}:hover::-webkit-scrollbar-thumb`, {
+  background: `rgb(from ${color.text} r g b / 0.22)`,
+});
+globalStyle(`${sideScroll}::-webkit-scrollbar-thumb:hover`, {
+  background: `rgb(from ${color.text} r g b / 0.34)`,
 });
 
 globalStyle(board + "[data-collapsed=bottom] " + side, {

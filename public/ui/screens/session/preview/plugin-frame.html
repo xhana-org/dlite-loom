@@ -13,7 +13,10 @@
       // Register before close can fire load. The reply arrives after plugin load handlers run.
       window.addEventListener("load", () => {
         // document.open() removes the root. Apply the gesture policy to the loaded view.
-        if (window.matchMedia("(pointer: coarse)").matches) document.documentElement.style.touchAction = "pan-y pinch-zoom";
+        if (window.matchMedia("(pointer: coarse)").matches) {
+          document.documentElement.style.touchAction = "pan-y pinch-zoom";
+          document.documentElement.style.overscrollBehaviorY = "none";
+        }
         port.postMessage({ kind: "ready" });
       }, { once: true });
       // The app sees nothing that happens in here, so it is told when the user comes in and where a finger goes.
@@ -57,8 +60,8 @@
       (node.matches("input,textarea,select,[contenteditable],[data-gesture]") ||
         (node.scrollWidth > node.clientWidth && /auto|scroll/.test(getComputedStyle(node).overflowX))));
     const send = event => port.postMessage({
-      kind: "touch", type: event.type,
-      ...(event.touches.length && event.composedPath().some(node => node instanceof Element && node.scrollTop > 0)
+      kind: "touch", type: event.type, timeStamp: event.timeStamp,
+      ...(event.touches.length && event.composedPath().some(node => node instanceof Element && node.scrollTop > 2)
         ? { scrolled: true } : {}),
       touches: Array.from(event.touches, t => ({ id: t.identifier, x: t.clientX, y: t.clientY, screenX: t.screenX, screenY: t.screenY })),
     });

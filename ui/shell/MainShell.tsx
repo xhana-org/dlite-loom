@@ -48,6 +48,7 @@ import { StatusBar } from "./footer/StatusBar";
 import { offerXhanaRule } from "./xhanaRule/offerXhanaRule";
 import * as css from "./MainShell.css";
 import { ScreenNav, type Screen } from "./nav/ScreenNav";
+import { ScreenPager } from "./nav/ScreenPager";
 import { Sidebar } from "./sidebar/Sidebar";
 import * as tabs from "./sidebar/workspaces";
 import { TitleBar } from "./titleBar/TitleBar";
@@ -426,6 +427,7 @@ export function MainShell(props: { splash: JSX.Element }) {
         <Firewall label="워크스페이스"><Sidebar screen={screen()} mobile={drawerMode()} drawerOpen={drawer.open()} layout={current()} change={change} openTab={openTab}
           nav={<ScreenNav screen={screen()} select={value => { setScreen(() => value); }} />}
           footer={<>
+            <ScreenPager screen={screen()} select={value => { setScreen(() => value); }} />
             <Show when={hostStatus().principal.kind === "local"}>
               <button type="button" aria-label="원격 접근" data-tip="원격 접근" onClick={() => { dismiss(); openRemote(); }}><Smartphone /></button>
             </Show>

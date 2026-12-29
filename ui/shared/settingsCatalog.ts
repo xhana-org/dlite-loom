@@ -14,12 +14,12 @@ type Words = {
 
 /** 한 설정의 화면 정의. kind는 백엔드 `Kind`와 같은 낱말이다. */
 export type Spec = Words & (
-  /** choices: 끔·켬 자리에 보일 두 이름, false 먼저. */
-  | { kind: "toggle"; choices?: readonly [string, string] }
-  /** unit: 숫자 뒤 단위. steps: 숫자 대신 이름 단계(min부터 하나씩). time: 자정부터 분(HH:MM). */
-  | { kind: "count"; unit?: string; steps?: readonly string[]; time?: boolean }
-  /** choices: 백엔드 선택지 순서대로 하나씩의 이름. dropdown: true면 슬라이드 토글 대신 드롭다운. */
-  | { kind: "choice"; choices: readonly string[]; dropdown?: boolean }
+  /** choices: 끔·켬 자리에 보일 두 이름, false 먼저. cycle: 평평한 `< 항목 >` 선택기. */
+  | { kind: "toggle"; choices?: readonly [string, string]; cycle?: boolean }
+  /** unit: 숫자 뒤 단위. steps: 숫자 대신 이름 단계(min부터 하나씩). cycle: `< 항목 >` 선택기. time: 자정부터 분(HH:MM). */
+  | { kind: "count"; unit?: string; steps?: readonly string[]; cycle?: boolean; time?: boolean }
+  /** choices: 백엔드 선택지 순서대로 하나씩의 이름. dropdown: 드롭다운, cycle: 평평한 `< 항목 >` 선택기. */
+  | { kind: "choice"; choices: readonly string[]; dropdown?: boolean; cycle?: boolean }
   /** 글 한 줄. placeholder: 비었을 때 보일 글. */
   | { kind: "text"; placeholder: string }
   /** 에이전트별 낱말. 설정 창이 에이전트마다 칸을 펼친다(label은 그 섹션 제목). */
@@ -30,27 +30,27 @@ const OFF_ON = ["끔", "켬"] as const;
 const FOLD = ["펼치기", "접기", "숨기기"] as const;
 
 export const SPECS = {
-  "language": { kind: "choice", label: "언어", choices: ["한국어", "English"], hint: "새 파이프라인의 기본 구성과 플러그인 보안 검토의 응답 언어" },
+  "language": { kind: "choice", dropdown: true, label: "언어", choices: ["한국어", "English"], hint: "새 파이프라인의 기본 구성과 플러그인 보안 검토의 응답 언어" },
   "app.autostart": { kind: "toggle", label: "컴퓨터 시작 시 실행", choices: OFF_ON, hint: "로그인하면 트레이에서 조용히 시작해 휴대폰에서 바로 연결할 수 있어요" },
-  "appearance.textSize": { kind: "count", label: "글자 크기", steps: ["작게", "보통", "크게", "매우 크게"], hint: "글자와 아이콘 크기 변경" },
-  "appearance.highContrast": { kind: "toggle", label: "대비", choices: ["기본", "높게"], hint: "글자를 선명하게 표시" },
+  "appearance.textSize": { kind: "count", cycle: true, label: "글자 크기", steps: ["작게", "보통", "크게", "매우 크게"], hint: "글자와 아이콘 크기 변경" },
+  "appearance.highContrast": { kind: "toggle", cycle: true, label: "대비", choices: ["기본", "높게"], hint: "글자를 선명하게 표시" },
   "appearance.reduceMotion": { kind: "toggle", label: "애니메이션 감소", choices: OFF_ON, hint: "화면 전환과 버튼 효과 감소" },
   "chat.historyLines": { kind: "count", label: "기록 보관 줄 수", unit: "줄", hint: "세션마다 채팅 기록을 이만큼 보관" },
   "chat.showInputTokens": { kind: "toggle", label: "입력 토큰 표시", choices: OFF_ON, hint: "각 응답 아래에 입력 토큰 수 표시" },
   "chat.showOutputTokens": { kind: "toggle", label: "출력 토큰 표시", choices: OFF_ON, hint: "각 응답 아래에 출력 토큰 수 표시" },
   "chat.showCacheHit": { kind: "toggle", label: "캐시 적중률 표시", choices: OFF_ON, hint: "각 응답 아래에 KV캐시 적중률 표시" },
   "chat.showTimestamp": { kind: "toggle", label: "응답 시간 표시", choices: OFF_ON, hint: "각 응답 아래에 응답 시각 표시" },
-  "chat.foldThought": { kind: "choice", dropdown: true, label: "생각 표시", choices: FOLD, hint: "에이전트의 생각 과정을 펼치거나 접기, 또는 숨김" },
-  "chat.foldRead": { kind: "choice", dropdown: true, label: "읽기 도구 표시", choices: FOLD, hint: "파일·스킬 읽기 도구 호출 표시 방식" },
-  "chat.foldSearch": { kind: "choice", dropdown: true, label: "검색 도구 표시", choices: FOLD, hint: "파일·내용 검색 도구 호출 표시 방식" },
-  "chat.foldEdit": { kind: "choice", dropdown: true, label: "수정 도구 표시", choices: FOLD, hint: "파일 수정·diff 도구 호출 표시 방식" },
-  "chat.foldExecute": { kind: "choice", dropdown: true, label: "실행 도구 표시", choices: FOLD, hint: "명령 실행 도구 호출 표시 방식" },
-  "chat.foldOther": { kind: "choice", dropdown: true, label: "기타 도구 표시", choices: FOLD, hint: "기타 도구 호출 표시 방식" },
+  "chat.foldThought": { kind: "choice", cycle: true, label: "생각 표시", choices: FOLD, hint: "에이전트의 생각 과정을 펼치거나 접기, 또는 숨김" },
+  "chat.foldRead": { kind: "choice", cycle: true, label: "읽기 도구 표시", choices: FOLD, hint: "파일·스킬 읽기 도구 호출 표시 방식" },
+  "chat.foldSearch": { kind: "choice", cycle: true, label: "검색 도구 표시", choices: FOLD, hint: "파일·내용 검색 도구 호출 표시 방식" },
+  "chat.foldEdit": { kind: "choice", cycle: true, label: "수정 도구 표시", choices: FOLD, hint: "파일 수정·diff 도구 호출 표시 방식" },
+  "chat.foldExecute": { kind: "choice", cycle: true, label: "실행 도구 표시", choices: FOLD, hint: "명령 실행 도구 호출 표시 방식" },
+  "chat.foldOther": { kind: "choice", cycle: true, label: "기타 도구 표시", choices: FOLD, hint: "기타 도구 호출 표시 방식" },
   "chat.peersAfterIdle": { kind: "toggle", label: "오래 쉰 뒤 워커 현황 전달", choices: OFF_ON, hint: "그룹 루트 세션 1시간 이상 idle시 세션 현황을 첫입력에 함께 보냄" },
-  "links.webInBrowser": { kind: "toggle", label: "웹 링크 열기", choices: ["인앱 프리뷰", "기본 브라우저"], hint: "웹주소 클릭시 브라우저 열리는 설정, Ctrl+클릭은 반대" },
+  "links.webInBrowser": { kind: "toggle", cycle: true, label: "웹 링크 열기", choices: ["인앱 프리뷰", "기본 브라우저"], hint: "웹주소 클릭시 브라우저 열리는 설정, Ctrl+클릭은 반대" },
   "git.autoFetch": { kind: "toggle", label: "원격 자동 확인", choices: OFF_ON, hint: "Git 화면을 보는 동안 원격 브랜치 위치를 주기적으로 확인(fetch). 로컬 브랜치와 파일은 바꾸지 않아요" },
   "git.autoFetchMinutes": { kind: "count", label: "확인 주기", unit: "분", hint: "마지막 확인 뒤 이만큼 지나면 다시 확인", when: "git.autoFetch" },
-  "usage.showUsed": { kind: "toggle", label: "표시 방식", choices: ["남음", "사용됨"], hint: "사용량 표시 설정" },
+  "usage.showUsed": { kind: "toggle", cycle: true, label: "표시 방식", choices: ["남음", "사용됨"], hint: "사용량 표시 설정" },
   "usage.autoPoll": { kind: "toggle", label: "자동 조회", choices: OFF_ON, hint: "에이전트 사용량을 주기적으로 자동 조회" },
   "usage.activePollMinutes": { kind: "count", label: "활성 시 조회 주기", unit: "분", hint: "연결된 기기 중 하나에서 앱을 조작할 때의 조회 간격", when: "usage.autoPoll" },
   "usage.idlePollMinutes": { kind: "count", label: "비활성 시 조회 주기", unit: "분", hint: "연결된 모든 기기에서 앱 입력이 1분간 없을 때의 조회 간격", when: "usage.autoPoll" },
@@ -86,19 +86,20 @@ export type Group = { title: string; icon: DialogIcon; keys: readonly SettingKey
 /** 설정 창의 하위 섹션 분류. 순서는 키가 서는 순서다. 어떤 탭에 어느 하위 섹션이 묶이는지는
  * 설정 창 설계도(interactions/dialogs/settings.ts)가 정한다. 에이전트별 키는 분류에 없다. */
 export const GROUPS = {
-  app: { title: "앱", icon: "refresh", keys: ["app.autostart"] },
+  app: { title: "앱", icon: "refresh", keys: ["app.autostart", "links.webInBrowser"] },
   appearance: { title: "언어 및 화면", icon: "settings", keys: ["language", "appearance.textSize", "appearance.highContrast", "appearance.reduceMotion"] },
   terminal: { title: "터미널", icon: "terminal", keys: ["terminal.shell", "terminal.rows", "terminal.fontSize", "terminal.lineHeight"] },
   git: { title: "Git", icon: "refresh", keys: ["git.autoFetch", "git.autoFetchMinutes"] },
-  chatGeneral: { title: "기본 및 링크", icon: "chat", keys: ["chat.historyLines", "chat.peersAfterIdle", "links.webInBrowser"] },
+  chatHistory: { title: "기록", icon: "chat", keys: ["chat.historyLines"] },
   chatMeta: { title: "응답 정보 표시", icon: "chat", keys: ["chat.showInputTokens", "chat.showOutputTokens", "chat.showCacheHit", "chat.showTimestamp"] },
   chatFold: {
     title: "도구 표시 기본값", icon: "chat",
     keys: ["chat.foldThought", "chat.foldRead", "chat.foldSearch", "chat.foldEdit", "chat.foldExecute", "chat.foldOther"],
   },
-  usage: { title: "사용량", icon: "usage", keys: ["usage.showUsed", "usage.autoPoll", "usage.activePollMinutes", "usage.idlePollMinutes"] },
+  chatSession: { title: "세션 동작", icon: "chat", keys: ["chat.peersAfterIdle"] },
   /** 계정을 여럿 둔 에이전트가 있을 때만 선다. */
   relay: { title: "릴레이", icon: "agent", keys: ["agents.relay", "agents.relaySession", "agents.relayTurns"] },
+  usage: { title: "사용량", icon: "usage", keys: ["usage.showUsed", "usage.autoPoll", "usage.activePollMinutes", "usage.idlePollMinutes"] },
   notifyKinds: { title: "알림 종류", icon: "notify", keys: ["notifications.quotaReset", "notifications.taskComplete", "notifications.waitingOnUser"] },
   notifyQuiet: { title: "방해 금지 시간", icon: "notify", keys: ["notifications.quietHours", "notifications.quietStart", "notifications.quietEnd"] },
 } as const satisfies Record<string, Group>;

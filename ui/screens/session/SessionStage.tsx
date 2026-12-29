@@ -273,13 +273,18 @@ export function SessionStage(props: {
     };
     return followVerticalDrag(e, opening ? -1 : 1, {
       move(offset) {
-        if (!height) {
+        const first = !height;
+        if (first) {
           height = root.clientHeight || 1;
           moving = [...boxes("chat"), ...boxes("column")];
-          for (const el of moving) el.dataset.sliding = "vertical";
         }
         progress = Math.min(1, Math.max(0, (opening ? 0 : 1) - offset / height));
-        slide.schedule(paint);
+        if (first) {
+          paint();
+          for (const el of moving) el.dataset.sliding = "vertical";
+        } else {
+          slide.schedule(paint);
+        }
       },
       release(speed) {
         slide.cancel();
@@ -291,7 +296,7 @@ export function SessionStage(props: {
     }, event => {
       if ("frameScrolled" in event && event.frameScrolled) return false;
       for (const node of scrolls) {
-        if (opening ? node.scrollHeight - node.clientHeight - node.scrollTop > 2 : node.scrollTop > 0) return false;
+        if (opening ? node.scrollHeight - node.clientHeight - node.scrollTop > 2 : node.scrollTop > 2) return false;
       }
       return true;
     }, opening ? COLUMN_PULL : undefined);

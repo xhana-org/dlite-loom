@@ -1,21 +1,35 @@
 export { grow, muted } from "../workspaceParts.css";
-import { style } from "@vanilla-extract/css";
+export { property, propertyName, titleLine } from "./PropertyField.css";
+import { globalStyle, style } from "@vanilla-extract/css";
+import { tint } from "../../../shared/tokens/color";
 import { vars } from "../../../shared/tokens/theme.css";
 
-const { radius, space, stroke, color } = vars;
+const { font, space, stroke, color } = vars;
 export { section, row } from "./sections.css";
-export const edgeFields = style({
-  display: "grid",
-  gap: space[3],
-  padding: space[3],
-  borderRadius: radius.xl,
-  background: color.bg,
-  border: `${stroke[1]} solid ${color.border}`,
-});
+
 /** One end of a connection: its heading, then that node's fields. */
 export const direction = style({
-  display: "grid",
-  gap: space[2],
-  paddingBottom: space[2.5],
-  borderBottom: `${stroke[1]} solid ${color.border}`,
+  display: "flex",
+  flexDirection: "column",
+  paddingTop: space[2],
+});
+
+export const directionHead = style({
+  fontSize: font.size.xs,
+  fontWeight: font.weight.semibold,
+  color: color.accent,
+  paddingBottom: space[1],
+});
+
+globalStyle(`${direction} > * + *`, {
+  borderTop: `${stroke[1]} solid ${tint(color.border, 40)}`,
+});
+globalStyle(`${direction} > ${directionHead} + *`, {
+  borderTop: "none",
+});
+
+export const note = style({
+  paddingBlock: space[2.5],
+  fontSize: font.size.xs,
+  color: color.textMuted,
 });

@@ -32,16 +32,19 @@ export function MessageSettings(props:{owner:string;hint?:string}) {
     <PropertyField kind="messageLang" owner={props.owner} hint={props.hint}/>
     <PropertyField kind="messageFormat" owner={props.owner} hint={props.hint}/>
     <Show when={format() !== "inline"}>
-      <div class={css.property}>
-        <span class={css.propertyName}>통신 파일 경로<small>프로젝트 공유</small></span>
-        <div class={css.propertyValue}>
-          <span class={css.directory}>{directory() ?? standard()}</span>
+      <div class={css.pathBlock}>
+        <div class={css.pathHead}>
+          <span class={css.propertyName}>
+            <span class={css.titleLine}><b>통신 파일 경로</b></span>
+            <small>프로젝트 공유</small>
+          </span>
           <div class={css.row}>
-            <button disabled={!can("manage") || busy()} onClick={() => void pick()}>폴더 선택</button>
-            <button disabled={busy() || !directory()} onClick={() => w.setting("entry", "messageDirectory", undefined)}>리셋</button>
+            <button type="button" disabled={!can("manage") || busy()} onClick={() => void pick()}>폴더 선택</button>
+            <button type="button" disabled={busy() || !directory()} onClick={() => w.setting("entry", "messageDirectory", undefined)}>리셋</button>
           </div>
-          <Show when={error()}><span role="alert">통신 파일 경로를 불러오지 못했습니다.</span></Show>
         </div>
+        <span class={css.directory}>{directory() ?? standard()}</span>
+        <Show when={error()}><span class={css.error} role="alert">통신 파일 경로를 불러오지 못했습니다.</span></Show>
       </div>
     </Show>
   </>;

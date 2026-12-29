@@ -142,7 +142,7 @@ export function GitGraph(props: {
           <span>Git Graph</span>
         </span>
         <Show when={props.overview?.head.branch ?? props.overview?.head.oid?.slice(0, 7)}>{branch =>
-          <span class={css.branchPill} title={branch()}>{branch()}</span>
+          <span class={css.branchPill} data-tip={branch()}>{branch()}</span>
         }</Show>
       </div>
       <div class={css.scroll} ref={el => { scroll = el; }} onScroll={e => handleScroll(e.currentTarget)}>
@@ -296,10 +296,10 @@ export function GitGraph(props: {
                         }}
                       >
                         <div class={css.rowTop}>
-                          <span class={css.hash} data-kind={n().kind} data-remote={n().onRemote ? "yes" : undefined}>{n().hash}</span>
+                          <span class={css.hash} data-kind={n().kind} data-tone={n().tone} data-remote={n().onRemote ? "yes" : undefined}>{n().hash}</span>
                           <span class={css.subject}>{n().label}</span>
                           <Show when={n().sideTag} keyed>{tag =>
-                            <span class={css.sideTag} data-tone={String(tag.tone)} title={tag.name}>
+                            <span class={css.sideTag} data-tone={String(tag.tone)} data-tip={tag.name}>
                               {tag.name}
                             </span>
                           }</Show>
@@ -310,7 +310,7 @@ export function GitGraph(props: {
                             <span
                               class={css.remoteTag}
                               data-upstream={remote().upstream ? "yes" : undefined}
-                              title={remote().names}
+                              data-tip={remote().names}
                             >
                               {remote().names}
                             </span>

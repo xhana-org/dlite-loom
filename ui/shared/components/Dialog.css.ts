@@ -20,7 +20,7 @@ const base = {
   background: color.surface,
   color: color.text,
   border: `${stroke[1]} solid ${color.border}`,
-  borderRadius: radius["3xl"],
+  borderRadius: radius.md,
   boxShadow: shadow.float,
   overflow: "hidden",
   selectors: {
@@ -32,8 +32,8 @@ const spin = keyframes({ to: { transform: "rotate(360deg)" } });
 const sheetMotion = `${motion.duration.base} ${motion.ease.out}`;
 export const wide = style({
   ...base,
-  width: container["3xl"],
-  height: "min(560px, 85dvh)",
+  width: container["4xl"],
+  height: "min(784px, 88dvh)",
   // 좁은 화면에서는 아래에서 올라오는 시트 — 목차와 섹션이 한 번에 하나씩 서므로 폭 전체를 쓴다.
   // 끌어내리는 동안 --sheet-pull만큼 내려가고(data-pulling 동안은 손가락을 바로 따른다), data-leaving이면 끝까지 내려간다.
   "@media": {
@@ -82,18 +82,18 @@ export const header = style({
   padding: `${space[2]} ${space[3]} ${space[2]} ${space[5]}`,
   borderBottom: divide,
 });
-// 시트의 머리줄은 얕게, 제목은 목차 카드의 그림 줄과 같은 들여쓰기로(뒤로 버튼이 설 때만 왼쪽으로 붙인다).
+// 시트의 머리줄은 얕게, 제목은 목차 카드의 그림 줄과 같은 들여쓰기로.
 globalStyle(`${wide} ${header}`, {
   "@media": {
     [compact]: {
       minHeight: size[10],
-      padding: `${space[1]} ${space[3]} ${space[0.5]} ${space[5]}`,
+      padding: `${space[1]} ${space[3.5]} ${space[0.5]} ${space[5]}`,
       borderBottom: "none",
     },
   },
 });
 globalStyle(`${wide} ${header}:has(> button${back})`, {
-  "@media": { [compact]: { paddingLeft: space[2] } },
+  "@media": { [compact]: { paddingLeft: space[6] } },
 });
 globalStyle(`${header} > strong`, {
   flex: 1,
@@ -105,8 +105,9 @@ globalStyle(`${header} > strong`, {
   whiteSpace: "nowrap",
 });
 // 제목 옆에 바로 붙는 토글(에이전트 사용량 등)이 있으면 제목은 내용만큼만 차지하고 토글이 오른쪽 버튼들을 끝으로 민다.
-globalStyle(`${header}:has(> [role=group]) > strong`, { flex: "0 1 auto" });
-globalStyle(`${header} > [role=group]`, { marginRight: "auto" });
+globalStyle(`${header}:has(> :is([role=group], [role=spinbutton])) > strong`, { flex: "0 1 auto" });
+globalStyle(`${header} > :is([role=group], [role=spinbutton])`, { marginRight: "auto" });
+globalStyle(`${root} ${header} > [role=spinbutton]:is(:hover, :focus-within)`, { background: "transparent" });
 // 머리줄 버튼(닫기 등)은 사이드바 머리의 옅은 칩처럼.
 globalStyle(`${root} ${header} > button`, {
   background: color.raised,
@@ -124,6 +125,9 @@ export const titleIcon = style({
   color: color.text,
 });
 globalStyle(`${titleIcon} > svg`, { width: icon.lg, height: icon.lg });
+globalStyle(`${wide} ${header}:has(> button${back}) > ${titleIcon}`, {
+  "@media": { [compact]: { color: color.accent } },
+});
 /** 그림만 있는 둥근 버튼(닫기 등) — 손가락 히트박스를 넉넉히(좁은 화면 44px 상당). */
 export const iconButton = style({});
 globalStyle(`${root} button${iconButton}`, {
@@ -143,6 +147,11 @@ globalStyle(`${root} button${iconButton}`, {
 // 시트는 끌어내리거나 바깥을 눌러 닫으므로 머리줄의 그림 버튼(닫기)은 접는다.
 globalStyle(`${root}${wide} ${header} > button${iconButton}`, { "@media": { [compact]: { display: "none" } } });
 globalStyle(`${root} button${iconButton}:hover:enabled`, { background: color.hover, color: color.text });
+globalStyle(`${root} button${iconButton}[data-danger]`, { color: tint(color.danger, 70) });
+globalStyle(`${root} button${iconButton}[data-danger]:hover:enabled`, {
+  background: tint(color.danger, 14),
+  color: color.danger,
+});
 globalStyle(`${root} button${iconButton}${iconButton} > svg`, { width: icon.lg, height: icon.lg });
 globalStyle(`${root} ${header} > button${iconButton}`, {
   background: "transparent",
@@ -160,17 +169,32 @@ globalStyle(`${root} button${iconButton}[data-spinning] > svg`, {
   animation: `${spin} ${motion.duration.loop} linear infinite`,
   "@media": { [responsive.reducedMotion]: { animation: "none" } },
 });
-/** 좁은 화면에서 섹션 안 → 목차로 돌아가는 머리줄 버튼. */
+/** 좁은 화면에서 섹션 안 → 목차로 돌아가는 머리줄 원형 버튼(우측 끝). */
 globalStyle(`${root} ${header} > button${back}`, {
   display: "grid",
   placeItems: "center",
-  width: size[10],
-  height: size[10],
+  flex: "0 0 auto",
+  width: size[9],
+  height: size[9],
   padding: 0,
-  background: "transparent",
+  borderRadius: radius.full,
+  border: `${stroke[1]} solid ${tint(color.text, 24)}`,
+  background: tint(color.text, 4),
   color: color.text,
+  outline: "none",
+  transition: `background ${ease}, border-color ${ease}, color ${ease}`,
 });
-globalStyle(`${root} ${header} > button${back}:hover`, { background: color.hover });
+globalStyle(`${root} ${header} > button${back} > svg`, {
+  width: icon.lg,
+  height: icon.lg,
+});
+globalStyle(`${root} ${header} > button${back}:hover`, {
+  background: color.hover,
+  borderColor: tint(color.text, 45),
+});
+globalStyle(`${root} ${header} > button${back}:focus-visible`, {
+  boxShadow: `0 0 0 ${stroke[1]} ${tint(color.text, 55)}`,
+});
 
 // ── 목차 ──────────────────────────────────────────────────────────────────────
 
@@ -193,13 +217,13 @@ globalStyle(`${root} ${nav} button`, {
   alignItems: "center",
   gap: space[2],
   minHeight: size[10],
-  padding: `0 ${space[2.5]} 0 ${space[1.5]}`,
+  padding: `${space[1.5]} ${space[3]} ${space[1.5]} ${space[2.5]}`,
   background: "transparent",
   border: "none",
-  borderRadius: radius.xl,
+  borderRadius: radius.sm,
   textAlign: "left",
   color: color.textMuted,
-  fontSize: font.size.xs,
+  fontSize: font.size.sm,
   fontWeight: font.weight.medium,
   transition: `background ${ease}, color ${ease}`,
 });
@@ -243,7 +267,7 @@ export const navList = style({
       flexDirection: "column",
       gap: space[0.5],
       padding: space[1.5],
-      borderRadius: radius.xl,
+      borderRadius: radius.xs,
       background: color.surfaceLight,
     },
   },
@@ -252,10 +276,10 @@ globalStyle(`${root}${wide} ${nav} button`, {
   "@media": {
     [compact]: {
       minHeight: size[12],
-      gap: space[3],
-      paddingInline: `${space[1.5]} ${space[2]}`,
+      gap: space[2.5],
+      paddingInline: `${space[2.5]} ${space[2]}`,
       color: color.text,
-      fontSize: font.size.sm,
+      fontSize: font.size.base,
       fontWeight: font.weight.semibold,
     },
   },
@@ -268,15 +292,20 @@ globalStyle(`${root}${wide} ${nav} button[aria-current=true]`, {
 export const sectionIcon = style({
   display: "grid",
   placeItems: "center",
-  width: size[7],
-  height: size[7],
+  width: size[8],
+  height: size[8],
   flex: "0 0 auto",
-  borderRadius: radius.lg,
+  borderRadius: radius.xs,
   background: soft,
   color: color.accent,
-  "@media": { [compact]: { width: size[8], height: size[8] } },
+  "@media": { [compact]: { width: size[9], height: size[9] } },
 });
-globalStyle(`${sectionIcon} > svg`, { width: icon.md, height: icon.md });
+globalStyle(`${sectionIcon} > svg`, { width: icon.lg, height: icon.lg });
+globalStyle(`${nav} ${sectionIcon}`, {
+  width: "auto",
+  height: "auto",
+  background: "transparent",
+});
 /** 글 앞의 작은 그림(기기가 들어온 길 등). */
 export const noteBadge = style({
   display: "inline-flex",
@@ -301,6 +330,30 @@ export const sections = style({
   padding: `${space[3]} ${space[5]} ${space[5]}`,
   "@media": { [compact]: { padding: `${space[2]} ${space[3]} ${space[5]}` } },
 });
+globalStyle(`${root} :is(${nav}, ${sections})`, {
+  scrollbarWidth: "thin",
+  scrollbarColor: `${tint(color.text, 10)} transparent`,
+});
+globalStyle(`${root} :is(${nav}, ${sections}):hover`, {
+  scrollbarColor: `${tint(color.text, 24)} transparent`,
+});
+globalStyle(`${root} :is(${nav}, ${sections})::-webkit-scrollbar`, {
+  width: size[1.5],
+  background: "transparent",
+});
+globalStyle(`${root} :is(${nav}, ${sections})::-webkit-scrollbar-track`, {
+  background: "transparent",
+});
+globalStyle(`${root} :is(${nav}, ${sections})::-webkit-scrollbar-thumb`, {
+  background: tint(color.text, 10),
+  borderRadius: radius.full,
+});
+globalStyle(`${root} :is(${nav}, ${sections}):hover::-webkit-scrollbar-thumb`, {
+  background: tint(color.text, 22),
+});
+globalStyle(`${root} :is(${nav}, ${sections})::-webkit-scrollbar-thumb:hover`, {
+  background: tint(color.text, 34),
+});
 export const section = style({
   position: "relative",
   paddingBlock: space[2],
@@ -316,7 +369,7 @@ export const sectionHead = style({
   alignItems: "center",
   gap: space[2],
   minHeight: size[8],
-  margin: `0 ${space[1]} ${space[2]}`,
+  margin: `0 ${space[1]} ${space[4]}`,
   selectors: {
     "&[data-reorderable]": {
       cursor: "grab",
@@ -386,29 +439,69 @@ globalStyle(`${wide}[data-paged] ${sectionHead}:has(button)`, {
 export const groupList = style({
   display: "flex",
   flexDirection: "column",
-  gap: space[4],
+  gap: space[5],
 });
 export const group = style({
   display: "flex",
   flexDirection: "column",
-  gap: space[1.5],
+  gap: space[2],
 });
 export const groupHead = style({
   display: "flex",
-  alignItems: "baseline",
+  alignItems: "center",
   gap: space[2],
   paddingInline: space[1],
 });
+export const groupBadge = style({
+  display: "inline-flex",
+  alignItems: "center",
+  flex: "0 0 auto",
+  color: color.accent,
+});
+globalStyle(`${groupBadge} > svg`, { width: icon.sm, height: icon.sm });
 globalStyle(`${groupHead} > h4`, {
   margin: 0,
-  fontSize: font.size.xs,
-  fontWeight: font.weight.semibold,
-  color: color.textMuted,
+  fontSize: font.size.sm,
+  fontWeight: font.weight.bold,
+  color: color.text,
+  letterSpacing: "0.01em",
 });
 export const groupHint = style({
   fontSize: font.size.xs,
   color: color.textMuted,
   opacity: 0.75,
+  fontVariantNumeric: "tabular-nums",
+  whiteSpace: "pre-line",
+});
+export const groupActions = style({
+  marginLeft: "auto",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: space[1],
+  flex: "0 0 auto",
+});
+globalStyle(`${root} ${groupActions} > button${iconButton}`, {
+  width: size[7],
+  height: size[7],
+  background: "transparent",
+  "@media": { [compact]: { width: size[8], height: size[8] } },
+});
+globalStyle(`${root} ${groupActions} > button${iconButton}${iconButton} > svg`, {
+  width: icon.md,
+  height: icon.md,
+});
+globalStyle(`${root} ${groupActions} > button:not(${iconButton})`, {
+  background: color.raised,
+  border: `${stroke[1]} solid ${color.border}`,
+  color: color.text,
+  borderRadius: radius.sm,
+  padding: `${space[1]} ${space[3]}`,
+  fontSize: font.size.xs,
+  transition: `background ${ease}, border-color ${ease}, color ${ease}`,
+});
+globalStyle(`${root} ${groupActions} > button:not(${iconButton}):hover:enabled`, {
+  background: color.hover,
+  borderColor: color.textMuted,
 });
 
 /** 섹션의 칸들을 묶는 카드 — 줄 사이는 가는 선. */
@@ -417,10 +510,8 @@ export const card = style({
   display: "flex",
   flexDirection: "column",
   padding: `${space[0.5]} ${space[4]}`,
-  borderRadius: radius.xl,
-  border: subtleDivide,
+  borderRadius: radius.xs,
   background: color.surfaceLight,
-  boxShadow: "0 1px 2px rgb(0 0 0 / .14)",
   "@media": { [compact]: { paddingInline: space[3.5] } },
 });
 globalStyle(`${card} > * + *`, { borderTop: subtleDivide });
@@ -555,12 +646,12 @@ globalStyle(`button.${primary}:enabled`, {
   borderColor: color.accent,
 });
 globalStyle(`button.${primary}:enabled:hover`, { background: mix(color.text, 14, color.accent) });
-globalStyle(`${root} ${card} > button${primary}:enabled, ${root} ${actionRow} > button${primary}:enabled`, {
+globalStyle(`${root} ${card} > button${primary}:enabled, ${root} ${actionRow} > button${primary}:enabled, ${root} ${groupActions} > button${primary}:enabled`, {
   background: color.accent,
   color: color.onAccent,
   borderColor: color.accent,
 });
-globalStyle(`${root} ${card} > button${primary}:enabled:hover, ${root} ${actionRow} > button${primary}:enabled:hover`, {
+globalStyle(`${root} ${card} > button${primary}:enabled:hover, ${root} ${actionRow} > button${primary}:enabled:hover, ${root} ${groupActions} > button${primary}:enabled:hover`, {
   background: mix(color.text, 14, color.accent),
   borderColor: mix(color.text, 14, color.accent),
 });
@@ -609,11 +700,75 @@ export const text = style({
   flexDirection: "column",
   gap: space[1],
 });
-globalStyle(`${text} > b`, { fontSize: font.size.sm, fontWeight: font.weight.semibold });
+// 컴팩트한 인라인 컨트롤(MatrixToggle, CyclePicker, NumberStepper, 모바일 WheelPicker 트리거)은 좁은 화면에서도 한 줄에 나란히 둔다.
+globalStyle(`${row}:has(> :is(button[role=switch], [role=spinbutton], [data-stepper], [data-select-trigger]))`, {
+  "@media": {
+    [compact]: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: space[3],
+    },
+  },
+});
+globalStyle(`${row}:has(> :is(button[role=switch], [role=spinbutton], [data-stepper], [data-select-trigger])) > ${text}`, {
+  "@media": { [compact]: { flex: "1 1 0%", minWidth: 0 } },
+});
+export const titleLine = style({
+  display: "flex",
+  alignItems: "baseline",
+  flexWrap: "wrap",
+  columnGap: space[2],
+  rowGap: space[0.5],
+});
+globalStyle(`${titleLine} > b`, {
+  fontSize: font.size.base,
+  fontWeight: font.weight.semibold,
+  color: color.text,
+  transition: `color ${motion.duration.fast} ${motion.ease.standard}`,
+});
+globalStyle(`${row}:has(button[role=switch][aria-checked=false]) ${titleLine} > b`, {
+  color: tint(color.text, 62),
+});
+export const inlineStatus = style({});
+globalStyle(`${root} button.${inlineStatus}${inlineStatus}`, {
+  display: "inline-flex",
+  alignItems: "center",
+  padding: 0,
+  margin: 0,
+  border: "none",
+  borderRadius: radius.xs,
+  background: "transparent",
+  color: tint(color.text, 48),
+  fontSize: font.size.xs,
+  fontWeight: font.weight.medium,
+  lineHeight: 1.2,
+  cursor: "pointer",
+  userSelect: "none",
+  outline: "none",
+  transition: `color ${ease}`,
+});
+globalStyle(`${row}:has(button[role=switch][aria-checked=false]) button.${inlineStatus}${inlineStatus}`, {
+  color: tint(color.text, 34),
+});
+globalStyle(`${root} button.${inlineStatus}${inlineStatus}:hover:enabled`, {
+  color: tint(color.text, 80),
+});
+globalStyle(`${root} button.${inlineStatus}${inlineStatus}:active:enabled`, {
+  color: color.text,
+});
+globalStyle(`${root} button.${inlineStatus}${inlineStatus}:focus-visible`, {
+  color: color.text,
+  textDecoration: "underline",
+});
+globalStyle(`${root} button.${inlineStatus}${inlineStatus}:disabled`, {
+  opacity: 0.45,
+  cursor: "default",
+});
 globalStyle(`${text} > span`, {
   color: color.textMuted,
   fontSize: font.size.xs,
   lineHeight: 1.5,
+  whiteSpace: "pre-line",
 });
 
 // 숫자 칸 — 옅은 알약 안의 숫자, 단위, 그리고 같은 말투의 '기본값'.
@@ -659,9 +814,67 @@ export const unit = style({
 });
 
 export const select = style({
-  flex: "0 1 22em",
-  minWidth: "10em",
-  maxWidth: "60%",
+  flex: "0 1 auto",
+  minWidth: 0,
+  maxWidth: "55%",
+});
+globalStyle(`${root} select.${select}`, {
+  border: "none",
+  borderRadius: radius.sm,
+  background: "transparent",
+  padding: `${space[1]} ${space[1.5]}`,
+  fontSize: font.size.sm,
+  fontWeight: font.weight.semibold,
+  textAlign: "right",
+  outline: "none",
+});
+globalStyle(`${root} select.${select}:enabled:hover`, {
+  background: tint(color.text, 5),
+});
+globalStyle(`${root} select.${select}:focus-visible`, {
+  background: tint(color.text, 5),
+  outline: "none",
+});
+export const selectTrigger = style({});
+globalStyle(`${root} button.${selectTrigger}${selectTrigger}`, {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "flex-end",
+  gap: space[1.5],
+  flex: "0 1 auto",
+  minWidth: 0,
+  maxWidth: "52%",
+  height: size[9],
+  padding: `0 ${space[1.5]}`,
+  margin: 0,
+  border: "none",
+  borderRadius: radius.sm,
+  background: "transparent",
+  color: color.text,
+  fontSize: font.size.sm,
+  fontWeight: font.weight.semibold,
+  cursor: "pointer",
+  outline: "none",
+  transition: `background ${ease}`,
+});
+globalStyle(`${root} button.${selectTrigger}${selectTrigger}:enabled:hover`, {
+  background: tint(color.text, 5),
+});
+globalStyle(`${root} button.${selectTrigger}${selectTrigger}:disabled`, {
+  color: color.textMuted,
+  cursor: "default",
+});
+globalStyle(`${root} button.${selectTrigger}${selectTrigger} > span`, {
+  minWidth: 0,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+});
+globalStyle(`${root} button.${selectTrigger}${selectTrigger} > svg`, {
+  width: icon.md,
+  height: icon.md,
+  flexShrink: 0,
+  color: color.textMuted,
 });
 export const stack = style({
   display: "flex",
@@ -675,11 +888,13 @@ export const muted = style({
   fontSize: font.size.xs,
   margin: 0,
   lineHeight: 1.5,
+  whiteSpace: "pre-line",
 });
 export const danger = style({
   color: color.danger,
   fontSize: font.size.xs,
   margin: 0,
+  whiteSpace: "pre-line",
 });
 export const warn = style({
   margin: `0 0 ${space[3]}`,
@@ -689,6 +904,7 @@ export const warn = style({
   color: color.warning,
   fontSize: font.size.xs,
   lineHeight: 1.5,
+  whiteSpace: "pre-line",
 });
 
 export const level = {

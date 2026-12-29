@@ -37,12 +37,8 @@ export type RemoteDialogSectionId =
 
 export const SCOPES: readonly { value: Scope; label: string; hint: string }[] =
   [
-    { value: "view", label: "조회 전용", hint: "화면과 진행 상황을 조회만 할 수 있습니다." },
-    {
-      value: "manage",
-      label: "완전 권한",
-      hint: "터미널 입력, 저장 및 설정 변경을 허용합니다. 기기 관리는 PC에서만 가능합니다.",
-    },
+    { value: "view", label: "조회 전용", hint: "화면과 진행 상황만 조회" },
+    { value: "manage", label: "완전 권한", hint: "터미널 입력·저장·설정 변경 허용" },
   ];
 
 /** 기기가 마지막으로 들어온 길: 그림과 이름. 원격 접근 창의 두 길 이름 그대로. */

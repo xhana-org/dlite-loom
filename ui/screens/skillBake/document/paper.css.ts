@@ -6,7 +6,7 @@ export const paper = style({
   flex: 1,
   minHeight: 0,
   overflowY: "auto",
-  padding: `${space[5]} ${space[6]} ${space[12]}`,
+  padding: `${space[4]} ${space[4]} ${space[14]}`,
   lineHeight: 1.9,
   whiteSpace: "pre-wrap",
   overflowWrap: "anywhere",
