@@ -4,12 +4,14 @@ import Keyboard from "@lucide/solid/icons/keyboard";
 import X from "@lucide/solid/icons/x";
 import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
 import { can } from "../../../services/host";
+import { dropArea } from "../../../shared/interactions/drag";
 import { responsive } from "../../../shared/tokens/responsive";
 import { createImeGuard } from "../imeInput";
 import { commandHistory } from "../state/commandHistory";
 import { lineEdit, oneLine, suggest, type CommandLine } from "../state/commandLine";
 import { holdBack } from "../state/terminalBack";
 import { useTerminal } from "../state/terminalContext";
+import { globalPreviews } from "../state/views";
 import { CommandList } from "./CommandList";
 import { KeyPanel } from "./KeyPanel";
 import * as css from "./CommandBar.css";
@@ -167,7 +169,17 @@ export function CommandBar(props: { tab: string }) {
         aria-expanded={keys() ? "true" : "false"} aria-controls={props.tab + "-keys"}
         onPointerDown={e => e.preventDefault()}
         onClick={() => { setKeys(on => !on); setOpen(() => false); }}><Keyboard aria-hidden="true" /></button>
-      <div class={css.entry}>
+      <div class={css.entry} ref={el => dropArea(el, "terminalCommand", {
+        over: () => session.active() && usable() ? el.getBoundingClientRect() : null,
+        drop: item => {
+          if (!session.active() || !usable()) return;
+          const quoted = /\s/.test(item.id) ? `"${item.id}"` : item.id;
+          const cur = field.value;
+          fill(cur + (cur && !/\s$/.test(cur) ? " " : "") + quoted);
+          if (window.matchMedia(responsive.compact).matches) globalPreviews.hide();
+          field.focus();
+        },
+      })}>
         <input ref={field} class={css.field} type="text" aria-label="명령어 입력" placeholder=">"
           disabled={!usable()} maxlength={4096} spellcheck={false}
           autocapitalize="none" autocomplete="off" autocorrect="off" enterkeyhint="send"

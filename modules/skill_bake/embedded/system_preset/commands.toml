@@ -39,6 +39,7 @@ blocks = [
     { title = { text = "peers" }, body = { text = """
 xhana peers
 `idle N min`은 마지막 답 이후 지난 시간이다.
+`dormant`는 쉬는 동안 프로세스만 내려둔 상태다. 대화는 그대로이며 메시지를 보내면 깨어난다.
 """ } },
     { title = { text = "peek" }, body = { text = """
 xhana peek <address>

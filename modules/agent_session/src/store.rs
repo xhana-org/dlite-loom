@@ -206,6 +206,9 @@ pub struct Status {
     pub account: u8,
     pub directory: PathBuf,
     pub state: State,
+    /// Idle with its agent's process let go; the next prompt starts it again. For its peers.
+    #[serde(skip)]
+    pub dormant: bool,
     pub error: Option<AgentError<String>>,
     pub capabilities: Option<AgentCapabilities>,
     /// After reopening: whether the agent's own session came back (false: a new one was started).

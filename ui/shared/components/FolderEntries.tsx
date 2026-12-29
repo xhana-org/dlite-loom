@@ -46,7 +46,7 @@ export function createFolderPage(includeFiles: boolean) {
 
 export type FolderPageState = ReturnType<typeof createFolderPage>;
 
-function RenameInput(props: {
+export function RenameInput(props: {
   initial: string;
   isDir: boolean;
   onCommit: (next: string) => void;

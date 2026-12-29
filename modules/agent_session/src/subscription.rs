@@ -22,7 +22,9 @@ enum ChatReply {
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct WorkerStatus {
     pub state: State,
+    pub dormant: bool,
     pub activity: Activity,
+    pub context: Option<(u64, u64)>,
     pub queued: usize,
     pub permissions: Vec<super::PermissionAsk>,
     pub questions: Vec<super::Questionnaire>,
@@ -31,7 +33,8 @@ pub(super) struct WorkerStatus {
 impl WorkerStatus {
     pub fn of(status: &Status) -> Self {
         Self {
-            state: status.state, activity: Activity::of(status), queued: status.queued.len(),
+            state: status.state, dormant: status.dormant, activity: Activity::of(status),
+            context: status.metrics.context, queued: status.queued.len(),
             permissions: status.permissions.clone(), questions: status.questions.clone(),
         }
     }

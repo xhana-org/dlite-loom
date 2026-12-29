@@ -173,6 +173,7 @@ export function createTurnWindow(
       frame = undefined;
       if (!feed.clientHeight) return;
       feed.style.setProperty("--dock-height", dockSize + "px");
+      feed.parentElement?.style.setProperty("--dock-height", dockSize + "px");
       clear();
       const start = held ? raisedTop() : 0;
       if (start && Math.abs(feed.scrollTop - start) >= 1) scrollTo(start);

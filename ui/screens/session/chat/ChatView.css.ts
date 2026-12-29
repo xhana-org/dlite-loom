@@ -4,12 +4,15 @@ import { tint } from "../../../shared/tokens/color";
 import { glassSurface } from "../../../shared/tokens/glass";
 import { vars } from "../../../shared/tokens/theme.css";
 
-const { color, font, radius, stroke, space, size, zIndex, container } = vars;
+const { color, font, icon, motion, radius, stroke, space, size, zIndex, container } = vars;
 const belowDesktop = `(width < ${breakpoint.expanded}px)`;
+const chatPad = `clamp(${space[5]}, 4vw, ${space[14]})`;
 
 export const chatPage = style({
   position: "absolute",
   inset: 0,
+  isolation: "isolate",
+  paddingInline: chatPad,
   // Horizontal drags stay with the page so the drawer can follow the finger.
   "@media": {
     [responsive.compact]: { touchAction: "pan-y pinch-zoom" },
@@ -91,7 +94,8 @@ export const bottomDock = style({
   position: "absolute",
   insetInline: 0,
   bottom: 0,
-  zIndex: zIndex.raised,
+  paddingInline: chatPad,
+  zIndex: zIndex.above,
   display: "flex",
   flexDirection: "column",
   contain: "layout style",
@@ -101,6 +105,18 @@ export const bottomDock = style({
     [`${chatPage}[data-preparing] &, ${chatPage}[data-centered] &`]: {
       display: "contents",
       pointerEvents: "auto",
+    },
+    "&[data-composer-hidden=yes]": {
+      paddingBottom: space[2.5],
+    },
+  },
+});
+
+export const composerWrap = style({
+  display: "contents",
+  selectors: {
+    [`${bottomDock}[data-composer-hidden=yes] > &`]: {
+      display: "none",
     },
   },
 });
@@ -150,6 +166,44 @@ globalStyle(`${status} [role=status]::before`, {
   marginRight: space[2],
 });
 globalStyle(`${status} [data-active=yes]::before`, {
+  background: color.accent,
+  boxShadow: `0 0 0 ${space[1]} ${tint(color.accent, 12)}`,
+});
+
+export const composerToggle = style({});
+globalStyle(`button.${composerToggle}${composerToggle}`, {
+  display: "inline-flex",
+  alignItems: "center",
+  flexShrink: 0,
+  gap: space[1.5],
+  padding: `${space[1]} ${space[3]}`,
+  borderRadius: radius.full,
+  ...glassSurface({ base: color.bg, alpha: 0.68, blur: vars.glass.blur.md, highlightAlpha: 8, shadow: false }),
+  color: color.text,
+  fontSize: font.size.xs,
+  whiteSpace: "nowrap",
+  cursor: "pointer",
+  pointerEvents: "auto",
+  transition: `background ${motion.duration.fast} ${motion.ease.standard}`,
+});
+globalStyle(`button.${composerToggle}${composerToggle}:hover`, {
+  background: color.hover,
+});
+globalStyle(`button.${composerToggle}${composerToggle} > svg.lucide`, {
+  width: icon.sm,
+  height: icon.sm,
+  color: color.textMuted,
+});
+globalStyle(`button.${composerToggle}${composerToggle} [role=status]::before`, {
+  content: '""',
+  display: "inline-block",
+  width: size[2],
+  height: size[2],
+  borderRadius: "50%",
+  background: color.textMuted,
+  marginRight: space[2],
+});
+globalStyle(`button.${composerToggle}${composerToggle} [data-active=yes]::before`, {
   background: color.accent,
   boxShadow: `0 0 0 ${space[1]} ${tint(color.accent, 12)}`,
 });

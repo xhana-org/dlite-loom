@@ -36,6 +36,8 @@ export interface SourceOptions {
   hold?: (x: number, y: number) => void;
   /** 목록 안에서 줄 서는 대신 떠서 끌릴 요소. */
   float?: () => HTMLElement | null;
+  /** overflow 컨테이너 밖으로도 자유롭게 떠서 끌릴 요소의 고정 위치 사본. */
+  copy?: () => HTMLElement | null;
 }
 
 export type Point = { x: number; y: number };
@@ -74,14 +76,18 @@ function bind(zone: Zone) {
 
 /** 누른 항목을 끌기 시작한다(마우스는 조금 움직이면, 터치는 길게 누르면). */
 export function dragSource(e: PointerEvent, item: DragItem, options: SourceOptions = {}) {
-  const home = options.float ? undefined : zonesFrom(e.currentTarget as Element, item).find(zone => "binding" in zone);
-  if (!home && !options.float) return;
+  const free = !!(options.float || options.copy);
+  const home = free ? undefined : zonesFrom(e.currentTarget as Element, item).find(zone => "binding" in zone);
+  if (!home && !free) return;
   let session: ReturnType<typeof lift>;
   const grab = { x: e.clientX, y: e.clientY };
   press(e, {
     start: () => {
-      session = lift(home, item, grab, options.float?.() ?? null);
+      const copied = options.copy?.() ?? null;
+      const ghost = copied ? floatFixedCopy(copied, grab) : undefined;
+      session = lift(home, item, grab, ghost ? null : (options.float?.() ?? null), ghost);
       if (session) options.lift?.();
+      else ghost?.land();
       return session !== undefined;
     },
     move: (ev, dx, dy) => session?.move(ev, dx, dy),
@@ -150,6 +156,16 @@ function floatCopy(row: HTMLElement, from: DOMRect, grab: Point) {
   return { ...float(copy, grab), land: () => copy.remove() };
 }
 
+function floatFixedCopy(source: HTMLElement, grab: Point) {
+  const from = source.getBoundingClientRect();
+  const copy = source.cloneNode(true) as HTMLElement;
+  delete copy.dataset.dragId;
+  copy.inert = true;
+  copy.style.cssText = `position: fixed; left: ${from.left}px; top: ${from.top}px; width: ${from.width}px; height: ${from.height}px; margin: 0`;
+  document.body.append(copy);
+  return { ...float(copy, grab), land: () => copy.remove() };
+}
+
 /** 놓일 곳을 알리는 상자. 화면에 하나뿐이다. */
 const landing = document.createElement("div");
 landing.dataset.landing = "";
@@ -160,13 +176,19 @@ function land(box: DOMRect | null) {
 }
 
 /** 끌기 하나: 포인터 아래의 자리를 찾아 알리고, 출처 목록이 있으면 그 안의 순서 바꾸기를 겸한다. */
-function lift(home: List | undefined, item: DragItem, grab: Point, held: HTMLElement | null) {
+function lift(
+  home: List | undefined,
+  item: DragItem,
+  grab: Point,
+  held: HTMLElement | null,
+  fixed?: ReturnType<typeof float>,
+) {
   const row = home && liftRow(home, item);
-  if (home ? !row : !held) return undefined;
+  if (home ? !row : !held && !fixed) return undefined;
   let target: Zone | undefined = home;
   let point: Point = { x: 0, y: 0 };
   let at = 0;
-  let afloat = held ? float(held, grab) : undefined;
+  let afloat = fixed ?? (held ? float(held, grab) : undefined);
 
   let out = false;
   const carry = (next: boolean) => {

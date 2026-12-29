@@ -2,7 +2,7 @@ import { style } from "@vanilla-extract/css";
 import { tint } from "../../shared/tokens/color";
 import { vars } from "../../shared/tokens/theme.css";
 
-const { color, font, radius, stroke, space, zIndex } = vars;
+const { color, font, radius, stroke, zIndex } = vars;
 
 export const session = style({
   position: "relative",
@@ -10,7 +10,6 @@ export const session = style({
   height: "100%",
   display: "flex",
   flexDirection: "column",
-  padding: `0 clamp(${space[5]}, 4vw, ${space[14]})`,
 });
 
 export const output = style({

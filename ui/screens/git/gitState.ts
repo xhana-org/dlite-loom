@@ -1,5 +1,12 @@
 import { createSignal } from "solid-js";
-import { gitCommits, gitOverview, type GitLayer, type GitOverview, type LayerKey } from "../../services/git";
+import { gitCommits, type GitLayer, type GitOverview, type LayerKey } from "../../services/git";
+import {
+  gitOverviews,
+  hasGitOverview,
+  prefetchGitOverview,
+  publishGitOverview,
+  readGitOverview,
+} from "../../shared/state/gitOverviews.ts";
 
 /** Hard memory ceiling for offset-paged commits kept in memory per repository view (UI 3-2). */
 export const MAX_LOADED_COMMITS = 200;
@@ -12,10 +19,9 @@ type ExtraHistory = {
 };
 
 /**
- * Latest Git overview observed per workspace folder, plus bounded infinite-scroll history
- * and bidirectional layer focus facts shared between Sidebar (GitGraph) and Git screen (Stack).
+ * Bounded infinite-scroll commit history and bidirectional layer focus facts
+ * shared between Sidebar (GitGraph) and Git screen (Stack).
  */
-const [overviews, setOverviews] = createSignal<Record<string, GitOverview | null>>({});
 const [extraByScope, setExtraByScope] = createSignal<Record<string, ExtraHistory>>({});
 const [loadingScope, setLoadingScope] = createSignal<string | null>(null);
 const [focusedLayer, setFocusedLayer] = createSignal<{ root: string; key: LayerKey; seq: number } | null>(null);
@@ -29,15 +35,13 @@ const [commitAction, setCommitAction] = createSignal<{
 } | null>(null);
 
 /** Plain mirrors outside signals so imperative loaders never read signals untracked (UI 4-2, 4-6). */
-const snapshots = new Map<string, string>();
 const extraMirror = new Map<string, ExtraHistory>();
 let pendingPage: { scope: string } | null = null;
 let focusSeq = 0;
 let branchSeq = 0;
 let actionSeq = 0;
 
-export const gitOverviews = overviews;
-export const hasGitOverview = (folder: string) => snapshots.has(folder);
+export { gitOverviews, hasGitOverview, prefetchGitOverview, publishGitOverview, readGitOverview };
 export const focusedGitLayer = focusedLayer;
 export const activeGitLayer = activeLayer;
 export const branchFromRequest = branchFrom;
@@ -50,35 +54,9 @@ export function cancelHistoryPage() {
   setLoadingScope(() => null);
 }
 
-const fetching = new Map<string, Promise<GitOverview | null>>();
-export function readGitOverview(folder: string) {
-  const pending = fetching.get(folder);
-  if (pending) return pending;
-  const request = gitOverview(folder).finally(() => { fetching.delete(folder); });
-  fetching.set(folder, request);
-  return request;
-}
-
-/** Inactive folders only need an initial branch label. Never replace a live overview. */
-export function prefetchGitOverview(folder: string) {
-  if (hasGitOverview(folder) || fetching.has(folder)) return;
-  void readGitOverview(folder).then(
-    value => { if (!hasGitOverview(folder)) publishGitOverview(folder, value); },
-    () => { if (!hasGitOverview(folder)) publishGitOverview(folder, null); },
-  );
-}
-
 /** Stable scope key for paginated commit history: resets automatically when repo, branch, HEAD, or base changes. */
 export function historyScopeOf(overview: GitOverview): string {
   return JSON.stringify([overview.root, overview.head.branch, overview.head.oid, overview.history_base]);
-}
-
-export function publishGitOverview(folder: string | null, overview: GitOverview | null) {
-  if (!folder) return;
-  const serialized = JSON.stringify(overview);
-  if (snapshots.get(folder) === serialized) return;
-  snapshots.set(folder, serialized);
-  setOverviews(prev => ({ ...prev, [folder]: overview }));
 }
 
 /** Combined layers for `overview`, top first: working tree and index, the upstream's commits HEAD lacks, then HEAD's own

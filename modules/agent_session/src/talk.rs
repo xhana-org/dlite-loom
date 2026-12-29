@@ -156,7 +156,8 @@ pub struct Peer {
     pub account: Option<String>,
     /// The branch checked out where it works.
     pub branch: Option<String>,
-    /// How it is doing; an idle one says for how long (`idle 6 min`, `idle 60+ min`), which tells
+    /// How it is doing; an idle one says for how long (`idle 6 min`, `idle 60+ min`), and whether
+    /// its agent's process was let go meanwhile (`dormant (idle 6 min)`), which tells
     /// whether its agent's prompt cache is likely still warm.
     pub state: String,
     pub queued: usize,
@@ -365,7 +366,7 @@ where
             .filter(|f| f.tab != from)
             .filter_map(|f| {
                 links.get(&f.seat.role)?;
-                let status = self.status(&f.tab);
+                let status = self.saved_status(&f.tab);
                 let remote = f.seat.execution.runtime.id != owner;
                 let worker = super::subscription::worker_status(status.as_deref(), &self.destinations, &f.tab, &f.seat);
                 let unheard = match self.runs_here(&f.tab, &f.seat) { Err("NOT_CONNECTED") => "offline", Err("UNSUPPORTED") => "starting", _ => "ended" };
@@ -376,14 +377,20 @@ where
                     model: status.as_deref().and_then(model_of),
                     account: status.as_deref().filter(|s| s.account > 0).map(|s| Account { agent: &s.agent, n: s.account }.to_string()),
                     branch: status.as_deref().filter(|_| !remote).zip(worktrees.as_ref()).and_then(|(s, trees)| trees.branch_of(&s.directory)),
-                    state: worker.as_ref().map(|s| state_label(s.state, s.activity.answered_ms))
+                    state: worker.as_ref().map(|s| state_label(s.state, s.dormant, s.activity.answered_ms))
                         .unwrap_or_else(|| unheard.into()),
                     queued: worker.as_ref().map_or(0, |s| s.queued),
-                    context: status.as_deref().and_then(context_of),
+                    context: worker.as_ref().and_then(|s| s.context).and_then(context_text),
                 })
             })
             .collect();
         Ok(Roster { host: label(&me), address: me.address, role: me.role, peers })
+    }
+
+    /// A session's status, one the app has not opened since it started read from disk first. Its
+    /// agent stays asleep.
+    fn saved_status(&self, tab: &str) -> Option<std::sync::Arc<Status>> {
+        self.status(tab).or_else(|| self.open_history(tab).then(|| self.status(tab)).flatten())
     }
 
     /// What a group root that has not answered for `LONG_IDLE_MIN` minutes reads ahead of the
@@ -449,10 +456,9 @@ where
     }
 
     pub(super) fn preview(&self, tab: &str, address: &str, role: &str, lines: usize) -> String {
-        let Some(shared) = self.get(tab) else {
+        let Some((status, shared)) = self.saved_status(tab).zip(self.get(tab)) else {
             return format!("{address} ({role}) · ended");
         };
-        let status = shared.store.status();
         let reading = shared.store.read(ChatCursor::default());
         let mut text: Vec<String> = Vec::new();
         for turn in reading.chat.history.turns.iter().map(|t| &**t).chain(reading.chat.tail.as_deref()) {
@@ -461,14 +467,15 @@ where
         let skip = text.len().saturating_sub(lines.min(MAX_PEEK_LINES));
         let state = state_text(&status);
         let mut head = format!("{address} ({role}) · {state} · {} queued", status.queued.len());
-        if let Some(context) = context_of(&status) {
+        if let Some(context) = status.metrics.context.and_then(context_text) {
             head.push_str(&format!(" · context {context}"));
         }
         std::iter::once(head).chain(text.into_iter().skip(skip)).collect::<Vec<_>>().join("\n")
     }
 
     /// Has the seat at `address` compact its context: its agent's own `/compact` command, queued
-    /// after what it is doing. Only the group's root may, and only where the agent offers it.
+    /// after what it is doing; a sleeping agent wakes for it. Only the group's root may, and only
+    /// where the agent offers it.
     pub fn compact(&self, from: &str, address: &str) -> Result<String> {
         let (me, other, _) = self.reach(from, address)?;
         if !me.is_root(from) {
@@ -478,7 +485,7 @@ where
         if !self.awake(&other.tab) {
             return Err("ENDED".into());
         }
-        if !self.status(&other.tab).is_some_and(|s| s.commands.iter().any(|c| c.name == COMPACT)) {
+        if !self.get(&other.tab).is_some_and(|s| s.lock().meta.compacts) {
             return Err("UNSUPPORTED".into());
         }
         let prompt = Prompt { text: format!("/{COMPACT}"), files: Vec::new(), origin: Origin::Command { from: me.address } };
@@ -682,15 +689,11 @@ fn spans_read_in_hours_and_minutes() {
 }
 
 /// The agent command that compacts a session's context, as agents advertise it.
-const COMPACT: &str = "compact";
-
-fn context_of(status: &Status) -> Option<String> {
-    status.metrics.context.and_then(|(used, size)| context_text(used, size))
-}
+pub(crate) const COMPACT: &str = "compact";
 
 /// A context window's fill as a peer reads it: its share, marked `over` from 70%, where the
 /// caller should mind it.
-fn context_text(used: u64, size: u64) -> Option<String> {
+fn context_text((used, size): (u64, u64)) -> Option<String> {
     let percent = (used.saturating_mul(100)).checked_div(size)?;
     Some(if percent < 70 { format!("{percent}%") } else { format!("over {percent}%") })
 }
@@ -708,11 +711,11 @@ fn model_of(status: &Status) -> Option<String> {
 
 #[test]
 fn a_peers_context_shows_its_share_and_is_flagged_from_seventy() {
-    assert_eq!(context_text(49, 100), Some("49%".into()));
-    assert_eq!(context_text(100_000, 200_000), Some("50%".into()));
-    assert_eq!(context_text(139_000, 200_000), Some("69%".into()));
-    assert_eq!(context_text(140_000, 200_000), Some("over 70%".into()));
-    assert_eq!(context_text(1, 0), None);
+    assert_eq!(context_text((49, 100)), Some("49%".into()));
+    assert_eq!(context_text((100_000, 200_000)), Some("50%".into()));
+    assert_eq!(context_text((139_000, 200_000)), Some("69%".into()));
+    assert_eq!(context_text((140_000, 200_000)), Some("over 70%".into()));
+    assert_eq!(context_text((1, 0)), None);
 }
 
 /// What a letter's sender reads: how many wait in the seat's queue now, its own included.
@@ -763,17 +766,17 @@ fn peers_and_the_idle_note_list_each_peer_the_same_way() {
 const LONG_IDLE_MIN: u64 = 60;
 
 /// A seat's state as another seat reads it; an idle one with how long it has been idle since its
-/// last answer, in whole minutes.
+/// last answer, in whole minutes, and `dormant` once its agent's process was let go.
 fn state_text(status: &Status) -> String {
-    state_label(status.state, status.metrics.answered_ms)
+    state_label(status.state, status.dormant, status.metrics.answered_ms)
 }
 
-fn state_label(state: State, answered_ms: Option<u64>) -> String {
-    let label = serde_json::to_value(state).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
-    match (state, answered_ms) {
+fn state_label(state: State, dormant: bool, answered_ms: Option<u64>) -> String {
+    let label = match (state, answered_ms) {
         (State::Idle, Some(at)) => idle(now_ms().saturating_sub(at) / 60_000),
-        _ => label,
-    }
+        _ => serde_json::to_value(state).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default(),
+    };
+    if dormant { format!("dormant ({label})") } else { label }
 }
 
 fn idle(minutes: u64) -> String {

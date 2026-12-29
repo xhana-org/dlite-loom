@@ -1,4 +1,6 @@
 import Check from "@lucide/solid/icons/check";
+import ChevronDown from "@lucide/solid/icons/chevron-down";
+import ChevronUp from "@lucide/solid/icons/chevron-up";
 import { createEffect, createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import type { AgentProblem, Turn } from "../../../services/agents";
 import { can } from "../../../services/host";
@@ -11,8 +13,10 @@ import { changeSetting, setting, shouldReduceMotion } from "../../../shared/stat
 import { animation as timing } from "../../../shared/tokens/theme.css";
 import { byUser, originLabel } from "../labels";
 import { useAgent } from "../state/agentContext";
+import { chatFileOverlay, registerChatOverlayHost } from "../state/chatFileOverlay";
 import { composerInset } from "../state/stageInsets";
 import { createTurnWindow } from "./turnWindow";
+import { ChatFileOverlay } from "./ChatFileOverlay";
 import { Composer } from "./Composer";
 import { ComposerSlot } from "./ComposerSlot";
 import {
@@ -485,7 +489,11 @@ export function ChatView() {
   }
 
   const [dock, setDock] = createSignal<HTMLElement>();
+  const [composerHidden, setComposerHidden] = createSignal(false);
+  const overlayOpen = () => chat.active() && !!chatFileOverlay();
   createEffect(() => [dock(), composerInset()] as const, ([line, height]) => { if (line) line.style.height = height; });
+  createEffect(overlayOpen, open => { if (!open) setComposerHidden(() => false); });
+  onSettled(() => registerChatOverlayHost(() => chat.active()));
 
   return <div class={css.chatPage} data-chat-view="" data-preparing={chat.preparing() ? "yes" : undefined} data-centered={chat.centered() ? "yes" : undefined}>
     <Show when={status() && !chat.preparing()}>
@@ -580,23 +588,39 @@ export function ChatView() {
       <QuestionReopen />
       <div ref={history.clearance} aria-hidden="true" />
     </div></div>
+    <ChatFileOverlay active={chat.active()} />
     <PermissionDialog />
-    <div ref={history.dock} class={css.bottomDock}>
+    <div ref={history.dock} class={css.bottomDock} data-composer-hidden={composerHidden() ? "yes" : undefined}>
       <Show when={status() && !chat.preparing()}>
         <div ref={el => { setDock(() => el); }} class={css.statusDock}>
           <ComposerSlot active={chat.active()} feed={() => feed} />
-          <div class={css.status}>
-            <span role="status" data-active={chat.running() ? "yes" : "no"}>{STATE[status()!.state] ?? status()!.state}</span>
-            <Show when={elapsed() !== null}><span>{Math.floor(elapsed()! / 60)}분 {elapsed()! % 60}초</span></Show>
-            <Show when={context()}>{c =>
-              <span data-tip={`컨텍스트 창 사용량\n${c().used.toLocaleString("ko-KR")} / ${c().size.toLocaleString("ko-KR")}`}>
-                {c().ratio} {c().percent}%
-              </span>}
-            </Show>
-          </div>
+          <Show when={overlayOpen()} fallback={
+            <div class={css.status}>
+              <span role="status" data-active={chat.running() ? "yes" : "no"}>{STATE[status()!.state] ?? status()!.state}</span>
+              <Show when={elapsed() !== null}><span>{Math.floor(elapsed()! / 60)}분 {elapsed()! % 60}초</span></Show>
+              <Show when={context()}>{c =>
+                <span data-tip={`컨텍스트 창 사용량\n${c().used.toLocaleString("ko-KR")} / ${c().size.toLocaleString("ko-KR")}`}>
+                  {c().ratio} {c().percent}%
+                </span>}
+              </Show>
+            </div>
+          }>
+            <button type="button" class={css.composerToggle}
+              aria-expanded={!composerHidden() ? "true" : "false"}
+              onClick={() => setComposerHidden(prev => !prev)}>
+              <span role="status" data-active={chat.running() ? "yes" : "no"}>
+                {composerHidden() ? "입력창 보이기" : "입력창 숨기기"}
+              </span>
+              <Show when={composerHidden()} fallback={<ChevronDown aria-hidden="true" />}>
+                <ChevronUp aria-hidden="true" />
+              </Show>
+            </button>
+          </Show>
         </div>
       </Show>
-      <Composer />
+      <div class={css.composerWrap}>
+        <Composer />
+      </div>
     </div>
   </div>;
 }

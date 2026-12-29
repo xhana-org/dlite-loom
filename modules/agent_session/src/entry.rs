@@ -276,6 +276,14 @@ impl History {
         Self { epoch, turns: Arc::new(turns.into_iter().map(Arc::new).collect()), next_id, ..Self::default() }
     }
 
+    /// When the last answer ended (Unix ms).
+    pub fn answered_ms(&self) -> Option<u64> {
+        self.turns.iter().rev().find_map(|t| match t.entries.last() {
+            Some(AgentEntry::End { at_ms, .. }) => *at_ms,
+            _ => None,
+        })
+    }
+
     /// A new conversation in place of this one.
     pub fn clear(&mut self) {
         *self = Self { epoch: self.epoch + 1, ..Self::default() };

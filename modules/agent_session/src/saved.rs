@@ -59,6 +59,12 @@ pub(crate) struct Meta {
     /// Questionnaires asked so far, for the next one's id.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub asked: u64,
+    /// Tokens in the context window, and its size, as the agent last reported them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<(u64, u64)>,
+    /// Its agent offers `/compact`, as last reported: known while the agent sleeps.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub compacts: bool,
 }
 
 /// A relay at the usage limit as set for one session: where it goes on, as a relay target word

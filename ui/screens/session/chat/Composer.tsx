@@ -10,6 +10,9 @@ import { reloadDraftKey } from "../../../shared/state/agentTabs";
 import { beforePageExit } from "../../../shared/state/pageExit";
 import { can } from "../../../services/host";
 import { CompactDropdown } from "../../../shared/components/CompactDropdown";
+import { dropArea } from "../../../shared/interactions/drag";
+import { responsive } from "../../../shared/tokens/responsive";
+import { globalPreviews } from "../state/views";
 import { createImeGuard } from "../imeInput";
 import { touchTyping } from "../labels";
 import { accounts, effortsOf, optionOf, refreshOptions, registry, type Picked } from "../../../shared/state/agentRegistry";
@@ -258,7 +261,16 @@ export function Composer() {
           installed={chat.agent()?.installed ?? true}
           onError={chat.setError} openProject={chat.openProject} />
       </Show>
-      <div class={css.compose} hidden={chat.preparing()}>
+      <div class={css.compose} hidden={chat.preparing()} ref={el => dropArea(el, "chatComposer", {
+        over: () => chat.active() && !chat.preparing() ? el.getBoundingClientRect() : null,
+        drop: item => {
+          if (!chat.active() || chat.preparing()) return;
+          composer.value += (composer.value && !/\s$/.test(composer.value) ? " " : "") + item.id;
+          chat.prepareDraft();
+          if (window.matchMedia(responsive.compact).matches) globalPreviews.hide();
+          focus();
+        },
+      })}>
         <Show when={attached().length}>
           <ul class={css.previews} aria-label="첨부한 파일">
             <For each={attached()}>{item => (

@@ -794,6 +794,7 @@ async fn reading_history_is_cold_and_drafts_share_one_connection() {
     until("parked", || shared.lock().handle.is_none()).await;
     assert!(shared.lock().caller.is_none());
     assert!(shared.with(old, |_| ()).is_none());
+    until("told of", || s.status("tab").is_some_and(|st| st.dormant)).await;
     assert_eq!(state(&s), State::Idle);
     assert_eq!(turns(&s).len(), 2);
     for text in ["c", "d"] {
@@ -1994,6 +1995,25 @@ async fn the_root_has_a_seat_compact_with_its_agents_own_command() {
     s.prompt("w1", Prompt { text: "next".into(), files: vec![], origin: Origin::User }).unwrap();
     idle_with_tab(&s, "w1", 2).await;
     assert_eq!(script.log().last(), Some(&format!("prompt {}next", entry_line("worker", w1))));
+
+    // After a restart a dormant seat wakes for it; one whose agent never offered it is left asleep.
+    {
+        let shared = s.get("w2").unwrap();
+        let mut inner = shared.lock();
+        inner.meta.compacts = false;
+        inner.save_meta();
+    }
+    let wiring = talk::wiring(&s.groups, "default");
+    s.close_all();
+    let s = wired_sessions(&script, &data, wiring);
+    let compacts = || script.log().iter().filter(|l| *l == "prompt /compact").count();
+    s.peers("g").unwrap();
+    assert!(s.status("w1").unwrap().dormant && s.status("w2").unwrap().dormant);
+    assert_eq!(s.compact("g", w2), Err(refused("UNSUPPORTED")));
+    assert_eq!(s.compact("g", w1), Ok("queued: 1".into()));
+    until("compacted", || compacts() == 2).await;
+    idle_with_tab(&s, "w1", 4).await;
+    assert!(s.status("w2").unwrap().dormant);
 }
 
 fn logged(script: &Script, start: &str) -> Vec<String> {
@@ -2024,6 +2044,37 @@ async fn a_worker_that_stops_tells_its_root_at_once_and_the_root_can_schedule_it
     assert_eq!(s.resume_later("g", w2, Some(5)), Err(refused("NO_TASK")));
     assert_eq!(s.resume_later("g", w1, Some(90)), Ok("1 h 30 min".into()));
     assert_eq!(logged(&script, "[xhana notice]").len(), 1, "one stop, one notice");
+}
+
+#[tokio::test]
+async fn a_saved_worker_reads_dormant_after_a_restart_without_starting_its_agent() {
+    let data = folder("talk-dormant");
+    let (script, s) = team(&data).await;
+    let w2: &str = &address(&s, "w2").unwrap();
+    s.prompt("w2", Prompt { text: "a".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with_tab(&s, "w2", 1).await;
+    // The scripted agent's updates reach the session started last: this one's own is set here.
+    let shared = s.get("w2").unwrap();
+    {
+        let mut inner = shared.lock();
+        inner.metrics.context = Some((40, 100));
+        inner.save_meta();
+    }
+    let answered = s.status("w2").unwrap().metrics.answered_ms;
+    let wiring = talk::wiring(&s.groups, "default");
+    s.close_all();
+
+    let s = wired_sessions(&script, &data, wiring);
+    let before = script.log().len();
+    let peer = s.peers("w1").unwrap().peers.into_iter().find(|p| p.address == w2).unwrap();
+    assert_eq!((peer.state.as_str(), peer.context.as_deref()), ("dormant (idle 0 min)", Some("40%")));
+    assert!(s.peek("w1", w2, Some(3)).unwrap().starts_with(&format!("{w2} (worker) · dormant (idle 0 min) · 0 queued · context 40%")));
+    assert_eq!(s.status("w2").unwrap().metrics.answered_ms, answered);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(script.log().len(), before, "no agent was started");
+    // The next letter wakes it.
+    s.request(&seat_at("w1"), w2, "again".into(), vec![], None).unwrap();
+    until("answered", || script.log().iter().any(|l| l.ends_with("\nagain"))).await;
 }
 
 #[tokio::test]

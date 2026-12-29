@@ -3,6 +3,8 @@ import { createEffect, createMemo, Show } from "solid-js";
 import { createFolderPage } from "../../../shared/components/FolderEntries";
 import { localDesktop } from "../../../services/host";
 import { isWeb, titleOf } from "../state/previewView";
+import { hasActiveChatOverlayHost, openChatFileOverlay } from "../state/chatFileOverlay";
+import { responsive } from "../../../shared/tokens/responsive";
 import { navigate, shownSessionId, shownWorkspaceId, viewOf, type SessionPreviews } from "../state/views";
 import { SourceView } from "../SourcePreview";
 import { DiffTimeline, type Timeline } from "./DiffTimeline";
@@ -90,8 +92,18 @@ function Folder(props: {
   const page = createFolderPage(true);
   const path = createMemo(() => { const v = viewOf(props.id)?.view; return v?.kind === "folder" ? v.path : null; }, { name: "Folder.path" });
   createEffect(() => [path(), props.loads] as const, ([at]) => { void page.browse(at); });
+  function openFile(file: string) {
+    if (hasActiveChatOverlayHost()) {
+      void openChatFileOverlay(file);
+      if (window.matchMedia(responsive.compact).matches) props.previews?.hide();
+      return;
+    }
+    void props.previews?.openPicked(file);
+  }
   return <FolderView folder={page} path={path()}
+    workspaceId={shownWorkspaceId()}
+    reloadSeq={props.loads}
     onNavigate={next => navigate(props.id, { kind: "folder", path: next })}
-    onOpenFile={file => { void props.previews?.openPicked(file); }}
+    onOpenFile={openFile}
     onAddWorkspace={props.onAddWorkspace} />;
 }

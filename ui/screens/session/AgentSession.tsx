@@ -1,11 +1,13 @@
 import { createSignal, onSettled, Show } from "solid-js";
 import { watchDropZone, type Point } from "../../services/external";
 import { Firewall } from "../../shared/components/Firewall";
+import { dropArea } from "../../shared/interactions/drag";
 import { postNotice } from "../../shared/interactions/notices";
 import { ChatView } from "./chat/ChatView";
 import { QuestionSheet } from "./chat/QuestionSheet";
 import { sessionNotices } from "./notices";
 import { AgentContext } from "./state/agentContext";
+import { openChatFileOverlay } from "./state/chatFileOverlay";
 import { useAgentChat } from "./state/useAgentChat";
 import type { SessionPreviews } from "./state/views";
 import * as css from "./AgentSession.css";
@@ -54,7 +56,17 @@ export function AgentSession(props: {
   }, () => postNotice(sessionNotices.dropZoneFailed("agent"))));
 
   return <AgentContext value={chat}>
-    <section ref={root} class={css.session} aria-label="에이전트">
+    <section ref={el => {
+      root = el;
+      dropArea(el, "chatStage", {
+        over: () => props.active && !chat.preparing() ? el.getBoundingClientRect() : null,
+        drop: item => {
+          if (!props.active || chat.preparing()) return;
+          void openChatFileOverlay(item.id);
+          if (props.compact) props.previews.hide();
+        },
+      });
+    }} class={css.session} aria-label="에이전트">
       <div class={css.output}>
         <Show when={dropping()}><div class={css.dropHint} aria-hidden="true">놓으면 다음 메시지에 첨부합니다</div></Show>
         <Firewall label="대화"><ChatView /></Firewall>

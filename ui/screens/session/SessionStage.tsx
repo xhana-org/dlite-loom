@@ -11,6 +11,7 @@ import { PinPane } from "./preview/PinPane";
 import { PreviewPane } from "./preview/PreviewPane";
 import { TabCount } from "./preview/TabCount";
 import { composerSlot } from "./state/composerSlot";
+import { chatFileOverlay, closeChatFileOverlay } from "./state/chatFileOverlay";
 import { firstSize, keepSizes, LIMITS, resize, sizes } from "./state/dockSizes";
 import { barred, focusPin } from "./state/pinFocus";
 import { takeBack } from "./state/terminalBack";
@@ -89,7 +90,10 @@ export function SessionStage(props: {
   /** The drag itself opened the preview, at the right end: it folds again unless something was dropped in. */
   let opened = false;
   createEffect(lifted, item => {
-    if (item) return;
+    if (item) {
+      if ((item.kind === "filePath" || item.kind === "folderPath") && props.compact && globalPreviews.visible()) setAside(() => true);
+      return;
+    }
     setAside(() => false);
     if (opened) globalPreviews.hide();
     opened = false;
@@ -112,6 +116,7 @@ export function SessionStage(props: {
     if (barred()) focusPin(null);
     else if (previewUp()) previewBack();
     else if (columnUp()) setTurned(() => false);
+    else if (chatFileOverlay()) closeChatFileOverlay();
     else return takeBack();
     return true;
   });
@@ -433,7 +438,7 @@ function Room(props: {
 
   return <Box page="chat" inset={props.chatInset} hidden={!props.shown} inert={props.compact && props.page !== "chat"}>
     <div class={css.chat}>{props.children(room)}</div>
-    <Show when={props.compact}>
+    <Show when={props.compact && !chatFileOverlay()}>
       <div class={css.badge}><TabCount count={count()} label={label()} onClick={globalPreviews.show} /></div>
     </Show>
   </Box>;

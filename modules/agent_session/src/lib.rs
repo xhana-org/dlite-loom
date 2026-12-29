@@ -775,7 +775,7 @@ where
         };
         let binding = seat.as_ref().map(|s| s.binding).or_else(|| assignment.as_ref().map(|a| a.binding));
         let membership = assignment.as_ref().map(|a| a.membership.clone());
-        let meta = Meta { agent: agent.into(), account, relay: None, title: None, directory: directory.into(), session: None, epoch: 0, settings: settings.clone(), seat, binding, membership, owner_device: assignment.as_ref().and_then(|a| a.peer.device.clone()), briefed: false, documents: Default::default(), system_brief: false, handoff: 0, questions: Vec::new(), asked: 0 };
+        let meta = Meta { agent: agent.into(), account, relay: None, title: None, directory: directory.into(), session: None, epoch: 0, settings: settings.clone(), seat, binding, membership, owner_device: assignment.as_ref().and_then(|a| a.peer.device.clone()), briefed: false, documents: Default::default(), system_brief: false, handoff: 0, questions: Vec::new(), asked: 0, context: None, compacts: false };
         let shared = tabs.entry(tab.to_owned()).or_insert_with(|| Shared::new(tab, self, Inner::new(meta.clone(), History::default(), None))).clone();
         drop(tabs);
         let generation = {
@@ -838,6 +838,8 @@ where
         let mut inner = Inner::new(meta, history, Some(saved));
         inner.assignment = assignment;
         inner.options = self.cache.of(&inner.meta.agent);
+        inner.metrics.context = inner.meta.context;
+        inner.metrics.answered_ms = inner.history.answered_ms();
         if deferred {
             inner.state = State::Idle;
             for setting in &inner.meta.settings {
@@ -1435,6 +1437,7 @@ impl<H> Inner<H> {
         self.meta.settings = hop.settings_from(&self.meta, &self.options);
         if self.meta.agent != hop.agent {
             self.meta.agent = hop.agent.clone();
+            self.meta.compacts = false;
             self.options = cache.of(&hop.agent);
         }
         self.meta.account = hop.n;
@@ -1533,6 +1536,7 @@ impl<H> Inner<H> {
 
     fn save_meta(&mut self) {
         self.meta.epoch = self.history.epoch;
+        self.meta.context = self.metrics.context;
         if let Some(saved) = &self.saved {
             let result = saved.meta(&self.meta);
             self.saving(result);
@@ -1700,6 +1704,7 @@ impl<H> Inner<H> {
         self.metrics.last = usage.or(self.metrics.last);
         self.metrics.answered_ms = Some(answered_ms);
         self.metrics.took_ms = Some(took_ms);
+        if self.meta.context != self.metrics.context { self.save_meta(); }
         self.permissions.clear();
         self.pending_at = None;
         if self.state == State::Ended {
@@ -1716,6 +1721,7 @@ impl<H> Inner<H> {
             account: self.meta.account,
             directory: self.meta.directory.clone(),
             state: self.state,
+            dormant: self.state == State::Idle && self.handle.is_none(),
             error: self.error.clone(),
             capabilities: self.capabilities,
             resumed: self.resumed,
@@ -1879,7 +1885,7 @@ impl<H: AgentHandle<Text = String, Directory = Path>> Shared<H> {
         let change = Change { identity: std::mem::take(&mut inner.identity_changed), activity };
         let update = inner.assignment.is_some() && (asks_changed || activity.is_some() || {
             let previous = self.store.status();
-            previous.state != status.state || previous.queued.len() != status.queued.len()
+            previous.state != status.state || previous.dormant != status.dormant || previous.queued.len() != status.queued.len()
         });
         let status = Arc::new(status);
         let seq = inner.seq;
@@ -2032,6 +2038,11 @@ impl<H: AgentHandle<Text = String, Directory = Path>> Shared<H> {
                         description: c.description.into(),
                         hint: c.hint.map(Into::into),
                     }).collect();
+                    let compacts = commands.iter().any(|c| c.name == talk::COMPACT);
+                    if inner.meta.compacts != compacts {
+                        inner.meta.compacts = compacts;
+                        inner.save_meta();
+                    }
                 }
                 AgentUpdate::Title(title) => {
                     let title = title.trim();
@@ -2179,7 +2190,7 @@ where
         let mut inner = shared.lock();
         inner.save_meta();
         let settings = hop.settings_from(&inner.meta, &inner.options);
-        let meta = Meta { agent: hop.agent.clone(), account: hop.n, settings, relay: None, session: None, epoch: 0, briefed: false, system_brief: false, handoff: turns, questions: Vec::new(), asked: 0, ..inner.meta.clone() };
+        let meta = Meta { agent: hop.agent.clone(), account: hop.n, settings, relay: None, session: None, epoch: 0, briefed: false, system_brief: false, handoff: turns, questions: Vec::new(), asked: 0, context: None, compacts: false, ..inner.meta.clone() };
         (meta, inner.history.turns.iter().map(|t| (**t).clone()).collect::<Vec<_>>())
     };
     let opening = Opening::Resume(None, meta.settings.clone());
@@ -2408,9 +2419,13 @@ where
                         i.generation += 1;
                         i.handle = None;
                         i.caller = None;
+                        if i.meta.context != i.metrics.context { i.save_meta(); }
                         Some((i.generation, Opening::Deferred))
                     })?;
-                    if parked.is_some() { return parked; }
+                    if parked.is_some() {
+                        shared.changed();
+                        return parked;
+                    }
                 }
                 continue;
             }
