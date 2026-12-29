@@ -24,7 +24,7 @@ fn entry(path: PathBuf) -> (PathBuf, String) {
     (path, name)
 }
 
-fn local(path: &Path) -> bool {
+pub(crate) fn local(path: &Path) -> bool {
     #[cfg(windows)]
     {
         use std::path::{Component, Prefix};

@@ -1,6 +1,8 @@
 import ArrowUp from "@lucide/solid/icons/arrow-up";
 import ChevronLeft from "@lucide/solid/icons/chevron-left";
 import ChevronRight from "@lucide/solid/icons/chevron-right";
+import Search from "@lucide/solid/icons/search";
+import X from "@lucide/solid/icons/x";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { deleteEntry, pasteEntry, renameEntry } from "../../../services/files";
 import { currentStatus } from "../../../services/host";
@@ -27,12 +29,14 @@ import {
 import { addHomeItem, isImagePath, setHomeBackground } from "../state/bookmarks";
 import { activeOverlayContext } from "../state/chatFileOverlay";
 import { clearFileClipboard, copyToClipboard, cutToClipboard, fileClipboard } from "../state/fileClipboard";
+import { reloadOpenDocuments } from "../state/fileDocument";
 import {
   forgetFolderPath,
   isFolderExpanded,
   pruneMissingFolders,
   toggleFolderExpanded,
 } from "../state/folderTreeState";
+import { FolderSearch } from "./FolderSearch";
 import * as css from "./FolderView.css";
 
 interface Crumb { label: string; path: string | null }
@@ -73,13 +77,14 @@ export function FolderView(props: {
   workspaceId: string | null;
   reloadSeq?: number;
   onNavigate: (path: string | null) => void;
-  onOpenFile: (path: string) => void;
+  onOpenFile: (path: string, line?: number) => void;
   onAddWorkspace?: (path: string, name: string) => void;
 }) {
   const currentPath = createMemo(() => (props.path === null ? null : props.folder.path() ?? props.path), { name: "FolderView.currentPath" });
   const crumbs = createMemo(() => crumbsOf(currentPath()), { name: "FolderView.crumbs" });
   const [renaming, setRenaming] = createSignal<string | null>(null);
   const [branchReload, setBranchReload] = createSignal(0);
+  const [searchOpen, setSearchOpen] = createSignal(false);
   const effectiveReload = createMemo(() => (props.reloadSeq ?? 0) + branchReload(), { name: "FolderView.effectiveReload" });
 
   const branchCache = new Map<string, CachedBranch>();
@@ -91,6 +96,7 @@ export function FolderView(props: {
 
   createEffect(currentPath, path => {
     if (list) list.scrollTop = 0;
+    if (path === null) setSearchOpen(() => false);
     if (path) prefetchGitOverview(path);
   });
 
@@ -336,6 +342,11 @@ export function FolderView(props: {
 
   return <div class={css.frame}>
     <div class={css.bar}>
+      <button type="button" class={css.up} aria-label="상위 폴더" data-tip="상위 폴더"
+        disabled={currentPath() === null || props.folder.busy()}
+        onClick={() => props.onNavigate(props.folder.page()?.parent ?? null)}>
+        <ArrowUp aria-hidden="true" />
+      </button>
       <nav class={css.crumbs} aria-label="현재 경로">
         <For each={crumbs()} keyed={crumb => crumb.path}>{(crumb, index) => {
           const isLast = () => index() === crumbs().length - 1;
@@ -348,35 +359,52 @@ export function FolderView(props: {
           </>;
         }}</For>
       </nav>
-      <button type="button" class={css.up} aria-label="상위 폴더" data-tip="상위 폴더"
-        disabled={currentPath() === null || props.folder.busy()}
-        onClick={() => props.onNavigate(props.folder.page()?.parent ?? null)}>
-        <ArrowUp aria-hidden="true" />
+      <button type="button" class={css.searchBtn}
+        data-active={searchOpen() ? "yes" : undefined}
+        aria-pressed={searchOpen() ? "true" : "false"}
+        aria-label={searchOpen() ? "검색 닫기" : "폴더 내 검색"}
+        data-tip={searchOpen() ? "검색 닫기" : "폴더 내 검색"}
+        disabled={currentPath() === null}
+        onClick={() => setSearchOpen(v => !v)}>
+        <Show when={searchOpen()} fallback={<Search aria-hidden="true" />}><X aria-hidden="true" /></Show>
       </button>
     </div>
-    <div class={css.card} ref={list} aria-busy={props.folder.busy() ? "true" : "false"}
-      onContextMenu={e => {
-        if (currentPath() === null) return;
-        e.preventDefault();
-        openMenu(e.clientX, e.clientY, buildFolderEmptyMenu({ canPaste: fileClipboard() !== null, handlers }));
-      }}>
-      <TreeEntries dirs={rootDirs()} files={rootFiles()} isRootLevel />
-      <Show when={isEmpty()}><p class={css.empty}>항목이 없습니다.</p></Show>
-      <Show when={props.folder.busy() || props.folder.error()}>
-        <p class={css.status} data-error={props.folder.error() ? "yes" : undefined} role="status">
-          {props.folder.busy() ? "불러오는 중…" : props.folder.error()}
-        </p>
-      </Show>
-      <Show when={props.folder.offset() > 0 || props.folder.page()?.more}>
-        <div class={css.pager}>
-          <button type="button" class={css.step} disabled={props.folder.busy() || props.folder.offset() === 0} onClick={props.folder.previous}>
-            <ChevronLeft aria-hidden="true" />이전
-          </button>
-          <button type="button" class={css.step} disabled={props.folder.busy() || !props.folder.page()?.more} onClick={props.folder.next}>
-            다음<ChevronRight aria-hidden="true" />
-          </button>
-        </div>
-      </Show>
-    </div>
+    <Show when={searchOpen() && currentPath()} fallback={
+      <div class={css.card} ref={list} aria-busy={props.folder.busy() ? "true" : "false"}
+        onContextMenu={e => {
+          if (currentPath() === null) return;
+          e.preventDefault();
+          openMenu(e.clientX, e.clientY, buildFolderEmptyMenu({ canPaste: fileClipboard() !== null, handlers }));
+        }}>
+        <TreeEntries dirs={rootDirs()} files={rootFiles()} isRootLevel />
+        <Show when={isEmpty()}><p class={css.empty}>항목이 없습니다.</p></Show>
+        <Show when={props.folder.busy() || props.folder.error()}>
+          <p class={css.status} data-error={props.folder.error() ? "yes" : undefined} role="status">
+            {props.folder.busy() ? "불러오는 중…" : props.folder.error()}
+          </p>
+        </Show>
+        <Show when={props.folder.offset() > 0 || props.folder.page()?.more}>
+          <div class={css.pager}>
+            <button type="button" class={css.step} disabled={props.folder.busy() || props.folder.offset() === 0} onClick={props.folder.previous}>
+              <ChevronLeft aria-hidden="true" />이전
+            </button>
+            <button type="button" class={css.step} disabled={props.folder.busy() || !props.folder.page()?.more} onClick={props.folder.next}>
+              다음<ChevronRight aria-hidden="true" />
+            </button>
+          </div>
+        </Show>
+      </div>
+    }>
+      {root => <FolderSearch
+        rootPath={root()}
+        statsOf={statsOf}
+        onOpenFile={props.onOpenFile}
+        onFileContextMenu={openFileMenu}
+        onReplaced={changed => {
+          refreshAll();
+          void reloadOpenDocuments(root(), changed);
+        }}
+        onClose={() => setSearchOpen(() => false)} />}
+    </Show>
   </div>;
 }

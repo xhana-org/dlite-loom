@@ -4,9 +4,9 @@ import { createFolderPage } from "../../../shared/components/FolderEntries";
 import { localDesktop } from "../../../services/host";
 import { isWeb, titleOf } from "../state/previewView";
 import { activeOverlayContext, openChatFileOverlay } from "../state/chatFileOverlay";
+import { setFileTargetLine } from "../state/fileDocument";
 import { setWorkspaceFolderPath, workspaceFolderPath } from "../state/folderTreeState";
 import { fileOpenTarget } from "../../../shared/state/fileOpenTarget";
-import { responsive } from "../../../shared/tokens/responsive";
 import { navigate, replace, shownFolder, shownSessionId, shownWorkspaceId, viewOf, type SessionPreviews } from "../state/views";
 import { FILE_ERROR_REASON, SourceView } from "../SourcePreview";
 import { DiffTimeline, type Timeline } from "./DiffTimeline";
@@ -103,11 +103,11 @@ function Folder(props: {
     navigate(props.id, { kind: "folder", path: next });
   }
 
-  function openFile(file: string) {
+  function openFile(file: string, line?: number) {
+    if (line !== undefined) setFileTargetLine(file, line);
     const ctx = activeOverlayContext();
     if (ctx && fileOpenTarget(ctx) === "main") {
       openChatFileOverlay(file);
-      if (window.matchMedia(responsive.compact).matches) props.previews?.hide();
       return;
     }
     void props.previews?.openPicked(file);

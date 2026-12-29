@@ -86,7 +86,7 @@ export function Diff(props:{patch:GitPatch; path:string}) {
   function beginDrag(e: TouchEvent) {
     endDrag(e);
     if (!window.matchMedia(responsive.compact).matches) return;
-    if (!canPullFrom(e, rootEl)) return;
+    if (!canPullFrom(e, rootEl, { allowButtons: true })) return;
     const isOpen = numsOpen();
     let width = 0, start = 0, progress = 0;
     const paint = () => {
@@ -96,7 +96,7 @@ export function Diff(props:{patch:GitPatch; path:string}) {
       move(offset) {
         if (!width) {
           const sample = rootEl.querySelector<HTMLElement>("[data-diff-gutter]");
-          width = sample?.offsetWidth || 84;
+          width = sample?.offsetWidth || 60;
           start = isOpen ? 1 : 0;
           rootEl.dataset.numsSliding = "";
         }

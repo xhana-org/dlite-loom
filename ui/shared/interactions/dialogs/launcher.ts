@@ -1,63 +1,6 @@
-import type { DialogItem } from "../dialog";
 import { closeButton, type DialogSpecs } from "./shared.ts";
 
-// ── 프리뷰 홈 화면 다이얼로그(설치된 플러그인 · 이름 변경 · 배경 설정) ────────────
-
-export interface LauncherPluginEntry {
-  title: string;
-  address: string;
-  pinned: boolean;
-}
-
-export interface LauncherPluginsDialogContext {
-  builtins: readonly LauncherPluginEntry[];
-  plugins: readonly LauncherPluginEntry[];
-  loading: boolean;
-  toggle: (entry: { title: string; address: string }) => void;
-  close: () => void;
-}
-
-export type LauncherPluginsDialogItemId = "close";
-export type LauncherPluginsDialogSectionId = "builtins" | "plugins";
-
-const entryRow = (
-  entry: LauncherPluginEntry,
-  toggle: LauncherPluginsDialogContext["toggle"],
-): DialogItem => ({
-  kind: "note",
-  id: `entry:${entry.address}`,
-  label: entry.title,
-  text: entry.address,
-  tone: "muted",
-  action: {
-    kind: "button",
-    id: `toggle:${entry.address}`,
-    label: entry.pinned ? "제거" : "추가",
-    primary: !entry.pinned,
-    run: () => toggle({ title: entry.title, address: entry.address }),
-  },
-});
-
-export const LAUNCHER_PLUGINS_DIALOG_SPECS: DialogSpecs<
-  LauncherPluginsDialogItemId,
-  LauncherPluginsDialogSectionId,
-  LauncherPluginsDialogContext
-> = {
-  items: { close: (ctx) => closeButton(ctx.close) },
-  sections: {
-    builtins: (ctx) => ({
-      id: "builtins",
-      title: "기본 앱",
-      items: ctx.builtins.map((entry) => entryRow(entry, ctx.toggle)),
-    }),
-    plugins: (ctx) => ({
-      id: "plugins",
-      title: "설치된 플러그인",
-      items: ctx.plugins.map((entry) => entryRow(entry, ctx.toggle)),
-      empty: ctx.loading ? "불러오는 중…" : "설치된 플러그인이 없습니다.",
-    }),
-  },
-};
+// ── 프리뷰 홈 화면 다이얼로그(이름 변경 · 배경 설정) ─────────────────────────────
 
 export interface LauncherRenameDialogContext {
   value: string;

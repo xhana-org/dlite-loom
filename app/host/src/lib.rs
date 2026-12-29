@@ -287,7 +287,7 @@ pub fn access(name: &str) -> Option<Access> {
         "remote_device" | "remote_leave" => Access::Device(View),
         "terminal_start" | "terminal_input" | "terminal_link"
         | "command_history" | "save_command_history"
-        | "host_folders" | "fs_rename" | "fs_delete" | "fs_paste" | "file_preview"
+        | "host_folders" | "fs_search" | "fs_search_cancel" | "fs_replace" | "fs_rename" | "fs_delete" | "fs_paste" | "file_preview"
         | "plugin_list" | "plugin_view" | "plugin_follow" | "plugin_unfollow" | "plugin_data" | "plugin_save" | "plugin_state"
         | "plugin_open" | "plugin_run" | "plugin_stop" | "plugin_close" | "plugin_review"
         | "save_settings" | "save_workspace_layout" | "save_bookmarks" | "save_preset" | "create_preset" | "apply_preset" | "save_pins"

@@ -12,18 +12,18 @@ export const frame = style({
   minWidth: 0,
   display: "flex",
   flexDirection: "column",
+  paddingTop: space[2],
   gap: space[1.5],
-  "@media": { [responsive.compact]: { paddingTop: space[2] } },
   "@container": { [container.narrow]: { paddingTop: space[2] } },
 });
 
 export const bar = style({
   display: "flex",
   alignItems: "center",
-  gap: space[1.5],
+  gap: space[1],
   flexShrink: 0,
   marginInline: space[2],
-  padding: `${space[1]} ${space[1.5]} ${space[1]} ${space[2]}`,
+  padding: `${space[1]} ${space[1.5]}`,
   borderRadius: radius.lg,
   background: color.surface,
 });
@@ -76,6 +76,26 @@ globalStyle(`button.${up}${up}`, {
 globalStyle(`button.${up}${up}:hover:enabled`, { background: tint(color.text, 8), color: color.text });
 globalStyle(`button.${up}${up}:disabled`, { opacity: 0.35, cursor: "default" });
 globalStyle(`button.${up}${up}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md });
+
+export const searchBtn = style({});
+globalStyle(`button.${searchBtn}${searchBtn}`, {
+  display: "grid",
+  placeItems: "center",
+  flexShrink: 0,
+  width: size[8],
+  height: size[8],
+  padding: 0,
+  border: "none",
+  borderRadius: radius.full,
+  background: "transparent",
+  color: color.textMuted,
+  cursor: "pointer",
+  transition: `background ${ease}, color ${ease}, opacity ${ease}`,
+});
+globalStyle(`button.${searchBtn}${searchBtn}:hover:enabled`, { background: tint(color.text, 8), color: color.text });
+globalStyle(`button.${searchBtn}${searchBtn}[data-active=yes]`, { background: tint(color.accent, 16), color: color.accent });
+globalStyle(`button.${searchBtn}${searchBtn}:disabled`, { opacity: 0.35, cursor: "default" });
+globalStyle(`button.${searchBtn}${searchBtn}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md });
 
 export const card = style({
   flex: "1 1 auto",

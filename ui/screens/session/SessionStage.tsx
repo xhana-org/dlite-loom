@@ -99,9 +99,6 @@ export function SessionStage(props: {
     opened = false;
   });
   const previewUp = () => !aside() && globalPreviews.visible();
-  createEffect(() => props.compact && previewUp(), open => {
-    if (open) closeChatFileOverlay();
-  });
 
   const column = createMemo(() => pinned("sidebar_right").map(v => v.id), { name: "SessionStage.column" });
   // In the order they were made, not where they are: a pane that moves must not move in the document.
@@ -114,6 +111,14 @@ export function SessionStage(props: {
   createEffect(() => props.shown, () => { setTurned(() => false); });
   const columnUp = () => props.compact && !terminal() && turned() && column().length > 0;
   const page = (): Page => previewUp() ? "preview" : columnUp() ? "column" : "chat";
+  createEffect(() => props.compact && (previewUp() || columnUp()), away => {
+    if (away) closeChatFileOverlay();
+  });
+  createEffect(() => props.compact ? chatFileOverlay() : null, overlay => {
+    if (!overlay) return;
+    if (globalPreviews.visible()) globalPreviews.hide();
+    setTurned(() => false);
+  });
   props.bindBack(() => {
     if (!props.active) return false;
     if (barred()) focusPin(null);

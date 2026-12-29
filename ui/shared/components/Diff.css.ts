@@ -13,6 +13,7 @@ export const numsShift = createGlobalVar("diff-nums-shift", { syntax: "<length>"
 
 export const diff = style({
   position: "relative",
+  flex: "1 0 auto",
   background: color.bg,
   overflow: "hidden",
   fontFamily: font.family.mono,
@@ -85,12 +86,13 @@ export const gutter = style({
       position: "absolute",
       insetBlock: 0,
       right: 0,
-      width: "6.5em",
+      width: "5em",
       display: "grid",
       gridTemplateColumns: "1fr 1fr",
       alignItems: "baseline",
-      background: color.surface,
-      borderLeft: `${stroke[1]} solid ${color.border}`,
+      fontSize: font.size.xs,
+      lineHeight: `calc(${font.size.sm} * 1.55)`,
+      background: tint(color.surface, 30),
       transform: "translateX(100%)",
       transition: slide,
       pointerEvents: "none",
@@ -114,6 +116,11 @@ export const number = style({
   opacity: 0.7,
   fontVariantNumeric: "tabular-nums",
   userSelect: "none",
+  "@media": {
+    [compact]: {
+      paddingRight: space[1],
+    },
+  },
 });
 export const sign = style({
   textAlign: "center",

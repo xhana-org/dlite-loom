@@ -18,6 +18,8 @@ export const frame = style({
 export const diffBody = style({
   flex: "1 1 0",
   minHeight: 0,
+  display: "flex",
+  flexDirection: "column",
   overflowX: "clip",
   overflowY: "auto",
   overscrollBehavior: "contain",

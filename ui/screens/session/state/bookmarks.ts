@@ -5,6 +5,16 @@ import { isDefaultSystemTitle, systemViewOf, type AddressableSystemViewKind } fr
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|svg|ico|avif)$/i;
 
+/** Built-in home screen addresses that are always present and cannot be removed. */
+export function isBuiltinHomeAddress(address: string): boolean {
+  const trimmed = address.trim();
+  if (isFilesAddress(trimmed)) return true;
+  const reserved = previewAddress(trimmed);
+  if (reserved?.kind === "diff") return true;
+  if (reserved?.kind === "plugin" && !reserved.name) return true;
+  return false;
+}
+
 export type HomeItemKind = "files" | AddressableSystemViewKind | "plugin" | "web" | "image" | "file";
 
 export function homeItemKind(address: string): HomeItemKind {
@@ -23,7 +33,7 @@ export const isImagePath = (path: string) => IMAGE_EXT.test(path.trim());
 export function homeItemTitle(mark: Pick<Bookmark, "title" | "address">): string {
   const addr = mark.address.trim();
   const raw = mark.title.trim();
-  if (isFilesAddress(addr) && (!raw || isFilesAddress(raw))) return "파일";
+  if (isFilesAddress(addr) && (!raw || isFilesAddress(raw) || raw === "파일")) return "탐색기";
   const reserved = previewAddress(addr);
   const system = reserved ? systemViewOf(reserved.kind) : undefined;
   if (system && isDefaultSystemTitle(system, raw)) return system.title;
@@ -102,6 +112,7 @@ export function addHomeItem(entry: { title: string; address: string }) {
 }
 
 export function removeHomeItem(address: string) {
+  if (isBuiltinHomeAddress(address)) return Promise.resolve();
   return commit({ ...latest, items: latest.items.filter(m => m.address !== address) });
 }
 

@@ -13,6 +13,7 @@ serde.workspace = true
 serde_json.workspace = true
 toml_edit = { version = "0.25", features = ["serde"] }
 regex = "1"
+ignore = "0.4"
 url = "2"
 png = "0.18"
 tiff = "0.9"

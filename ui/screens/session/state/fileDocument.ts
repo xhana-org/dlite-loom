@@ -21,6 +21,7 @@ export interface FileDocument {
   patchRelPath: string | null;
   loadingPatch: boolean;
   mode: FileViewMode;
+  targetLine: number | null;
 }
 
 type DocEntry = {
@@ -51,6 +52,7 @@ function entryOf(path: string): DocEntry {
     patchRelPath: null,
     loadingPatch: false,
     mode: "auto",
+    targetLine: null,
   };
   const [get, set] = createSignal<FileDocument>(initial, { name: `fileDocument:${path}` });
   entry = { get, set, latest: initial, sourceSeq: 0, patchSeq: 0 };
@@ -97,6 +99,16 @@ export function setFileViewMode(path: string, mode: FileViewMode) {
   mutate(path, prev => prev.mode === mode ? prev : { ...prev, mode });
 }
 
+/** Targets a 1-based line when opening or jumping inside `path`. */
+export function setFileTargetLine(path: string, line: number) {
+  mutate(path, prev => ({
+    ...prev,
+    targetLine: line,
+    mode: prev.mode === "diff" ? "source" : prev.mode,
+    source: prev.source ? { ...prev.source, line, column: null } : null,
+  }));
+}
+
 /** Loads the file's full preview content via `previewPath`. */
 export async function loadFileSource(path: string, force = false): Promise<void> {
   const entry = entryOf(path);
@@ -110,7 +122,13 @@ export async function loadFileSource(path: string, force = false): Promise<void>
       mutate(path, prev => ({ ...prev, source: null, sourceError: "path", loadingSource: false }));
       return;
     }
-    mutate(path, prev => ({ ...prev, path: found.path, source: found, sourceError: null, loadingSource: false }));
+    mutate(path, prev => ({
+      ...prev,
+      path: found.path,
+      source: prev.targetLine !== null ? { ...found, line: prev.targetLine, column: null } : found,
+      sourceError: null,
+      loadingSource: false,
+    }));
   } catch (e) {
     if (mine !== entry.sourceSeq) return;
     mutate(path, prev => ({ ...prev, source: null, sourceError: String(e), loadingSource: false }));
@@ -152,6 +170,22 @@ export async function reloadFileDocument(path: string): Promise<void> {
   else mutate(path, prev => prev.patch === null ? prev : { ...prev, patch: null, patchRelPath: null });
   if (!change || entryOf(path).latest.source !== null || entryOf(path).latest.mode === "source") {
     jobs.push(loadFileSource(path, true));
+  }
+  await Promise.all(jobs);
+}
+
+/** Reloads any cached open documents affected by an in-directory replace operation. */
+export async function reloadOpenDocuments(rootPath: string, files?: string[]): Promise<void> {
+  const jobs: Promise<void>[] = [];
+  if (files && files.length > 0) {
+    for (const file of files) {
+      if (docs.has(normalizeFsPath(file))) jobs.push(reloadFileDocument(file));
+    }
+  } else {
+    const prefix = normalizeFsPath(rootPath).replace(/\/+$/, "") + "/";
+    for (const [key, entry] of docs) {
+      if (key.startsWith(prefix)) jobs.push(reloadFileDocument(entry.latest.path));
+    }
   }
   await Promise.all(jobs);
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assemble, buildLauncherBackgroundDialog, buildLauncherPluginsDialog, buildLauncherRenameDialog, buildPluginDialog, buildQuotaDialog, buildRemoteDialog, buildSettingsDialog, buildHostsDialog, buildXhanaRuleDialog, parseCount } from "./index.ts";
+import { assemble, buildLauncherBackgroundDialog, buildLauncherRenameDialog, buildPluginDialog, buildQuotaDialog, buildRemoteDialog, buildSettingsDialog, buildHostsDialog, buildXhanaRuleDialog, parseCount } from "./index.ts";
 import { moveId, resetTime, sortReports } from "../../quotaFormat.ts";
 import { readFileSync } from "node:fs";
 import { GROUPS, SPECS } from "../../settingsCatalog.ts";
@@ -561,23 +561,9 @@ test("a plugin's first run recommends the review, and running once a review was 
   for (const reviewed of [false, true]) assert.doesNotMatch(JSON.stringify(view(reviewed, false)), /실행/);
 });
 
-test("launcher dialogs list installed plugins and wire rename/background fields", () => {
-  const toggled = [];
-  const pluginsView = buildLauncherPluginsDialog({
-    builtins: [{ title: "파일", address: "files", pinned: true }],
-    plugins: [{ title: "notes", address: "plugin/notes", pinned: false }],
-    loading: false,
-    toggle: (e) => toggled.push(e.address),
-    close() {},
-  });
-  assert.deepEqual(pluginsView.sections.map((s) => s.id), ["builtins", "plugins"]);
-  assert.equal(pluginsView.sections[0].items[0].action.label, "제거");
-  assert.equal(pluginsView.sections[1].items[0].action.label, "추가");
-  pluginsView.sections[1].items[0].action.run();
-  assert.deepEqual(toggled, ["plugin/notes"]);
-
+test("launcher dialogs wire rename and background fields", () => {
   const saved = [];
-  const renameView = buildLauncherRenameDialog({ value: "파일", save: (v) => saved.push(v), close() {} });
+  const renameView = buildLauncherRenameDialog({ value: "탐색기", save: (v) => saved.push(v), close() {} });
   renameView.sections[0].items[0].save("문서");
   assert.deepEqual(saved, ["문서"]);
 

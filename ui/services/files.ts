@@ -9,6 +9,70 @@ export const renameEntry = (path:string, newName:string) => call<string>("fs_ren
 export const deleteEntry = (path:string) => call<void>("fs_delete",{path});
 export const pasteEntry = (source:string, destDir:string, cut:boolean) => call<string>("fs_paste",{source,dest_dir:destDir,cut}, "extended");
 
+export interface SearchLineMatch {
+  line: number;
+  col: number;
+  prefix: string;
+  matched: string;
+  suffix: string;
+}
+
+export interface SearchFileMatch {
+  path: string;
+  rel: string;
+  name: string;
+  matches: SearchLineMatch[];
+  more: boolean;
+}
+
+export interface SearchResult {
+  files: SearchFileMatch[];
+  total_matches: number;
+  truncated: boolean;
+  cancelled?: boolean;
+}
+
+export interface ReplaceResult {
+  files_changed: number;
+  replacements: number;
+}
+
+export const searchFiles = (opts: {
+  id?: string;
+  path: string;
+  query: string;
+  regex: boolean;
+  caseSensitive: boolean;
+  respectGitignore: boolean;
+}) => call<SearchResult>("fs_search", {
+  id: opts.id,
+  path: opts.path,
+  query: opts.query,
+  regex: opts.regex,
+  case_sensitive: opts.caseSensitive,
+  respect_gitignore: opts.respectGitignore,
+}, "extended");
+
+export const cancelSearch = (id: string) => call<void>("fs_search_cancel", { id });
+
+export const replaceFiles = (opts: {
+  path: string;
+  files?: string[];
+  query: string;
+  replacement: string;
+  regex: boolean;
+  caseSensitive: boolean;
+  respectGitignore: boolean;
+}) => call<ReplaceResult>("fs_replace", {
+  path: opts.path,
+  files: opts.files,
+  query: opts.query,
+  replacement: opts.replacement,
+  regex: opts.regex,
+  case_sensitive: opts.caseSensitive,
+  respect_gitignore: opts.respectGitignore,
+}, "extended");
+
 /** A preset the user picks by its `.loom`, read with its nodes as a copy (desktop only); null when cancelled. */
 export const importProject = () => invoke<Preset | null>("import_project");
 /** Writes a copy of the preset as a folder `name` in one the user picks (desktop only); its path, or null when cancelled. */

@@ -1,9 +1,8 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { mix, tint } from "../../../shared/tokens/color";
-import { glassSurface } from "../../../shared/tokens/glass";
 import { vars } from "../../../shared/tokens/theme.css";
 
-const { color, font, glass, icon, motion, palette, radius, shadow, size, space, stroke, zIndex } = vars;
+const { color, font, glass, motion, palette, radius, shadow, size, space, stroke, zIndex } = vars;
 const ease = `${motion.duration.fast} ${motion.ease.standard}`;
 
 export const container = style({
@@ -156,36 +155,3 @@ globalStyle(`${container}[data-has-bg='yes'] ${label}`, {
   color: color.text,
   textShadow: `0 1px 2px ${tint(color.bg, 95)}, 0 2px 6px ${tint(color.bg, 85)}`,
 });
-
-export const emptyHint = style({
-  position: "absolute",
-  inset: 0,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  padding: space[4],
-  margin: 0,
-  color: color.textMuted,
-  fontSize: font.size.sm,
-  textAlign: "center",
-  pointerEvents: "none",
-});
-
-/** Floating + button to open the installed plugins & built-in apps modal. */
-export const addBtn = style({});
-globalStyle(`button.${addBtn}${addBtn}`, {
-  position: "absolute",
-  right: space[4],
-  bottom: space[4],
-  zIndex: zIndex.above,
-  display: "grid",
-  placeItems: "center",
-  width: size[10],
-  height: size[10],
-  padding: 0,
-  borderRadius: radius.full,
-  color: color.text,
-  cursor: "pointer",
-  ...glassSurface({ blur: glass.blur.md }),
-});
-globalStyle(`button.${addBtn}${addBtn}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md });

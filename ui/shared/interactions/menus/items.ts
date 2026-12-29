@@ -794,6 +794,7 @@ export type LauncherItemMenuItemId = "open" | "rename" | "remove";
 
 export interface LauncherItemMenuContext {
   address: string;
+  removable?: boolean;
   handlers: {
     open: (address: string) => void;
     rename: (address: string) => void;
@@ -816,12 +817,12 @@ export const LAUNCHER_ITEM_SPECS: Record<
     icon: "pencil",
     run: () => handlers.rename(address),
   }),
-  remove: ({ address, handlers }) => ({
+  remove: ({ address, removable = true, handlers }) => removable ? ({
     id: "remove",
     label: "홈에서 제거",
     icon: "trash",
     run: () => handlers.remove(address),
-  }),
+  }) : null,
 };
 
 export type LauncherEmptyMenuItemId =

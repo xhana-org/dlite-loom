@@ -3,17 +3,14 @@ import FileDiff from "@lucide/solid/icons/file-diff";
 import FolderIcon from "@lucide/solid/icons/folder";
 import Globe from "@lucide/solid/icons/globe";
 import ImageIcon from "@lucide/solid/icons/image";
-import Plus from "@lucide/solid/icons/plus";
 import Puzzle from "@lucide/solid/icons/puzzle";
 import { createEffect, createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import type { Bookmark } from "../../../services/bookmarks";
 import { previewPath } from "../../../services/files";
-import { listPlugins } from "../../../services/plugins";
 import { openMenu as openContextMenu } from "../../../shared/interactions/contextMenu";
 import { closeDialog, openDialog } from "../../../shared/interactions/dialog";
 import {
   buildLauncherBackgroundDialog,
-  buildLauncherPluginsDialog,
   buildLauncherRenameDialog,
 } from "../../../shared/interactions/dialogs";
 import { dragSource, dropArea } from "../../../shared/interactions/drag";
@@ -23,27 +20,19 @@ import {
   homeItemKind,
   homeItemTitle,
   homeState,
-  isPinnedOnHome,
+  isBuiltinHomeAddress,
   moveHomeItem,
   removeHomeItem,
   renameHomeItem,
   setHomeBackground,
   setHomeGridCols,
-  toggleHomeItem,
   type HomeItemKind,
 } from "../state/bookmarks";
 import { pluginStateOf } from "../state/pluginScripts";
 import { DEFAULT_FILES_ADDRESS, previewAddress } from "../state/previewAddress";
-import { SYSTEM_VIEWS } from "../state/systemViews";
 import * as css from "./LauncherView.css";
 
 const LABEL_BUDGET = 52;
-const BUILTIN_APPS = [
-  { title: "파일", address: DEFAULT_FILES_ADDRESS },
-  ...SYSTEM_VIEWS.filter((v): v is typeof v & { address: string } => v.inLauncher && v.address !== null)
-    .map(({ title, address }) => ({ title, address })),
-  { title: "플러그인 목록", address: "plugin/" },
-] as const;
 
 let cachedBg: { path: string; url: string } | null = null;
 
@@ -149,25 +138,10 @@ export function LauncherView(props: { onOpen: (address: string) => void }) {
     return () => observer?.disconnect();
   });
 
-  function openPluginsModal() {
-    const [names, setNames] = createSignal<string[]>([]);
-    const [loading, setLoading] = createSignal(true);
-    void listPlugins().then(
-      (catalog) => { setNames(() => catalog.names); setLoading(() => false); },
-      () => { setLoading(() => false); },
-    );
-    openDialog("launcher-plugins", () => buildLauncherPluginsDialog({
-      builtins: BUILTIN_APPS.map(entry => ({ ...entry, pinned: isPinnedOnHome(entry.address) })),
-      plugins: names().map(name => ({ title: name, address: `plugin/${name}`, pinned: isPinnedOnHome(`plugin/${name}`) })),
-      loading: loading(),
-      toggle: (entry) => { void toggleHomeItem(entry); },
-      close: () => closeDialog("launcher-plugins"),
-    }));
-  }
-
   function openItemMenu(item: Bookmark, x: number, y: number) {
     openContextMenu(x, y, buildLauncherItemMenu({
       address: item.address,
+      removable: !isBuiltinHomeAddress(item.address),
       handlers: {
         open: (addr) => props.onOpen(addr),
         rename: (addr) => {
@@ -220,7 +194,7 @@ export function LauncherView(props: { onOpen: (address: string) => void }) {
       class={css.container}
       data-has-bg={bgSrc() ? "yes" : undefined}
       onContextMenu={(e) => {
-        if (e.target instanceof Element && e.target.closest("[data-launcher-icon], [data-launcher-add]")) return;
+        if (e.target instanceof Element && e.target.closest("[data-launcher-icon]")) return;
         e.preventDefault();
         openEmptyMenu(e.clientX, e.clientY);
       }}
@@ -275,23 +249,8 @@ export function LauncherView(props: { onOpen: (address: string) => void }) {
               </div>
             );
           }}</For>
-
-          <Show when={items().length === 0}>
-            <p class={css.emptyHint}>우측 하단 + 버튼이나 열린 탭의 ★ 버튼으로 앱과 즐겨찾기를 추가하세요.</p>
-          </Show>
         </div>
       </div>
-
-      <button
-        type="button"
-        class={css.addBtn}
-        data-launcher-add=""
-        aria-label="앱 및 플러그인 추가"
-        data-tip="앱 및 플러그인 추가"
-        onClick={openPluginsModal}
-      >
-        <Plus aria-hidden="true" />
-      </button>
     </div>
   );
 }

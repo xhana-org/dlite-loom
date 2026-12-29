@@ -644,14 +644,22 @@ export const diffTitle = style({
 export const diffBody = style({
   flex: "1 1 0",
   minHeight: 0,
+  display: "flex",
+  flexDirection: "column",
   overflowX: "clip",
   overflowY: "auto",
   overscrollBehavior: "contain",
   padding: 0,
   "@media": {
     [compact]: {
-      padding: `0 0 calc(${size[12]} + ${space[6]})`,
       scrollbarWidth: "none",
+    },
+  },
+});
+globalStyle(`${diffBody} > *`, {
+  "@media": {
+    [compact]: {
+      paddingBottom: `calc(${size[12]} + ${space[6]})`,
     },
   },
 });

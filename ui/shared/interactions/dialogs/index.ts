@@ -2,14 +2,10 @@ import type { DialogItem, DialogSection, DialogView } from "../dialog";
 import { HOSTS_DIALOG_SPECS, type HostsDialogContext, type HostsDialogItemId, type HostsDialogSectionId } from "./hosts.ts";
 import {
   LAUNCHER_BACKGROUND_DIALOG_SPECS,
-  LAUNCHER_PLUGINS_DIALOG_SPECS,
   LAUNCHER_RENAME_DIALOG_SPECS,
   type LauncherBackgroundDialogContext,
   type LauncherBackgroundDialogItemId,
   type LauncherBackgroundDialogSectionId,
-  type LauncherPluginsDialogContext,
-  type LauncherPluginsDialogItemId,
-  type LauncherPluginsDialogSectionId,
   type LauncherRenameDialogContext,
   type LauncherRenameDialogItemId,
   type LauncherRenameDialogSectionId,
@@ -28,7 +24,7 @@ export type { RemoteDialogContext } from "./remote.ts";
 export type { HostRow, HostsDialogContext } from "./hosts.ts";
 export type { XhanaRuleDialogContext } from "./xhanaRule.ts";
 export type { PluginDialogContext } from "./plugin.ts";
-export type { LauncherBackgroundDialogContext, LauncherPluginEntry, LauncherPluginsDialogContext, LauncherRenameDialogContext } from "./launcher.ts";
+export type { LauncherBackgroundDialogContext, LauncherRenameDialogContext } from "./launcher.ts";
 export { exposeProblem, SCOPES } from "./remote.ts";
 
 // 조립부 — 앱 전역의 다이얼로그 목록은 전부 여기 있다(흩지 않는다). 칸 정의는 items.ts,
@@ -93,12 +89,6 @@ const PLUGIN_DIALOG: DialogBlueprint<PluginDialogItemId, PluginDialogSectionId> 
   header: [], banner: [], sections: ["why"], footer: ["cancel", "run", "review"],
 };
 
-/** 프리뷰 홈 화면 앱·플러그인 추가 창. */
-const LAUNCHER_PLUGINS_DIALOG: DialogBlueprint<LauncherPluginsDialogItemId, LauncherPluginsDialogSectionId> = {
-  title: "앱 및 플러그인", size: "narrow", nav: false,
-  header: ["close"], banner: [], sections: ["builtins", "plugins"], footer: [],
-};
-
 /** 프리뷰 홈 화면 아이콘 이름 변경 창. */
 const LAUNCHER_RENAME_DIALOG: DialogBlueprint<LauncherRenameDialogItemId, LauncherRenameDialogSectionId> = {
   title: "이름 변경", size: "narrow", nav: false,
@@ -153,10 +143,6 @@ export function buildXhanaRuleDialog(ctx: XhanaRuleDialogContext): DialogView {
 
 export function buildPluginDialog(ctx: PluginDialogContext): DialogView {
   return assemble(PLUGIN_DIALOG, PLUGIN_DIALOG_SPECS, ctx);
-}
-
-export function buildLauncherPluginsDialog(ctx: LauncherPluginsDialogContext): DialogView {
-  return assemble(LAUNCHER_PLUGINS_DIALOG, LAUNCHER_PLUGINS_DIALOG_SPECS, ctx);
 }
 
 export function buildLauncherRenameDialog(ctx: LauncherRenameDialogContext): DialogView {

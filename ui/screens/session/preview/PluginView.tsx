@@ -1,5 +1,9 @@
+import FolderOpen from "@lucide/solid/icons/folder-open";
+import Puzzle from "@lucide/solid/icons/puzzle";
+import Star from "@lucide/solid/icons/star";
 import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
 import { listPlugins, pluginView, savePluginData, type PluginCatalog, type PluginDocument } from "../../../services/plugins";
+import { isPinnedOnHome, toggleHomeItem } from "../state/bookmarks";
 import { pluginStateOf, togglePlugin } from "../state/pluginScripts";
 import { subscribePlugin } from "../state/pluginSubscription";
 import { vars } from "../../../shared/tokens/theme.css";
@@ -69,12 +73,47 @@ export function PluginView(props: { name: string; session: string | null; worksp
         </>
       }>{list =>
         <>
-          <strong>플러그인</strong>
-          <For each={list().names} fallback={<span>설치된 플러그인이 없습니다.</span>}>{item =>
-            <button type="button" class={css.item} onClick={() => props.onOpen(item)}>plugin/{item}</button>}
-          </For>
-          <span>아래 위치에 이름별 폴더를 만들고 index.html이나 plugin.toml을 넣은 뒤 새로 고침하세요.</span>
-          <code class={css.path}>{list().directory}</code>
+          <div class={css.header}>
+            <strong class={css.heading}>설치된 플러그인</strong>
+            <span class={css.count}>{list().names.length}</span>
+          </div>
+          <div class={css.cards}>
+            <For each={list().names} fallback={
+              <p class={css.empty}>설치된 플러그인이 없습니다.</p>
+            }>{item => {
+              const addr = `plugin/${item}`;
+              const pinned = () => isPinnedOnHome(addr);
+              const running = () => pluginStateOf(item)?.scripts.some(s => s.running) ?? false;
+              return (
+                <div class={css.card}>
+                  <button type="button" class={css.cardOpen} onClick={() => props.onOpen(item)}>
+                    <span class={css.cardIcon} aria-hidden="true">
+                      <Puzzle />
+                      <Show when={running()}><span class={css.liveDot} /></Show>
+                    </span>
+                    <span class={css.cardMeta}>
+                      <span class={css.cardName}>{item}</span>
+                      <span class={css.cardAddr}>{addr}</span>
+                    </span>
+                  </button>
+                  <button type="button" class={css.pinBtn}
+                    data-pinned={pinned() ? "yes" : undefined}
+                    aria-pressed={pinned() ? "true" : "false"}
+                    aria-label={pinned() ? "홈 화면에서 제거" : "홈 화면에 고정"}
+                    data-tip={pinned() ? "홈 화면에서 제거" : "홈 화면에 고정"}
+                    onClick={() => void toggleHomeItem({ title: item, address: addr })}>
+                    <Star aria-hidden="true" />
+                  </button>
+                </div>
+              );
+            }}</For>
+          </div>
+          <button type="button" class={css.folderBtn}
+            data-tip="탐색기에서 플러그인 폴더 열기"
+            onClick={() => openAddress(list().directory)}>
+            <FolderOpen aria-hidden="true" />
+            <code class={css.path}>{list().directory}</code>
+          </button>
         </>}
       </Show>
     </div>

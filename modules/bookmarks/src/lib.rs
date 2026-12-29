@@ -8,8 +8,10 @@ pub const MAX_BOOKMARKS: usize = 200;
 pub const DEFAULT_GRID_COLS: u8 = 4;
 pub const MIN_GRID_COLS: u8 = 3;
 pub const MAX_GRID_COLS: u8 = 6;
-/// Built-in address for the session's default file browser app.
+/// Built-in address for the session's default file explorer app.
 pub const DEFAULT_FILES_ADDRESS: &str = "files";
+/// Built-in apps that are always present on the preview home screen and cannot be removed.
+pub const DEFAULT_BUILTIN_ADDRESSES: &[&str] = &[DEFAULT_FILES_ADDRESS, "diff", "plugin/"];
 
 const MAX_TITLE: usize = 120;
 const MAX_ADDRESS: usize = 2048;
@@ -107,15 +109,20 @@ impl Bookmarks {
         let raw_items: Vec<(Bookmark, bool)> = match self.items {
             Some(existing) => existing.into_iter().map(|item| (item, true)).collect(),
             None => {
-                let mut seeded = vec![(
-                    Bookmark {
-                        title: DEFAULT_FILES_ADDRESS.to_owned(),
-                        address: DEFAULT_FILES_ADDRESS.to_owned(),
-                        col: 0,
-                        row: 0,
-                    },
-                    false,
-                )];
+                let mut seeded: Vec<(Bookmark, bool)> = DEFAULT_BUILTIN_ADDRESSES
+                    .iter()
+                    .map(|&addr| {
+                        (
+                            Bookmark {
+                                title: addr.to_owned(),
+                                address: addr.to_owned(),
+                                col: 0,
+                                row: 0,
+                            },
+                            false,
+                        )
+                    })
+                    .collect();
                 for legacy in self.web.into_iter().chain(self.local) {
                     seeded.push((
                         Bookmark {
@@ -155,8 +162,32 @@ impl Bookmarks {
             })
             .collect();
 
+        // Ensure every built-in app is present (existing user positions and custom titles are preserved).
+        for &addr in DEFAULT_BUILTIN_ADDRESSES {
+            if seen.insert(addr.to_owned()) {
+                deduped.push((
+                    Bookmark {
+                        title: addr.to_owned(),
+                        address: addr.to_owned(),
+                        col: 0,
+                        row: 0,
+                    },
+                    false,
+                ));
+            }
+        }
+
         if deduped.len() > MAX_BOOKMARKS {
-            deduped.drain(..deduped.len() - MAX_BOOKMARKS);
+            let excess = deduped.len() - MAX_BOOKMARKS;
+            let mut dropped = 0usize;
+            deduped.retain(|(mark, _)| {
+                if dropped < excess && !DEFAULT_BUILTIN_ADDRESSES.contains(&mark.address.as_str()) {
+                    dropped += 1;
+                    false
+                } else {
+                    true
+                }
+            });
         }
 
         let mut occupied = HashSet::new();
@@ -193,18 +224,32 @@ mod tests {
     }
 
     #[test]
-    fn seeds_default_files_app_when_items_missing() {
+    fn seeds_default_builtin_apps_when_items_missing() {
         let marks: Bookmarks = serde_json::from_str("{}").unwrap();
         let norm = marks.normalized();
         assert_eq!(norm.grid_cols, DEFAULT_GRID_COLS);
-        assert_eq!(norm.items, Some(vec![item(DEFAULT_FILES_ADDRESS, DEFAULT_FILES_ADDRESS, 0, 0)]));
+        assert_eq!(
+            norm.items,
+            Some(vec![
+                item("files", "files", 0, 0),
+                item("diff", "diff", 1, 0),
+                item("plugin/", "plugin/", 2, 0),
+            ])
+        );
     }
 
     #[test]
-    fn keeps_empty_list_when_explicitly_empty() {
+    fn restores_builtin_apps_when_items_empty() {
         let marks: Bookmarks = serde_json::from_str(r#"{"items":[]}"#).unwrap();
         let norm = marks.normalized();
-        assert_eq!(norm.items, Some(vec![]));
+        assert_eq!(
+            norm.items,
+            Some(vec![
+                item("files", "files", 0, 0),
+                item("diff", "diff", 1, 0),
+                item("plugin/", "plugin/", 2, 0),
+            ])
+        );
     }
 
     #[test]
@@ -225,9 +270,11 @@ mod tests {
             norm.items,
             Some(vec![
                 item("files", "files", 0, 0),
-                item("https://a.dev", "https://a.dev", 1, 0),
-                item("src", "E:\\p\\src", 2, 0),
-                item("/home/u", "/home/u", 3, 0),
+                item("diff", "diff", 1, 0),
+                item("plugin/", "plugin/", 2, 0),
+                item("https://a.dev", "https://a.dev", 3, 0),
+                item("src", "E:\\p\\src", 0, 1),
+                item("/home/u", "/home/u", 1, 1),
             ])
         );
         let json = serde_json::to_string(&norm).unwrap();
@@ -254,14 +301,18 @@ mod tests {
         assert_eq!((items[0].col, items[0].row), (2, 0));
         assert_eq!((items[1].col, items[1].row), (0, 0));
         assert_eq!((items[2].col, items[2].row), (1, 0));
+        assert_eq!(items.len(), 6);
     }
 
     #[test]
-    fn keeps_the_newest() {
+    fn keeps_the_newest_and_preserves_builtins() {
         let items = (0..MAX_BOOKMARKS + 5).map(|i| item("", &format!("/p/{i}"), 0, i as u16)).collect();
         let marks = Bookmarks { items: Some(items), ..Bookmarks::default() }.normalized();
         let kept = marks.items.unwrap();
         assert_eq!(kept.len(), MAX_BOOKMARKS);
-        assert_eq!(kept[0].address, "/p/5");
+        assert_eq!(kept[0].address, "/p/8");
+        for &addr in DEFAULT_BUILTIN_ADDRESSES {
+            assert!(kept.iter().any(|m| m.address == addr), "missing {addr}");
+        }
     }
 }
