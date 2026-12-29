@@ -1,6 +1,7 @@
 import { anchors, height, looseCurve, nearest, ports, routes, snap, width } from "./ports";
-import { isOwn, at, canDock, children, deletable, edgeKey, edgeOf, kindAt, kindLabel, places, PLUGINS, references, roots, stackable, stackOnly } from "../state/graph";
-import { pluginsOf } from "../../../shared/state/pins";
+import { isList, at, canDock, children, deletable, edgeKey, edgeOf, kindAt, kindLabel, places, references, roots, stackable, stackOnly } from "../state/graph";
+import { localDesktop } from "../../../services/host";
+import { fileSession } from "../state/fileSession";
 import { Card, dockHeight, dockIndent, type Placement } from "./Card";
 import { createSignal, createEffect, onSettled, createMemo, For, Show } from "solid-js";
 import { bind, register } from "../../../shared/interactions/shortcuts";
@@ -62,13 +63,6 @@ export function Graph(props: { edit: (id: string) => void }) {
         const h = depth ? dockHeight : height;
         list.push({key,id,host,parentKey,root,depth,x:depth*dockIndent,y,height:h});
         y += h+4;
-        if (depth === 0 && kind(id) === "Role") {
-          for (const plugin of pluginsOf(id)) {
-            const pluginId = `${PLUGINS}.${plugin}`;
-            list.push({key:`${key}/${pluginId}`,id:pluginId,host:id,parentKey:key,root,depth:1,x:dockIndent,y,height:dockHeight});
-            y += dockHeight+4;
-          }
-        }
         for (const child of children(w.state.preset, id)) place(child,depth+1,id,key);
       }
       place(root,0);
@@ -105,7 +99,7 @@ export function Graph(props: { edit: (id: string) => void }) {
       best = distance;
     }
     if (!parent) return;
-    const before = list.find(c => c.parentKey === parent.key && c.id !== id && kind(c.id) !== "PluginDoc" && p.y < c.y+dockHeight/2);
+    const before = list.find(c => c.parentKey === parent.key && c.id !== id && p.y < c.y+dockHeight/2);
     const next = before ?? list.find(c => c.root === parent.root && c.y > parent.y && !c.key.startsWith(parent.key+"/"));
     return {host:parent.id,before:before?.id,parentKey:parent.key,root:parent.root,gapY:next?.y ?? Infinity};
   }
@@ -227,7 +221,6 @@ export function Graph(props: { edit: (id: string) => void }) {
       return;
     }
     if (additive) { w.pick(id, undefined, true); return; }
-    if (kind(id) === "PluginDoc") { w.pick(id); return; }
     w.pick(id, start);
     target.setPointerCapture(pointer);
     drag = { mode: "move", pointer, id, button, start, client, view: camera() };
@@ -258,7 +251,7 @@ export function Graph(props: { edit: (id: string) => void }) {
     const hit = document.elementFromPoint(e.clientX,e.clientY);
     const target = hit?.closest("[data-node]")?.getAttribute("data-node");
     if (!target || target === source || !svg.contains(hit)) return {};
-    // A role's own list never joins by a connection, and an edge meets a card that stands on its own.
+    // A list never joins by a connection, and an edge meets a card that stands on its own.
     if (stackOnly(w.state.rules, kind(target)) || stackOnly(w.state.rules, kind(source))) return {};
     if (!roots(w.state.preset).includes(target)) return {};
     if (target === "entry" && drag?.end !== "from") return {};
@@ -386,12 +379,12 @@ export function Graph(props: { edit: (id: string) => void }) {
     if (mode !== "area" && mode !== "carry" && mode !== "rewire") w.send({ type: "cancel" });
   }
   function add(kind: Kind) {
-    w.add(kind);
-    requestAnimationFrame(fit);
+    void w.add(kind).then(() => requestAnimationFrame(fit));
   }
   const menuHandlers: GraphMenuHandlers = {
     edit: (id) => props.edit(id),
     remove: () => w.remove(),
+    exportNode: (id) => void fileSession.exportNode(id),
     add,
     selectAll: () => w.selectAll(),
     fit: () => fit(),
@@ -400,7 +393,7 @@ export function Graph(props: { edit: (id: string) => void }) {
   };
   function showMenu(x: number, y: number, id?: string) {
     openMenu(x, y, id
-      ? buildGraphNodeMenu({ id, fixed: !deletable(id), handlers: menuHandlers })
+      ? buildGraphNodeMenu({ id, fixed: !deletable(id), native: localDesktop, handlers: menuHandlers })
       : buildGraphCanvasMenu({ kinds: addable(), handlers: menuHandlers }));
   }
   function edgeMenu(x: number, y: number, edge: Edge) {
@@ -411,7 +404,7 @@ export function Graph(props: { edit: (id: string) => void }) {
     const p = point(e), gap = insertion(p,id);
     const done = w.dock(id, from, gap?.host, copy, { x: p.x - offset.x, y: p.y - offset.y }, gap?.before);
     const carried = kind(id);
-    if (!done) setNotice(() => isOwn(carried)
+    if (!done) setNotice(() => isList(carried)
       ? `${kindLabel(carried)} 노드는 역할에 하나만 붙일 수 있습니다.`
       : copy ? "복사본은 붙일 노드 위에 놓아야 합니다." : "이 위치에는 놓을 수 없습니다.");
   }

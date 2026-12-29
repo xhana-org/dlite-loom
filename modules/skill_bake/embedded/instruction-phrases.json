@@ -1,6 +1,4 @@
 {
-  "inlineCommands": "Ready to use",
-  "linkedCommands": "Read before first use",
   "thinking": "Think in {lang}.",
   "formatFile": "`{path}`",
   "formatInline": "inline",

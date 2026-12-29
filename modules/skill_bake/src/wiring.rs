@@ -22,7 +22,7 @@ fn links(p: &Preset, link: Link) -> impl Iterator<Item = &Edge> {
 }
 
 /// The roles an edge enters, in the preset's order.
-fn seats(p: &Preset) -> Seats {
+pub(crate) fn seats(p: &Preset) -> Seats {
     let entered: BTreeSet<&str> = links(p, Link::Enter).map(|e| e.to.as_str()).collect();
     p.roles().map(|(path, _)| path).filter(|path| entered.contains(path.as_str())).collect()
 }
@@ -36,7 +36,7 @@ pub(crate) fn wiring(p: &Preset) -> PresetWiring {
         if let Some(target) = &role.settings.execution {
             executions.insert(key.clone(), target.clone());
         }
-        let checked: Vec<_> = role.model_preferences.iter().flatten().map(|key| key.trim().to_owned()).collect();
+        let checked = p.node(&key).map(|node| crate::slots::models(p, &node)).unwrap_or_default();
         if !checked.is_empty() {
             models.insert(key.clone(), checked);
         }

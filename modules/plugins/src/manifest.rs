@@ -7,14 +7,11 @@ use std::collections::BTreeSet;
 use std::path::{Component, Path};
 
 pub const FILE: &str = "plugin.toml";
-/// The version of the file's form.
-pub const VERSION: u32 = 1;
 
 /// How the text of a manifest is read; the app injects the reader of its files.
 pub type Decode = fn(&str) -> Result<Manifest>;
 
 #[derive(Clone, Default, PartialEq, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Manifest {
     /// What agents read of the plugin, as the documents write words. With none, agents do not know of it.
     description: Option<Value>,
@@ -103,9 +100,10 @@ fn a_manifest_that_does_not_hold_together_is_refused() {
     assert_eq!(all.call().unwrap().run, "npx -y d");
     assert!(all.guide().is_some());
     assert_eq!(open(json!({})).unwrap().guide(), None, "nothing for agents");
+    assert_eq!(open(json!({ "later": 1 })), open(json!({})), "a field the app does not know is read past");
     for (why, bad) in [
         ("words with no line to list them by", json!({ "blocks": [{ "body": words }] })),
-        ("an unknown field", json!({ "hosts": [] })),
+        ("a script with a condition the app does not know", json!({ "scripts": [{ "run": "a", "while": "view", "hosts": [] }] })),
         ("a copy with no place of its own", json!({ "data": [{ "file": "../a.json", "per": "session" }] })),
         ("the same data twice", json!({ "data": [{ "file": "a" }, { "file": "a", "per": "session" }] })),
         ("two to answer", json!({ "scripts": [{ "run": "a", "while": "call" }, { "run": "b", "while": "call" }] })),

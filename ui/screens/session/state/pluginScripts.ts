@@ -108,7 +108,7 @@ function ask(name: string, state: PluginState) {
 /** A reviewer only reports; running stays the user's press of a button. */
 async function review(name: string) {
   try {
-    await runBuiltinRole("builtin.security-review", await pluginReview(name));
+    await runBuiltinRole("roles.system_security-review", await pluginReview(name));
     reviewed.add(name);
   } catch (e) {
     postNotice(sessionNotices.pluginReviewFailed(e));

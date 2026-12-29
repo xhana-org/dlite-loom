@@ -20,8 +20,8 @@ export function Inspector(props:{collapse:()=>void}) {
   const count = () => w.state.session.selected.length;
   const single = () => !w.edge && count() === 1 && w.node?.path === w.state.session.selected[0];
   const path = () => w.node?.path ?? "";
-  /** A node in a section is named by its id there; the entry and a role's own lists are named by where they are. */
-  const named = () => !!w.node && !!sectionOf(w.node.kind) && w.node.kind !== "CommandDoc";
+  /** A node in a section is named by its id there; the entry and the lists are named by what they are. */
+  const named = () => !!w.node && !!sectionOf(w.node.kind);
   /** Built into the app: shown, never edited. */
   const system = () => isSystemNode(path());
   const notifyDone = () => Boolean(w.settingOf(path(), "notifyDone"));
@@ -59,7 +59,7 @@ export function Inspector(props:{collapse:()=>void}) {
           <ChevronDown aria-hidden="true"/>
         </button>
       </div>
-      <Show when={w.edge || single() && !system()}>
+      <Show when={w.edge || single() && (!system() || w.node?.kind === "Command")}>
         <Show when={w.edge} fallback={
           <>
             <Show when={w.node?.kind === "Role"}>
@@ -100,7 +100,7 @@ export function Inspector(props:{collapse:()=>void}) {
                 </div>
               </div>
             </Show>
-            <Show when={w.node?.kind === "Role"}><PluginDocs role={path()}/></Show>
+            <Show when={w.node?.kind === "Plugin"}><PluginDocs/></Show>
             <Show when={w.node?.kind === "Command"}><CommandDocs/></Show>
           </>
         }>

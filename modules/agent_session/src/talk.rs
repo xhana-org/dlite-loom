@@ -29,6 +29,12 @@ pub(crate) fn wiring(groups: &crate::GroupsCell, preset: &str) -> Option<Wired> 
     groups.get()?.wiring(preset)
 }
 
+/// The roles a new chat can take a seat as in a preset wired so.
+pub fn chat_roles(wiring: Option<Wired>) -> Vec<ChatRole> {
+    let Some(mut wiring) = wiring else { return Vec::new() };
+    wiring.seats.into_iter().map(|key| ChatRole { models: wiring.models.remove(&key).unwrap_or_default(), key }).collect()
+}
+
 /// What a seat reads and the folder its file messages go in, by its preset's save that passed: what
 /// its tool calls are matched against. A session keeps it until a new save of its preset is served.
 #[derive(Default)]
@@ -400,17 +406,6 @@ where
     pub fn read_doc(&self, from: &str, binding: u64, ids: &[String]) -> Result<Value> {
         self.groups()?.read(from, binding, ids).map(Value::String)
             .map_err(|(code, detail)| Refusal { detail, ..Refusal::from(code) })
-    }
-
-    /// The roles a new chat can take a seat as in the preset of key `preset`, by its save that passed: what a seat
-    /// follows, not an edit still unsaved.
-    pub fn chat_roles(&self, preset: &str) -> Vec<ChatRole> {
-        let Some(mut wiring) = wiring(&self.groups, preset) else { return Vec::new() };
-        wiring
-            .seats
-            .into_iter()
-            .map(|key| ChatRole { models: wiring.models.remove(&key).unwrap_or_default(), key })
-            .collect()
     }
 
     /// A passed save invalidates the visible snapshot of each seat on this preset.

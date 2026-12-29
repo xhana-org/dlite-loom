@@ -1,6 +1,6 @@
 import ChevronDown from "@lucide/solid/icons/chevron-down";
 import { createSignal, Show } from "solid-js";
-import { activeHost, can } from "../../../services/host";
+import { activeHost } from "../../../services/host";
 import { openMenu } from "../../../shared/interactions/contextMenu";
 import { buildPresetListMenu, buildPresetUseMenu } from "../../../shared/interactions/menus";
 import { presetEntry, presetName, presets, shownWorkspace } from "../../../shared/state/presets";
@@ -10,8 +10,7 @@ import * as css from "./PresetBar.css";
 
 const MAX_NAME = 48;
 
-/** Which preset the editor has open, beside it who follows that preset, and the button that finishes its edits. Opening one
- * applies it to nobody, and until they are finished no agent reads its edits. */
+/** Which preset the editor has open, and beside it who follows that preset. Opening one applies it to nobody. */
 export function PresetBar() {
   const [naming, setNaming] = createSignal(false);
   const key = () => work.presetKey();
@@ -72,9 +71,5 @@ export function PresetBar() {
         }} />
     </Show>
     <button class={css.use} aria-haspopup="menu" data-tip="적용은 새로 여는 세션부터 됩니다" onClick={apply}><span>{use()}</span><ChevronDown aria-hidden="true" /></button>
-    <Show when={work.state.edited && can("manage")}>
-      <button class={css.finish} disabled={fileSession.served() === null} onClick={() => fileSession.askFinish(followers().length)}
-        data-tip={fileSession.served() === null ? "진단을 해결하면 완료할 수 있습니다" : "수정한 내용은 초안으로 저장되어 있습니다. 완료하면 에이전트에게 적용됩니다"}>수정 완료</button>
-    </Show>
   </>;
 }

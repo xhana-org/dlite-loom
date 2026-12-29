@@ -1,0 +1,13 @@
+kind = "Command"
+
+[[commands]]
+id = "talk"
+inline = true
+
+[[commands]]
+id = "askuser"
+inline = true
+
+[[commands]]
+id = "plugin"
+inline = true

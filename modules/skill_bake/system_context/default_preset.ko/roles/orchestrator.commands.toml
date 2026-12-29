@@ -1,0 +1,27 @@
+kind = "Command"
+
+[[commands]]
+id = "create"
+inline = true
+
+[[commands]]
+id = "talk"
+inline = true
+
+[[commands]]
+id = "manage"
+inline = true
+
+[[commands]]
+id = "askuser"
+inline = true
+
+[[commands]]
+id = "resume"
+
+[[commands]]
+id = "quota"
+
+[[commands]]
+id = "plugin"
+inline = true

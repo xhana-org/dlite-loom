@@ -1,24 +1,99 @@
 {
   "preset": {
-    "entry": { "position": [0, 0] },
-    "roles": {
-      "lead": { "position": [0, 0], "stack": ["skills.s"] },
-      "worker": {
-        "position": [0, 0],
-        "stack": ["commands", "modelPreferences"],
-        "commands": ["open"],
-        "modelPreferences": ["claude/opus"]
-      },
-      "bare": { "position": [0, 0] }
+    "entry": {
+      "position": [
+        0,
+        0
+      ]
     },
-    "skills": { "s": {}, "free": { "position": [0, 0] } },
-    "commands": { "open": {} },
-    "docs": { "d": { "position": [0, 0] } },
-    "island": [{ "position": [0, 0], "commands": ["open"] }],
+    "roles": {
+      "lead": {
+        "position": [
+          0,
+          0
+        ],
+        "stack": [
+          "skills.s"
+        ]
+      },
+      "worker": {
+        "position": [
+          0,
+          0
+        ],
+        "stack": [
+          "roles.worker.commands",
+          "roles.worker.modelPreferences"
+        ]
+      },
+      "bare": {
+        "position": [
+          0,
+          0
+        ]
+      }
+    },
+    "skills": {
+      "s": {},
+      "free": {
+        "position": [
+          0,
+          0
+        ]
+      }
+    },
+    "commands": {
+      "roles.worker.commands": {
+        "commands": {
+          "open": {}
+        }
+      },
+      "commands": {
+        "position": [
+          0,
+          0
+        ],
+        "commands": {
+          "open": {}
+        }
+      }
+    },
+    "docs": {
+      "d": {
+        "position": [
+          0,
+          0
+        ]
+      }
+    },
     "edges": [
-      { "from": "entry", "to": "roles.lead" },
-      { "from": "roles.lead", "to": "roles.worker" }
-    ]
+      {
+        "from": "entry",
+        "to": "roles.lead"
+      },
+      {
+        "from": "roles.lead",
+        "to": "roles.worker"
+      }
+    ],
+    "plugins": {
+      "plugins": {
+        "position": [
+          0,
+          0
+        ],
+        "plugins": [
+          "next-task"
+        ]
+      }
+    },
+    "models": {
+      "roles.worker.modelPreferences": {
+        "modelPreferences": [
+          "claude/opus"
+        ]
+      }
+    }
   },
   "dock": [
     { "kind": "Model", "host": "roles.lead", "expect": true },
@@ -32,7 +107,9 @@
     { "kind": "Skill", "host": "skills.s", "expect": false },
     { "kind": "Role", "host": "roles.lead", "expect": false },
     { "kind": "Skill", "host": "roles.missing", "expect": false },
-    { "kind": "Command", "host": "skills.s", "expect": false }
+    { "kind": "Command", "host": "skills.s", "expect": false },
+    { "kind": "Plugin", "host": "roles.worker", "expect": true },
+    { "kind": "Plugin", "host": "skills.s", "expect": false }
   ],
   "connect": [
     { "from": "roles.worker", "to": "entry", "expect": false },
@@ -48,7 +125,8 @@
     { "from": "roles.lead", "to": "entry", "expect": false },
     { "from": "entry", "to": "roles.worker.commands", "expect": false },
     { "from": "roles.lead", "to": "roles.worker.modelPreferences", "expect": false },
-    { "from": "entry", "to": "commands.open", "expect": false }
+    { "from": "entry", "to": "roles.worker.commands.open", "expect": false },
+    { "from": "entry", "to": "plugins", "expect": false }
   ],
   "ids": [
     { "id": "skill", "expect": true },

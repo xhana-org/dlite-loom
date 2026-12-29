@@ -6,7 +6,7 @@ import * as css from "./Checks.css";
 /** Documents the role can read, each with a box: checked, it reads it. A name opens the document. */
 export function Checks(props: {
   label: string;
-  /** The section the documents are in. */
+  /** What the documents' paths start with. */
   section: string;
   ids: readonly string[];
   checked: (id: string) => boolean;

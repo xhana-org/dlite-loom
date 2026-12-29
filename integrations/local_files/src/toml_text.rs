@@ -1,23 +1,18 @@
-//! A preset file's text: TOML, `version` first, then the data's own fields. Comments are read past and not
+//! A project file's text: TOML, the data's own fields and nothing else. Comments are read past and not
 //! kept: the app writes the text anew on every save.
 use serde::{Serialize, de::DeserializeOwned};
 use toml_edit::{ArrayOfTables, DocumentMut, InlineTable, Item, Table, Value};
 
-/// The data a `.toml` text holds, when it is `version`'s.
-pub(crate) fn read<F: DeserializeOwned>(text: &str, version: u32) -> Result<F, &'static str> {
-    let mut doc: DocumentMut = text.parse().map_err(|_| "FORMAT")?;
-    if doc.remove("version").and_then(|v| v.as_integer()) != Some(version.into()) {
-        return Err("VERSION");
-    }
+/// The data a `.toml` text holds.
+pub(crate) fn read<F: DeserializeOwned>(text: &str) -> Result<F, &'static str> {
+    let doc: DocumentMut = text.parse().map_err(|_| "FORMAT")?;
     toml_edit::de::from_document(doc).map_err(|_| "FORMAT")
 }
 
 /// The `.toml` text of `data`: words (`text`/`en`) inline, a list of tables inside a node one table a
-/// line, every other table under its own header.
-pub(crate) fn write<T: Serialize>(version: u32, data: &T) -> Result<String, &'static str> {
+/// line, every other table under its own header, and a list one item a line unless it holds numbers alone.
+pub(crate) fn write<T: Serialize>(data: &T) -> Result<String, &'static str> {
     let mut doc = toml_edit::ser::to_document(data).map_err(|_| "FORMAT")?;
-    doc.as_table_mut().insert("version", toml_edit::value(i64::from(version)));
-    doc.as_table_mut().sort_values_by(|a, _, b, _| (b == "version").cmp(&(a == "version")));
     expand(doc.as_table_mut(), true);
     Ok(doc.to_string())
 }
@@ -48,7 +43,8 @@ fn expand(t: &mut Table, root: bool) {
                 }
                 *item = Item::ArrayOfTables(tables);
             }
-            Value::Array(list) if list.iter().any(Value::is_inline_table) => {
+            // Numbers that go together, such as a place, stay on one line.
+            Value::Array(list) if list.iter().any(|v| !v.is_integer() && !v.is_float()) => {
                 list.iter_mut().for_each(|v| v.decor_mut().set_prefix("\n    "));
                 list.set_trailing("\n");
                 list.set_trailing_comma(true);

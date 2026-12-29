@@ -1,5 +1,4 @@
 import type { DialogItem, DialogSection, DialogView } from "../dialog";
-import { FINISH_DIALOG_SPECS, type FinishDialogContext, type FinishDialogItemId, type FinishDialogSectionId } from "./finish.ts";
 import { HOSTS_DIALOG_SPECS, type HostsDialogContext, type HostsDialogItemId, type HostsDialogSectionId } from "./hosts.ts";
 import {
   LAUNCHER_BACKGROUND_DIALOG_SPECS,
@@ -94,12 +93,6 @@ const PLUGIN_DIALOG: DialogBlueprint<PluginDialogItemId, PluginDialogSectionId> 
   header: [], banner: [], sections: ["why"], footer: ["cancel", "run", "review"],
 };
 
-/** preset 수정 완료(스킬 화면, 쓰는 워크스페이스가 있을 때만). 닫으면 수정은 초안으로 남는다. */
-const FINISH_DIALOG: DialogBlueprint<FinishDialogItemId, FinishDialogSectionId> = {
-  title: "수정 완료", size: "narrow", nav: false,
-  header: [], banner: [], sections: ["ask"], footer: ["cancel", "create", "overwrite"],
-};
-
 /** 프리뷰 홈 화면 앱·플러그인 추가 창. */
 const LAUNCHER_PLUGINS_DIALOG: DialogBlueprint<LauncherPluginsDialogItemId, LauncherPluginsDialogSectionId> = {
   title: "앱 및 플러그인", size: "narrow", nav: false,
@@ -160,10 +153,6 @@ export function buildXhanaRuleDialog(ctx: XhanaRuleDialogContext): DialogView {
 
 export function buildPluginDialog(ctx: PluginDialogContext): DialogView {
   return assemble(PLUGIN_DIALOG, PLUGIN_DIALOG_SPECS, ctx);
-}
-
-export function buildFinishDialog(ctx: FinishDialogContext): DialogView {
-  return assemble(FINISH_DIALOG, FINISH_DIALOG_SPECS, ctx);
 }
 
 export function buildLauncherPluginsDialog(ctx: LauncherPluginsDialogContext): DialogView {

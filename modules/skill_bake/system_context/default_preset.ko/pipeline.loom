@@ -1,0 +1,46 @@
+name = "기본"
+edges = [
+    ["entry:7", "roles.orchestrator:1"],
+    ["entry:8", "roles.worker:1"],
+    ["roles.orchestrator", "roles.worker"],
+    ["roles.worker", "roles.harnesser"],
+    ["entry:3", "roles.harnesser:9"],
+    ["roles.orchestrator", "roles.harnesser"],
+    ["entry:10", "roles.architect:4"],
+    ["roles.orchestrator", "roles.architect"],
+    ["roles.orchestrator", "roles.reviewer"],
+]
+
+[nodes.entry]
+position = [159, 6]
+
+[nodes."roles.orchestrator"]
+position = [160, 119]
+stack = [
+    "roles.orchestrator.commands",
+    "docs.user-pref",
+    "docs.model-pref",
+    "skills.delegate",
+    "skills.manage",
+    "roles.orchestrator.plugins",
+]
+
+[nodes."roles.worker"]
+position = [358, 119]
+stack = [
+    "roles.worker.commands",
+    "roles.worker.modelPreferences",
+    "skills.report",
+]
+
+[nodes."roles.reviewer"]
+position = [-45, 118]
+
+[nodes."roles.harnesser"]
+position = [359, 7]
+
+[nodes."roles.architect"]
+position = [-46, 8]
+
+[nodes.commands]
+position = [560, 119]

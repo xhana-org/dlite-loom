@@ -165,9 +165,14 @@ impl Pins {
         held.iter().copied().filter(|pin| stands(pin) && (pin.side.holds_many() || first(pin, &|p| p.side == pin.side && stands(p)))).collect()
     }
 
-    /// The plugins `here` shows, which its agent reads.
+    /// The plugins `here` shows: its agent reads those its role lists, and those put there for its session alone.
     pub fn plugins(&self, here: Here) -> Vec<String> {
         self.shown(here).into_iter().filter_map(Pin::name).map(str::to_owned).collect()
+    }
+
+    /// Those of them put there for the session alone.
+    pub fn given(&self, here: Here) -> Vec<String> {
+        self.shown(here).into_iter().filter(|pin| matches!(pin.audience.scope, Scope::Session(_))).filter_map(Pin::name).map(str::to_owned).collect()
     }
 
     /// The plugins some pin has on, for anyone.

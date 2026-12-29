@@ -1,0 +1,22 @@
+kind = "Skill"
+description = { text = "워커를 열고 작업을 보낼 때 읽습니다." }
+
+[[blocks]]
+title = { text = "작업 명세 형식" }
+body = { text = """
+task: <작업 목적과 이유>
+scope: <작업 범위>
+constraints: <제약 사항 및 요구 조건>
+expected: <기대 결과 및 완료 조건>
+
+""" }
+
+[[blocks]]
+title = { text = "규칙" }
+body = { text = """
+- `xhana create`로 워커를 연 뒤 `xhana request`로 명세를 보낸다.
+- 모델은 `docs.model-pref`를 따른다. 맞는 기록이 있으면 묻지 않고 그 모델로 열고, 없으면 `xhana askuser --model <role id>`로 묻는다.
+- 기록을 근거로 다른 모델을 추천하고 싶으면 이유와 함께 일반 질문(`--question`)으로 묻는다.
+- 사용자가 모델을 고르면 그 선택을 `docs.model-pref`의 기록 파일에 남긴다.
+- 보낸 뒤에는 답을 기다리지 말고 턴을 종료한다. 보고는 새 메시지로 도착한다.
+""" }

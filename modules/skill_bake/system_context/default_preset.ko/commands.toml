@@ -1,0 +1,4 @@
+kind = "Command"
+
+[[commands]]
+id = "relay"

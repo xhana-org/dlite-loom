@@ -1320,9 +1320,9 @@ async fn a_seat_that_read_a_changed_document_is_told_once_in_its_next_prompt() {
     say("w2", "d");
     idle_with_tab(&s, "w2", 1).await;
     let log = script.log();
-    assert!(log.contains(&"prompt Updated, read again: `xhana read worker`\n\nb".to_owned()), "{log:?}");
+    assert!(log.contains(&"prompt worker changed.\n\nb".to_owned()), "{log:?}");
     assert!(log.contains(&"prompt c".to_owned()), "once: {log:?}");
-    assert!(log.contains(&"prompt Updated, read again: `xhana read guide`\n\ne".to_owned()), "{log:?}");
+    assert!(log.contains(&"prompt guide changed.\n\ne".to_owned()), "{log:?}");
     assert!(log.contains(&format!("prompt {}d", entry_line("worker", w2))), "{log:?}");
 }
 
@@ -1786,7 +1786,7 @@ async fn group_and_execution_use_different_tabs_and_return_letters_to_the_owner(
     assert_eq!(call(GroupCommand::Read(vec!["guide".into()])).unwrap(), "# guide v3\n");
     owner.prompt(logical, Prompt { text: "from owner".into(), files: vec![], origin: Origin::User }).unwrap();
     idle_with_tab(&execution, "r-t2", 2).await;
-    assert!(remote.log().contains(&"prompt Updated, read again: `xhana read guide`, `xhana read worker`\n\nfrom owner".into()), "{:?}", remote.log());
+    assert!(remote.log().contains(&"prompt guide, worker changed.\n\nfrom owner".into()), "{:?}", remote.log());
     owner.reread(&seat.preset);
     owner.cancel(logical).unwrap();
     lock(&owner.executors)[&runtime].stop();
@@ -1802,7 +1802,7 @@ async fn group_and_execution_use_different_tabs_and_return_letters_to_the_owner(
         owner.prompt(logical, Prompt { text: text.into(), files: vec![], origin: Origin::User }).unwrap();
         idle_with_tab(&execution, "r-t2", 3 + index).await;
     }
-    assert!(remote.log().contains(&"prompt Updated, read again: `xhana read guide`\n\nrestored".into()), "{:?}", remote.log());
+    assert!(remote.log().contains(&"prompt guide changed.\n\nrestored".into()), "{:?}", remote.log());
     assert!(remote.log().contains(&"prompt again".into()));
     owner.close(logical).unwrap();
     assert!(call(GroupCommand::Read(vec!["guide".into()])).is_err());
@@ -2418,10 +2418,9 @@ async fn the_next_session_opens_on_what_the_user_last_used() {
     assert_eq!(s.pick_model(&words(&["codex/fast/low"])).unwrap().key, "codex/fast/low");
 }
 
-#[tokio::test]
-async fn a_new_chat_offers_the_seats_of_the_preset_that_passed() {
-    let script = script(false);
-    assert_eq!(sessions(&script, &folder("chat-roles-none")).chat_roles("default"), [], "a preset with no save that passed offers no role");
+#[test]
+fn a_new_chat_offers_the_seats_of_the_preset_that_passed() {
+    assert_eq!(chat_roles(None), [], "a preset that does not pass offers no role");
     let wiring = Wiring {
         executions: Default::default(),
         peers: BTreeMap::new(),
@@ -2430,7 +2429,7 @@ async fn a_new_chat_offers_the_seats_of_the_preset_that_passed() {
         seats: vec!["orchestrator".into(), "worker".into()],
         messages: None,
     };
-    let roles = wired_sessions(&script, &folder("chat-roles"), Some(wiring)).chat_roles("default");
+    let roles = chat_roles(Some(wiring));
     assert_eq!(
         roles.iter().map(|r| (r.key.as_str(), r.models.len())).collect::<Vec<_>>(),
         [("orchestrator", 0), ("worker", 1)],

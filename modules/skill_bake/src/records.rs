@@ -1,6 +1,6 @@
 //! A docs node says what to write down and how; what agents write goes in a file of the app's, one for each
 //! node id, shared by every preset and project. The document names the file and never holds its content.
-use crate::model::{Block, Kind, Preset, TextBlock, Words};
+use crate::model::{Kind, Preset, TextBlock, Words};
 use crate::phrases::{fill, phrases};
 use crate::seed::default_blocks;
 use std::path::{Path, PathBuf};
@@ -19,10 +19,10 @@ impl Preset {
                 doc.blocks = default_blocks(Kind::Docs);
             }
             let said = |text: String| Words { text, en: None };
-            doc.blocks.push(Block::Text(TextBlock {
+            doc.blocks.push(TextBlock {
                 title: said(phrases().record.clone()),
                 body: said(fill(&phrases().record_file, &[("path", &file(id).display().to_string())])),
-            }));
+            });
         }
     }
 }

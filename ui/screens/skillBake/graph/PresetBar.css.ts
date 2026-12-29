@@ -18,8 +18,3 @@ export const use = style([button]);
 globalStyle(`${bar} > button.${use}`, { color: color.textMuted, fontSize: font.size.xs });
 export const input = style({});
 globalStyle(`${bar} > input.${input}`, { minWidth: 0, width: "12em", minHeight: 0, padding: `${space[1]} ${space[1.5]}` });
-export const finish = style({});
-globalStyle(`${bar} > button.${finish}`, {
-  padding: `${space[1]} ${space[2.5]}`, borderRadius: radius.xl, fontSize: font.size.xs,
-  background: color.accent, color: color.bg, borderColor: "transparent", whiteSpace: "nowrap",
-});

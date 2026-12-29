@@ -7,8 +7,6 @@ use std::sync::OnceLock;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Phrases {
-    pub(crate) inline_commands: String,
-    pub(crate) linked_commands: String,
     pub(crate) thinking: String,
     /// How a node delivers what it sends to other agents: files at `{path}` (the folder and the
     /// format's extension, which says all), or inline.
@@ -29,7 +27,7 @@ pub(crate) struct Phrases {
 
 pub(crate) fn phrases() -> &'static Phrases {
     static DATA: OnceLock<Phrases> = OnceLock::new();
-    DATA.get_or_init(|| serde_json::from_str(include_str!("../instruction-phrases.json")).expect("instruction-phrases.json"))
+    DATA.get_or_init(|| serde_json::from_str(include_str!("../embedded/instruction-phrases.json")).expect("instruction-phrases.json"))
 }
 
 /// Fills a phrase's `{name}` slots.

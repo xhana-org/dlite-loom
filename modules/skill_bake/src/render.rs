@@ -1,8 +1,7 @@
-//! Writes a node's document as Markdown: each slot entry, then the blocks in order.
-use crate::model::{AutoSlot, Block, Node};
+//! Writes a node's document as Markdown: the node's blocks in order, then each slot the graph fills in.
+use crate::model::{AutoSlot, Node};
 use crate::output::SlotItem;
-use crate::phrases::phrases;
-use crate::seed::{slot_description, slot_title};
+use crate::seed::templates;
 use crate::slots::{Entry, Listed, Slots};
 use loom_contract::head::READ;
 use std::collections::BTreeMap;
@@ -10,32 +9,20 @@ use std::collections::BTreeMap;
 pub(crate) type SlotItems = BTreeMap<String, Vec<SlotItem>>;
 
 pub(crate) fn slot_items(slots: Slots) -> SlotItems {
-    let Slots { roles, references, commands, plugins, communication, instructions } = slots;
+    let Slots { skills, docs, commands, plugins, communication, instructions } = slots;
+    // What comes with the document is told first.
+    let (inline, linked): (Vec<_>, Vec<_>) = commands.into_iter().partition(|row| matches!(row.entry, Entry::Included { .. }));
     [
-        (AutoSlot::Roles, roles),
-        (AutoSlot::References, references),
-        (AutoSlot::Commands, commands),
+        (AutoSlot::Skills, skills),
+        (AutoSlot::Docs, docs),
+        (AutoSlot::Commands, inline.into_iter().chain(linked).collect()),
         (AutoSlot::Plugins, plugins),
         (AutoSlot::Communication, communication),
         (AutoSlot::Instructions, instructions),
     ]
     .into_iter()
     .map(|(slot, list)| {
-        let item = |Listed { entry, target, kind }| SlotItem { text: entry_text(&entry), target, kind };
-        let items = if slot == AutoSlot::Commands {
-            let (inline, linked): (Vec<_>, Vec<_>) = list.into_iter().partition(|row| matches!(row.entry, Entry::InlineCommand { .. }));
-            let mut items = Vec::new();
-            for (heading, rows) in [(&phrases().inline_commands, inline), (&phrases().linked_commands, linked)] {
-                if rows.is_empty() {
-                    continue;
-                }
-                items.push(SlotItem { text: format!("### {heading}\n"), target: None, kind: None });
-                items.extend(rows.into_iter().map(item));
-            }
-            items
-        } else {
-            list.into_iter().map(item).collect()
-        };
+        let items = list.into_iter().map(|Listed { entry, target, kind }| SlotItem { text: entry_text(&entry), target, kind }).collect();
         (slot.as_str().to_owned(), items)
     })
     .collect()
@@ -47,17 +34,15 @@ fn entry_text(entry: &Entry) -> String {
         tail => format!("- {head}: {tail}"),
     };
     match entry {
-        Entry::Role { path, description } => line(path.clone(), description),
         Entry::Document { path, description } => line(format!("`{READ} {path}`"), description),
-        Entry::InlineCommand { path, description, usage } => {
-            let mut parts = vec![format!("#### {path}")];
-            parts.extend([description.trim(), usage.trim()].into_iter().filter(|s| !s.is_empty()).map(str::to_owned));
-            format!("{}\n", parts.join("\n\n"))
-        }
-        Entry::Peer { path, description, lang, format } => {
+        Entry::Included { path, description } => line(path.clone(), description),
+        Entry::Peer { path, description, models, lang, format } => {
             let mut text = format!("- {path}");
             if !description.is_empty() {
                 text.push_str(&format!(" · {description}"));
+            }
+            if !models.is_empty() {
+                text.push_str(&format!("\n  - models: {}", models.join(", ")));
             }
             if !lang.is_empty() {
                 text.push_str(&format!("\n  - lang: {lang}"));
@@ -69,13 +54,8 @@ fn entry_text(entry: &Entry) -> String {
     }
 }
 
-/// The node's document: its path as its title, then each block; an auto block whose slot is empty is left out.
+/// The node's document: what seats read it by as its title, its blocks, then each slot that holds something.
 pub(crate) fn document(node: &Node, slots: &SlotItems) -> String {
-    let body = sections(node, slots, "##");
-    if body.is_empty() { format!("# {}\n", node.path) } else { format!("# {}\n\n{body}\n", node.path) }
-}
-
-pub(crate) fn sections(node: &Node, slots: &SlotItems, level: &str) -> String {
     let defaults;
     let blocks = if node.blocks().is_empty() {
         defaults = crate::default_blocks(node.kind);
@@ -83,24 +63,21 @@ pub(crate) fn sections(node: &Node, slots: &SlotItems, level: &str) -> String {
     } else {
         node.blocks()
     };
-    let mut sections = Vec::new();
-    for block in blocks {
-        let (heading, body) = match block {
-            Block::Text(t) => (t.title.baked().trim(), t.body.baked().trim().to_owned()),
-            Block::Auto(a) => {
-                let Some(items) = slots.get(a.slot.as_str()).filter(|v| !v.is_empty()) else { continue };
-                let items = items.iter().map(|i| i.text.as_str()).collect::<Vec<_>>().join("\n");
-                let items = items.trim_matches('\n').to_owned();
-                let lead = slot_description(a.slot, a.description.baked());
-                (slot_title(a.slot, a.title.baked()), if lead.is_empty() { items } else { format!("{lead}\n\n{items}") })
-            }
-        };
-        match (heading.is_empty(), body.is_empty()) {
-            (true, true) => {}
-            (false, true) => sections.push(format!("{level} {heading}")),
-            (true, false) => sections.push(body),
-            (false, false) => sections.push(format!("{level} {heading}\n\n{body}")),
-        }
-    }
-    sections.join("\n\n")
+    let texts = blocks.iter().map(|b| (b.title.baked().trim().to_owned(), b.body.baked().trim().to_owned()));
+    let filled = AutoSlot::ALL.into_iter().filter_map(|slot| {
+        let items = slots.get(slot.as_str()).filter(|v| !v.is_empty())?.iter().map(|i| i.text.as_str()).collect::<Vec<_>>().join("\n");
+        let words = templates().slots.get(&slot)?;
+        // The commands' lead-in is on reading them: with every one here already, there is none to read.
+        let read = slot != AutoSlot::Commands || items.contains(&format!("`{READ} "));
+        let body = if read { format!("{}\n\n{items}", words.description) } else { items };
+        Some((words.title.clone(), body))
+    });
+    let sections = texts.chain(filled).filter_map(|(heading, body)| match (heading.is_empty(), body.is_empty()) {
+        (true, true) => None,
+        (false, true) => Some(format!("## {heading}")),
+        (true, false) => Some(body),
+        (false, false) => Some(format!("## {heading}\n\n{body}")),
+    });
+    let body = sections.collect::<Vec<_>>().join("\n\n");
+    if body.is_empty() { format!("# {}\n", node.name) } else { format!("# {}\n\n{body}\n", node.name) }
 }

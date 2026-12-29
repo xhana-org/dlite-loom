@@ -59,7 +59,12 @@ test("graph menus call the screen handlers with their target", () => {
   node.forEach((e) => e.run());
   assert.deepEqual(calls, [["edit", "role-1"], ["remove"]]);
   assert.equal(node[1].keys, chordLabel(GRAPH_KEYS.remove[0]));
-  assert.deepEqual(ids(buildGraphNodeMenu({ id: "entry", fixed: true, handlers })), ["edit"]);
+  assert.deepEqual(ids(buildGraphNodeMenu({ id: "entry", fixed: true, native: true, handlers })), ["edit"]);
+  const desktop = buildGraphNodeMenu({ id: "role-1", native: true, handlers });
+  assert.deepEqual(ids(desktop), ["edit", "export-node", "|delete"]);
+  calls.length = 0;
+  desktop[1].run();
+  assert.deepEqual(calls, [["exportNode", "role-1"]]);
 
   const canvas = buildGraphCanvasMenu({ kinds: ["Role", "Model"], handlers });
   assert.deepEqual(ids(canvas), ["add", "|select-all", "|fit", "zoom-in", "zoom-out"]);
@@ -160,13 +165,13 @@ test("chord labels", () => {
   assert.equal(chordLabel("Delete"), "Del");
 });
 
-test("preset menu opens new pipelines and offers .toml copies on the desktop", () => {
+test("preset menu opens new pipelines and offers files on the desktop", () => {
   const calls = [];
-  const handlers = Object.fromEntries(["newPipeline", "importPreset", "exportPreset", "showSystem"].map((k) => [k, (on) => calls.push(on === undefined ? k : `${k} ${on}`)]));
+  const handlers = Object.fromEntries(["newPipeline", "importPreset", "exportPreset", "importNode", "showSystem"].map((k) => [k, (on) => calls.push(on === undefined ? k : `${k} ${on}`)]));
   const desktop = buildPresetMenu({ canManage: true, native: true, system: false, handlers });
-  assert.deepEqual(ids(desktop), ["new-pipeline", "|import-preset", "export-preset", "|system-nodes"]);
+  assert.deepEqual(ids(desktop), ["new-pipeline", "|import-preset", "export-preset", "|import-node", "|system-nodes"]);
   desktop.forEach((e) => e.run());
-  assert.deepEqual(calls, ["newPipeline", "importPreset", "exportPreset", "showSystem true"]);
+  assert.deepEqual(calls, ["newPipeline", "importPreset", "exportPreset", "importNode", "showSystem true"]);
   const web = buildPresetMenu({ canManage: false, native: false, system: true, handlers });
   assert.deepEqual(ids(web), ["new-pipeline", "|system-nodes"]);
   assert.ok(web[1].checked);

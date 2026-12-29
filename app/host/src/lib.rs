@@ -158,7 +158,6 @@ pub(crate) struct Core {
     workspaces: loom_storage_io::Revision,
     bookmarks: loom_storage_io::Revision,
     command_history: loom_storage_io::Revision,
-    layouts: loom_storage_io::Revision,
     pins: loom_storage_io::Revision,
     /// Every preset: as the editor opens and saves it, and as seats read it.
     presets: skill_bake::ServedPresets,
@@ -277,8 +276,8 @@ pub fn access(name: &str) -> Option<Access> {
     }
     Some(match name {
         "pair_claim" | "pair_collect" => Access::Public,
-        "templates" | "graph_rules" | "default_preset" | "fixed_docs" | "preset_plugins" | "extension_builder" | "bake" | "chat_roles" | "presets" | "pins" | "default_message_directory"
-        | "load_layout" | "load_preset" | "terminal_frame"
+        "templates" | "graph_rules" | "default_preset" | "shipped_commands" | "preset_plugins" | "extension_builder" | "bake" | "chat_roles" | "presets" | "pins" | "default_message_directory"
+        | "load_preset" | "terminal_frame"
         | "terminal_rest" | "workspace_layout" | "bookmarks" | "quota_snapshot" | "user_activity" | "settings"
         | "agent_registry" | "model_keys" | "model_pick" | "agent_chat" | "agent_follow" | "agent_unfollow" | "agent_identities" | "agent_activities"
         | "git_overview" | "git_files" | "git_commits" | "git_patch" | "git_timeline" => Access::Device(View),
@@ -291,7 +290,7 @@ pub fn access(name: &str) -> Option<Access> {
         | "host_folders" | "fs_rename" | "fs_delete" | "fs_paste" | "file_preview"
         | "plugin_list" | "plugin_view" | "plugin_follow" | "plugin_unfollow" | "plugin_data" | "plugin_save" | "plugin_state"
         | "plugin_open" | "plugin_run" | "plugin_stop" | "plugin_close" | "plugin_review"
-        | "save_settings" | "save_workspace_layout" | "save_bookmarks" | "save_layout" | "save_preset" | "finish_preset" | "create_preset" | "apply_preset" | "save_pins"
+        | "save_settings" | "save_workspace_layout" | "save_bookmarks" | "save_preset" | "create_preset" | "apply_preset" | "save_pins"
         | "quota_refresh" | "quota_refresh_all" | "git_open" | "git_set_base" | "git_switch" | "git_checkout" | "git_create_branch"
         | "git_stage" | "git_unstage" | "git_commit" | "git_fetch" | "git_remove_worktree"
         | "agent_start" | "agent_open_history" | "agent_prepare" | "agent_resume" | "agent_prompt" | "agent_cancel" | "agent_permission" | "agent_answer" | "agent_set_config"
@@ -416,8 +415,8 @@ pub struct Running {
 
 impl Running {
     /// `preset`, read from a file, as the editor opens a new one.
-    pub fn fresh_preset(&self, preset: skill_bake::Preset) -> skill_bake::Preset {
-        self.core.presets.fresh(preset)
+    pub fn presets(&self) -> &skill_bake::ServedPresets {
+        &self.core.presets
     }
 
     pub fn port(&self) -> u16 {
@@ -482,21 +481,18 @@ pub(crate) fn preset_files(data: AppData) -> skill_bake::PresetFiles {
     let joins = source.clone();
     let joined = source.clone();
     let (kept_keys, layout) = (source.clone(), source.clone());
-    let (draft, drafted) = (source.clone(), source.clone());
     let places = source.clone();
     let copies = source.clone();
     let records = source.clone();
     skill_bake::PresetFiles {
-        read: Box::new(move |key: &str| local_files::read_project(&source.preset_source(key), skill_bake::VERSION, skill_bake::Preset::open)),
-        write: Box::new(move |key: &str, preset: &skill_bake::Preset| local_files::write_project(&target.preset_source(key), skill_bake::VERSION, preset)),
-        decode: Box::new(|text: &str| local_files::decode_project(text, skill_bake::VERSION, skill_bake::Preset::open)),
-        // Its ids are ones the schema gives no user's preset.
-        system: skill_bake::extension_builder(),
+        read: Box::new(move |key: &str| local_files::read_bundle(&source.preset_source(key), skill_bake::Preset::open_files)),
+        write: Box::new(move |key: &str, preset: &skill_bake::Preset| local_files::write_bundle(&target.preset_source(key), &preset.files())),
+        decode: Box::new(|files| local_files::decode_bundle(files, skill_bake::Preset::open_files)),
+        // It ships with the app, whose tests open it.
+        system: local_files::decode_bundle(skill_bake::SYSTEM_PRESET, skill_bake::Preset::open_system).expect("system_preset"),
         read_matched: Box::new(move |key: &str| local_files::read_app_json(&english.preset_english(key))),
         write_matched: Box::new(move |key: &str, matched: &skill_bake::Matched| local_files::write_app_json(&kept.preset_english(key), matched)),
-        read_draft: Box::new(move |key: &str| local_files::read_app_json(&draft.preset_draft(key))),
-        write_draft: Box::new(move |key: &str, edits: Option<&skill_bake::Draft>| local_files::write_app_json(&drafted.preset_draft(key), &edits)),
-        keys: Box::new(move || local_files::project_keys(&kept_keys.presets())),
+        keys: Box::new(move || local_files::bundle_keys(&kept_keys.presets())),
         stand_in: Box::new(move || {
             let layout: loom_workspace::Layout = layout.access(Record::Workspaces, local_files::read_app_json).unwrap_or_default();
             layout.preset.unwrap_or_else(|| skill_bake::SHIPPED.to_owned())
@@ -564,7 +560,6 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         workspaces: Default::default(),
         bookmarks: Default::default(),
         command_history: Default::default(),
-        layouts: Default::default(),
         pins: Default::default(),
         presets: skill_bake::ServedPresets::new(
             preset_files(AppData(data.0.clone())),

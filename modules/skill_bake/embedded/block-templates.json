@@ -1,0 +1,34 @@
+{
+  "layouts": {
+    "entry": [
+      {
+        "title": {
+          "text": "Rules"
+        }
+      }
+    ],
+    "role": [
+      {
+        "title": {
+          "text": "Role"
+        }
+      },
+      {
+        "title": {
+          "text": "Rules"
+        }
+      }
+    ],
+    "document": [
+      {}
+    ]
+  },
+  "kinds": {
+    "Entry": "entry",
+    "Role": "role",
+    "Skill": "document",
+    "Docs": "document",
+    "PluginDoc": "document",
+    "CommandDoc": "document"
+  }
+}

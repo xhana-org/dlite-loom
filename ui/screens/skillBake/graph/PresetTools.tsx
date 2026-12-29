@@ -12,19 +12,18 @@ import * as css from "./PresetTools.css";
 function message(code: string) {
   switch (code) {
     case "STALE": return "다른 기기에서 먼저 저장했습니다. 최신 프리셋을 불러오거나 여기서 계속 편집하세요.";
-    case "LAYOUT_STALE": return "다른 기기에서 저장한 최신 노드 배치를 불러옵니다.";
     case "OFFLINE": return "PC 연결이 끊어졌습니다.";
     case "DENIED": return "이 작업에는 완전 권한이 필요합니다.";
     case "BUSY": return "PC가 사용 중입니다. 잠시 후 다시 시도하세요.";
-    case "VERSION": return "지원하지 않는 파일 버전입니다.";
     case "FORMAT": return "프로젝트 형식이 올바르지 않습니다.";
     case "ID":
     case "REFERENCE": return "중복된 ID 또는 잘못된 참조가 있습니다.";
-    case "CONFLICT": return "같은 이름의 파일이 이미 있습니다. 다른 이름을 고르세요.";
+    case "CONFLICT": return "같은 이름의 파일이나 폴더가 이미 있습니다. 다른 곳을 고르세요.";
     case "EXTENSION": return ".toml 확장자로 저장하세요.";
-    case "FIXED_DOC": return "앱이 기본으로 주는 명령 문서는 지울 수 없습니다.";
-    case "INVALID": return "진단을 해결해야 수정을 완료할 수 있습니다.";
-    case "NAME": return "같은 이름의 구성이 있습니다. 이름을 바꾼 뒤 수정을 완료하세요.";
+    case "LOOM": return "구성 폴더 안의 pipeline.loom 파일을 고르세요.";
+    case "LIMIT": return "구성 폴더에 파일이 너무 많거나 너무 큽니다.";
+    case "INVALID": return "진단을 해결해야 저장할 수 있습니다.";
+    case "NAME": return "같은 이름의 구성이 있습니다. 다른 이름을 쓰세요.";
     case "MISSING": return "그 구성이 PC에 없습니다. 목록에서 다시 고르세요.";
     case "READ": return "파일을 읽을 수 없습니다.";
     case "WRITE": return "파일을 저장할 수 없습니다.";
@@ -48,17 +47,17 @@ function menu(anchor: HTMLElement) {
       newPipeline: () => void fileSession.newPipeline(),
       importPreset: () => void fileSession.importPreset(),
       exportPreset: () => void fileSession.exportPreset(),
+      importNode: () => void fileSession.importNode(),
     },
   }));
 }
 
-/** What the last save means for agents: whether it waits to be finished, or cannot be, and how many nodes reach them untranslated. */
+/** What the last save means for agents: when they read it, and how many nodes reach them untranslated. */
 function saved() {
-  const served = fileSession.served();
-  if (!served) return "초안 저장됨 · 진단을 해결하면 수정을 완료할 수 있습니다";
-  const saved = work.state.edited ? "초안 저장됨" : "저장됨";
-  if (!served.length) return saved;
-  return `${saved} · 원문 ${served.length}곳 — 영문이 없거나 원문이 바뀌어 원문으로 들어갑니다: ${served.join(", ")}`;
+  const left = fileSession.untranslated();
+  const saved = "저장됨 · 에이전트와 대화할 때 적용됩니다";
+  if (!left.length) return saved;
+  return `${saved} · 원문 ${left.length}곳 — 영문이 없거나 원문이 바뀌어 원문으로 들어갑니다: ${left.join(", ")}`;
 }
 
 /** The save state as a light: yellow while saving, red when the save failed, green once saved. */

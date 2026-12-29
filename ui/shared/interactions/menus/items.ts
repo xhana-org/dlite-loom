@@ -35,6 +35,8 @@ export interface GraphMenuHandlers {
   edit: (id: string) => void;
   /** 지금 선택(노드 또는 연결선)을 지운다 — 메뉴를 연 자리가 열기 전에 선택을 맞춰 둔다. */
   remove: () => void;
+  /** 노드 하나를 `.toml` 파일로 내보낸다. */
+  exportNode: (id: string) => void;
   add: (kind: Kind) => void;
   selectAll: () => void;
   fit: () => void;
@@ -42,13 +44,15 @@ export interface GraphMenuHandlers {
   zoomOut: () => void;
 }
 
-export type GraphNodeMenuItemId = "edit" | "delete";
+export type GraphNodeMenuItemId = "edit" | "export-node" | "delete";
 
 export interface GraphNodeMenuContext {
   /** 우클릭된 노드. 오른쪽 누르기가 이미 이 노드 하나로 선택을 바꿔 둔 상태다(Graph begin). */
   id: string;
   /** 지울 수 없는 노드(진입점)는 삭제 항목을 싣지 않는다. */
   fixed?: boolean;
+  /** 데스크톱 파일 대화상자를 쓸 수 있는지. */
+  native?: boolean;
   handlers: GraphMenuHandlers;
 }
 
@@ -56,6 +60,8 @@ export const GRAPH_NODE_ITEM_SPECS: Record<
   GraphNodeMenuItemId,
   (ctx: GraphNodeMenuContext) => ContextMenuEntry | null
 > = {
+  "export-node": ({ id, fixed, native, handlers }) =>
+    fixed || !native ? null : { id: "export-node", label: "노드 내보내기(.toml)…", run: () => handlers.exportNode(id) },
   edit: ({ id, handlers }) => ({
     id: "edit",
     label: "문서 편집",
@@ -585,15 +591,17 @@ export interface PresetMenuHandlers {
   newPipeline: () => void;
   importPreset: () => void;
   exportPreset: () => void;
+  /** 노드 하나의 `.toml`을 열린 프리셋에 더한다. */
+  importNode: () => void;
   showSystem: (on: boolean) => void;
 }
 
-export type PresetMenuItemId = "new-pipeline" | "import-preset" | "export-preset" | "system-nodes";
+export type PresetMenuItemId = "new-pipeline" | "import-preset" | "export-preset" | "import-node" | "system-nodes";
 
 export interface PresetMenuContext {
   /** 프리셋을 바꿀 권한이 있는지. */
   canManage: boolean;
-  /** 데스크톱 파일 대화상자를 쓸 수 있는지(.toml 가져오기·내보내기). */
+  /** 데스크톱 파일 대화상자를 쓸 수 있는지(가져오기·내보내기). */
   native: boolean;
   /** 앱이 넣은 시스템 노드가 보이는지. */
   system: boolean;
@@ -605,9 +613,11 @@ export const PRESET_ITEM_SPECS: Record<PresetMenuItemId, (ctx: PresetMenuContext
     id: "new-pipeline", label: "새 파이프라인", disabled: !canManage, run: handlers.newPipeline,
   }),
   "import-preset": ({ native, canManage, handlers }) =>
-    !native ? null : { id: "import-preset", label: ".toml 가져오기…", disabled: !canManage, run: handlers.importPreset },
+    !native ? null : { id: "import-preset", label: "구성 가져오기(.loom)…", disabled: !canManage, run: handlers.importPreset },
   "export-preset": ({ native, handlers }) =>
-    !native ? null : { id: "export-preset", label: ".toml 내보내기…", run: handlers.exportPreset },
+    !native ? null : { id: "export-preset", label: "구성 폴더로 내보내기…", run: handlers.exportPreset },
+  "import-node": ({ native, canManage, handlers }) =>
+    !native ? null : { id: "import-node", label: "노드 가져오기(.toml)…", disabled: !canManage, run: handlers.importNode },
   "system-nodes": ({ system, handlers }) => ({ id: "system-nodes", label: "시스템 노드 표시", checked: system, run: () => handlers.showSystem(!system) }),
 };
 

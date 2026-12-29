@@ -4,7 +4,7 @@ export type Places = { get(id: string): Point | undefined; set(id: string, point
 export type Session = {
   /** The node open in the editor, by path. */
   document: string;
-  /** The command document open in the editor (`commands.<id>`); it counts only while a command list is the document. */
+  /** The document of a list open in the editor, by path; it counts only while that list is the document. */
   page?: string;
   selected: string[];
   edge?: string;

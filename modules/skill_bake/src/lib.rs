@@ -2,9 +2,14 @@
 //!
 //! Baking one node: `slots` gathers what its auto blocks list (connections, what it reads as its own,
 //! its own settings), then `render` writes the entries and the blocks as Markdown.
-mod builtin;
+/// The files of a preset in a folder of this module's, compiled in.
+macro_rules! shipped {
+    ($folder:literal: $($file:literal),* $(,)?) => { &[$(($file, include_str!(concat!("../", $folder, "/", $file)))),*] };
+}
+
 mod communication;
 mod english;
+mod files;
 mod graph;
 mod model;
 mod output;
@@ -16,33 +21,62 @@ mod render;
 mod seed;
 mod serve;
 mod slots;
-mod extension_builder;
+mod system_preset;
 mod wiring;
 
 pub use english::{Matched, Stale};
+pub use files::{Loom, Loose, NodeFile};
 pub use graph::{GraphRules, graph_rules};
-pub use model::{AutoSlot, Block, Kind, Preset};
+pub use model::{AutoSlot, Kind, Preset};
 pub use output::{Output, SlotItem};
-pub use plugins::{Guide, Listed, Offer, Standing};
-pub use project_file::{Invalid, Layout, Layouts, VERSION};
-pub use serve::{Draft, PresetFiles, Refused, SHIPPED, ServedPresets};
-pub use extension_builder::{Joined, extension_builder};
+pub use plugins::{Guide, Listed, Offer, Placed, Standing};
+pub use project_file::Invalid;
+pub use serve::{PresetFiles, Refused, SHIPPED, ServedPresets};
+pub use system_preset::{Joined, SYSTEM_PRESET};
 pub use seed::{Templates, default_blocks, templates};
 
-/// The presets the app ships, by the language their text is written in: `default_preset.<lang>.toml`.
-const PRESETS: &[(&str, &str)] = &[("ko", include_str!("../default_preset.ko.toml"))];
+/// A preset's files as the app ships them: each one's place in the preset's folder, and its text.
+pub type Shipped = &'static [(&'static str, &'static str)];
+
+/// The presets the app ships, by the language their text is written in: `system_context/default_preset.<lang>/`. They are
+/// compiled in and never written: what a user edits is a copy of one, in the app's data.
+const PRESETS: &[(&str, Shipped)] = &[("ko", shipped!["system_context/default_preset.ko":
+    "pipeline.loom",
+    "entry.toml",
+    "roles/orchestrator.toml",
+    "roles/worker.toml",
+    "roles/reviewer.toml",
+    "roles/harnesser.toml",
+    "roles/architect.toml",
+    "skills/delegate.toml",
+    "skills/manage.toml",
+    "skills/report.toml",
+    "docs/user-pref.toml",
+    "docs/model-pref.toml",
+    "roles/orchestrator.commands.toml",
+    "roles/worker.commands.toml",
+    "commands.toml",
+    "roles/orchestrator.plugins.toml",
+    "roles/worker.modelPreferences.toml",
+])];
 
 /// The pipeline a new user starts from: the preset written in their language, else the first one shipped.
-pub fn default_preset(lang: &str) -> &'static str {
+pub fn default_preset(lang: &str) -> Shipped {
     PRESETS.iter().find(|(l, _)| *l == lang).unwrap_or(&PRESETS[0]).1
 }
 
-/// The document of node `path`, with the items each auto slot holds, the issues found on the way and
-/// the command seats read it by, when some role's seats read it.
+/// The document of node `path` and those that come with it, with the items each auto slot holds, the issues found
+/// on the way and the command seats read it by, when some role's seats read it.
 pub(crate) fn bake(preset: &Preset, path: &str) -> Output {
-    Output { read: serve::read_command(preset, path), ..bake_node(preset, path) }
+    let mut out = Output { read: serve::read_command(preset, path), ..bake_node(preset, path) };
+    for doc in preset.node(path).into_iter().flat_map(|node| slots::included(preset, &node)) {
+        out.text.push('\n');
+        out.text.push_str(&bake_node(preset, &doc.path).text);
+    }
+    out
 }
 
+/// The document of node `path` alone.
 pub(crate) fn bake_node(preset: &Preset, path: &str) -> Output {
     let mut out = Output::default();
     let Some(node) = preset.node(path) else {

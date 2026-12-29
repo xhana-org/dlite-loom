@@ -3,7 +3,7 @@
 //! not hold yet is a new translation of the text it stands with. English it holds matches only a text
 //! it was translated from, so a text edited after its translation stays moved however many saves
 //! follow, until its English is written anew.
-use crate::model::{Block, Doc, Preset, Node, Words};
+use crate::model::{Doc, Node, Preset, TextBlock, Words};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -31,7 +31,7 @@ pub enum Stale {
 pub(crate) fn stale(node: &Node, matched: &Matched) -> Vec<Stale> {
     let description = moved(node.description(), matched).then_some(Stale::Description);
     let blocks = node.blocks().iter().enumerate()
-        .filter(|(_, b)| b.words().into_iter().any(|(_, w)| moved(w, matched)))
+        .filter(|(_, b)| moved(&b.title, matched) || moved(&b.body, matched))
         .map(|(i, _)| Stale::Block(i));
     description.into_iter().chain(blocks).collect()
 }
@@ -41,13 +41,11 @@ impl Preset {
     /// it is matched to every text it stands with now.
     pub fn matched(&self, before: &Matched) -> Matched {
         let mut now = Matched::new();
-        for node in self.nodes() {
-            for (_, w) in node.words() {
-                let Some(en) = english(w) else { continue };
-                let texts = now.entry(en.to_owned()).or_insert_with(|| before.get(en).cloned().unwrap_or_default());
-                if !before.contains_key(en) {
-                    texts.insert(w.text.clone());
-                }
+        for (_, w) in self.nodes().flat_map(|node| node.words()) {
+            let Some(en) = english(w) else { continue };
+            let texts = now.entry(en.to_owned()).or_insert_with(|| before.get(en).cloned().unwrap_or_default());
+            if !before.contains_key(en) {
+                texts.insert(w.text.clone());
             }
         }
         now
@@ -65,25 +63,21 @@ impl Preset {
     /// Every words a node holds, as `Node::words` lists them.
     fn words_mut(&mut self) -> Vec<&mut Words> {
         let mut all = Vec::new();
-        blocks(&mut self.entry.blocks, &mut all);
+        held(&mut self.entry.blocks, &mut all);
         for role in self.roles.values_mut() {
             all.push(&mut role.description);
-            blocks(&mut role.blocks, &mut all);
+            held(&mut role.blocks, &mut all);
         }
-        for doc in [&mut self.skills, &mut self.commands, &mut self.docs].into_iter().flat_map(|s| s.values_mut()) {
-            let Doc { description, blocks: own, .. } = doc;
+        let commands = self.commands.values_mut().flat_map(|list| list.commands.values_mut());
+        for doc in self.skills.values_mut().chain(self.docs.values_mut()).chain(commands) {
+            let Doc { description, blocks, .. } = doc;
             all.push(description);
-            blocks(own, &mut all);
+            held(blocks, &mut all);
         }
         all
     }
 }
 
-fn blocks<'a>(list: &'a mut [Block], all: &mut Vec<&'a mut Words>) {
-    for block in list {
-        match block {
-            Block::Text(t) => all.extend([&mut t.title, &mut t.body]),
-            Block::Auto(a) => all.extend([&mut a.title, &mut a.description]),
-        }
-    }
+fn held<'a>(blocks: &'a mut [TextBlock], all: &mut Vec<&'a mut Words>) {
+    all.extend(blocks.iter_mut().flat_map(|b| [&mut b.title, &mut b.body]));
 }

@@ -2,21 +2,22 @@
 //! its own settings. Nothing here decides how an entry is written; `render` does.
 use crate::communication::{message_format, message_language};
 use crate::graph::Link;
-use crate::model::{Kind, Preset, Node, Of, own_kind};
+use crate::model::{Kind, Preset, Node, Of};
 use crate::output::Output;
 use crate::phrases::{fill, phrases};
-use crate::extension_builder::is_system;
+use crate::system_preset::is_system;
 use crate::graph_rules;
+use loom_contract::PLUGINS;
 
-/// Every entry names a node by its path.
+/// Every entry names a node by what seats read it by.
 pub(crate) enum Entry {
-    /// A role this node can hand work to.
-    Role { path: String, description: String },
     /// A document to read when needed, by the path `xhana read` takes.
     Document { path: String, description: String },
-    InlineCommand { path: String, description: String, usage: String },
-    /// A peer this node talks to, with the language and format it writes to that peer in.
-    Peer { path: String, description: String, lang: String, format: String },
+    /// A document that comes with this one.
+    Included { path: String, description: String },
+    /// A peer this node talks to and may open, with the models the user picked for it and the language and format
+    /// this node writes in.
+    Peer { path: String, description: String, models: Vec<String>, lang: String, format: String },
     Instruction(String),
 }
 
@@ -39,8 +40,8 @@ impl Listed {
 
 #[derive(Default)]
 pub(crate) struct Slots {
-    pub(crate) roles: Vec<Listed>,
-    pub(crate) references: Vec<Listed>,
+    pub(crate) skills: Vec<Listed>,
+    pub(crate) docs: Vec<Listed>,
     pub(crate) commands: Vec<Listed>,
     pub(crate) plugins: Vec<Listed>,
     pub(crate) communication: Vec<Listed>,
@@ -48,27 +49,24 @@ pub(crate) struct Slots {
 }
 
 /// The documents `n` reads as its own, each once and in order: what is stacked on it, then what its
-/// edges attach; a list, the documents it names, and a role those of its own lists in their
-/// place; a role, the plugins placed for it. A role's model preferences are the model dialog's, no seat's.
+/// edges attach. A list stands for what it holds: its commands, or those of its plugins that are on; a role's
+/// model preferences are for the model dialog and the roles that open it.
 pub(crate) fn attached<'a>(p: &'a Preset, n: &Node<'a>) -> Vec<Node<'a>> {
     let rules = graph_rules();
-    let mut paths: Vec<String> = Vec::new();
-    for item in n.stack() {
-        match own_kind(item) {
-            Some(Kind::Model) => {}
-            Some(_) => paths.extend(p.node(&format!("{}.{item}", n.path)).into_iter().flat_map(|list| named(&list))),
-            None => paths.push(item.clone()),
-        }
+    let mut hosts: Vec<Node<'a>> = n.stack().iter().filter_map(|path| p.node(path)).collect();
+    if matches!(n.of, Of::Commands(_) | Of::Plugins(_)) {
+        hosts.push(n.clone());
     }
-    paths.extend(p.edges.iter().filter(|e| e.from == n.path && rules.link_of(p, e) == Some(Link::Attach)).map(|e| e.to.clone()));
-    match n.of {
-        Of::Commands(..) => paths.extend(named(n)),
-        Of::Role(_) => {
-            // What a system role reads is the app's alone.
-            let plugins = p.plugins.keys().filter(|_| !is_system(&n.path));
-            paths.extend(plugins.map(|name| Kind::PluginDoc.path(name)));
-        }
-        _ => {}
+    hosts.extend(p.edges.iter().filter(|e| e.from == n.path && rules.link_of(p, e) == Some(Link::Attach)).filter_map(|e| p.node(&e.to)));
+    let mut paths: Vec<String> = hosts.into_iter().flat_map(|host| match host.of {
+        Of::Commands(list) => list.commands.keys().map(|id| format!("{}.{id}", host.path)).collect(),
+        Of::Plugins(list) => list.plugins.iter().map(|name| format!("{PLUGINS}{name}")).collect(),
+        Of::Models(_) => Vec::new(),
+        _ => vec![host.path],
+    }).collect();
+    // What a system role reads is the app's alone.
+    if n.kind == Kind::Role && !is_system(&n.path) {
+        paths.extend(p.given.iter().map(|name| format!("{PLUGINS}{name}")));
     }
     let mut list: Vec<Node<'a>> = Vec::new();
     for node in paths.iter().filter_map(|path| p.node(path)) {
@@ -79,63 +77,39 @@ pub(crate) fn attached<'a>(p: &'a Preset, n: &Node<'a>) -> Vec<Node<'a>> {
     list
 }
 
-/// The documents a list names.
-fn named(list: &Node) -> Vec<String> {
-    match list.of {
-        Of::Commands(ids, _) => ids.iter().map(|id| Kind::CommandDoc.path(id)).collect(),
-        _ => Vec::new(),
-    }
+/// The documents that come with node `n`'s own, in order.
+pub(crate) fn included<'a>(p: &'a Preset, n: &Node<'a>) -> Vec<Node<'a>> {
+    attached(p, n).into_iter().filter(|doc| matches!(doc.of, Of::Doc(d) if d.inline)).collect()
 }
 
 pub(crate) fn collect(p: &Preset, node: &Node, out: &mut Output) -> Slots {
     let rules = graph_rules();
     let mut slots = Slots::default();
     for (i, e) in p.edges.iter().enumerate() {
-        let outgoing = e.from == node.path;
-        if !outgoing && e.to != node.path {
-            continue;
-        }
-        let peer_path = if outgoing { &e.to } else { &e.from };
+        let peer_path = if e.from == node.path { &e.to } else if e.to == node.path { &e.from } else { continue };
         let Some(peer) = p.node(peer_path) else {
             out.issue("EDGE", peer_path, i + 1, 1);
             continue;
         };
-        match rules.link_of(p, e) {
-            // The entry lists the roles it enters.
-            Some(Link::Enter) if outgoing => {
-                let role = Entry::Role { path: peer.path.clone(), description: peer.description().baked().to_owned() };
-                slots.roles.push(Listed::of(role, &peer));
-            }
-            Some(Link::Talk) => slots.communication.push(Listed::of(talk(p, node, &peer, outgoing), &peer)),
-            _ => {}
+        if rules.link_of(p, e) == Some(Link::Talk) {
+            slots.communication.push(Listed::of(talk(p, node, &peer), &peer));
         }
     }
     for (i, item) in node.stack().iter().enumerate() {
-        if own_kind(item).is_none() && p.node(item).is_none() {
+        if p.node(item).is_none() {
             out.issue("DOCK", item, i + 1, 1);
         }
     }
-    let inline: &[String] = match node.of {
-        Of::Role(role) => &role.inline_commands,
-        Of::Commands(_, inline) => inline,
-        _ => &[],
-    };
     for doc in attached(p, node) {
-        let path = doc.path.clone();
-        let description = doc.description().baked().to_owned();
-        let entry = if doc.kind == Kind::CommandDoc && inline.iter().any(|id| Kind::CommandDoc.path(id) == path) {
-            let items = crate::render::slot_items(collect(p, &doc, out));
-            let usage = crate::render::sections(&doc, &items, "#####");
-            Entry::InlineCommand { path, description, usage }
-        } else {
-            Entry::Document { path, description }
-        };
-        let listed = Listed::of(entry, &doc);
+        let (path, description) = (doc.name.clone(), doc.description().baked().to_owned());
+        let inline = matches!(doc.of, Of::Doc(d) if d.inline);
+        let listed = Listed::of(if inline { Entry::Included { path, description } } else { Entry::Document { path, description } }, &doc);
         match doc.kind {
-            Kind::Skill | Kind::Docs => slots.references.push(listed),
+            Kind::Skill => slots.skills.push(listed),
+            Kind::Docs => slots.docs.push(listed),
             Kind::PluginDoc => slots.plugins.push(listed),
-            Kind::Command | Kind::CommandDoc => slots.commands.push(listed),
-            Kind::Entry | Kind::Role | Kind::Model => {}
+            Kind::CommandDoc => slots.commands.push(listed),
+            Kind::Entry | Kind::Role | Kind::Command | Kind::Plugin | Kind::Model => {}
         }
     }
     let thinking = node.thinking();
@@ -145,13 +119,21 @@ pub(crate) fn collect(p: &Preset, node: &Node, out: &mut Output) -> Slots {
     slots
 }
 
-fn talk(p: &Preset, node: &Node, peer: &Node, outgoing: bool) -> Entry {
-    // A peer this node sends work to is described.
-    let description = if outgoing { peer.description().baked().trim() } else { "" };
+fn talk(p: &Preset, node: &Node, peer: &Node) -> Entry {
     Entry::Peer {
         path: peer.path.clone(),
-        description: description.to_owned(),
+        description: peer.description().baked().trim().to_owned(),
+        models: models(p, peer),
         lang: message_language(node).to_owned(),
         format: message_format(p, node),
+    }
+}
+
+/// The models the user picked for role `node`, in their order.
+pub(crate) fn models(p: &Preset, node: &Node) -> Vec<String> {
+    let Of::Role(role) = node.of else { return Vec::new() };
+    match p.list_of(role, Kind::Model).map(|list| list.of) {
+        Some(Of::Models(keys)) => keys.iter().map(|key| key.trim().to_owned()).collect(),
+        _ => Vec::new(),
     }
 }

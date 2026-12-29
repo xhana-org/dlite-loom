@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub enum Record {
-    Layouts,
     Window,
     AgentOptions,
     AgentAdapters,
@@ -58,7 +57,6 @@ impl AppData {
 
     pub fn access<T>(&self, record: Record, operation: impl FnOnce(&Path) -> T) -> T {
         let name = match record {
-            Record::Layouts => "layouts.json",
             Record::Window => "window.json",
             Record::Reopen => "reopen.json",
             Record::Autostart => "autostart.json",
@@ -96,13 +94,9 @@ impl AppData {
         self.0.join("sources").join("presets")
     }
 
+    /// The folder preset `key`'s files are in.
     pub fn preset_source(&self, key: &str) -> PathBuf {
-        self.presets().join(format!("{}.toml", Self::safe_name(key)))
-    }
-
-    /// The edits of preset `key` the user has not finished.
-    pub fn preset_draft(&self, key: &str) -> PathBuf {
-        self.0.join("sources").join("drafts").join(format!("{}.json", Self::safe_name(key)))
+        self.presets().join(Self::safe_name(key))
     }
 
     /// Beside preset `key`: which of its roles the user joined to the app's own.

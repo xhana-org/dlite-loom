@@ -1,6 +1,7 @@
 //! Plugins for seats. What seats read of one is the guide its folder holds, once the user let it run and
-//! while it is placed where they are. A preset knows none of them: they join the copy that bakes.
-use crate::model::{AutoBlock, AutoSlot, Block, Doc, Preset, TextBlock, Words};
+//! while it is placed where they are. A preset names those its roles use and holds none of their words: these
+//! join the copy that bakes.
+use crate::model::{Doc, Kind, PluginList, Preset, TextBlock, Words};
 use crate::phrases::{fill, phrases};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -28,9 +29,9 @@ impl Guide {
 }
 
 /// How a copy of data file `file` is written.
-fn form(file: &str, form: &str) -> Block {
+fn form(file: &str, form: &str) -> TextBlock {
     let said = |text| Words { text, en: None };
-    Block::Text(TextBlock { title: Words::default(), body: said(fill(&phrases().plugin_form, &[("file", file), ("form", form.trim())])) })
+    TextBlock { title: Words::default(), body: said(fill(&phrases().plugin_form, &[("file", file), ("form", form.trim())])) }
 }
 
 /// Where a seat's own data files of a plugin are, as the end of its document.
@@ -83,20 +84,49 @@ pub(crate) fn listed(offers: Vec<Offer>) -> Vec<Listed> {
     }).collect()
 }
 
+/// The plugins on where a seat is.
+#[derive(Clone, Default, PartialEq, Eq, Hash)]
+pub struct Placed {
+    /// Read by the roles whose list names them.
+    pub on: Vec<String>,
+    /// Put there for the seat's session alone, so it reads them whatever its role lists.
+    pub given: Vec<String>,
+}
+
 impl Preset {
-    /// Gives the user's roles a document for each plugin of `placed` the user let run, with a place in their
-    /// own to list it.
-    pub(crate) fn fill_plugins(&mut self, offers: Vec<Offer>, placed: &[String]) {
-        for Offer { name, guide, data, .. } in offers.into_iter().filter(|o| o.known && placed.contains(&o.name)) {
+    /// Gives the user's roles a document for each plugin of `placed` the user let run.
+    pub(crate) fn fill_plugins(&mut self, offers: Vec<Offer>, placed: &Placed) {
+        for Offer { name, guide, data, .. } in offers.into_iter().filter(|o| o.known && (placed.on.contains(&o.name) || placed.given.contains(&o.name))) {
             let Ok(Guide { description, blocks }) = guide else { continue };
             let forms = data.into_iter().filter_map(|(file, copy)| Some(form(&file, &copy?)));
-            let blocks = blocks.into_iter().map(Block::Text).chain(forms).collect();
-            self.plugins.insert(name, Doc { description, blocks, ..Doc::default() });
+            self.guides.insert(name, Doc { description, blocks: blocks.into_iter().chain(forms).collect(), ..Doc::default() });
         }
-        // A role written without the block would not list them.
-        let unlisted = |blocks: &[Block]| !blocks.is_empty() && !blocks.iter().any(|b| matches!(b, Block::Auto(a) if a.slot == AutoSlot::Plugins));
-        for role in self.roles.values_mut().filter(|r| !self.plugins.is_empty() && unlisted(&r.blocks)) {
-            role.blocks.push(Block::Auto(AutoBlock { slot: AutoSlot::Plugins, title: Words::default(), description: Words::default() }));
+        self.given = placed.given.clone();
+    }
+
+    /// The role node `path` belongs to: the one it is stacked on, else itself.
+    pub fn role_of(&self, path: &str) -> String {
+        self.roles().find(|(_, role)| role.stack.iter().any(|held| held == path)).map_or_else(|| path.to_owned(), |(role, _)| role)
+    }
+
+    /// Lists plugin `name` for `role`, or every role with none named. False when each lists it.
+    pub(crate) fn list_plugin(&mut self, role: Option<&str>, name: &str) -> bool {
+        let mut changed = false;
+        let roles: Vec<String> = self.roles.keys().map(|id| Kind::Role.path(id)).filter(|path| role.is_none_or(|role| role == path)).collect();
+        for path in roles {
+            let id = path.trim_start_matches("roles.");
+            if let Some(list) = self.list_of(&self.roles[id], Kind::Plugin).map(|node| node.path) {
+                let held = &mut self.plugins[&list].plugins;
+                if held.iter().any(|held| held == name) { continue; }
+                held.push(name.to_owned());
+            } else {
+                let own = format!("{path}.plugins");
+                let list = std::iter::once(own.clone()).chain((2..).map(|n| format!("{own}-{n}"))).find(|p| !self.plugins.contains_key(p)).unwrap_or(own);
+                self.plugins.insert(list.clone(), PluginList { position: None, plugins: vec![name.to_owned()] });
+                self.roles[id].stack.push(list);
+            }
+            changed = true;
         }
+        changed
     }
 }

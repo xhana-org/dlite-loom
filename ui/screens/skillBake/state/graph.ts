@@ -1,60 +1,60 @@
-import type { Doc, Edge, Entry, GraphRules, Kind, Preset, Loose, Position, Role } from "../../../services/bake";
+import type { CommandList, Doc, Edge, Entry, GraphRules, Kind, ModelList, PluginList, Preset, Position, Role } from "../../../services/bake";
 import { transition, type Places, type Point, type Session } from "./session.ts";
-import { defaultBlocksFor, defaultInlineCommands } from "./blockTemplates.ts";
+import { defaultBlocksFor } from "./blockTemplates.ts";
 import { isSystemNode } from "../../../shared/state/systemNodes.ts";
 
 export type State = { preset: Preset; session: Session; rules?: GraphRules };
 
 /** Each section of the preset and the kind of the nodes it holds: a node's path is `<section>.<id>`. */
-export const SECTIONS = { roles: "Role", skills: "Skill", commands: "CommandDoc", docs: "Docs" } as const;
+export const SECTIONS = { roles: "Role", skills: "Skill", docs: "Docs" } as const;
 export type Section = keyof typeof SECTIONS;
 type DocSection = Exclude<Section, "roles">;
-/** The lists a role holds of its own, one of each, by kind: the field, which is also the word for it in the role's stack. */
-export const OWN = { Command: "commands", Model: "modelPreferences" } as const;
-export type OwnKind = keyof typeof OWN;
-const OWN_KINDS = Object.keys(OWN) as OwnKind[];
-export const isOwn = (kind?: Kind): kind is OwnKind => kind !== undefined && Object.hasOwn(OWN, kind);
-const isOwnWord = (word: string) => OWN_KINDS.some((kind) => OWN[kind] === word);
-type OwnList = { Command: string[]; Model: string[] };
-/** The section a plugin's document is read in: its words are its folder's, so the preset holds none. */
+/** The kinds that hold a list: the section they are in, each by its path, and the word they are named by, after the role it
+ * was made for (`roles.worker.commands`) or alone. Whose it is, only the role's stack says. */
+export const LISTS = {
+  Command: { section: "commands", word: "commands" },
+  Plugin: { section: "plugins", word: "plugins" },
+  Model: { section: "models", word: "modelPreferences" },
+} as const;
+export type ListKind = keyof typeof LISTS;
+const LIST_KINDS = Object.keys(LISTS) as ListKind[];
+export const isList = (kind?: Kind): kind is ListKind => kind !== undefined && Object.hasOwn(LISTS, kind);
+type ListNode = { Command: CommandList; Plugin: PluginList; Model: ModelList };
+/** What a plugin's document is read under: its words are its folder's, so the preset holds none. */
 export const PLUGINS = "plugins";
 
 export const sectionOf = (kind: Kind) => (Object.keys(SECTIONS) as Section[]).find((s) => SECTIONS[s] === kind);
 
-/** A node by its path: the entry, a role, a document, or one of a role's own lists. A list is the list
- * itself; `holder` is the role or loose card it is a field of, so nothing reads the role's own fields as the list's. */
+/** A node by its path: the entry, a role, a document, a list, or a command a list holds (`<list>.<id>`). */
 export type At =
   | { kind: "Entry"; node: Entry }
   | { kind: "Role"; node: Role; id: string }
   | { kind: "Skill" | "Docs" | "CommandDoc"; node: Doc; id: string }
   | { kind: "PluginDoc"; id: string }
-  | { [K in OwnKind]: { kind: K; list: OwnList[K]; holder: Role | Loose } }[OwnKind];
+  | { [K in ListKind]: { kind: K; list: ListNode[K] } }[ListKind];
 
-/** The list of `kind` that `holder` holds. */
-const listIn = (holder: Role | Loose, kind: OwnKind) =>
-  holder[OWN[kind]] && ({ kind, list: holder[OWN[kind]], holder } as Extract<At, { kind: OwnKind }>);
+const listsOf = (preset: Preset, kind: ListKind) => preset[LISTS[kind].section] as Record<string, CommandList | PluginList | ModelList>;
+/** How many things a list holds. */
+export const held = (found: Extract<At, { kind: ListKind }>) =>
+  found.kind === "Command" ? Object.keys(found.list.commands).length : found.kind === "Plugin" ? found.list.plugins.length : found.list.modelPreferences.length;
 
 export function at(preset: Preset, path: string): At | undefined {
   if (path === "entry") return { kind: "Entry", node: preset.entry };
-  const [head, id, own, ...rest] = path.split(".");
-  if (id === undefined || rest.length) return undefined;
-  if (head === "island") {
-    const loose = own === undefined ? preset.island?.[Number(id)] : undefined;
-    if (!loose) return undefined;
-    return OWN_KINDS.map((kind) => listIn(loose, kind)).find(Boolean);
+  for (const kind of LIST_KINDS) {
+    const lists = listsOf(preset, kind);
+    if (Object.hasOwn(lists, path)) return { kind, list: lists[path] } as Extract<At, { kind: ListKind }>;
   }
-  if (head === "roles") {
-    const role = Object.hasOwn(preset.roles, id) ? preset.roles[id]! : undefined;
-    if (!role) return undefined;
-    if (own === undefined) return { kind: "Role", node: role, id };
-    const kind = OWN_KINDS.find((k) => OWN[k] === own);
-    return kind && listIn(role, kind);
+  const cut = path.lastIndexOf(".");
+  if (cut < 0) return undefined;
+  const [host, id] = [path.slice(0, cut), path.slice(cut + 1)];
+  if (Object.hasOwn(preset.commands, host)) {
+    const commands = preset.commands[host]!.commands;
+    return Object.hasOwn(commands, id) ? { kind: "CommandDoc", node: commands[id]!, id } : undefined;
   }
-  if (head === PLUGINS) return own === undefined ? { kind: "PluginDoc", id } : undefined;
-  const kind = (SECTIONS as Record<string, Kind>)[head ?? ""];
-  const docs = kind && (preset[head as DocSection] as Record<string, Doc>);
-  if (!docs || own !== undefined || !Object.hasOwn(docs, id)) return undefined;
-  return { kind: kind as "Skill" | "Docs" | "CommandDoc", node: docs[id]!, id };
+  if (host === PLUGINS) return { kind: "PluginDoc", id };
+  if (!Object.hasOwn(SECTIONS, host) || !Object.hasOwn(preset[host as Section], id)) return undefined;
+  if (host === "roles") return { kind: "Role", node: preset.roles[id]!, id };
+  return { kind: SECTIONS[host as DocSection], node: preset[host as DocSection][id]!, id };
 }
 
 export const kindAt = (preset: Preset, path: string) => at(preset, path)?.kind;
@@ -62,21 +62,22 @@ export const kindAt = (preset: Preset, path: string) => at(preset, path)?.kind;
 export const idOf = (path: string) => path.slice(path.lastIndexOf(".") + 1);
 
 /** The paths stacked on `path`, in order. */
-export function children(preset: Preset, path: string): string[] {
-  const stack = stackHolder(preset, path)?.stack ?? [];
-  return stack.map((item) => (isOwnWord(item) ? `${path}.${item}` : item));
-}
+export const children = (preset: Preset, path: string): string[] => [...(stackHolder(preset, path)?.stack ?? [])];
 
 /** Every path a stack names. */
 const stacked = (preset: Preset) =>
-  new Set([...Object.keys(preset.roles).map((id) => `roles.${id}`), ...Object.keys(preset.skills).map((id) => `skills.${id}`)]
-    .flatMap((host) => children(preset, host)));
+  new Set([...Object.values(preset.roles), ...Object.values(preset.skills)].flatMap((host) => host.stack ?? []));
 
-/** The cards that stand on their own: the entry, the roles, documents no stack holds, and the loose lists. */
+/** The role list `path` is stacked on. */
+export const hostOf = (preset: Preset, path: string) =>
+  Object.keys(preset.roles).map((id) => `roles.${id}`).find((role) => stackHolder(preset, role)?.stack?.includes(path));
+
+/** The cards that stand on their own: the entry, the roles, and what no stack holds. */
 export function roots(preset: Preset): string[] {
-  const held = stacked(preset);
-  const free = (["skills", "docs"] as const).flatMap((s) => Object.keys(preset[s]).map((id) => `${s}.${id}`)).filter((p) => !held.has(p));
-  return ["entry", ...Object.keys(preset.roles).map((id) => `roles.${id}`), ...free, ...(preset.island ?? []).map((_, i) => `island.${i}`)];
+  const on = stacked(preset);
+  const free = (["skills", "docs"] as const).flatMap((s) => Object.keys(preset[s]).map((id) => `${s}.${id}`));
+  const lists = LIST_KINDS.flatMap((kind) => Object.keys(listsOf(preset, kind)));
+  return ["entry", ...Object.keys(preset.roles).map((id) => `roles.${id}`), ...[...free, ...lists].filter((p) => !on.has(p))];
 }
 
 /** Where a standing card is, read from and written to the preset in whole units. */
@@ -84,12 +85,12 @@ export function places(preset: Preset): Places {
   return {
     get(path) {
       const found = at(preset, path);
-      const p = found && standing(preset, found)?.position;
+      const p = found && standing(preset, path, found)?.position;
       return found && { x: p?.[0] ?? 0, y: p?.[1] ?? 0 };
     },
     set(path, point) {
       const found = at(preset, path);
-      const node = found && standing(preset, found);
+      const node = found && standing(preset, path, found);
       if (!node) return;
       const [x, y] = [Math.round(point.x), Math.round(point.y)];
       // Written in place, so only the coordinate that moved tells its readers.
@@ -99,12 +100,10 @@ export function places(preset: Preset): Places {
   };
 }
 
-const isLoose = (preset: Preset, node: object): node is Loose => !!preset.island?.includes(node as Loose);
-
-/** What holds the `position` of the card at `found`: the node itself, or a loose list's own card. A role's list and a
- * command document have none: one sits under its role, the other never stands. */
-function standing(preset: Preset, found: At): { position?: Position } | undefined {
-  if ("list" in found) return isLoose(preset, found.holder) ? found.holder : undefined;
+/** What holds the `position` of the card at `found`: the node itself. A stacked list has none, sitting under its role, and
+ * neither do a command and a plugin, which are no cards. */
+function standing(preset: Preset, path: string, found: At): { position?: Position } | undefined {
+  if ("list" in found) return stacked(preset).has(path) ? undefined : found.list;
   return found.kind === "CommandDoc" || found.kind === "PluginDoc" ? undefined : found.node;
 }
 
@@ -121,23 +120,31 @@ export const isNodeId = (id: string) => /^[a-z][a-z0-9-]{0,63}$/.test(id);
 /** What a typed name is as an id: lowercase, with spaces as `-`. */
 export const toNodeId = (text: string) => text.trim().toLowerCase().replace(/\s+/g, "-");
 
-/** `base` when it is free in `section`, else the first free `base-<n>`. */
-export function freeId(preset: Preset, section: Section, base: string) {
-  const taken = preset[section] as Record<string, unknown>;
+/** `base` when it is free among `taken`, else the first free `base-<n>`. */
+export function free(taken: object, base: string) {
   if (!Object.hasOwn(taken, base)) return base;
   let n = 2;
   while (Object.hasOwn(taken, `${base}-${n}`)) n++;
   return `${base}-${n}`;
 }
 
+/** The nodes `path` is named among, and its own name there. */
+function named(preset: Preset, path: string): [Record<string, unknown>, string] | undefined {
+  const cut = path.lastIndexOf(".");
+  const [host, id] = [path.slice(0, cut), path.slice(cut + 1)];
+  if (Object.hasOwn(preset.commands, host)) return [preset.commands[host]!.commands, id];
+  return Object.hasOwn(SECTIONS, host) ? [preset[host as Section], id] : undefined;
+}
+
 /** Why `text` cannot rename node `path`, or `undefined` when it can. */
 export function idProblem(preset: Preset, path: string, text: string) {
-  const [section, id] = path.split(".") as [Section, string];
+  const [among, id] = named(preset, path) ?? [];
   const next = toNodeId(text);
-  if (next === id || !(section in SECTIONS)) return undefined;
+  if (!among || next === id) return undefined;
   if (isSystemNode(path)) return "시스템 노드의 이름은 바꿀 수 없습니다.";
   if (!isNodeId(next)) return "이름은 영문 소문자로 시작하고 소문자·숫자·-만 씁니다.";
-  if (Object.hasOwn(preset[section], next)) return `${next}은(는) 이미 쓰는 이름입니다.`;
+  const lists = path.startsWith("roles.") && LIST_KINDS.some((kind) => Object.keys(listsOf(preset, kind)).some((list) => list.startsWith(`roles.${next}.`)));
+  if (Object.hasOwn(among, next) || (among === preset.roles && lists)) return `${next}은(는) 이미 쓰는 이름입니다.`;
   return undefined;
 }
 
@@ -151,27 +158,27 @@ function renameKey<T>(record: Record<string, T>, from: string, to: string) {
 /** Renames node `path` to what `text` is as an id, and every place that names it. False when it cannot. */
 export function renameId(s: State, path: string, text: string) {
   const { preset, session } = s;
-  const [section, id] = path.split(".") as [Section, string];
+  const [among, id] = named(preset, path) ?? [];
   const next = toNodeId(text);
   if (next === id) return true;
-  if (!(section in SECTIONS) || !Object.hasOwn(preset[section], id) || idProblem(preset, path, text)) return false;
+  if (!among || id === undefined || !Object.hasOwn(among, id) || idProblem(preset, path, text)) return false;
   const selected = edgeOf(preset, session.edge);
-  renameKey(preset[section] as Record<string, unknown>, id, next);
-  const to = `${section}.${next}`;
-  // A path names the node itself, or a role's own list beneath it.
+  renameKey(among, id, next);
+  const to = path.slice(0, -id.length) + next;
+  // A path names the node itself, or what is named after it: a role's lists and the commands they hold.
   const swap = (p: string) => (p === path ? to : p.startsWith(path + ".") ? to + p.slice(path.length) : p);
+  for (const kind of LIST_KINDS) {
+    const lists = listsOf(preset, kind);
+    for (const list of Object.keys(lists)) if (swap(list) !== list) renameKey(lists, list, swap(list));
+  }
   for (const host of [...Object.values(preset.roles), ...Object.values(preset.skills)]) {
     const stack = host.stack;
     if (!stack) continue;
-    stack.forEach((word, i) => {
-      const renamed = swap(word);
-      if (renamed !== word) stack[i] = renamed;
+    stack.forEach((held, i) => {
+      const renamed = swap(held);
+      if (renamed !== held) stack[i] = renamed;
     });
   }
-  if (section === "commands")
-    for (const list of [...Object.values(preset.roles), ...(preset.island ?? [])])
-      for (const key of ["commands", "inlineCommands"] as const)
-        if (list[key]) list[key] = list[key].map((c) => (c === id ? next : c));
   for (const e of preset.edges ?? []) {
     e.from = swap(e.from);
     e.to = swap(e.to);
@@ -183,27 +190,25 @@ export function renameId(s: State, path: string, text: string) {
   return true;
 }
 
-/** A new command document. */
-export function newDoc(preset: Preset) {
-  const id = freeId(preset, "commands", "command-doc");
-  preset.commands[id] = { blocks: defaultBlocksFor("CommandDoc") };
-  return id;
-}
+/** The sections nodes are in, each with the path of a node by its key there. */
+const NODES = [
+  ...(Object.keys(SECTIONS) as Section[]).map((section) => [section, (key: string) => `${section}.${key}`] as const),
+  ...LIST_KINDS.map((kind) => [LISTS[kind].section, (key: string) => key] as const),
+];
 
-/** Shows the roles of `system`, the app's own, beside the user's. They are drawn like any other and never edited
- * or saved; only an edge joining one to a role of the user's is the user's. Its entry stays out: the user's is not the
- * one its roles come in by. */
+/** Puts the nodes of `system`, the app's own, among the user's. They are drawn like any other and never edited or
+ * saved; only an edge joining one of its roles to a role of the user's is the user's. Its entry stays out: the user's is
+ * not the one its roles come in by. */
 export function showSystem(preset: Preset, system: Preset) {
-  for (const [id, role] of Object.entries(system.roles)) {
-    preset.roles[id] = { ...role, position: role.position ? [...role.position] : freePlace(preset) };
-  }
+  for (const [section] of NODES) Object.assign(preset[section], JSON.parse(JSON.stringify(system[section])));
+  for (const id of Object.keys(system.roles)) preset.roles[id]!.position ??= freePlace(preset);
 }
 
 /** `preset` with none of their nodes. The edges to them stay: the host keeps those beside the preset. */
 export function withoutSystem(preset: Preset): Preset {
-  const own = <T>(nodes: Record<string, T>) =>
-    Object.fromEntries(Object.entries(nodes).filter(([id]) => !isSystemNode(`roles.${id}`)));
-  return { ...preset, roles: own(preset.roles) };
+  const own = NODES.map(([section, path]) =>
+    [section, Object.fromEntries(Object.entries(preset[section]).filter(([key]) => !isSystemNode(path(key))))]);
+  return { ...preset, ...Object.fromEntries(own) };
 }
 
 /** Where a new card goes: the first free place in rows from the top left. */
@@ -217,36 +222,27 @@ function freePlace(preset: Preset): Position {
   return [x, y];
 }
 
-/** Adds a node of `kind`: a document named by its kind (`skill`, then `skill-2`) until the user renames it, or a role's own
- * list: every command document, or no model yet. On the one selected role that takes it, it stacks there. */
-export function addNode(s: State, kind: Kind) {
+/** Adds a node of `kind`, named by its kind (`skill`, then `skill-2`) until the user renames it: `made` when it comes from
+ * elsewhere, with a name of its own. On the one selected role that takes it, it stacks there. */
+export function addNode(s: State, kind: Kind, made?: { id: string; node: object }) {
   const { preset, session } = s;
   const position = freePlace(preset);
   const role = session.selected.length === 1 ? session.document : "";
   let path: string;
-  if (isOwn(kind)) {
-    const first: OwnList = { Command: Object.keys(preset.commands), Model: [] };
-    const list = kind === "Command"
-      ? { commands: first.Command, inlineCommands: defaultInlineCommands(first.Command) }
-      : { modelPreferences: first.Model };
-    const host = at(preset, role);
-    if (host?.kind === "Role" && canDock(s.rules, preset, kind, role)) {
-      Object.assign(host.node, list);
-      insertStack(host.node, OWN[kind]);
-      path = `${role}.${OWN[kind]}`;
-    } else {
-      preset.island = [...(preset.island ?? []), { position, ...list }];
-      path = `island.${preset.island.length - 1}`;
-    }
+  if (isList(kind)) {
+    const { word } = LISTS[kind];
+    const first: ListNode = { Command: { commands: {} }, Plugin: { plugins: [] }, Model: { modelPreferences: [] } };
+    path = free(listsOf(preset, kind), word);
+    listsOf(preset, kind)[path] = { ...(made?.node as ListNode[ListKind] | undefined ?? first[kind]), position };
   } else {
     const section = sectionOf(kind);
-    if (!section || kind === "Entry" || kind === "CommandDoc") return;
+    if (!section) return;
     const nodes = preset[section] as Record<string, Role | Doc>;
-    const id = freeId(preset, section, kind.toLowerCase());
-    nodes[id] = { position, blocks: defaultBlocksFor(kind) };
+    const id = free(nodes, made?.id ?? kind.toLowerCase());
+    nodes[id] = { ...(made?.node ?? { blocks: defaultBlocksFor(kind) }), position };
     path = `${section}.${id}`;
-    if (role && canDock(s.rules, preset, kind, role)) dock(s, path, undefined, role, false, { x: position[0], y: position[1] });
   }
+  if (role && canDock(s.rules, preset, kind, role)) path = dock(s, path, undefined, role, false, { x: position[0], y: position[1] }) ?? path;
   transition(session, { type: "select", id: path });
   transition(session, { type: "edit" });
 }
@@ -280,8 +276,8 @@ export const stackable = (rules: GraphRules | undefined, kind?: Kind) =>
 export function canDock(rules: GraphRules | undefined, preset: Preset, kind: Kind, host: string, moving?: string) {
   const h = at(preset, host);
   if (!h || isSystemNode(host) || !rules?.kinds[h.kind]?.stack || !rules.kinds[h.kind]?.holds?.includes(kind)) return false;
-  // A role holds one list of each kind, its own.
-  return h.kind !== "Role" || !isOwn(kind) || !h.node[OWN[kind]] || moving === `${host}.${OWN[kind]}`;
+  // A role holds one list of each kind.
+  return h.kind !== "Role" || !isList(kind) || (h.node.stack ?? []).every((path) => path === moving || kindAt(preset, path) !== kind);
 }
 
 /** Whether an edge from → to may exist next to the other edges, leaving out the edge `except` (the one being moved). */
@@ -309,34 +305,21 @@ export function choose(s: State, id: string) {
   transition(s.session, { type: "edge", id: edgeKey(edge), source: edge.from });
 }
 
-/** The entry is the pipeline's one starting point and the system/plugin nodes are not preset deletions. */
-export const deletable = (path: string) => path !== "entry" && !isSystemNode(path) && !path.startsWith(PLUGINS + ".");
+/** The entry is the pipeline's one starting point, and the system nodes are the app's. */
+export const deletable = (path: string) => path !== "entry" && !isSystemNode(path);
 
-/** Takes a role's own list off it, or a loose one off the island, leaving no word for it in the stack. */
-function dropList(preset: Preset, path: string) {
-  const found = at(preset, path);
-  if (!found || !("list" in found)) return;
-  const field = OWN[found.kind];
-  const holder = found.holder;
-  if (isLoose(preset, holder)) preset.island = preset.island!.filter((l) => l !== holder);
-  else {
-    delete holder[field];
-    if (field === "commands") delete holder.inlineCommands;
-    removeWhere(holder.stack, word => word === field);
-  }
-}
-
-/** Deletes `paths` and every place that names them. */
+/** Deletes `paths` and every place that names them. A role's lists go with it. */
 function removeNodes(preset: Preset, paths: string[]) {
-  // Loose lists go by their node, before any index moves.
-  for (const path of paths.filter((p) => isOwn(kindAt(preset, p)))) dropList(preset, path);
-  const gone = (p: string) => paths.some((path) => p === path || p.startsWith(path + "."));
-  for (const path of paths) {
-    const [section, id] = path.split(".") as [Section, string];
-    if (section in SECTIONS && id !== undefined && path.split(".").length === 2) delete (preset[section] as Record<string, unknown>)[id];
+  const lists = paths.flatMap((path) => kindAt(preset, path) === "Role" ? children(preset, path).filter((p) => isList(kindAt(preset, p))) : []);
+  const gone = new Set([...paths, ...lists]);
+  for (const path of gone) {
+    const kind = kindAt(preset, path);
+    if (isList(kind)) { delete listsOf(preset, kind)[path]; continue; }
+    const [among, id] = named(preset, path) ?? [];
+    if (among && id !== undefined) delete among[id];
   }
-  for (const host of [...Object.values(preset.roles), ...Object.values(preset.skills)]) removeWhere(host.stack, gone);
-  preset.edges = preset.edges?.filter((e) => !gone(e.from) && !gone(e.to));
+  for (const host of [...Object.values(preset.roles), ...Object.values(preset.skills)]) removeWhere(host.stack, (path) => gone.has(path));
+  preset.edges = preset.edges?.filter((e) => !gone.has(e.from) && !gone.has(e.to));
 }
 
 export function removeSelected(s: State) {
@@ -351,51 +334,44 @@ export function removeSelected(s: State) {
   transition(session, { type: "select", id: "entry" });
 }
 
-/** Deletes a user's own command document, and every list's reading of it. */
-export function removeDoc(preset: Preset, id: string) {
-  delete preset.commands[id];
-  for (const list of [...Object.values(preset.roles), ...(preset.island ?? [])])
-    for (const key of ["commands", "inlineCommands"] as const)
-      if (list[key]?.includes(id)) list[key] = list[key].filter((d) => d !== id);
-}
-
 /** Carries the card at `path` from host `from` (none when it stands alone) onto host `to`, before `before`, or onto the canvas
- * at `point`. A document is one node wherever it is stacked: carrying moves it, a copy stacks it on one more host. A role's
- * own list belongs to it: a copy is a list of its own. Answers where the card ended up, or undefined. */
+ * at `point`. A document is one node wherever it is stacked: carrying moves it, a copy stacks it on one more host. A list is
+ * one role's: a copy is a list of its own, and it is named after the role it is put on. Answers where the card ended up, or
+ * undefined. */
 export function dock(s: State, path: string, from: string | undefined, to: string | undefined, copy: boolean, point: Point, before?: string) {
   const { preset, rules } = s;
   const found = at(preset, path);
-  if (!found || found.kind === "PluginDoc" || !stackable(rules, found.kind) || isSystemNode(path)) return undefined;
+  if (!found || !stackable(rules, found.kind) || isSystemNode(path)) return undefined;
   const position: Position = [Math.round(point.x), Math.round(point.y)];
-  if ("list" in found) {
-    if (to && !canDock(rules, preset, found.kind, to, copy ? undefined : path)) return undefined;
-    if (to && path.startsWith(to + ".")) return reorder(preset, to, path, before);
-    const field = OWN[found.kind];
-    // A plain copy: the list may be a live store value, which structuredClone cannot read.
-    const list = { [field]: [...found.list] };
-    if (found.kind === "Command" && found.holder.inlineCommands?.length)
-      Object.assign(list, { inlineCommands: [...found.holder.inlineCommands] });
-    if (!copy) dropList(preset, path);
-    if (!to) {
-      preset.island = [...(preset.island ?? []), { position, ...list }];
-      return `island.${preset.island.length - 1}`;
-    }
-    const role = preset.roles[idOf(to)]!;
-    Object.assign(role, list);
-    insertStack(role, field, before ? children(preset, to).indexOf(before) : -1);
-    return `${to}.${field}`;
-  }
-  if (to && !canDock(rules, preset, found.kind, to)) return undefined;
+  if (to && !canDock(rules, preset, found.kind, to, copy ? undefined : path)) return undefined;
   if (to && from === to && !copy) return reorder(preset, to, path, before);
   const host = (p: string) => stackHolder(preset, p);
+  const place = (item: string) => insertStack(host(to!)!, item, before ? children(preset, to!).indexOf(before) : -1);
+  if ("list" in found) {
+    const lists = listsOf(preset, found.kind);
+    if (!copy && !from && !to) { found.list.position = position; return path; }
+    // A plain copy: the list may be a live store value, which structuredClone cannot read.
+    const list = JSON.parse(JSON.stringify(found.list)) as CommandList | PluginList | ModelList;
+    if (!copy) {
+      delete lists[path];
+      if (from) removeWhere(host(from)?.stack, (item) => item === path);
+    }
+    const { word } = LISTS[found.kind];
+    const next = free(lists, to ? `${to}.${word}` : word);
+    if (to) delete list.position;
+    else list.position = position;
+    lists[next] = list;
+    if (to) place(next);
+    return next;
+  }
   if (to && host(to)?.stack?.includes(path)) return undefined;
   if (copy && !to) return undefined;
   const origin = from && !copy ? host(from) : undefined;
-  removeWhere(origin?.stack, word => word === path);
+  removeWhere(origin?.stack, item => item === path);
+  if (!("node" in found)) return undefined;
   const node = found.node as Doc;
   if (to) {
-    const target = host(to)!;
-    insertStack(target, path, before ? children(preset, to).indexOf(before) : -1);
+    place(path);
     // Stacked, it is read through its host: the edges it stood with go.
     delete node.position;
     removeWhere(preset.edges, e => e.from === path || e.to === path);

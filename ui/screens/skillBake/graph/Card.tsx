@@ -1,6 +1,6 @@
 import { createSignal, For, Show } from "solid-js";
 import { dynamic } from "@solidjs/web";
-import { at, idOf, isOwn, kindLabel } from "../state/graph";
+import { at, held, idOf, isList, kindLabel, LISTS, PLUGINS } from "../state/graph";
 import { NODE_KINDS } from "../../../shared/nodeKinds";
 import { isSystemNode } from "../../../shared/state/systemNodes";
 import { work as w } from "../state/workspaceStore";
@@ -13,7 +13,7 @@ export const dockHeight = 34;
 export const dockIndent = 10;
 export type Placement = { key: string; id: string; host?: string; parentKey?: string; root?: string; depth?: number; x: number; y: number; height: number };
 
-const ownLabel = (kind?: Kind) => kind === "Command" ? "commands" : kind === "Model" ? "models" : "";
+const listLabel = (kind?: Kind) => kind === "Model" ? "models" : isList(kind) ? LISTS[kind].word : "";
 
 /** The kind's icon, its top left corner at (x, y). */
 function KindIcon(props: { kind: Kind; x: number; y: number; size: number }) {
@@ -61,12 +61,12 @@ export function Card(props: {
     return `M${x} ${y}h${wd}v${ht}h${-wd}Z M0 0v${h}h${width}v${-h}Z`;
   };
   const node = () => at(w.state.preset, props.card.id);
-  /** A role's own list shows no id: its card reads its kind, and a chip how many it holds. */
-  const shared = () => isOwn(node()?.kind);
+  /** A list shows no id: its card reads its kind, and a chip how many it holds. */
+  const shared = () => isList(node()?.kind);
   const kind = () => kindLabel(node()?.kind ?? "Skill");
   const picks = () => {
     const n = node();
-    return n && "list" in n ? Object.keys(n.list).length : 0;
+    return n && "list" in n ? held(n) : 0;
   };
   const stacked = () => props.card.host !== undefined || (props.ghost && props.card.height === dockHeight);
   const cardWidth = () => stacked() ? width - dockIndent * (props.card.depth ?? 1) : width;
@@ -75,7 +75,7 @@ export function Card(props: {
     <Show when={editing() && w.node?.path === props.card.id} fallback={
       <text x={x} y={y} class={stacked() ? css.feature : css.name}
         onPointerDown={e => {
-          if (e.button || e.pointerType === "touch" || props.ghost || w.node?.path !== props.card.id || isSystemNode(props.card.id) || node()?.kind === "PluginDoc" || w.state.session.selected.length !== 1) return;
+          if (e.button || e.pointerType === "touch" || props.ghost || w.node?.path !== props.card.id || isSystemNode(props.card.id) || w.state.session.selected.length !== 1) return;
           e.stopPropagation();
           edit(true);
         }}>{idOf(props.card.id).slice(0,length)}</text>
@@ -99,7 +99,9 @@ export function Card(props: {
     const h = w.hovered;
     if (!h || h.source !== "doc") return false;
     if (h.path === props.card.id) return true;
-    return node()?.kind === "Command" && props.card.host === w.page?.path && h.path.startsWith("commands.");
+    const n = node();
+    if (n?.kind === "Plugin") return props.card.host === w.page?.path && n.list.plugins.some((name) => h.path === `${PLUGINS}.${name}`);
+    return n?.kind === "Command" && h.path.startsWith(props.card.id + ".");
   };
   return (
     <Show when={node()}>
@@ -127,7 +129,7 @@ export function Card(props: {
               <KindIcon kind={node()!.kind} x={10} y={dockHeight / 2 - 7} size={14} />
               <Show when={!shared()} fallback={
                 <>
-                  <text x="30" y={dockHeight / 2 + 4.5} class={css.feature}>{ownLabel(node()?.kind)}</text>
+                  <text x="30" y={dockHeight / 2 + 4.5} class={css.feature}>{listLabel(node()?.kind)}</text>
                   <Chip value={picks()} right={cardWidth() - 10} y={dockHeight / 2} />
                 </>
               }>
@@ -142,7 +144,7 @@ export function Card(props: {
           <text x="32" y="23.5" class={css.kind}>{kind()}</text>
           <Show when={!shared()} fallback={
             <>
-              <text x="14" y="49" class={css.name}>{ownLabel(node()?.kind)}</text>
+              <text x="14" y="49" class={css.name}>{listLabel(node()?.kind)}</text>
               <Chip value={picks()} right={width - 12} y={44.5} />
             </>
           }>

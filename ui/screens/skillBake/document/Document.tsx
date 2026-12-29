@@ -1,17 +1,16 @@
 import { createEffect, createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import GripVertical from "@lucide/solid/icons/grip-vertical";
-import Users from "@lucide/solid/icons/users";
 import BookOpen from "@lucide/solid/icons/book-open";
 import MessagesSquare from "@lucide/solid/icons/messages-square";
 import ListChecks from "@lucide/solid/icons/list-checks";
+import Sparkles from "@lucide/solid/icons/sparkles";
 import Terminal from "@lucide/solid/icons/terminal";
 import Puzzle from "@lucide/solid/icons/puzzle";
 import AlignLeft from "@lucide/solid/icons/text-align-start";
-import Pencil from "@lucide/solid/icons/pencil";
 import Plus from "@lucide/solid/icons/plus";
 import RotateCcw from "@lucide/solid/icons/rotate-ccw";
-import { bake, isAuto, type AutoSlot, type Block, type Result, type Words } from "../../../services/bake";
+import { AUTO_SLOTS, bake, type AutoSlot, type Result, type TextBlock, type Words } from "../../../services/bake";
 import { work as w } from "../state/workspaceStore";
 import { at, idOf } from "../state/graph";
 import { defaultBlocksFor, slotWords } from "../state/blockTemplates";
@@ -19,7 +18,7 @@ import { shown } from "../state/words";
 import { instructionLabel } from "../state/blocks";
 import { dragSource, dropZone } from "../../../shared/interactions/drag";
 import * as css from "./Document.css";
-import { PluginPage } from "./PluginPage";
+import { PluginListPage, PluginPage } from "./PluginPage";
 import { shownWorkspace } from "../../../shared/state/presets";
 import { pluginsOf } from "../../../shared/state/pins";
 import { RoleModels } from "./RoleModels";
@@ -29,8 +28,8 @@ import { NODE_KINDS } from "../../../shared/nodeKinds";
 import { checkId, commitId, ID_RULE } from "../state/idInput";
 
 const slotLabels: Record<AutoSlot, string> = {
-  roles: "역할 목록",
-  references: "참조 문서",
+  skills: "스킬",
+  docs: "참조 문서",
   commands: "CLI 명령",
   plugins: "플러그인",
   communication: "통신",
@@ -38,8 +37,8 @@ const slotLabels: Record<AutoSlot, string> = {
 };
 
 const slotIcons: Record<AutoSlot, () => JSX.Element> = {
-  roles: () => <Users />,
-  references: () => <BookOpen />,
+  skills: () => <Sparkles />,
+  docs: () => <BookOpen />,
   commands: () => <Terminal />,
   plugins: () => <Puzzle />,
   communication: () => <MessagesSquare />,
@@ -52,10 +51,12 @@ function Editor(props: { id: string }) {
   const entry = () => w.page?.kind === "Entry";
   const [result, setResult] = createSignal<Result | undefined>();
   const [error, setError] = createSignal("");
+  /** The reset was pressed once: what is written here goes only on a second press. */
+  const [resetting, setResetting] = createSignal(false);
   let revision = 0;
 
   /** The English view writes each field's translation; the text stays the truth, so a field with no text has
-   * nothing to translate, and the blocks' order and headings are set in the text view. */
+   * nothing to translate, and the blocks' order is set in the text view. */
   const showingEnglish = () => w.english;
   const untranslatable = (field: Words | undefined) => showingEnglish() && !field?.text.trim();
   /** A field in the language shown: its text, or the English it holds. */
@@ -63,10 +64,10 @@ function Editor(props: { id: string }) {
   const hint = (own: string) => (showingEnglish() ? "번역 없음" : own);
   const description = () => { const n = w.page; return n && "node" in n && "description" in n.node ? n.node.description : undefined; };
   /** Whether a field's text moved past its English, as skill_bake judges it: agents read its text. */
-  const stale = (field: "description" | number) =>
+  const stale = (field: "description" | number | AutoSlot) =>
     (result()?.stale ?? []).some((s) => (s === "description" ? field === s : field === s.block));
   const STALE = "원문이 바뀌어 영문과 맞지 않습니다. 영문을 고치기 전까지 원문으로 주입됩니다.";
-  const blocks = createMemo<Block[]>(() => {
+  const blocks = createMemo<TextBlock[]>(() => {
     const n = w.page;
     if (!n || !("node" in n)) return [];
     return n.node.blocks?.length ? n.node.blocks : defaultBlocksFor(n.kind);
@@ -80,20 +81,23 @@ function Editor(props: { id: string }) {
   }
 
   /** A Notion-style block row: a six-dot handle to drag (or arrow-key) it, its fixed heading with a muted note, and its tools.
-   * A block is known by its place in the node, so its place is its handle. */
-  function Shell(props: { index: number; label: string; icon: JSX.Element; head: JSX.Element; tools?: JSX.Element; children: JSX.Element }) {
+   * A block is known by its place in the node, so its place is its handle; what is injected follows them and stays put. */
+  function Shell(props: { place: number | AutoSlot; label: string; icon: JSX.Element; head: JSX.Element; tools?: JSX.Element; children: JSX.Element }) {
     return (
-      <div class={css.block} role="group" aria-label={props.label} data-drag-id={String(props.index)}
-        data-stale={stale(props.index) ? "" : undefined} title={stale(props.index) ? STALE : undefined}>
-        <button type="button" class={css.handle} data-handle={String(props.index)}
-          aria-label={`${props.label} 블록 이동 (위·아래 화살표)`}
-          onPointerDown={(e) => dragSource(e, { kind: "docBlock", id: String(props.index) })}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowUp" && props.index > 0) { e.preventDefault(); place(props.index, props.index - 1); }
-            if (e.key === "ArrowDown" && props.index < blocks().length - 1) { e.preventDefault(); place(props.index, props.index + 1); }
-          }}>
-          <GripVertical />
-        </button>
+      <div class={css.block} role="group" aria-label={props.label} data-drag-id={typeof props.place === "number" ? String(props.place) : undefined}
+        data-stale={stale(props.place) ? "" : undefined} title={stale(props.place) ? STALE : undefined}>
+        <Show when={typeof props.place === "number" ? { index: props.place } : undefined}>{at =>
+          <button type="button" class={css.handle} data-handle={String(at().index)}
+            aria-label={`${props.label} 블록 이동 (위·아래 화살표)`}
+            onPointerDown={(e) => dragSource(e, { kind: "docBlock", id: String(at().index) })}
+            onKeyDown={(e) => {
+              const { index } = at();
+              if (e.key === "ArrowUp" && index > 0) { e.preventDefault(); place(index, index - 1); }
+              if (e.key === "ArrowDown" && index < blocks().length - 1) { e.preventDefault(); place(index, index + 1); }
+            }}>
+            <GripVertical />
+          </button>}
+        </Show>
         <div class={css.blockHead}>
           <span class={css.icon} aria-hidden="true">{props.icon}</span>
           {props.head}
@@ -139,6 +143,14 @@ function Editor(props: { id: string }) {
       <strong class={[css.grow, css.readPath]}>{result()?.read ?? ""}</strong>
       <Show when={error()}><span role="alert" class={css.errorText}>{error()}</span></Show>
       <div class={css.barControls}>
+        <Show when={!preview() && !showingEnglish() && w.original()}>
+          <button type="button" class={css.tool} title="이 문서의 설명과 블록을 앱의 기본값으로 되돌립니다. 설정, 스택, 연결은 그대로입니다."
+            onBlur={() => setResetting(() => false)}
+            onClick={() => {
+              if (resetting()) w.resetPage();
+              setResetting((was) => !was);
+            }}><RotateCcw /> {resetting() ? "고친 내용이 사라집니다. 리셋할까요?" : "리셋"}</button>
+        </Show>
         <Show when={!preview()}>
           <div role="group" aria-label="표시 언어" class={css.toggle} data-second={showingEnglish() ? "true" : "false"}>
             <button type="button" aria-pressed={showingEnglish() ? "false" : "true"} onClick={() => w.showEnglish(false)}>원문</button>
@@ -160,14 +172,7 @@ function Editor(props: { id: string }) {
 
       <div hidden={preview()} class={css.paper}>
         <div class={css.stack} ref={(el) => dropZone(el, "docBlocks", {
-          // 화면의 자리(at)를 데이터의 자리로 — 비어서 그리지 않는 자동 블록이 사이에 있을 수 있다.
-          onDrop: (item, at, ids) => {
-            const order = blocks().map((_, i) => String(i));
-            const others = ids.filter((id) => id !== item.id);
-            const without = order.filter((id) => id !== item.id);
-            const to = at < others.length ? without.indexOf(others[at]!) : without.indexOf(others.at(-1)!) + 1;
-            place(order.indexOf(item.id), to);
-          },
+          onDrop: (item, at) => place(Number(item.id), at),
         })}>
         <div class={css.pageInfo} role="group" aria-label="문서 정보">
           <div class={css.metaField}>
@@ -200,76 +205,33 @@ function Editor(props: { id: string }) {
 
         <For each={blocks()}>
           {(block, index) => {
-            if (!isAuto(block)) {
-              const body = () => text(block.body);
-              const remove = <Show when={!showingEnglish()}>
-                <button type="button" class={css.tool} onClick={() => w.removeBlock(index())}>삭제</button>
-              </Show>;
-              const bodyField = <textarea class={css.textarea} aria-label="블록 본문" placeholder={hint("내용을 입력하세요")} spellcheck={false}
-                readonly={untranslatable(block.body)} value={body()}
-                onInput={(e) => w.updateBlock(index(), { body: e.currentTarget.value })} />;
-              return (
-                <Shell index={index()} label={text(block.title) || "본문"} icon={<AlignLeft />} tools={remove}
-                  head={<input class={css.headingInput} aria-label="블록 제목" placeholder={hint("제목 (없으면 본문만)")}
-                    readonly={untranslatable(block.title)} value={text(block.title)}
-                    onInput={(e) => w.updateBlock(index(), { title: e.currentTarget.value })} />}>
-                  {bodyField}
-                </Shell>
-              );
-            }
-            const items = () => result()?.slots[block.slot] ?? [];
-            const def = () => {
-              const n = w.page;
-              if (!n) return undefined;
-              const d = w.shippedBlock(n.path, block, n.kind);
-              return d && isAuto(d) ? d : undefined;
-            };
-            const lead = () => slotWords(block.slot)?.description ?? "";
-            const title = () => text(block.title) || slotWords(block.slot)?.title || block.slot;
-            const bundled = () => shown(def()?.description);
-            const [guideOpen, setGuideOpen] = createSignal(false);
-            const [draft, setDraft] = createSignal("");
-            let guideField: HTMLTextAreaElement | undefined;
-            const guide = () => text(block.description) || lead();
-            function toggleGuide() {
-              const open = !guideOpen();
-              if (open) setDraft(() => guide());
-              setGuideOpen(() => open);
-              if (open) setTimeout(() => guideField?.focus());
-            }
-            function resetGuide() {
-              w.resetGuide(index());
-              setDraft(() => bundled() || lead());
-            }
+            const remove = <Show when={!showingEnglish()}>
+              <button type="button" class={css.tool} onClick={() => w.removeBlock(index())}>삭제</button>
+            </Show>;
+            return (
+              <Shell place={index()} label={text(block.title) || "본문"} icon={<AlignLeft />} tools={remove}
+                head={<input class={css.headingInput} aria-label="블록 제목" placeholder={hint("제목 (없으면 본문만)")}
+                  readonly={untranslatable(block.title)} value={text(block.title)}
+                  onInput={(e) => w.updateBlock(index(), { title: e.currentTarget.value })} />}>
+                <textarea class={css.textarea} aria-label="블록 본문" placeholder={hint("내용을 입력하세요")} spellcheck={false}
+                  readonly={untranslatable(block.body)} value={text(block.body)}
+                  onInput={(e) => w.updateBlock(index(), { body: e.currentTarget.value })} />
+              </Shell>
+            );
+          }}
+        </For>
+        <For each={AUTO_SLOTS}>
+          {(slot) => {
+            const items = () => result()?.slots[slot] ?? [];
+            const title = () => slotWords(slot)?.title ?? slot;
             return (
               <Show when={items().length > 0}>
-                <Shell index={index()} label={title()}
-                  icon={slotIcons[block.slot]()}
+                <Shell place={slot} label={title()}
+                  icon={slotIcons[slot]()}
                   head={<>
                     <span class={css.heading}>{title()}</span>
-                    <span class={css.hint}>{slotLabels[block.slot]} · 자동 주입됨</span>
-                    <button type="button" class={css.tool} aria-expanded={guideOpen() ? "true" : "false"}
-                      aria-label="안내 설명 편집" title="안내 설명 편집"
-                      onClick={() => toggleGuide()}><Pencil /></button>
+                    <span class={css.hint}>{slotLabels[slot]} · 자동 주입됨</span>
                   </>}>
-                  <Show when={guideOpen()}>
-                    <div class={css.guide} role="region" aria-label="안내 설명">
-                      <div class={css.guideHead}>
-                        <span class={css.hint}>항목 앞에 들어가는 안내 설명 · 자동 저장 · 비우면 기본 설명</span>
-                        <div class={css.guideActions}>
-                          <button type="button" class={css.tool} disabled={showingEnglish() || shown(block.description) === bundled()}
-                            onClick={resetGuide}><RotateCcw /> 리셋</button>
-                        </div>
-                      </div>
-                      <textarea ref={guideField} class={css.textarea} aria-label="안내 설명" spellcheck={false}
-                        placeholder={lead()} readonly={untranslatable(block.description)}
-                        value={showingEnglish() ? guide() : draft()}
-                        onInput={(e) => {
-                          setDraft(() => e.currentTarget.value);
-                          w.updateBlock(index(), { description: e.currentTarget.value });
-                        }} />
-                    </div>
-                  </Show>
                   <div class={css.itemList}>
                   <For each={items()} keyed={false}>
                     {(item) => {
@@ -280,8 +242,8 @@ function Editor(props: { id: string }) {
                           const kind = at(w.state.preset, target)?.kind;
                           if (kind) return NODE_KINDS[kind].tone;
                         }
-                        if (block.slot === "commands") return NODE_KINDS.Command.tone;
-                        if (block.slot === "plugins") return NODE_KINDS.PluginDoc.tone;
+                        if (slot === "commands") return NODE_KINDS.Command.tone;
+                        if (slot === "plugins") return NODE_KINDS.PluginDoc.tone;
                         return "accent";
                       };
                       const linked = () => {
@@ -291,7 +253,8 @@ function Editor(props: { id: string }) {
                         if (!target) return false;
                         const hoveredNode = at(w.state.preset, h.path);
                         return target === h.path
-                          || (block.slot === "commands" && hoveredNode?.kind === "Command" && target.startsWith("commands."));
+                          || (slot === "plugins" && hoveredNode?.kind === "Plugin")
+                          || (slot === "commands" && hoveredNode?.kind === "Command" && target.startsWith(h.path + "."));
                       };
                       return (
                         <div class={css.blockItem}
@@ -333,6 +296,7 @@ export function Document() {
       <Match when={isSystemNode(id)}><SystemPage path={id} /></Match>
       <Match when={w.page?.kind === "Model"}><RoleModels /></Match>
       <Match when={w.page?.kind === "Command"}><p class={css.hint}>속성에서 편집할 문서를 고르세요.</p></Match>
+      <Match when={w.page?.kind === "Plugin"}><PluginListPage path={id} /></Match>
       <Match when={w.page?.kind === "PluginDoc"}><PluginPage path={id} /></Match>
     </Switch>}
   </Show>;

@@ -1,10 +1,8 @@
 use crate::graph::Link;
 use loom_contract::is_node_id;
-use crate::model::{Block, Kind, Preset, OWN, Of, Point, own_kind};
-use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
-
-pub const VERSION: u32 = 12;
+use crate::model::{Doc, Kind, LISTS, Of, Preset, list_kind};
+use serde::Serialize;
+use std::collections::HashSet;
 
 /// Why a preset breaks the schema, and where: the node or edge as the user names it.
 #[derive(Debug, PartialEq, Serialize)]
@@ -29,70 +27,62 @@ fn model_key(key: &str) -> bool {
     key.split_once('/').is_some_and(|(agent, model)| ![agent, model].iter().any(|part| part.trim().is_empty()))
 }
 
-/// A role's own list: names, each once, of command documents the preset holds; or model keys the dialog could show.
-fn list(p: &Preset, at: &str, of: Of) -> Result<(), Invalid> {
+/// A list holds each thing once: commands by ids, plugins by their folders' names, model keys the dialog could show.
+fn list(at: &str, of: Of) -> Result<(), Invalid> {
+    let broken = |code, what: &str| Err(invalid(code, format!("{at} · {what}")));
+    let mut seen = HashSet::new();
     match of {
-        Of::Commands(ids, inline) => {
-            let mut seen = HashSet::new();
-            for id in inline {
-                if !ids.contains(id) || !seen.insert(id) {
-                    return Err(invalid("REFERENCE", format!("{at} · {id}")));
-                }
+        Of::Commands(held) => {
+            for (id, Doc { position, stack, .. }) in &held.commands {
+                if !is_node_id(id) { return broken("ID", id); }
+                if position.is_some() || !stack.is_empty() { return broken("FORMAT", id); }
             }
-            seen.clear();
-            ids.iter().find(|id| !seen.insert(*id) || !p.commands.contains_key(*id)).map_or(Ok(()), |id| Err(invalid("REFERENCE", format!("{at} · {id}"))))
+            Ok(())
         }
-        Of::Models(keys) => {
-            let mut seen = HashSet::new();
-            keys.iter().find(|key| !model_key(key) || !seen.insert(*key)).map_or(Ok(()), |key| Err(invalid("FORMAT", format!("{at} · {key}"))))
-        }
+        Of::Plugins(held) => held.plugins.iter().find(|name| name.trim().is_empty() || !seen.insert(*name)).map_or(Ok(()), |name| broken("FORMAT", name)),
+        Of::Models(keys) => keys.iter().find(|key| !model_key(key) || !seen.insert(*key)).map_or(Ok(()), |key| broken("FORMAT", key)),
         _ => Ok(()),
     }
 }
 
 impl Preset {
-    /// The preset a `.toml` file holds, once it holds to the schema; a bare code when not.
+    /// The preset, once it holds to the schema; a bare code when not.
     pub fn open(self) -> Result<Self, &'static str> {
         self.check().map(|()| self)
     }
 
     pub fn validate(&self) -> Result<(), Invalid> {
         let rules = crate::graph_rules();
-        let docs = [Kind::Skill, Kind::CommandDoc, Kind::Docs].into_iter();
-        let mut ids = self.roles.keys().map(|id| (Kind::Role, id)).chain(docs.flat_map(|k| self.section(k).into_iter().flat_map(|s| s.keys()).map(move |id| (k, id))));
+        let mut ids = self.roles.keys().map(|id| (Kind::Role, id)).chain(self.skills.keys().map(|id| (Kind::Skill, id))).chain(self.docs.keys().map(|id| (Kind::Docs, id)));
         if let Some((kind, id)) = ids.find(|(_, id)| !is_node_id(id)) {
             return Err(invalid("ID", kind.path(id)));
         }
+        let lists = self.commands.keys().map(|p| (Kind::Command, p)).chain(self.plugins.keys().map(|p| (Kind::Plugin, p))).chain(self.models.keys().map(|p| (Kind::Model, p)));
+        if let Some((_, path)) = lists.into_iter().find(|(kind, path)| list_kind(path) != Some(*kind) || crate::system_preset::is_system(path)) {
+            return Err(invalid("ID", path));
+        }
+        // A list is one role's.
+        let mut held_lists = HashSet::new();
         for node in self.nodes() {
             let at = || node.path.clone();
             // The text is the truth; an English translation of nothing has nothing to translate.
             if let Some((field, _)) = node.words().find(|(_, w)| w.en.is_some() && w.text.trim().is_empty()) {
                 return Err(invalid("FORMAT", format!("{} · {field}", at())));
             }
-            let mut slots = HashSet::new();
-            if !node.blocks().iter().all(|b| if let Block::Auto(a) = b { slots.insert(a.slot) } else { true }) {
+            if matches!(node.of, Of::Doc(d) if d.inline) && node.kind != Kind::CommandDoc {
                 return Err(invalid("FORMAT", at()));
             }
+            list(&at(), node.of)?;
             let mut stacked = HashSet::new();
+            let mut kinds = HashSet::new();
             for item in node.stack() {
-                let held = match (own_kind(item), node.of) {
-                    (Some(kind), Of::Role(r)) => r.own(kind).is_some(),
-                    _ => self.node(item).is_some_and(|child| {
-                        child.kind.section().is_some() && rules.has_stack(node.kind) && rules.holds(node.kind, child.kind)
-                    }),
-                };
-                if !held || !stacked.insert(item) {
+                let child = self.node(item).filter(|child| rules.has_stack(node.kind) && rules.holds(node.kind, child.kind));
+                let mut lone = |child: &crate::model::Node| !LISTS.iter().any(|(_, kind)| *kind == child.kind) || kinds.insert(child.kind) && held_lists.insert(child.path.clone());
+                if !child.is_some_and(|child| lone(&child)) || !stacked.insert(item) {
                     return Err(invalid("REFERENCE", format!("{} · {item}", at())));
                 }
             }
             if let Of::Role(r) = node.of {
-                if r.commands.is_none() && !r.inline_commands.is_empty() {
-                    return Err(invalid("REFERENCE", at()));
-                }
-                // A role's own lists are stacked on it, each once.
-                if OWN.iter().any(|(word, kind)| r.own(*kind).is_some() != r.stack.iter().any(|s| s == word)) {
-                    return Err(invalid("REFERENCE", at()));
-                }
                 if r.settings.peer_round_trips.is_some_and(|turns| !round_trips(turns)) {
                     return Err(invalid("FORMAT", at()));
                 }
@@ -101,17 +91,7 @@ impl Preset {
                         || target.workspace.trim().is_empty()) {
                     return Err(invalid("FORMAT", at()));
                 }
-                OWN.iter().filter_map(|(_, kind)| r.own(*kind)).try_for_each(|of| list(self, &at(), of))?;
             }
-        }
-        for (i, loose) in self.island.iter().enumerate() {
-            let at = format!("island {}", i + 1);
-            if loose.commands.is_none() && !loose.inline_commands.is_empty() {
-                return Err(invalid("REFERENCE", at));
-            }
-            let held: Vec<_> = OWN.iter().filter_map(|(_, kind)| loose.own(*kind)).collect();
-            let [of] = held[..] else { return Err(invalid("FORMAT", at)) };
-            list(self, &at, of)?;
         }
         let mut pairs = HashSet::new();
         for edge in &self.edges {
@@ -138,12 +118,3 @@ impl Preset {
         self.validate().map_err(|e| e.code)
     }
 }
-
-/// Where this device moved the preset's nodes, against the places the preset held when it looked.
-#[derive(Serialize, Deserialize)]
-pub struct Layout {
-    baseline: BTreeMap<String, Point>,
-    positions: BTreeMap<String, Point>,
-}
-
-pub type Layouts = BTreeMap<String, Layout>;

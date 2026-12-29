@@ -1,13 +1,10 @@
 import { beforePageExit } from "../../../shared/state/pageExit";
 import { createEffect, createSignal, onSettled } from "solid-js";
-import { exportProject, importProject } from "../../../services/files";
+import { exportNode, exportProject, importNode, importProject } from "../../../services/files";
 import type { Preset } from "../../../services/bake";
 import { activeHost, watchRecord } from "../../../services/host";
 import { quitApp, quitCancelled } from "../../../services/native";
 import { applyPreset } from "../../../services/presets";
-import { closeDialog, openDialog } from "../../../shared/interactions/dialog";
-import { buildFinishDialog } from "../../../shared/interactions/dialogs";
-import { layoutSession } from "./layout";
 import { work as w } from "./workspaceStore";
 
 // The preset is saved when an edit is committed: a text field losing focus, or any other change
@@ -17,16 +14,14 @@ import { work as w } from "./workspaceStore";
 export type Problem = { code: string; at?: string; unsaved?: boolean };
 
 const [saving, setSaving] = createSignal(false);
-/** What agents would read of the last save: the nodes that reach them untranslated, or null when it cannot be finished. */
-const [served, setServed] = createSignal<string[] | null>([]);
+/** The nodes of the last save that reach agents untranslated. */
+const [untranslated, setUntranslated] = createSignal<string[]>([]);
 const [error, setError] = createSignal<Problem>();
 
 /** The revision last stored. A load starts at revision 0; `-1` marks loaded content not stored yet. */
 let savedRevision = 0;
 let chain = Promise.resolve();
 let exiting = false;
-
-const FINISH = "finish-preset";
 
 const dirty = () => w.state.revision !== savedRevision;
 
@@ -49,7 +44,7 @@ async function save() {
   try {
     const result = await w.saveUserPreset();
     if (generation === w.state.generation) savedRevision = revision;
-    setServed(() => result);
+    setUntranslated(() => result);
     setError(() => undefined);
   } catch (failure) {
     setError(() => problem(failure, true));
@@ -66,19 +61,6 @@ function commit() {
   return run;
 }
 
-const layouts = layoutSession(w.positions(), w.presetKey, failure => {
-  setError(() => problem(failure === "STALE" ? "LAYOUT_STALE" : failure));
-  if (failure === "STALE") void refreshLayout();
-});
-
-async function refreshLayout(version?: number, initial = false) {
-  if (w.state.opening) return;
-  const positions = w.positions();
-  const generation = w.state.generation;
-  if (await layouts.restore(positions, !initial, version) && generation === w.state.generation)
-    w.restorePositions(positions);
-}
-
 /** Loads the stored preset when another device saved it; `discard` drops unsaved edits here. */
 async function refreshPreset(version?: number, discard = false) {
   const generation = w.state.generation;
@@ -91,7 +73,6 @@ async function refreshPreset(version?: number, discard = false) {
     if (loaded) {
       savedRevision = 0;
       setError(() => undefined);
-      await refreshLayout(undefined, true);
     }
   } catch (failure) {
     setError(() => problem(failure));
@@ -107,8 +88,7 @@ async function turnTo(open: () => Promise<boolean>) {
   w.opening(true);
   try {
     if (!await open()) return;
-    setServed(() => []);
-    await layouts.restore(w.positions());
+    setUntranslated(() => []);
   } catch (failure) {
     setError(() => problem(failure));
   } finally {
@@ -135,44 +115,32 @@ const openPreset = (key: string) => key === w.presetKey() ? Promise.resolve() : 
   return true;
 });
 
-/** Points a workspace (null: every one that names none) at a preset as last finished (null: at none of its own). */
+/** Points a workspace (null: every one that names none) at a preset (null: at none of its own). */
 async function apply(key: string | null, workspace: string | null) {
   try { await applyPreset(key, workspace); } catch (failure) { setError(() => problem(failure)); }
 }
 
 const copyName = (preset: Preset) => `${preset.name || "이름 없음"} 사본`;
 
-/** The user is done editing: agents read the edits from here on, as this preset, or `asNew` as one of its own. */
-async function finish(asNew: boolean) {
-  try { await commit(); } catch { return; }
-  try {
-    const key = await w.finish(asNew ? copyName(w.capture()) : undefined);
-    if (key) await openPreset(key);
-  } catch (failure) { setError(() => problem(failure)); }
-}
-
-/** Finishes at once a preset nobody follows; else asks first, saying how many workspaces do. */
-function askFinish(workspaces: number) {
-  if (!workspaces) return void finish(false);
-  const close = () => closeDialog(FINISH);
-  openDialog(FINISH, () => buildFinishDialog({
-    name: w.state.preset.name ?? "",
-    workspaces,
-    overwrite: () => { close(); void finish(false); },
-    create: () => { close(); void finish(true); },
-    cancel: close,
-  }));
-}
-
-/** Writes a `.toml` copy of the pipeline. */
-async function exportPreset() {
+/** Runs what a file dialog asks for; a failure shows over the canvas. */
+async function withFile(run: () => Promise<unknown>) {
   setError(() => undefined);
-  try { await exportProject(w.capture()); }
+  try { await run(); }
   catch (failure) { setError(() => problem(failure)); }
 }
 
+/** Writes a copy of the pipeline as a folder. */
+const exportPreset = () => withFile(() => exportProject(w.state.preset.name ?? "", w.capture()));
+/** Writes one node to a file of its own. */
+const exportOne = (path: string) => withFile(() => exportNode(w.capture(), path));
+/** Adds the node of a file to the open preset. */
+const importOne = () => withFile(async () => {
+  const made = await importNode();
+  if (made) w.addMade(made);
+});
+
 async function flushEdits() {
-  await Promise.all([commit(), layouts.flush()]);
+  await commit();
 }
 
 async function exitWindow() {
@@ -188,30 +156,18 @@ async function exitWindow() {
   }
 }
 
-/** Attaches autosave, layout persistence and sync watchers to the current reactive owner. */
+/** Attaches autosave and sync watchers to the current reactive owner. */
 export function startFileSession() {
   onSettled(() => beforePageExit(flushEdits));
-  createEffect((previous: { revision: number } | undefined) => {
-    const revision = w.state.layoutRevision;
-    // Only a completed move needs a snapshot. Permission and preset changes alone are not edits.
-    const move = previous && previous.revision !== revision && activeHost.canNow("manage")
-      ? { preset: w.presetKey(), positions: w.positions() }
-      : undefined;
-    return { revision, move };
-  }, ({ move }) => {
-    if (move) layouts.persist(move.preset, move.positions);
-  });
   createEffect(() => w.state.revision, () => {
     if (!textField(document.activeElement)) void commit().catch(() => {});
   });
   onSettled(() => {
     const left = (e: FocusEvent) => { if (textField(e.target)) void commit().catch(() => {}); };
     document.addEventListener("focusout", left, true);
-    const stopLayout = watchRecord("layouts-changed", refreshLayout);
     const stopPreset = watchRecord("presets-changed", refreshPreset);
     return () => {
       document.removeEventListener("focusout", left, true);
-      stopLayout();
       stopPreset();
     };
   });
@@ -219,16 +175,17 @@ export function startFileSession() {
 
 export const fileSession = {
   saving,
-  served,
+  untranslated,
   error,
   refreshPreset,
   exitWindow,
   openPreset,
   apply,
-  askFinish,
   duplicate: () => openNew(async () => w.capture(), copyName),
   importPreset: () => openNew(importProject, preset => preset.name || "가져온 구성"),
   exportPreset,
+  exportNode: exportOne,
+  importNode: importOne,
   newPipeline: () => openNew(w.shippedPreset, () => "새 구성"),
   fail(failure: unknown) { setError(() => problem(failure)); },
   clearError() { setError(() => undefined); },

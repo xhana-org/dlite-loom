@@ -30,7 +30,7 @@ pub use ask::{AskModel, AskQuestion, AskStep, Questionnaire, Step};
 use assignment::Assignment;
 pub use assignment::GroupCommand;
 pub use entry::{AgentEntry, Origin, Source, Turn};
-pub use talk::{ChatRole, OpenSeat, Party, Peer, Refusal, Roster, Said};
+pub use talk::{chat_roles, ChatRole, OpenSeat, Party, Peer, Refusal, Roster, Said};
 pub use store::{
     Activity, ChatReaders, ChatView, ChoiceInfo, Reading, CommandInfo, Metrics, OptionInfo, OptionValue, PermissionAsk, PermissionChoiceInfo, SeatAsks,
     State, Status, Unsent, Waiting,
@@ -41,7 +41,7 @@ use recent::Recent;
 use loom_contract::{
     Account, AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
     BranchWorktrees, PromptBlock, GroupSeats, TabPlaces, SessionFact, StopReason, TurnEnd,
-    PermissionKind, PluginDesk, XHANA_ERRORS, head::{HANDOFF, LETTER, READ, UPDATED},
+    PermissionKind, PluginDesk, XHANA_ERRORS, head::{HANDOFF, LETTER, UPDATED},
 };
 use loom_storage_io::{AppData, Record};
 use saved::{Meta, Relay, Saved, valid_external_id};
@@ -1632,10 +1632,10 @@ impl<H> Inner<H> {
         let previous = std::mem::replace(&mut self.meta.documents, current);
         let reads: Vec<_> = self.meta.documents.iter()
             .filter(|(id, version)| previous.get(*id).is_some_and(|old| old != *version))
-            .map(|(id, _)| format!("`{READ} {id}`")).collect();
+            .map(|(id, _)| id.as_str()).collect();
+        let head = if reads.is_empty() { String::new() } else { format!("{} {UPDATED}\n\n", reads.join(", ")) };
         self.save_meta();
-        if reads.is_empty() { return String::new(); }
-        format!("{UPDATED}: {}\n\n", reads.join(", "))
+        head
     }
 
     /// What a letter starts with: one line with its kind and the seat it names under its letter's

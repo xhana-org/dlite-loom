@@ -10,14 +10,12 @@ import {
   detach,
   edgeKey,
   edgeOf,
-  freeId,
+  free,
   idProblem,
   isNodeId,
   PLUGINS,
-  type OwnKind,
-  newDoc,
+  type ListKind,
   places,
-  removeDoc,
   removeSelected,
   renameId,
   rewire,
@@ -29,11 +27,12 @@ import {
   type State,
 } from "./graph.ts";
 import { transition, type Event, type Point } from "./session.ts";
-import type { Block, Doc, Edge, Entry, Kind, Preset, Role, TextBlock, Words } from "../../../services/bake";
-import { graphRules, isAuto, isText, sameBlock, extensionBuilder, templates, type GraphRules } from "../../../services/bake";
-import { createPreset, defaultPreset, finishPreset, fixedDocs, loadPreset, savePreset, type Positions } from "../../../services/files";
+import type { Doc, Edge, Entry, Kind, Preset, Role, TextBlock, Words } from "../../../services/bake";
+import { graphRules, extensionBuilder, templates, type GraphRules } from "../../../services/bake";
+import { createPreset, defaultPreset, loadPreset, savePreset, shippedCommands, type LooseNode } from "../../../services/files";
 import { isSystemNode, keepSystemShown, systemShown } from "../../../shared/state/systemNodes.ts";
 import { listPresets } from "../../../services/presets";
+import { originalOf, sameSaid, type Said } from "./originals.ts";
 import { rewrite, translate } from "./words";
 const OPEN_PRESET = "skillBake.preset." + activeHost.id;
 const DEFAULT_PRESET = "default";
@@ -52,12 +51,14 @@ function shippedPreset() {
   return shipped;
 }
 const [shippedData, setShippedData] = createSignal<Preset | undefined>();
-let fixedRead: Promise<void> | undefined;
-const [fixedIds, setFixedIds] = createSignal<readonly string[]>([]);
-/** The shipped command documents, read once. */
-function readFixed() {
-  fixedRead ??= fixedDocs().then((ids) => { setFixedIds(ids); }, () => { fixedRead = undefined; });
-}
+let commandsRead: Promise<void> | undefined;
+const [appCommands, setAppCommands] = createSignal<Readonly<Record<string, Doc>>>({});
+/** The commands the app comes with, read once. */
+const readCommands = () => commandsRead ??= shippedCommands().then((all) => { setAppCommands(() => all); }, () => { commandsRead = undefined; });
+/** Commands taken off a list in this editor, as they were written: put back, they come back so. */
+const taken = new Map<string, Doc>();
+const takenFrom = (list: string) => `${presetKey} ${list}.`;
+const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 /** Whether the editor shows and writes the English translation instead of the text as written. */
 const [english, setEnglish] = createSignal(false);
 /** Node path currently hovered in the graph or an injected document block item (for cross-highlighting). */
@@ -70,7 +71,7 @@ let presetRead = 0;
 /** The app's own preset, once asked for, and whether its nodes are shown, as last set. */
 let system: Preset | undefined;
 let showing = systemShown();
-const emptyPreset = (): Preset => ({ entry: {}, roles: {}, skills: {}, commands: {}, docs: {} });
+const emptyPreset = (): Preset => ({ entry: {}, roles: {}, skills: {}, docs: {}, commands: {}, plugins: {}, models: {} });
 const [state, update] = createStore({
   preset: emptyPreset(),
   session: { document: "", selected: [], mode: "edit", gesture: { type: "idle" } } as import("./session").Session,
@@ -78,10 +79,7 @@ const [state, update] = createStore({
   rules: undefined as GraphRules | undefined,
   revision: 0,
   generation: 0,
-  layoutRevision: 0,
   opening: false,
-  /** The preset has edits the user has not finished: no agent reads them. */
-  edited: false,
 });
 {
   void graphRules().then((rules) => work.useRules(rules), () => {});
@@ -95,18 +93,18 @@ function set(fn: (s: State) => void) {
 }
 /** A node that holds words and blocks: the entry, a role or a document. */
 type Page = Entry | Role | Doc;
-function blocksOf(n: Page, kind: Kind): Block[] {
+function blocksOf(n: Page, kind: Kind): TextBlock[] {
   if (!n.blocks || !n.blocks.length) n.blocks = defaultBlocksFor(kind);
   return n.blocks;
 }
-/** The section whose documents open from a node of this kind: a command list's, a role's plugins. */
-const PAGES: Partial<Record<Kind, string>> = { Command: "commands", Role: PLUGINS };
-/** The document the editor shows: the open one of those listed at the node, else the node. */
+/** The document the editor shows: the open one of those the list at the node names, else the node. */
 function pageOf(s: { preset: Preset; session: import("./session").Session }): (At & { path: string }) | undefined {
-  const n = at(s.preset, s.session.document);
-  const open = n && PAGES[n.kind] && s.session.page?.startsWith(PAGES[n.kind] + ".") ? s.session.page : undefined;
-  const page = open ? at(s.preset, open) : n;
-  return page && { ...page, path: open ?? s.session.document };
+  const { document, page: opened } = s.session;
+  const n = at(s.preset, document);
+  const under = n?.kind === "Command" ? document : n?.kind === "Plugin" ? PLUGINS : undefined;
+  const open = under && opened?.startsWith(under + ".") ? at(s.preset, opened) : undefined;
+  const page = open ?? n;
+  return page && { ...page, path: open ? opened! : document };
 }
 /** Edits the document the editor shows. */
 function write(fn: (n: Page, kind: Kind) => void) {
@@ -127,10 +125,11 @@ function setting(path: string, key: string, value: unknown) {
     else delete (found.node as Page).settings;
   });
 }
-/** The list of `kind` that is the document. */
-function listOf<K extends OwnKind>(s: State, kind: K) {
+/** The list of `kind` that is the document, to edit: none when it is the app's. */
+function listOf<K extends ListKind>(s: State, kind: K) {
+  if (isSystemNode(s.session.document)) return undefined;
   const n = at(s.preset, s.session.document);
-  return n?.kind === kind ? (n as Extract<At, { kind: K }>) : undefined;
+  return n?.kind === kind && "list" in n ? (n.list as Extract<At, { kind: K; list: unknown }>["list"]) : undefined;
 }
 
 export const work = {
@@ -149,19 +148,7 @@ export const work = {
   opening(value: boolean) {
     update((s) => { s.opening = value; });
   },
-  /** Where each standing card is, by path. */
-  positions(): Positions {
-    const preset = snapshot(state.preset);
-    const at = places(preset);
-    return Object.fromEntries(roots(preset).map((path) => { const p = at.get(path)!; return [path, [p.x, p.y]]; }));
-  },
-  restorePositions(positions: Positions) {
-    update((s) => {
-      const at = places(s.preset);
-      for (const [path, [x, y]] of Object.entries(positions)) at.set(path, { x, y });
-    });
-  },
-  /** The preset as its `.toml` file holds it. */
+  /** The preset as its files hold it. */
   capture(): Preset {
     return withoutSystem(snapshot(state.preset));
   },
@@ -180,7 +167,7 @@ export const work = {
     const n = at(state.preset, state.session.document);
     return n && { ...n, path: state.session.document };
   },
-  /** The document the editor shows: the open command document while a command list is the document, else the node itself. */
+  /** The document the editor shows: the open one of a list's, else the node itself. */
   get page() {
     return pageOf(state);
   },
@@ -192,12 +179,18 @@ export const work = {
       const gesture = s.session.gesture;
       const at = places(s.preset);
       if (e.type === "end" && gesture.type === "move" && Object.entries(gesture.origins).some(([id, p]) =>
-        p.x !== at.get(id)?.x || p.y !== at.get(id)?.y)) s.layoutRevision++;
+        p.x !== at.get(id)?.x || p.y !== at.get(id)?.y)) s.revision++;
       transition(s.session, e, at);
     });
   },
-  add(kind: Kind) {
-    set((s) => { addNode(s, kind); });
+  /** Adds a node. A command list starts with every command the app comes with. */
+  async add(kind: Kind) {
+    if (kind === "Command") await readCommands();
+    set((s) => { addNode(s, kind, kind === "Command" ? { id: "", node: { commands: plain(appCommands()) } } : undefined); });
+  },
+  /** Adds a node made elsewhere. */
+  addMade({ kind, id, node }: LooseNode) {
+    set((s) => { addNode(s, kind, { id, node: node as object }); });
   },
   pick(id: string, point?: Point, additive = false) {
     update((s) => {
@@ -258,10 +251,9 @@ export const work = {
       for (const [name, text] of files) {
         // A file named as an id names its skill; any other name leaves the kind's.
         const file = toNodeId((name.split(/[\\/]/).pop() ?? name).replace(/\.[^.]+$/, ""));
-        const id = freeId(s.preset, "skills", isNodeId(file) ? file : "skill");
+        const id = free(s.preset.skills, isNodeId(file) ? file : "skill");
         const blocks = defaultBlocksFor("Skill");
-        const first = blocks.find(isText) as TextBlock | undefined;
-        if (first) first.body = { text };
+        if (blocks[0]) blocks[0].body = { text };
         s.preset.skills[id] = { position: [28, 20], blocks };
         transition(s.session, { type: "select", id: `skills.${id}` });
       }
@@ -270,46 +262,43 @@ export const work = {
   useRules(rules: GraphRules) {
     update((s) => { s.rules = rules; });
   },
-  /** Adds a text block before the auto blocks; it starts untitled. */
+  /** Adds a block; it starts untitled. */
   addBlock() {
-    write((n, kind) => {
-      const blocks = blocksOf(n, kind);
-      const insertAt = blocks.findIndex(isAuto);
-      blocks.splice(insertAt < 0 ? blocks.length : insertAt, 0, {});
-    });
+    write((n, kind) => { blocksOf(n, kind).push({}); });
   },
-  /** Edits the block at `index`, in the language the editor shows: its title, and a text block's body or an auto
-   * block's lead-in. */
-  updateBlock(index: number, patch: Partial<{ title: string; body: string; description: string }>) {
+  /** Edits the block at `index`, in the language the editor shows. */
+  updateBlock(index: number, patch: Partial<{ title: string; body: string }>) {
     write((n, kind) => {
       const block = blocksOf(n, kind)[index];
-      if (!block || !(isAuto(block) || isText(block))) return;
+      if (!block) return;
       if (patch.title !== undefined) block.title = put(block.title, patch.title);
-      if (isAuto(block)) {
-        if (patch.description !== undefined) block.description = put(block.description, patch.description);
-        return;
-      }
       if (patch.body !== undefined) block.body = put(block.body, patch.body);
     });
   },
-  /** Puts an auto block's lead-in back as the shipped pipeline has it, its English included. */
-  resetGuide(index: number) {
-    const page = pageOf(state);
+  /** What the document shown says in the shipped pipeline, when it is there and the document differs from it. */
+  original(): Said | undefined {
+    void shippedPreset().catch(() => {});
+    void readCommands();
+    const [page, shipped] = [pageOf(state), shippedData()];
+    if (!page || !("node" in page) || !shipped || isSystemNode(page.path)) return undefined;
+    const said = originalOf(shipped, appCommands(), page.path);
+    return said && !sameSaid(page.node as Said, said) ? said : undefined;
+  },
+  /** Puts the words of the document shown back as the shipped pipeline has them. How it is set, stacked and joined stays. */
+  resetPage() {
+    const said = work.original();
+    if (!said) return;
+    const { description, blocks } = plain({ description: said.description, blocks: said.blocks });
     write((n, kind) => {
-      const block = blocksOf(n, kind)[index];
-      if (!block || !isAuto(block) || !page) return;
-      const shipped = work.shippedBlock(page.path, block, kind);
-      block.description = shipped && isAuto(shipped) ? shipped.description : undefined;
+      n.blocks = blocks ?? [];
+      if (kind === "Entry") return;
+      if (description) (n as Role | Doc).description = description;
+      else delete (n as Role | Doc).description;
     });
   },
-  /** Removes the block at `index`; auto blocks stay. */
+  /** Removes the block at `index`. */
   removeBlock(index: number) {
-    write((n, kind) => {
-      const blocks = blocksOf(n, kind);
-      const target = blocks[index];
-      if (!target || isAuto(target)) return;
-      n.blocks = blocks.filter((_, i) => i !== index);
-    });
+    write((n, kind) => { n.blocks = blocksOf(n, kind).filter((_, i) => i !== index); });
   },
   moveBlock(fromIndex: number, toIndex: number) {
     write((n, kind) => {
@@ -329,24 +318,15 @@ export const work = {
       if (!all.presets.some((l) => l.key === presetKey)) remember(all.default);
     }
     // Without the system preset the user's still opens.
-    const [[revision, data, edited], own] = await Promise.all([loadPreset(presetKey), system ?? (showing ? extensionBuilder().catch(() => undefined) : undefined)]);
+    const [[revision, data], own] = await Promise.all([loadPreset(presetKey), system ?? (showing ? extensionBuilder().catch(() => undefined) : undefined)]);
     system ??= own;
     if (ticket !== presetRead || publishing || revision === presetRevision) return false;
     if (!accept()) throw "STALE";
     presetRevision = revision;
     work.load(data);
-    update((s) => { s.edited = edited; });
     return true;
   },
   shippedPreset,
-  /** `block` as the shipped pipeline has it at `path` (the one with the same slot), else as the kind's default layout. */
-  shippedBlock(path: string, block: Block, kind: Kind): Block | undefined {
-    void shippedPreset().catch(() => {});
-    const preset = shippedData();
-    const page = preset && at(preset, path);
-    const shipped = page && "node" in page ? page.node.blocks?.find((b) => sameBlock(b, block)) : undefined;
-    return shipped ? structuredClone(shipped) : defaultBlocksFor(kind).find((b) => sameBlock(b, block));
-  },
   presetKey: () => {
     // Opening a project commits its preset key with the new workspace generation.
     work.state.generation;
@@ -361,36 +341,26 @@ export const work = {
   /** Opens preset `key`, stored on the host, to look at or edit; no workspace follows it for that. The one open stays when
    * it cannot be read. */
   async openPreset(key: string) {
-    const [revision, data, edited] = await loadPreset(key);
+    const [revision, data] = await loadPreset(key);
     presetRead++;
     presetRevision = revision;
     remember(key);
     work.load(data);
-    update((s) => { s.edited = edited; });
   },
   /** Names the open preset. */
   rename(name: string) {
     const next = name.trim();
     if (next && next !== state.preset.name) set((s) => { s.preset.name = next; });
   },
-  /** Finishes the edits kept so far, as this preset or as a new one called `name`, whose key it answers. */
-  async finish(name?: string) {
-    if (presetRevision === undefined || publishing) throw "BUSY";
-    const as = name === undefined ? null : { key: newKey(), name };
-    presetRevision = await finishPreset(presetKey, presetRevision, as);
-    update((s) => { s.edited = false; });
-    return as?.key;
-  },
-  /** Keeps the edits; resolves the nodes that would reach agents untranslated, or null when they cannot be finished. */
+  /** Stores the preset; resolves the nodes that reach agents untranslated. */
   async saveUserPreset() {
     if (presetRevision === undefined || publishing) throw "BUSY";
     publishing = true;
     presetRead++;
     try {
-      const [revision, served, edited] = await savePreset(presetKey, work.capture(), presetRevision);
+      const [revision, untranslated] = await savePreset(presetKey, work.capture(), presetRevision);
       presetRevision = revision;
-      update((s) => { s.edited = edited; });
-      return served;
+      return untranslated;
     }
     finally { publishing = false; }
   },
@@ -417,51 +387,79 @@ export const work = {
   showEnglish(on: boolean) {
     setEnglish(on);
   },
-  /** Opens one of the documents a list names in the editor, by its path. */
+  /** Opens one of the documents a list holds in the editor, by its path. */
   openDoc(path: string) {
     update((s) => { transition(s.session, { type: "page", id: path }); });
   },
-  /** Adds a command document, read by the command list that is the document, and opens it. */
+  /** Adds a command to the list that is the document, and opens it. */
   addDoc() {
     set((s) => {
-      const id = newDoc(s.preset);
-      const found = listOf(s, "Command");
-      if (found) found.holder.commands = [...found.list, id];
-      transition(s.session, { type: "page", id: `commands.${id}` });
+      const list = listOf(s, "Command");
+      if (!list) return;
+      const id = free(list.commands, "command-doc");
+      list.commands[id] = { blocks: defaultBlocksFor("CommandDoc") };
+      transition(s.session, { type: "page", id: `${s.session.document}.${id}` });
     });
   },
-  /** Whether command document `id` ships with the app: those stay, so only a user's own can go. */
-  fixed(id: string) {
-    readFixed();
-    return fixedIds().includes(id);
+  /** The commands the list that is the document may hold: those the app comes with, then its own. The app's own list
+   * holds what it holds. */
+  commandIds(): string[] {
+    const node = work.node;
+    if (node?.kind === "Command" && isSystemNode(node.path)) return Object.keys(node.list.commands);
+    void readCommands();
+    const own = Object.keys(listOf(state, "Command")?.commands ?? {});
+    const list = takenFrom(state.session.document);
+    const off = [...taken.keys()].filter((key) => key.startsWith(list)).map((key) => key.slice(list.length));
+    return [...new Set([...Object.keys(appCommands()), ...own, ...off])];
   },
-  /** Deletes a user's own command document, and every list's reading of it. */
-  removeDoc(id: string) {
-    set((s) => { if (!work.fixed(id)) removeDoc(s.preset, id); });
-  },
-  /** Checks or unchecks command document `id` on the list that is the document. It follows the documents' order, so
-   * every list names them the same way. */
+  /** Whether the app comes with command `id`. */
+  shippedCommand: (id: string) => Object.hasOwn(appCommands(), id),
+  /** Puts command `id` on the list that is the document, as it was there last or as the app words it, or takes it off. */
   check(id: string, on: boolean) {
+    const ids = work.commandIds();
     set((s) => {
-      const found = listOf(s, "Command");
-      if (!found || found.list.includes(id) === on) return;
-      const picks = [...found.list];
-      found.holder.commands = Object.keys(s.preset.commands).filter((d) => d === id ? on : picks.includes(d));
-      if (!on && found.holder.inlineCommands) found.holder.inlineCommands = found.holder.inlineCommands.filter((d) => d !== id);
+      const list = listOf(s, "Command");
+      if (!list || Object.hasOwn(list.commands, id) === on) return;
+      const key = takenFrom(s.session.document) + id;
+      if (!on) {
+        taken.set(key, plain(list.commands[id]!));
+        delete list.commands[id];
+        return;
+      }
+      const doc = taken.get(key) ?? appCommands()[id];
+      if (!doc) return;
+      const entries = Object.entries(list.commands);
+      const after = entries.findIndex(([held]) => ids.indexOf(held) > ids.indexOf(id));
+      entries.splice(after < 0 ? entries.length : after, 0, [id, plain(doc)]);
+      list.commands = Object.fromEntries(entries);
     });
   },
+  /** Deletes a command of the user's own from the list that is the document. */
+  removeDoc(id: string) {
+    work.check(id, false);
+    taken.delete(takenFrom(state.session.document) + id);
+  },
+  /** Whether a command's document comes with the role's own, on the list that is the document. */
   inlineCommand(id: string, on: boolean) {
     set((s) => {
-      const found = listOf(s, "Command");
-      if (!found?.list.includes(id)) return;
-      const selected = found.holder.inlineCommands ?? [];
-      found.holder.inlineCommands = found.list.filter((d) => d === id ? on : selected.includes(d));
+      const doc = listOf(s, "Command")?.commands[id];
+      if (!doc) return;
+      if (on) doc.inline = true;
+      else delete doc.inline;
+    });
+  },
+  /** Puts a plugin on the list that is the document, or takes it off. */
+  togglePlugin(name: string, on: boolean) {
+    set((s) => {
+      const list = listOf(s, "Plugin");
+      if (!list || list.plugins.includes(name) === on) return;
+      list.plugins = on ? [...list.plugins, name] : list.plugins.filter((held) => held !== name);
     });
   },
   /** Checks a model by its key, after those checked before it, or unchecks it. */
   toggleModel(key: string) {
     set((s) => {
-      const prefs = listOf(s, "Model")?.list;
+      const prefs = listOf(s, "Model")?.modelPreferences;
       if (!prefs) return;
       const at = prefs.indexOf(key);
       if (at < 0) prefs.push(key);
@@ -474,9 +472,7 @@ export const work = {
       done = dock(s, path, from, to, copy, point, before);
       if (!done) return;
       transition(s.session, { type: "select", id: done });
-      // A card standing alone that only moved changes the layout, not the preset's meaning.
-      if (!from && !to && !copy && done === path) s.layoutRevision++;
-      else s.revision++;
+      s.revision++;
     });
     return done !== undefined;
   },

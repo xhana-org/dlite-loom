@@ -152,6 +152,14 @@ fn place(core: &Core, tab: &str, a: &Placing) -> Answer {
         })
     });
     let (_, pin) = changed.map_err(|failed| refusal("NO_RECORD", failed))??;
+    // Placed for a role, it is one of those the role uses.
+    if pin.on && a.role.is_some() && !matches!(pin.audience.scope, Scope::Session(_)) {
+        let preset = core.agents.preset_of(tab).map_err(refused)?;
+        let listed = core.presets.list_plugin(&preset, pin.audience.role.as_deref(), name).map_err(|failed| refusal("NO_RECORD", failed))?;
+        if let Some(revision) = listed {
+            core.publish("presets-changed", loom_contract::Access::Device(loom_contract::Scope::View), json!(revision));
+        }
+    }
     let where_to = if pin.on { format!("placed at {}", json!(pin.side).as_str().unwrap_or_default()) } else { "off".to_owned() };
     let sessions = match pin.audience.scope {
         Scope::Session(_) => "this session",

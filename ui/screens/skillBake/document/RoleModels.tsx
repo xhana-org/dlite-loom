@@ -3,21 +3,21 @@ import X from "@lucide/solid/icons/x";
 import { For, onSettled, Show } from "solid-js";
 import { ModelPicker } from "../../../shared/components/ModelPicker";
 import { ensureRegistry, readModelKeys, refreshOptions, registry } from "../../../shared/state/agentRegistry";
-import { idOf } from "../state/graph";
+import { hostOf, idOf } from "../state/graph";
 import { work as w } from "../state/workspaceStore";
 import * as css from "./RoleModels.css";
 
 const optionsOf = (agent: string) => registry()?.options[agent] ?? [];
 
 /** Model preferences: the models pointed out when the user picks one for the role, checked in the model dialog, in the
- * order checked. No agent reads them. Off any role, they keep their place. */
+ * order checked. Agents of the roles joined to it are told them. Off any role, they keep their place. */
 export function RoleModels() {
   onSettled(() => { void ensureRegistry(); });
   let button!: HTMLButtonElement;
   let open = () => {};
-  const keys = () => w.node?.kind === "Model" ? w.node.list : [];
+  const keys = () => w.node?.kind === "Model" ? w.node.list.modelPreferences : [];
   /** The role they belong to, when they are on one. */
-  const host = () => w.node?.path.startsWith("roles.") ? idOf(w.node.path.slice(0, w.node.path.lastIndexOf("."))) : undefined;
+  const host = () => { const role = w.node && hostOf(w.state.preset, w.node.path); return role && idOf(role); };
   const read = readModelKeys(keys);
   /** Until agent_session has read the key, it counts as offered. */
   const offered = (key: string) => read().get(key)?.offered ?? true;

@@ -1,7 +1,9 @@
+mod bundle;
+pub use bundle::{bundle_keys, decode_bundle, encode_bundle, export_bundle, import_bundle, read_bundle, write_bundle, LOOM};
 mod preview;
 mod terminal_link;
 pub use terminal_link::{terminal_link, terminal_link_in, SourcePreview};
-mod versioned_toml;
+mod toml_text;
 mod folders;
 mod attachment;
 pub use attachment::save_attachment;
@@ -83,52 +85,36 @@ fn failed_retirement_keeps_the_saved_record_and_removes_the_staged_file() {
 }
 
 /// A `.toml` file's bytes.
-pub fn encode_project<T: Serialize>(version: u32, data: &T) -> Result<Vec<u8>> {
-    versioned_toml::write(version, data).map(String::into_bytes)
+pub fn encode_project<T: Serialize>(data: &T) -> Result<Vec<u8>> {
+    toml_text::write(data).map(String::into_bytes)
 }
 
-/// A `.toml` text held in memory, such as a bundled preset, opened into what `open` makes of it.
-pub fn decode_project<F: DeserializeOwned, T>(text: &str, version: u32, open: fn(F) -> Result<T>) -> Result<T> {
-    open(versioned_toml::read(text, version)?)
+/// A `.toml` text held in memory, opened into what `open` makes of it.
+pub fn decode_project<F: DeserializeOwned, T>(text: &str, open: fn(F) -> Result<T>) -> Result<T> {
+    open(toml_text::read(text)?)
 }
 
 /// Reads a `.toml` project file; a missing file is `None`.
-pub fn read_project<F: DeserializeOwned, T>(path: &Path, version: u32, open: fn(F) -> Result<T>) -> Result<Option<T>> {
+pub fn read_project<F: DeserializeOwned, T>(path: &Path, open: fn(F) -> Result<T>) -> Result<Option<T>> {
     match fs::read(path) {
-        Ok(bytes) => decode_project(std::str::from_utf8(&bytes).map_err(|_| "FORMAT")?, version, open).map(Some),
+        Ok(bytes) => decode_project(std::str::from_utf8(&bytes).map_err(|_| "FORMAT")?, open).map(Some),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         Err(_) => Err("READ"),
     }
 }
 
-/// The names, without the extension, of the `.toml` files in `folder`, in order.
-pub fn project_keys(folder: &Path) -> Vec<String> {
-    let mut keys: Vec<String> = fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "toml"))
-        .filter_map(|path| Some(path.file_stem()?.to_str()?.to_owned()))
-        .collect();
-    keys.sort();
-    keys
-}
-
-/// Replaces a `.toml` project file atomically, creating its folder on first use.
-pub fn write_project<T: Serialize>(path: &Path, version: u32, data: &T) -> Result<()> {
-    let bytes = encode_project(version, data)?;
-    fs::create_dir_all(path.parent().ok_or("WRITE")?).map_err(|_| "WRITE")?;
-    replace(path, &bytes, path.exists()).map_err(|_| "WRITE")
-}
-
-/// A `.toml` file the user picks, read as a copy: nothing remembers where it came from.
-pub fn import_project<F: DeserializeOwned, T>(version: u32, open: fn(F) -> Result<T>) -> Result<Option<T>> {
+/// A `.toml` file the user picks, read as a copy with its name: nothing remembers where it came from.
+pub fn import_file<F: DeserializeOwned, T>(open: fn(&str, F) -> Result<T>) -> Result<Option<T>> {
     let Some(path) = rfd::FileDialog::new().add_filter("*.toml", &["toml"]).pick_file() else {
         return Ok(None);
     };
-    read_project(&path, version, open)?.ok_or("READ").map(Some)
+    let data = read_project(&path, Ok)?.ok_or("READ")?;
+    open(path.file_stem().and_then(|name| name.to_str()).unwrap_or_default(), data).map(Some)
 }
 
-/// Writes a copy of the project to a `.toml` file the user picks; `None` when cancelled.
-pub fn export_project<T: Serialize>(data: &T, version: u32) -> Result<Option<PathBuf>> {
-    let Some(mut path) = rfd::FileDialog::new().add_filter("*.toml", &["toml"]).save_file() else {
+/// Writes `data` to a `.toml` file the user picks, `name` at first; `None` when cancelled.
+pub fn export_file<T: Serialize>(name: &str, data: &T) -> Result<Option<PathBuf>> {
+    let Some(mut path) = rfd::FileDialog::new().add_filter("*.toml", &["toml"]).set_file_name(format!("{name}.toml")).save_file() else {
         return Ok(None);
     };
     if path.extension().is_none() {
@@ -141,7 +127,7 @@ pub fn export_project<T: Serialize>(data: &T, version: u32) -> Result<Option<Pat
     if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("toml")) {
         return Err("EXTENSION");
     }
-    replace(&path, &encode_project(version, data)?, path.exists()).map_err(|_| "WRITE")?;
+    replace(&path, &encode_project(data)?, path.exists()).map_err(|_| "WRITE")?;
     Ok(Some(path))
 }
 
@@ -208,7 +194,7 @@ fn seeded_patterns_preserve_local_edits_and_format_errors() {
 
 
 #[test]
-fn project_files_hold_their_version_beside_the_data() {
+fn project_files_hold_the_data_alone() {
     #[derive(Debug, PartialEq, Serialize, Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Data {
@@ -224,23 +210,23 @@ fn project_files_hold_their_version_beside_the_data() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("presets").join("default.toml");
     let ok = |d: Data| Ok(d);
-    assert_eq!(read_project(&path, 4, ok).unwrap(), None);
+    assert_eq!(read_project(&path, ok).unwrap(), None);
     let word = |text: &str| Words { text: text.to_owned() };
     let data = Data {
         names: vec!["a".to_owned()],
         words: [("b".to_owned(), word("x\ny\n")), ("claude/opus[1m]/high".to_owned(), word("z"))].into(),
         blocks: vec![word("p"), word("q")],
     };
-    write_project(&path, 4, &data).unwrap();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, encode_project(&data).unwrap()).unwrap();
     let text = fs::read_to_string(&path).unwrap();
-    assert_eq!(text, "version = 4\nnames = [\"a\"]\n\n[words]\nb = { text = \"\"\"\nx\ny\n\"\"\" }\n\"claude/opus[1m]/high\" = { text = \"z\" }\n\n[[blocks]]\ntext = \"p\"\n\n[[blocks]]\ntext = \"q\"\n");
-    assert_eq!(read_project(&path, 4, ok).unwrap(), Some(data));
-    assert_eq!(read_project(&path, 3, ok).unwrap_err(), "VERSION");
+    assert_eq!(text, "names = [\n    \"a\",\n]\n\n[words]\nb = { text = \"\"\"\nx\ny\n\"\"\" }\n\"claude/opus[1m]/high\" = { text = \"z\" }\n\n[[blocks]]\ntext = \"p\"\n\n[[blocks]]\ntext = \"q\"\n");
+    assert_eq!(read_project(&path, ok).unwrap(), Some(data));
     let reject = |_: Data| Err::<Data, _>("REFERENCE");
-    assert_eq!(read_project(&path, 4, reject).unwrap_err(), "REFERENCE");
+    assert_eq!(read_project(&path, reject).unwrap_err(), "REFERENCE");
     // A comment is read past; a field the data does not have is not.
-    fs::write(&path, "# 메모\nversion = 4 # 버전\nnames = []\nblocks = []\n[words]\n").unwrap();
-    assert!(read_project(&path, 4, ok).unwrap().is_some());
-    fs::write(&path, "version = 4\nnames = []\nblocks = []\nextra = 1\n[words]\n").unwrap();
-    assert_eq!(read_project(&path, 4, ok).unwrap_err(), "FORMAT");
+    fs::write(&path, "# 메모\nnames = [] # 이름\nblocks = []\n[words]\n").unwrap();
+    assert!(read_project(&path, ok).unwrap().is_some());
+    fs::write(&path, "names = []\nblocks = []\nextra = 1\n[words]\n").unwrap();
+    assert_eq!(read_project(&path, ok).unwrap_err(), "FORMAT");
 }

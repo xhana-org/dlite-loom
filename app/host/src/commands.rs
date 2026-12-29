@@ -106,20 +106,6 @@ struct SavePins {
 }
 
 #[derive(Deserialize)]
-struct FinishPreset {
-    revision: u64,
-    key: String,
-    /// The edits become this preset instead, and the one edited stays as it was.
-    new: Option<NewPreset>,
-}
-
-#[derive(Deserialize)]
-struct NewPreset {
-    key: String,
-    name: String,
-}
-
-#[derive(Deserialize)]
 struct CreatePreset {
     key: String,
     preset: skill_bake::Preset,
@@ -135,15 +121,8 @@ struct Bake {
 }
 
 #[derive(Deserialize)]
-struct LayoutKey {
+struct PresetKey {
     key: String,
-}
-
-#[derive(Deserialize)]
-struct SaveLayout {
-    revision: u64,
-    key: String,
-    layout: Option<skill_bake::Layout>,
 }
 
 #[derive(Deserialize)]
@@ -661,14 +640,16 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         "templates" => ok(skill_bake::templates()),
         "graph_rules" => ok(skill_bake::graph_rules()),
         "default_preset" => done(core.presets.shipped().map(|preset| core.presets.fresh(preset))),
-        "fixed_docs" => ok(core.presets.fixed_docs()),
+        "shipped_commands" => ok(core.presets.shipped_commands()),
         "extension_builder" => ok(core.presets.system()),
         "preset_plugins" => ok(core.presets.plugins()),
         "bake" => {
             let a: Bake = args(a)?;
             let placed = a.workspace.and_then(|workspace| {
                 let (_, pins) = crate::pins::read(core).ok()?;
-                Some(pins.plugins(loom_workspace::Here { session: None, workspace: &workspace, role: Some(&a.path) }))
+                // A plugin list is read by the role it is stacked on.
+                let role = a.preset.role_of(&a.path);
+                Some(skill_bake::Placed { on: pins.plugins(loom_workspace::Here { session: None, workspace: &workspace, role: Some(&role) }), ..Default::default() })
             });
             done(core.presets.preview(&a.key, &a.preset, &a.path, placed.unwrap_or_default()))
         }
@@ -680,7 +661,7 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             }
             done(core.change_workspaces(&mut |layout| layout.point(a.workspace.as_deref(), a.key.clone())))
         }
-        "chat_roles" => ok(core.agents.chat_roles(&args::<LayoutKey>(a)?.key)),
+        "chat_roles" => ok(loom_agent_session::chat_roles(core.presets.latest_wiring(&args::<PresetKey>(a)?.key))),
         "default_message_directory" => ok(loom_storage_io::default_message_directory()),
         "host_folders" => done(local_files::folders(args(a)?)),
         "fs_rename" => done(local_files::rename_entry(args(a)?)),
@@ -727,36 +708,12 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             }
             done(local_files::terminal_link_in(&a.path, a.base.as_deref()))
         }
-        "load_layout" => {
-            let key = args::<LayoutKey>(a)?.key;
-            done(core.layouts.read(|| core.data().access(Record::Layouts, |path| {
-                local_files::read_app_json::<skill_bake::Layouts>(path).map(|mut records| records.remove(&key))
-            })))
-        }
-        "save_layout" => {
-            let a: SaveLayout = args(a)?;
-            changed(core, "layouts-changed", core.layouts.commit(a.revision, || {
-                core.data().access(Record::Layouts, |path| {
-                    local_files::update_app_json(path, |records: &mut skill_bake::Layouts| match a.layout {
-                        Some(layout) => { records.insert(a.key, layout); }
-                        None => { records.remove(&a.key); }
-                    })
-                })
-            }))
-        }
-        "load_preset" => done(core.presets.open(&args::<LayoutKey>(a)?.key)),
+        "load_preset" => done(core.presets.open(&args::<PresetKey>(a)?.key)),
         "save_preset" => {
             let a: SavePreset = args(a)?;
             let saved = core.presets.save(&a.key, a.revision, &a.preset).map_err(|e| json!(e))?;
             core.publish("presets-changed", Access::Device(Scope::View), json!(saved.0));
             ok(saved)
-        }
-        "finish_preset" => {
-            let a: FinishPreset = args(a)?;
-            let new = a.new.as_ref().map(|new| (&*new.key, &*new.name));
-            let revision = core.presets.finish(&a.key, a.revision, new).map_err(|e| json!(e))?;
-            core.publish("presets-changed", Access::Device(Scope::View), json!(revision));
-            ok(revision)
         }
         "create_preset" => {
             let a: CreatePreset = args(a)?;
@@ -829,14 +786,17 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             if a.seat.as_ref().is_some_and(|s| s.preset == loom_contract::BUILTIN) {
                 a.directory = Some(core.data().builtin_work().map_err(|_| json!("FOLDER"))?);
             }
+            core.presets.release();
             done(core.agents.start(&a.tab, &a.agent, a.directory.as_deref(), a.settings, a.seat))
         }
         // The tab's session after a restart (or an agent that ended): false when it has none.
         "agent_open_history" => ok(core.agents.open_history(&args::<Tab>(a)?.tab)),
         "agent_prepare" => ok(core.agents.prepare(&args::<Tab>(a)?.tab)),
         "agent_resume" => ok(core.agents.restore(&args::<Tab>(a)?.tab)),
+        // What the user changed in the preset reaches agents once they talk to one.
         "agent_prompt" => {
             let a: AgentPrompt = args(a)?;
+            core.presets.release();
             done(core.agents.prompt(&a.tab, a.prompt))
         }
         "agent_cancel" => {
@@ -849,6 +809,7 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         // The user's answers to a questionnaire the tab's agent put to them, or null to cancel it without messaging the agent.
         "agent_answer" => {
             let a: QuestionAnswer = args(a)?;
+            core.presets.release();
             done(core.agents.answer_questions(&a.tab, &a.question, a.answers))
         }
         "agent_set_config" => {
@@ -1246,12 +1207,19 @@ mod tests {
     fn the_shipped_preset_reads_and_passes_with_no_issue() {
         let shipped = skill_bake::default_preset("ko");
         assert_eq!(skill_bake::default_preset("xx"), shipped, "a language with no preset of its own gets the first one shipped");
-        let preset = local_files::decode_project(shipped, skill_bake::VERSION, skill_bake::Preset::open).unwrap();
-        // The text the app saves is the text it ships, character for character.
-        let text = String::from_utf8(local_files::encode_project(skill_bake::VERSION, &preset).unwrap()).unwrap();
-        assert_eq!(text, shipped);
-        assert!(text.starts_with("version = 12\nname = \"기본\"\n\n[entry]\n"));
-        assert!(text.contains("\n[roles.orchestrator]\n") && text.contains("\n[roles.worker]\n"), "a role lives in its section by its id");
+        let preset = local_files::decode_bundle(shipped, skill_bake::Preset::open_files).unwrap();
+        // The files the app saves are the ones it ships, character for character, and every one in the folder is shipped.
+        let mut files = local_files::encode_bundle(&preset.files()).unwrap();
+        for (name, text) in &files {
+            assert_eq!(shipped.iter().find(|(own, _)| own == name).unwrap_or_else(|| panic!("{name} is not shipped")).1, text, "{name}");
+        }
+        assert_eq!(files.len(), shipped.len());
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules/skill_bake/system_context/default_preset.ko");
+        let kept = local_files::read_bundle(&folder, skill_bake::Preset::open_files).unwrap().unwrap();
+        let mut there = local_files::encode_bundle(&kept.files()).unwrap();
+        files.sort();
+        there.sort();
+        assert_eq!(files, there);
         // Seats can read it; it is written in Korean, so parts of it reach them untranslated.
         let presets = |data: &std::path::Path| skill_bake::ServedPresets::new(crate::preset_files(loom_storage_io::AppData(data.to_path_buf())), |_, _| {});
         assert!(presets(&std::env::temp_dir().join("loom-shipped-test")).serve("default", &preset).is_ok(), "with no plugin on the computer");
@@ -1275,6 +1243,38 @@ mod tests {
     }
 
     #[test]
+    fn the_system_preset_is_files_like_any_and_the_app_alone_opens_what_its_entry_does_not_enter() {
+        use loom_contract::{BUILTIN, SeatPresets};
+        let shipped = skill_bake::SYSTEM_PRESET;
+        let preset = local_files::decode_bundle(shipped, skill_bake::Preset::open_system).unwrap();
+        // Written as the app writes a preset, with every file in the folder compiled in.
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules/skill_bake/embedded/system_preset");
+        let kept = local_files::read_bundle(&folder, skill_bake::Preset::open_system).unwrap().unwrap();
+        for files in [preset.files(), kept.files()] {
+            let files = local_files::encode_bundle(&files).unwrap();
+            assert_eq!(files.len(), shipped.len());
+            for (name, text) in &files {
+                assert_eq!(shipped.iter().find(|(own, _)| own == name).unwrap_or_else(|| panic!("{name} is not compiled in")).1, text, "{name}");
+            }
+        }
+        assert!(local_files::decode_bundle(shipped, skill_bake::Preset::open_files).is_err(), "no user's preset holds a system node");
+        let review = "roles.system_security-review";
+        let dir = tempfile::tempdir().unwrap();
+        let presets = skill_bake::ServedPresets::new(crate::preset_files(loom_storage_io::AppData(dir.path().to_path_buf())), |_, _| {});
+        assert_eq!(presets.list(BUILTIN, review, "tab").unwrap(), [review]);
+        let text = presets.read(BUILTIN, review, "tab", review).unwrap();
+        assert!(text.contains("## 판정") && presets.documents(BUILTIN, review, "tab").unwrap().entry == Some(text));
+        let alone = presets.wiring(BUILTIN).unwrap();
+        assert!(alone.peers.is_empty() && alone.seats.is_empty());
+        // The editor does not draw it, no preset lists it, and an edge to it joins nothing.
+        assert!(!serde_json::to_string(&presets.system()).unwrap().contains(review.trim_start_matches("roles.")));
+        let data = loom_storage_io::AppData(dir.path().to_path_buf());
+        local_files::write_app_json(&data.preset_joined("default"), &serde_json::json!([{"from": "roles.worker", "to": review}])).unwrap();
+        let wiring = presets.wiring("default").unwrap();
+        assert!(!wiring.seats.contains(&review.to_owned()) && !wiring.peers.contains_key(review) && !wiring.peers["roles.worker"].contains_key(review));
+    }
+
+    #[test]
     fn the_builders_guides_say_what_the_app_takes() {
         use loom_contract::{ArgForm::{Count, Flag, Group, List, Many}, SeatPresets};
         let dir = tempfile::tempdir().unwrap();
@@ -1285,16 +1285,19 @@ mod tests {
         let role = presets.documents("any", "roles.system_builder", "tab").unwrap().entry.unwrap();
         let guides = ["skills.system_plugin-authoring", "skills.system_skill-authoring"];
         for guide in guides { assert!(role.contains(&format!("- `xhana read {guide}`: ")), "{role}"); }
-        // The commands it talks by are written out in it, in the shipped preset's own words.
+        // The commands it talks by are written out in it, in the words every list has them in.
         let shipped = |id: &str| presets.read("new", "roles.orchestrator", "tab", &format!("commands.{id}")).unwrap();
         for id in ["talk", "askuser", "plugin"] {
             let told = shipped(id);
-            assert!(role.contains(&format!("#### commands.{id}\n")) && told.lines().count() > 5, "{id}: {role}");
-            for line in told.lines().filter(|line| !line.starts_with('#')) { assert!(role.contains(line), "{id}: {line}"); }
+            assert!(role.contains(&told) && told.lines().count() > 5, "{id}: {role}");
         }
-        // The editor draws the card alone, with no word of them left on it.
-        let drawn = serde_json::to_string(&presets.system()).unwrap();
-        assert!(!drawn.contains("askuser") && !drawn.contains("inlineCommands"), "{drawn}");
+        // The editor draws it as its `.loom` has it, and none of the nodes that stand alone.
+        let drawn = serde_json::to_value(presets.system()).unwrap();
+        let stack = ["roles.system_builder.commands", guides[0], guides[1]];
+        assert_eq!(drawn["roles"]["system_builder"]["stack"], serde_json::json!(stack));
+        let keys = |section: &str| drawn[section].as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+        assert_eq!((keys("roles"), keys("commands")), (vec!["system_builder".to_owned()], vec![stack[0].to_owned()]));
+        assert_eq!(keys("skills").iter().map(|id| format!("skills.{id}")).collect::<Vec<_>>(), guides);
         let [plugin, skill] = guides.map(read);
         for verb in loom_contract::XHANA.iter().filter(|verb| !matches!(verb.word, "read" | "receive")) {
             let line = skill.lines().find(|line| line.starts_with('|') && line.contains(&format!("`xhana {}", verb.word))).unwrap_or_else(|| panic!("{} is not told", verb.word));
@@ -1313,8 +1316,18 @@ mod tests {
         let manifest = crate::plugins::shelf(&data).manifest("notion").unwrap();
         assert_eq!((manifest.data.len(), manifest.scripts.len()), (1, 1));
         assert!(crate::plugins::offers(&data).iter().any(|offer| offer.name == "notion" && offer.guide.is_ok() && !offer.known));
+        // The files shown in the skill guide are a preset the app opens, once the role its edge names is there.
+        let mut shown: Vec<(String, String)> = skill.split("```toml\n# ").skip(1).map(|block| {
+            let (name, text) = block.split_once("```").unwrap().0.split_once('\n').unwrap();
+            (name.to_owned(), text.to_owned())
+        }).collect();
+        assert_eq!(shown.len(), 6);
+        for (name, kind) in [("roles/reviewer.toml", "Role"), ("skills/report.toml", "Skill")] {
+            shown.push((name.into(), format!("kind = \"{kind}\"\n")));
+        }
+        local_files::decode_bundle(&shown, skill_bake::Preset::open_files).unwrap();
         // The preset the app ships is joined by its orchestrator, though its own file says nothing of it.
-        assert!(!skill_bake::default_preset("ko").contains("system_"));
+        assert!(skill_bake::default_preset("ko").iter().all(|(_, text)| !text.contains("system_")));
         assert!(presets.read("new", "roles.orchestrator", "tab", "roles.orchestrator").unwrap().contains("- roles.system_builder · "));
         assert!(!presets.read("new", "roles.worker", "tab", "roles.worker").unwrap().contains("system_builder"));
     }
@@ -1334,7 +1347,7 @@ mod tests {
         for name in ["plugin_list", "plugin_view", "plugin_follow", "plugin_unfollow", "plugin_data", "plugin_save", "plugin_state", "plugin_open", "plugin_run", "plugin_stop", "plugin_close", "plugin_review"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)));
         }
-        for name in ["command_history", "save_command_history", "host_folders", "fs_rename", "fs_delete", "fs_paste", "file_preview", "save_workspace_layout", "save_bookmarks", "save_layout", "save_preset", "finish_preset", "create_preset", "apply_preset", "save_pins"] {
+        for name in ["command_history", "save_command_history", "host_folders", "fs_rename", "fs_delete", "fs_paste", "file_preview", "save_workspace_layout", "save_bookmarks", "save_preset", "create_preset", "apply_preset", "save_pins"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)));
         }
         assert_eq!(crate::access("terminal_frame"), Some(Access::Device(Scope::View)));
@@ -1363,7 +1376,7 @@ mod tests {
         // A view-only device may still see itself and unpair itself.
         assert_eq!(crate::access("remote_leave"), Some(Access::Device(Scope::View)));
         // Native features never go over the network.
-        for native in ["import_project", "export_project",
+        for native in ["import_project", "export_project", "import_node", "export_node",
             "import_documents", "workspace_pick_folder", "save_window"] {
             assert_eq!(crate::access(native), None, "{native}");
         }

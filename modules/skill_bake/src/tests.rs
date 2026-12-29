@@ -3,9 +3,9 @@ use crate::model::Kind;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
-/// The title and lead-in slot `slot` shows when its block has none of its own.
+/// The title and lead-in of slot `slot`.
 fn slot(slot: AutoSlot) -> &'static seed::SlotWords {
-    seed::slot_words(slot).unwrap()
+    &templates().slots[&slot]
 }
 
 /// A preset written with plain words: every user-written string field becomes `{text}`.
@@ -24,10 +24,13 @@ fn preset(mut v: Value) -> Preset {
         v["entry"] = json!({});
     }
     wrap(&mut v["entry"]);
-    for section in ["roles", "skills", "commands", "docs"] {
+    for section in ["roles", "skills", "docs"] {
         for node in v.get_mut(section).and_then(Value::as_object_mut).into_iter().flat_map(|s| s.values_mut()) {
             wrap(node);
         }
+    }
+    for list in v.get_mut("commands").and_then(Value::as_object_mut).into_iter().flat_map(|s| s.values_mut()) {
+        list["commands"].as_object_mut().into_iter().flat_map(|s| s.values_mut()).for_each(wrap);
     }
     serde_json::from_value(v).unwrap()
 }
@@ -53,7 +56,11 @@ fn plugin_presets(
     plugins: impl Fn() -> Vec<Offer> + Send + Sync + 'static,
     placed: impl Fn(&str) -> Vec<String> + Send + Sync + 'static,
 ) -> ServedPresets {
-    ServedPresets::new(PresetFiles { placed: Box::new(move |tab, _| placed(tab)), ..memory_files(saved, shipped, plugins) }, changed)
+    ServedPresets::new(PresetFiles { placed: Box::new(move |tab, _| on(placed(tab))), ..memory_files(saved, shipped, plugins) }, changed)
+}
+
+fn on(names: Vec<String>) -> Placed {
+    Placed { on: names, given: Vec::new() }
 }
 
 /// Where the presets kept in memory have a docs node's records.
@@ -70,64 +77,53 @@ fn memory_files(
     let matched: Arc<Mutex<Option<crate::Matched>>> = Arc::default();
     let kept = matched.clone();
     let joined: Arc<Mutex<Option<crate::Joined>>> = Arc::default();
-    let draft: Arc<Mutex<Option<crate::Draft>>> = Arc::default();
+    let written: Arc<Mutex<Option<Preset>>> = Arc::default();
     PresetFiles {
-        read: Box::new(move |_: &str| Ok(saved())),
-        write: Box::new(|_: &str, _: &Preset| Ok(())),
-        decode: Box::new(move |_: &str| shipped().ok_or("DECODE")),
+        read: { let written = written.clone(); Box::new(move |_: &str| Ok(written.lock().unwrap().clone().or_else(&saved))) },
+        write: Box::new(move |_: &str, p: &Preset| { *written.lock().unwrap() = Some(p.clone()); Ok(()) }),
+        decode: Box::new(move |_| shipped().ok_or("DECODE")),
         read_matched: Box::new(move |_: &str| Ok(matched.lock().unwrap().clone())),
         write_matched: Box::new(move |_: &str, m: &crate::Matched| { *kept.lock().unwrap() = Some(m.clone()); Ok(()) }),
         plugins: Box::new(plugins),
-        placed: Box::new(|_, _| Vec::new()),
+        placed: Box::new(|_, _| Placed::default()),
         copies: Box::new(|_, _| Vec::new()),
         record: Box::new(record),
         read_joined: { let joined = joined.clone(); Box::new(move |_| Ok(joined.lock().unwrap().clone())) },
         write_joined: Box::new(move |_, edges| { *joined.lock().unwrap() = Some(edges.clone()); Ok(()) }),
         system: system(),
-        read_draft: { let draft = draft.clone(); Box::new(move |_| Ok(draft.lock().unwrap().clone())) },
-        write_draft: Box::new(move |_, edits| { *draft.lock().unwrap() = edits.cloned(); Ok(()) }),
         keys: Box::new(|| vec!["p".into()]),
         stand_in: Box::new(|| "p".into()),
     }
 }
 
-/// Saves `p` as the edits of preset "p" and finishes them, as the user does.
+/// Saves `p` as preset "p", and the user then talks to an agent.
 fn put(presets: &ServedPresets, revision: u64, p: &Preset) -> (u64, Vec<String>) {
-    let (revision, untranslated, edited) = presets.save("p", revision, p).unwrap();
-    (if edited { presets.finish("p", revision, None).unwrap() } else { revision }, untranslated.unwrap())
+    let saved = presets.save("p", revision, p).unwrap();
+    presets.release();
+    saved
 }
 
 #[test]
 fn bakes_markdown_from_blocks() {
     let p = preset(json!({
-        "entry": {"blocks": [
-            {"title": "Rules", "body": "- 단독 세션이면 하위 스킬을 읽지 않는다."},
-            {"slot": "roles", "description": ""},
-            {"slot": "references"},
-            {"slot": "instructions"}
-        ]},
-        "roles": {"r": {"description": "작업 총괄", "blocks": [
-            {"title": "역할", "body": "요청을 수행한다."},
-            {"slot": "references", "title": "사용 가능한 스킬", "description": "필요한 스킬을 사용한다."}
-        ]}},
-        "skills": {"s": {"description": "위임 절차", "position": [0, 0]}},
+        "entry": {"blocks": [{"title": "Rules", "body": "- 단독 세션이면 하위 스킬을 읽지 않는다."}]},
+        "roles": {"r": {"description": "작업 총괄", "stack": ["docs.d", "skills.t"], "settings": {"thinking": "English"},
+            "blocks": [{"title": "역할", "body": "요청을 수행한다."}]}},
+        "skills": {"s": {"description": "위임 절차", "position": [0, 0]}, "t": {}},
+        "docs": {"d": {}},
         "edges": [{"from": "entry", "to": "roles.r"}, {"from": "entry", "to": "skills.s"}]
     }));
     p.validate().unwrap();
     let entry = bake(&p, "entry");
     assert!(entry.issues.is_empty());
-    // A text block's title is words like its body; an auto block with none shows its slot's own.
-    assert!(entry.text.starts_with("# entry\n\n## Rules\n\n- 단독 세션이면 하위 스킬을 읽지 않는다."));
-    let references = slot(AutoSlot::References);
-    assert!(entry.text.contains(&format!("## {}\n\n{}\n\n- `xhana read skills.s`: 위임 절차", references.title, references.description)), "a skill an edge joins reads as if stacked: {}", entry.text);
-    assert!(!entry.text.contains(&format!("## {}", slot(AutoSlot::Instructions).title)), "the entry carries no instruction of the app's own");
-    let roles = slot(AutoSlot::Roles);
-    assert!(entry.text.contains(&format!("## {}\n\n{}\n\n- roles.r: 작업 총괄", roles.title, roles.description)), "an empty description falls back to the slot's");
-
+    let skills = slot(AutoSlot::Skills);
+    assert_eq!(entry.text, format!("# entry\n\n## Rules\n\n- 단독 세션이면 하위 스킬을 읽지 않는다.\n\n## {}\n\n{}\n\n- `xhana read skills.s`: 위임 절차\n", skills.title, skills.description),
+        "a skill an edge joins reads as if stacked, headed as skills are in every document");
     let role = bake(&p, "roles.r");
     assert!(role.issues.is_empty());
-    assert!(role.text.starts_with("# roles.r\n\n## 역할\n\n요청을 수행한다."));
-    assert!(!role.text.contains("## 사용 가능한 스킬"), "an empty slot is left out");
+    let (docs, instructions) = (slot(AutoSlot::Docs), slot(AutoSlot::Instructions));
+    assert_eq!(role.text, format!("# roles.r\n\n## 역할\n\n요청을 수행한다.\n\n## {}\n\n{}\n\n- `xhana read skills.t`\n\n## {}\n\n{}\n\n- `xhana read docs.d`\n\n## {}\n\n{}\n\n- Think in English.\n", skills.title, skills.description, docs.title, docs.description, instructions.title, instructions.description),
+        "what is injected follows the node's own blocks, each type under its own title, and an empty slot is left out");
 }
 
 #[test]
@@ -163,46 +159,56 @@ fn saved_presets_follow_the_same_rules_and_name_where_they_break() {
     assert_eq!(broken(&|v| v["edges"].as_array_mut().unwrap().push(json!({"from": "roles.worker", "to": "roles.lead"}))), err("REFERENCE", "roles.worker → roles.lead"), "one edge a role pair");
     assert_eq!(broken(&|v| v["edges"][1]["targetPort"] = json!(12)), err("REFERENCE", "roles.lead → roles.worker"));
     assert_eq!(broken(&|v| v["edges"].as_array_mut().unwrap().push(json!({"from": "entry", "to": "roles.worker.commands"}))), err("REFERENCE", "entry → roles.worker.commands"), "a command list takes no edge");
-    assert_eq!(broken(&|v| v["roles"]["worker"]["stack"].as_array_mut().unwrap().push(json!("commands"))), err("REFERENCE", "roles.worker · commands"), "a stack holds each node once");
-    assert_eq!(broken(&|v| v["roles"]["worker"]["stack"] = json!(["skills.s"])), err("REFERENCE", "roles.worker"), "a role's own lists are stacked on it");
+    assert_eq!(broken(&|v| v["roles"]["worker"]["stack"].as_array_mut().unwrap().push(json!("roles.worker.commands"))), err("REFERENCE", "roles.worker · roles.worker.commands"), "a stack holds each node once");
+    assert_eq!(broken(&|v| v["roles"]["worker"]["stack"].as_array_mut().unwrap().push(json!("commands"))), err("REFERENCE", "roles.worker · commands"), "a role holds one list of a kind");
+    assert_eq!(broken(&|v| v["roles"]["zed"] = json!({"stack": ["roles.worker.commands"]})), err("REFERENCE", "roles.zed · roles.worker.commands"), "a list is one role's");
+    assert_eq!(broken(&|v| v["roles"]["bare"]["stack"] = json!(["commands", "plugins"])), Ok(()), "whose it is, the stack says and not its name");
+    assert_eq!(broken(&|v| v["roles"]["worker"]["stack"] = json!(["skills.s"])), Ok(()), "a list on no role is on its own");
     assert_eq!(broken(&|v| v["docs"]["d"]["stack"] = json!(["skills.s"])), err("REFERENCE", "docs.d · skills.s"), "a docs node holds no stack");
-    assert_eq!(broken(&|v| v["skills"]["s"]["stack"] = json!(["roles.lead.commands"])), err("REFERENCE", "skills.s · roles.lead.commands"));
-    assert_eq!(broken(&|v| v["roles"]["worker"]["commands"] = json!(["open", "open"])), err("REFERENCE", "roles.worker · open"));
-    assert_eq!(broken(&|v| v["roles"]["worker"]["modelPreferences"] = json!(["codex sol"])), err("FORMAT", "roles.worker · codex sol"));
-    assert_eq!(broken(&|v| v["roles"]["worker"]["modelPreferences"] = json!(["codex/ "])), err("FORMAT", "roles.worker · codex/ "));
-    assert_eq!(broken(&|v| v["roles"]["worker"]["modelPreferences"] = json!(["codex/My Model"])), Ok(()), "a model goes by whatever ID its agent takes");
-    assert_eq!(broken(&|v| v["roles"]["worker"]["modelPreferences"] = json!(["codex/a", "codex/a"])), err("FORMAT", "roles.worker · codex/a"), "each model once");
-    assert_eq!(broken(&|v| v["island"][0]["modelPreferences"] = json!([])), err("FORMAT", "island 1"), "a loose node is one list");
+    assert_eq!(broken(&|v| v["skills"]["s"]["stack"] = json!(["roles.worker.commands"])), err("REFERENCE", "skills.s · roles.worker.commands"));
+    let models = |keys: Value| broken(&move |v| v["models"]["roles.worker.modelPreferences"]["modelPreferences"] = keys.clone());
+    assert_eq!(models(json!(["codex sol"])), err("FORMAT", "roles.worker.modelPreferences · codex sol"));
+    assert_eq!(models(json!(["codex/ "])), err("FORMAT", "roles.worker.modelPreferences · codex/ "));
+    assert_eq!(models(json!(["codex/My Model"])), Ok(()), "a model goes by whatever ID its agent takes");
+    assert_eq!(models(json!(["codex/a", "codex/a"])), err("FORMAT", "roles.worker.modelPreferences · codex/a"), "each model once");
+    assert_eq!(broken(&|v| v["plugins"]["plugins"]["plugins"] = json!(["a", "a"])), err("FORMAT", "plugins · a"));
+    assert_eq!(broken(&|v| v["commands"]["commands"]["commands"]["Open"] = json!({})), err("ID", "commands · Open"));
+    assert_eq!(broken(&|v| v["skills"]["s"]["inline"] = json!(true)), err("FORMAT", "skills.s"), "only a command comes with its role");
+    for name in ["mine", "commands-1", "commands-02", "roles.Lead.commands", "roles.system_builder.commands", "skills.s.commands"] {
+        assert_eq!(broken(&|v| v["commands"][name] = json!({"commands": {}})), err("ID", name));
+    }
+    assert_eq!(broken(&|v| v["commands"]["commands-2"] = json!({"commands": {}})), Ok(()));
     assert_eq!(broken(&|v| v["roles"]["Lead"] = json!({})), err("ID", "roles.Lead"));
     assert!(broken(&|v| v["serial"] = json!(0)).is_err(), "no field the preset does not have");
 }
 
 #[test]
-fn default_templates_produce_valid_blocks() {
-    let auto = |kind: Kind, s: AutoSlot| default_blocks(kind).iter().any(|b| matches!(b, Block::Auto(a) if a.slot == s));
-    assert!(auto(Kind::Entry, AutoSlot::References) && auto(Kind::Role, AutoSlot::Communication) && auto(Kind::Skill, AutoSlot::Instructions));
-    assert!(auto(Kind::Command, AutoSlot::Commands), "a command list bakes as its one slot");
-    for s in [AutoSlot::Roles, AutoSlot::References, AutoSlot::Commands, AutoSlot::Plugins, AutoSlot::Communication, AutoSlot::Instructions] {
-        let words = seed::slot_words(s);
+fn every_slot_has_its_own_words_and_a_new_node_starts_titled() {
+    for s in AutoSlot::ALL {
+        let words = templates().slots.get(&s);
         assert!(words.is_some_and(|w| !w.title.trim().is_empty() && !w.description.trim().is_empty()), "slot {s:?} has its own title and lead-in");
     }
-    let Block::Text(text) = &default_blocks(Kind::Role)[0] else { panic!() };
-    assert_eq!(text.title.text, "Role", "a new node's blocks start titled in the words documents bake in");
+    assert_eq!(default_blocks(Kind::Role)[0].title.text, "Role", "a new node's blocks start titled in the words documents bake in");
+    assert!(default_blocks(Kind::Command).is_empty());
 }
 
 #[test]
 fn every_kind_with_a_section_is_read_by_its_path() {
     let p = preset(json!({
-        "roles": {"r": {"stack": ["commands", "modelPreferences"], "commands": [], "modelPreferences": []}},
-        "skills": {"s": {}}, "commands": {"c": {}}, "docs": {"d": {}}
+        "roles": {"r": {"stack": ["roles.r.commands"]}}, "skills": {"s": {}}, "docs": {"d": {}},
+        "commands": {"commands": {"commands": {"c": {}}}, "roles.r.commands": {"commands": {"c": {}}}},
+        "plugins": {"plugins": {"plugins": []}}, "models": {"modelPreferences-2": {"modelPreferences": []}}
     }));
-    let kinds: Vec<(String, Kind)> = p.nodes().map(|n| (n.path, n.kind)).collect();
+    p.validate().unwrap();
+    let kinds: Vec<(String, String, Kind)> = p.nodes().map(|n| (n.path, n.name, n.kind)).collect();
+    let same = |path: &str, kind| (path.to_owned(), path.to_owned(), kind);
     assert_eq!(kinds, [
-        ("entry".into(), Kind::Entry), ("roles.r".into(), Kind::Role), ("roles.r.commands".into(), Kind::Command),
-        ("roles.r.modelPreferences".into(), Kind::Model), ("skills.s".into(), Kind::Skill), ("commands.c".into(), Kind::CommandDoc),
-        ("docs.d".into(), Kind::Docs),
+        same("entry", Kind::Entry), same("roles.r", Kind::Role), same("skills.s", Kind::Skill), same("docs.d", Kind::Docs),
+        same("commands", Kind::Command), same("commands.c", Kind::CommandDoc),
+        same("roles.r.commands", Kind::Command), ("roles.r.commands.c".into(), "commands.c".into(), Kind::CommandDoc),
+        same("plugins", Kind::Plugin), same("modelPreferences-2", Kind::Model),
     ]);
-    assert!(p.node("roles.r.other").is_none() && p.node("island.0").is_none() && p.node("skills").is_none());
+    assert!(p.node("roles.r.other").is_none() && p.node("roles.r.commands.x").is_none() && p.node("skills").is_none());
 }
 
 #[test]
@@ -215,7 +221,7 @@ fn a_block_title_is_words_like_its_body() {
         Err(Invalid { code: "FORMAT", at: "roles.n · block 1 · title".into() }),
         "a title's English needs its text, as a body's does"
     );
-    assert!(role(json!({"heading": "rules"})).is_err(), "no heading keys: a title is words");
+    assert!(role(json!({"later": "rules"})).unwrap().validate().is_ok(), "a field the app does not know is read past");
     assert!(role(json!({"title": "Rules"})).is_err(), "a title is {{text, en}}");
 }
 
@@ -257,7 +263,7 @@ fn a_docs_node_is_one_document_linked_wherever_it_is_stacked() {
     for host in ["roles.r", "skills.s"] {
         let out = bake(&p, host);
         assert!(out.issues.is_empty(), "{host}");
-        assert!(texts(&out, "references").contains("`xhana read docs.arch`: 구조를 바꿀 때 읽는다"), "{host}");
+        assert!(texts(&out, "docs").contains("`xhana read docs.arch`: 구조를 바꿀 때 읽는다"), "{host}");
     }
     assert!(bake(&p, "docs.arch").text.contains("모듈은 core만 본다"));
 }
@@ -271,27 +277,31 @@ fn offer(name: &str, description: &str, body: &str) -> Offer {
 #[test]
 fn a_plugin_bakes_from_its_folders_guide_and_goes_without_one_the_user_let_run() {
     let p = preset(json!({
-        "roles": {"r": {}, "own": {"blocks": [{"body": "일"}]}},
+        "roles": {"r": {"stack": ["roles.r.plugins"]}, "own": {"blocks": [{"body": "일"}]}},
+        "plugins": {"roles.r.plugins": {"plugins": ["next", "wait", "gone", "bad", "off"]}},
         "edges": [{"from": "entry", "to": "roles.r"}]
     }));
     p.validate().unwrap();
     let mut read = p.clone();
-    read.fill_plugins(vec![offer("next", "턴을 끝낼 때", "값을 쓴다"), Offer { known: false, ..offer("wait", "a", "b") }, Offer { guide: Err("FORMAT"), ..offer("bad", "a", "b") }, offer("off", "a", "안 놓임")], &["next", "wait", "gone", "bad"].map(str::to_owned));
+    read.fill_plugins(vec![offer("next", "턴을 끝낼 때", "값을 쓴다"), Offer { known: false, ..offer("wait", "a", "b") }, Offer { guide: Err("FORMAT"), ..offer("bad", "a", "b") }, offer("off", "a", "안 놓임"), offer("other", "이 세션에서", "쓴다")], &Placed { on: ["next", "wait", "gone", "bad", "other"].map(str::to_owned).to_vec(), given: Vec::new() });
     let role = bake(&read, "roles.r");
     assert!(role.issues.is_empty());
     assert_eq!(texts(&role, "plugins"), "- `xhana read plugins.next`: 턴을 끝낼 때", "only the one let run, and the role still bakes");
     assert!(bake(&read, "plugins.next").text.starts_with("# plugins.next\n\n값을 쓴다"));
     assert!(!read.nodes().any(|n| n.path == "plugins.off"), "one not placed is no one's to read");
-    assert!(bake(&read, "roles.own").text.contains("xhana read plugins.next"), "a role with blocks of its own gets the one that lists them");
+    assert_eq!(texts(&bake(&read, "roles.r.plugins"), "plugins"), texts(&role, "plugins"), "the list shows what its role reads");
+    assert!(!bake(&read, "roles.own").text.contains("plugins."), "a role that lists none reads none");
+    read.given = vec!["other".into()];
+    assert!(bake(&read, "roles.own").text.contains("- `xhana read plugins.other`: 이 세션에서"), "one put there for the session alone is read whatever the role lists");
     // The preset keeps none of a plugin's words.
     assert!(!serde_json::to_string(&read).unwrap().contains("값을 쓴다"));
-    assert!(serde_json::from_value::<Preset>(json!({"entry": {}, "plugins": {"x": {}}})).is_err());
+    assert!(serde_json::from_value::<Preset>(json!({"entry": {}, "guides": {"x": {}}})).is_err());
     // A guide holds words and says what the plugin is; it joins nothing.
     let guide = |v: Value| serde_json::from_value::<Guide>(v).is_ok_and(|g| g.open().is_ok());
     assert!(guide(json!({"description": {"text": "a"}})));
     assert!(!guide(json!({"description": {"text": " "}})));
     assert!(!guide(json!({"description": {"text": "a"}, "stack": ["skills.s"]})));
-    assert!(!guide(json!({"description": {"text": "a"}, "blocks": [{"slot": "roles"}]})));
+    assert!(guide(json!({"description": {"text": "a"}, "blocks": [{"later": "a"}]})), "a field the app does not know is read past");
 }
 
 #[test]
@@ -300,7 +310,7 @@ fn approving_a_plugin_serves_it_to_seats_and_names_what_changed() {
     let known = Arc::new(Mutex::new(false));
     let heard: Arc<Mutex<Vec<String>>> = Arc::default();
     let (now, hear) = (known.clone(), heard.clone());
-    let data = || preset(json!({"roles": {"r": {}}, "edges": [{"from": "entry", "to": "roles.r"}]}));
+    let data = || preset(json!({"roles": {"r": {"stack": ["plugins"]}}, "plugins": {"plugins": {"plugins": ["next"]}}, "edges": [{"from": "entry", "to": "roles.r"}]}));
     let presets = plugin_presets(move || Some(data()), || None, move |_, ids| hear.lock().unwrap().extend_from_slice(ids),
         move || vec![Offer { known: *now.lock().unwrap(), ..offer("next", "제안", "쓴다") }], |_| vec!["next".into()]);
     assert_eq!(presets.read("p", "roles.r", "tab", "plugins.next"), Err("UNKNOWN_ID"), "the seat opens without it");
@@ -308,13 +318,13 @@ fn approving_a_plugin_serves_it_to_seats_and_names_what_changed() {
     *known.lock().unwrap() = true;
     presets.refresh();
     assert!(presets.read("p", "roles.r", "tab", "plugins.next").unwrap().contains("쓴다"));
-    assert_eq!(*heard.lock().unwrap(), ["plugins.next", "roles.r"]);
+    assert_eq!(*heard.lock().unwrap(), ["plugins", "plugins.next", "roles.r"]);
 }
 
 #[test]
 fn seats_of_one_role_read_the_plugins_placed_where_each_is() {
     use loom_contract::SeatPresets;
-    let version = |body: &str| preset(json!({"roles": {"r": {"description": body}}, "edges": [{"from": "entry", "to": "roles.r"}]}));
+    let version = |body: &str| preset(json!({"roles": {"r": {"description": body, "stack": ["plugins"]}}, "plugins": {"plugins": {"plugins": ["a", "b"]}}, "edges": [{"from": "entry", "to": "roles.r"}]}));
     let heard: Arc<Mutex<Vec<String>>> = Arc::default();
     let hear = heard.clone();
     let presets = plugin_presets(move || Some(version("하나")), || None, move |_, ids| hear.lock().unwrap().extend_from_slice(ids),
@@ -328,7 +338,7 @@ fn seats_of_one_role_read_the_plugins_placed_where_each_is() {
     assert_ne!(here["roles.r"], there["roles.r"]);
     assert!(here.contains_key("plugins.a") && !there.contains_key("plugins.a"));
     // A new version reaches both.
-    presets.serve("p", &preset(json!({"roles": {"r": {"blocks": [{"body": "둘"}]}}, "edges": [{"from": "entry", "to": "roles.r"}]}))).unwrap();
+    presets.serve("p", &preset(json!({"roles": {"r": {"blocks": [{"body": "둘"}], "stack": ["plugins"]}}, "plugins": {"plugins": {"plugins": ["a", "b"]}}, "edges": [{"from": "entry", "to": "roles.r"}]}))).unwrap();
     assert_ne!(here["roles.r"], versions("here")["roles.r"]);
     assert_eq!(here["plugins.a"], versions("here")["plugins.a"]);
     assert!(role("here").contains("둘") && role("here").contains("plugins.a") && role("there").contains("둘"));
@@ -338,12 +348,12 @@ fn seats_of_one_role_read_the_plugins_placed_where_each_is() {
 #[test]
 fn a_seat_reads_how_a_plugins_data_is_written_and_where_its_own_is() {
     use loom_contract::SeatPresets;
-    let data = || preset(json!({"roles": {"r": {}}, "edges": [{"from": "entry", "to": "roles.r"}]}));
+    let data = || preset(json!({"roles": {"r": {"stack": ["plugins"]}}, "plugins": {"plugins": {"plugins": ["next", "mcp"]}}, "edges": [{"from": "entry", "to": "roles.r"}]}));
     let mut files = memory_files(move || Some(data()), || None, || vec![
         Offer { data: vec![("next.jsonc".into(), Some("{ \"next\": [] /* one line each */ }\n".into())), ("all.json".into(), None)], ..offer("next", "제안", "쓴다") },
         offer("mcp", "조회", "묻는다"),
     ]);
-    files.placed = Box::new(|_, _| vec!["next".into(), "mcp".into()]);
+    files.placed = Box::new(|_, _| on(vec!["next".into(), "mcp".into()]));
     files.copies = Box::new(|tab, plugin| if plugin == "next" { vec![("next.jsonc".into(), format!("C:/{tab}/next.jsonc").into()), ("all.json".into(), "C:/all.json".into())] } else { Vec::new() });
     let presets = ServedPresets::new(files, |_, _| {});
     let read = |tab: &str, id: &str| presets.read("p", "roles.r", tab, id).unwrap();
@@ -389,7 +399,7 @@ fn a_seat_reads_only_what_its_role_is_attached_to_from_the_save_that_passed() {
     assert_eq!(fresh.list("p", "roles.lead", "tab").map(|_| ()), Err("UNAVAILABLE"));
 
     // Words with no English bake from their text, and the app learns which nodes hold them.
-    let untranslated = presets.save("p", presets.open("p").unwrap().0, &project("docs.more", "Guide")).unwrap().1.unwrap();
+    let untranslated = presets.save("p", presets.open("p").unwrap().0, &project("docs.more", "Guide")).unwrap().1;
     presets.serve("p", &project("docs.more", "Guide")).unwrap();
     assert!(untranslated.contains(&"roles.lead".to_owned()) && !untranslated.contains(&"skills.guide".to_owned()), "{untranslated:?}");
     assert_eq!(heard.lock().unwrap().as_slice(), [("p".to_owned(), vec![])], "the same documents again change nothing a seat read");
@@ -406,9 +416,10 @@ fn the_wiring_lists_each_roles_peers_and_their_turnarounds() {
     let data = |edges: Value, settings: Value| preset(json!({
         "roles": {
             "orchestrator": {},
-            "modeling": {"settings": settings, "stack": ["modelPreferences"], "modelPreferences": ["claude/opus/high", "codex/sol"]},
+            "modeling": {"settings": settings, "stack": ["modelPreferences"]},
             "editing": {}
         },
+        "models": {"modelPreferences": {"modelPreferences": ["claude/opus/high", "codex/sol"]}},
         "edges": edges
     }));
     let edges = json!([
@@ -451,9 +462,8 @@ fn the_text_is_the_truth_and_english_is_what_bakes() {
     let baked = |l: &Preset| l.node("roles.r").unwrap().description().baked().to_owned();
     assert_eq!(baked(&role(json!({"text": "Leads"})).unwrap()), "Leads", "text with no English bakes as it is");
     assert_eq!(baked(&role(json!({"text": "이끈다", "en": "Leads"})).unwrap()), "Leads");
-    for shape in [json!({"en": "Leads"}), json!({"text": "이끈다", "ko": "이끈다"})] {
-        assert!(role(shape).is_err(), "text is always there, and the keys are text and en only");
-    }
+    assert!(role(json!({"en": "Leads"})).is_err(), "text is always there");
+    assert_eq!(baked(&role(json!({"text": "이끈다", "later": "x"})).unwrap()), "이끈다", "a field the app does not know is read past");
     assert_eq!(role(json!({"text": " ", "en": "Leads"})).unwrap().validate(), Err(Invalid { code: "FORMAT", at: "roles.r · description".into() }));
     let korean_only = role(json!({"text": "이끈다", "en": " "})).unwrap();
     assert_eq!(baked(&korean_only), "이끈다", "an empty translation is no translation");
@@ -461,24 +471,22 @@ fn the_text_is_the_truth_and_english_is_what_bakes() {
 }
 
 #[test]
-fn no_seat_reads_the_models_a_role_prefers() {
+fn the_models_picked_for_a_role_are_told_to_the_roles_it_is_joined_to() {
     use loom_contract::SeatPresets;
     let p = preset(json!({
-        "roles": {
-            "lead": {"stack": ["modelPreferences"], "modelPreferences": ["claude/opus"]},
-            "worker": {"stack": ["modelPreferences"], "modelPreferences": ["codex/sol/high"]}
-        },
-        "edges": [{"from": "entry", "to": "roles.lead"}, {"from": "roles.lead", "to": "roles.worker"}]
+        "roles": {"a": {"stack": ["roles.a.modelPreferences"]}, "b": {"stack": ["roles.b.modelPreferences"]}, "far": {}},
+        "models": {"roles.a.modelPreferences": {"modelPreferences": ["claude/opus"]}, "roles.b.modelPreferences": {"modelPreferences": ["codex/sol/high", "codex/sol"]}},
+        "edges": [{"from": "entry", "to": "roles.a"}, {"from": "roles.a", "to": "roles.b"}, {"from": "roles.b", "to": "roles.far"}]
     }));
     p.validate().unwrap();
     let presets = memory_presets(|| None, || None, |_, _| {});
     presets.serve("p", &p).unwrap();
-    assert_eq!(presets.list("p", "roles.lead", "tab").unwrap(), ["entry", "roles.lead"]);
-    let text = presets.read("p", "roles.lead", "tab", "roles.lead").unwrap();
-    assert!(!text.contains("claude/opus") && !text.contains("codex/sol") && !text.contains("modelPreferences"), "{text}");
-    for role in ["roles.lead", "roles.worker"] {
-        assert_eq!(presets.read("p", "roles.lead", "tab", &format!("{role}.modelPreferences")), Err("UNKNOWN_ID"));
-    }
+    assert_eq!(presets.list("p", "roles.a", "tab").unwrap(), ["entry", "roles.a"]);
+    let text = |role: &str| presets.read("p", role, "tab", role).unwrap();
+    assert!(text("roles.a").contains("- roles.b\n  - models: codex/sol/high, codex/sol\n") && !text("roles.a").contains("claude/opus"), "its own are the user's to pick by");
+    assert!(text("roles.b").contains("- roles.a\n  - models: claude/opus\n"), "either of the two may open the other");
+    assert!(!text("roles.far").contains("claude/opus") && !text("roles.b").contains("roles.far\n  - models"));
+    assert_eq!(presets.read("p", "roles.a", "tab", "roles.b.modelPreferences"), Err("UNKNOWN_ID"));
 }
 
 #[test]
@@ -493,7 +501,7 @@ fn a_docs_node_names_the_file_its_records_are_in_and_reading_it_puts_the_file_th
     presets.serve("p", &p).unwrap();
     let file = record("pref");
     let _ = std::fs::remove_file(&file);
-    let shown = presets.preview("p", &p, "docs.pref", Vec::new()).unwrap().text;
+    let shown = presets.preview("p", &p, "docs.pref", Placed::default()).unwrap().text;
     assert!(presets.documents("p", "roles.lead", "tab").unwrap().versions.contains_key("docs.pref"));
     assert!(!file.exists(), "looking at it in the editor writes nothing");
     let text = presets.read("p", "roles.lead", "tab", "docs.pref").unwrap();
@@ -507,57 +515,155 @@ fn a_docs_node_names_the_file_its_records_are_in_and_reading_it_puts_the_file_th
 }
 
 #[test]
-fn inline_commands_are_scoped_to_a_list_and_keep_all_usage_blocks() {
-    let mut p = preset(json!({
-        "roles": {
-            "lead": {"stack":["commands"], "commands":["quota","talk","manage","plugin"], "inlineCommands":["plugin","talk"]},
-            "worker": {"stack":["commands"], "commands":["talk"]}
-        },
-        "commands": {"talk":{"description":"메시지", "blocks":[
-            {"title":"request","body":"xhana request ..."}, {"title":"respond","body":"xhana respond ..."}
-        ]}, "manage":{}, "quota":{}, "plugin":{"description":"Plugins"}}
+fn an_inline_command_comes_after_its_roles_document_as_reading_both_would_give() {
+    use loom_contract::SeatPresets;
+    let version = |talk: &str| preset(json!({
+        "roles": {"a": {"stack": ["roles.a.commands"], "settings": {"thinking": "English"}}, "b": {"stack": ["roles.b.commands"]}},
+        "commands": {
+            "roles.a.commands": {"commands": {
+                "plugin": {"inline": true, "description": "Plugins"}, "quota": {},
+                "talk": {"inline": true, "description": "메시지", "blocks": [{"title": "request", "body": talk}, {"title": "respond", "body": "xhana respond ..."}]}
+            }},
+            "roles.b.commands": {"commands": {"talk": {"description": "다르게 쓴 글"}}}
+        }
     }));
+    let p = version("xhana request ...");
     p.validate().unwrap();
-    for path in ["roles.lead", "roles.lead.commands"] {
-        let text = bake(&p, path).text;
-        assert!(text.contains("### Ready to use\n\n#### commands.talk\n\n메시지\n\n##### request\n\nxhana request ...\n\n##### respond\n\nxhana respond ..."), "{text}");
-        assert!(text.contains("xhana respond ...\n\n#### commands.plugin\n\nPlugins\n\n### Read before first use\n\n- `xhana read commands.quota`\n- `xhana read commands.manage`"), "{text}");
-        assert!(!text.contains("xhana read commands.talk"));
-        assert!(text.contains("xhana read commands.manage"));
-    }
-    assert!(bake(&p, "roles.worker").text.contains("xhana read commands.talk"));
-    p.roles["lead"].inline_commands.push("missing".into());
-    assert!(p.validate().is_err());
+    let lead = slot(AutoSlot::Commands);
+    let listed = format!("## {}\n\n{}\n\n- commands.plugin: Plugins\n- commands.talk: 메시지\n- `xhana read commands.quota`", lead.title, lead.description);
+    let talk = "# commands.talk\n\n## request\n\nxhana request ...\n\n## respond\n\nxhana respond ...\n";
+    let role = bake(&p, "roles.a").text;
+    assert!(role.contains(&listed) && role.ends_with(&format!("- Think in English.\n\n# commands.plugin\n\n{talk}")), "{role}");
+    assert!(!role.lines().any(|line| line.starts_with("###")), "no heading goes deeper");
+    // Whether one is inline is the file's option and the app's doing: no document speaks of it.
+    assert!(!role.contains("inline"), "{role}");
+    let mut all = p.clone();
+    all.commands["roles.a.commands"].commands["quota"].inline = true;
+    let whole = bake(&all, "roles.a").text;
+    assert!(whole.contains(&format!("## {}\n\n- commands.plugin", lead.title)) && !whole.contains(&lead.description), "with none to read, nothing says to read: {whole}");
+    assert!(bake(&p, "roles.a.commands").text.contains(&listed));
+    let presets = memory_presets(|| None, || None, |_, _| {});
+    presets.serve("p", &p).unwrap();
+    let read = |role: &str, id: &str| presets.read("p", role, "tab", id).unwrap();
+    assert_eq!((read("roles.a", "roles.a"), read("roles.a", "commands.talk")), (role.clone(), talk.to_owned()));
+    assert_eq!(presets.documents("p", "roles.a", "tab").unwrap().role, role);
+    assert!(read("roles.b", "roles.b").contains("- `xhana read commands.talk`: 다르게 쓴 글"), "each list has words of its own");
+    // A change to it is told as its own, not as the role's.
+    let versions = || presets.documents("p", "roles.a", "tab").unwrap().versions;
+    let before = versions();
+    presets.serve("p", &version("xhana request")).unwrap();
+    let changed: Vec<_> = versions().into_iter().filter(|(id, version)| before[id] != *version).map(|(id, _)| id).collect();
+    assert_eq!(changed, ["commands.talk"]);
 }
 
 #[test]
-fn a_role_lists_its_command_documents_and_a_list_previews_them() {
+fn a_role_reads_the_commands_of_the_list_stacked_on_it_and_no_other() {
     let p = preset(json!({
-        "roles": {
-            "lead": {"stack": ["commands"], "commands": ["open", "send"]},
-            "worker": {"stack": ["commands"], "commands": ["send"]}
+        "roles": {"a": {"stack": ["roles.a.commands"]}, "b": {"stack": ["roles.b.commands"]}},
+        "commands": {
+            "roles.a.commands": {"commands": {"open": {"description": "How to open"}, "send": {}}},
+            "roles.b.commands": {"commands": {"send": {}}},
+            "commands": {"position": [0, 0], "commands": {"unused": {}}}
         },
-        "commands": {"open": {"description": "How to open"}, "send": {}, "unused": {}},
-        "island": [{"position": [0, 0], "commands": ["unused"]}],
-        "edges": [{"from": "entry", "to": "roles.lead"}]
+        "edges": [{"from": "entry", "to": "roles.a"}]
     }));
     p.validate().unwrap();
     use loom_contract::SeatPresets;
     let presets = memory_presets(|| None, || None, |_, _| {});
     presets.serve("p", &p).unwrap();
     let ids = |role: &str| presets.list("p", role, "tab").unwrap();
-    assert_eq!(ids("roles.lead"), ["entry", "roles.lead", "commands.open", "commands.send"]);
-    assert_eq!(ids("roles.worker"), ["roles.worker", "commands.send"]);
-    assert_eq!(presets.read("p", "roles.lead", "tab", "commands.unused"), Err("UNKNOWN_ID"), "a list on no role is read by no one");
-    let lead = bake(&p, "roles.lead");
-    assert_eq!(texts(&lead, "commands"), "### Read before first use\n\n- `xhana read commands.open`: How to open\n- `xhana read commands.send`");
-    assert_eq!(presets.read("p", "roles.lead", "tab", "roles.lead.commands"), Err("UNKNOWN_ID"), "the list itself is no document a seat reads");
-    let list = bake(&p, "roles.lead.commands");
-    assert!(list.text.contains(&format!("## {}\n\n{}\n\n### Read before first use\n\n- `xhana read commands.open`: How to open\n- `xhana read commands.send`",
-        slot(AutoSlot::Commands).title, slot(AutoSlot::Commands).description)), "{}", list.text);
-    assert_eq!(bake(&p, "commands.open").read.as_deref(), Some("xhana read commands.open"));
+    assert_eq!(ids("roles.a"), ["entry", "roles.a", "commands.open", "commands.send"]);
+    assert_eq!(ids("roles.b"), ["roles.b", "commands.send"]);
+    for id in ["commands.unused", "roles.a.commands", "roles.a.commands.open"] {
+        assert_eq!(presets.read("p", "roles.a", "tab", id), Err("UNKNOWN_ID"), "{id}");
+    }
+    assert_eq!(texts(&bake(&p, "roles.a"), "commands"), "- `xhana read commands.open`: How to open\n- `xhana read commands.send`");
+    let open = bake(&p, "roles.a.commands.open");
+    assert_eq!((open.read.as_deref(), open.text.as_str()), (Some("xhana read commands.open"), "# commands.open\n"));
     assert_eq!(bake(&p, "commands.unused").read, None);
-    assert!(bake(&p, "commands.unused").issues.is_empty(), "a document no list reads still previews");
+    assert!(bake(&p, "commands.unused").issues.is_empty(), "a command no role reads still previews");
+}
+
+#[test]
+fn a_plugin_placed_for_a_role_joins_what_it_uses_at_once_and_releases_no_edit() {
+    use loom_contract::SeatPresets;
+    let kept: Arc<Mutex<Option<Value>>> = Arc::default();
+    let data = json!({"roles": {"a": {}, "b": {"stack": ["plugins"]}}, "plugins": {"plugins": {"plugins": ["x"]}}, "edges": [{"from": "entry", "to": "roles.a"}]});
+    *kept.lock().unwrap() = Some(data);
+    let (read, write) = (kept.clone(), kept.clone());
+    let mut files = memory_files(|| None, || None, || vec![offer("x", "가", "글"), offer("y", "나", "글")]);
+    files.read = Box::new(move |_| Ok(read.lock().unwrap().clone().map(preset)));
+    files.write = Box::new(move |_, p| { *write.lock().unwrap() = Some(serde_json::to_value(p).unwrap()); Ok(()) });
+    files.placed = Box::new(|_, _| on(vec!["x".into(), "y".into()]));
+    let presets = ServedPresets::new(files, |_, _| {});
+    assert!(presets.read("p", "roles.a", "t", "roles.a").is_ok());
+    let (revision, mut edits) = presets.open("p").unwrap();
+    edits.roles["a"].blocks = vec![serde_json::from_value(json!({"body": {"text": "고치는 중"}})).unwrap()];
+    let (revision, ..) = presets.save("p", revision, &edits).unwrap();
+    let next = presets.list_plugin("p", Some("roles.a"), "y").unwrap().unwrap();
+    assert!(next > revision && presets.read("p", "roles.a", "t", "plugins.y").is_ok());
+    assert_eq!(presets.read("p", "roles.a", "t", "plugins.x"), Err("UNKNOWN_ID"));
+    assert!(!presets.read("p", "roles.a", "t", "roles.a").unwrap().contains("고치는 중"), "it takes no edit along");
+    let (_, edits) = presets.open("p").unwrap();
+    assert!(edits.roles["a"].blocks[0].body.text == "고치는 중" && edits.plugins["roles.a.plugins"].plugins == ["y"]);
+    presets.list_plugin("p", None, "y").unwrap().unwrap();
+    assert!(presets.read("p", "roles.b", "t", "plugins.y").is_ok() && presets.read("p", "roles.b", "t", "plugins.x").is_ok());
+    assert_eq!(presets.list_plugin("p", None, "y"), Ok(None), "listed already, nothing is written");
+}
+
+#[test]
+fn a_preset_and_its_files_hold_the_same_and_a_file_the_loom_does_not_name_is_a_node_alone() {
+    let cases: Value = serde_json::from_str(include_str!("../tests/graph-cases.json")).unwrap();
+    let mut v = cases["preset"].clone();
+    v["name"] = json!("팀");
+    v["entry"] = json!({"position": [1, 2], "blocks": [{"title": {"text": "규칙"}}], "settings": {"messageDirectory": "here"}});
+    v["roles"]["worker"]["settings"] = json!({"messageLang": "English", "execution": {"runtime": "0123456789abcdef0123456789abcdef", "workspace": "w1"}});
+    v["commands"]["roles.worker.commands"]["commands"]["open"] = json!({"inline": true, "description": {"text": "연다"}, "blocks": [{"body": {"text": "글"}}]});
+    let p: Preset = serde_json::from_value(v).unwrap();
+    let (loom, files) = p.files();
+    assert_eq!(json!(loom)["nodes"]["roles.worker"], json!({"position": [0, 0], "stack": ["roles.worker.commands", "roles.worker.modelPreferences"]}));
+    let names: std::collections::BTreeSet<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["entry", "roles/lead", "roles/worker", "roles/bare", "skills/s", "skills/free", "docs/d", "roles/worker.commands", "commands", "plugins", "roles/worker.modelPreferences"].into());
+    let worker = json!(files.iter().find(|(name, _)| name == "roles/worker").unwrap().1);
+    assert_eq!(worker["settings"]["messageLang"], json!("English"), "how a node is set is its own file's");
+    let same = |a: &Preset, b: &Preset| serde_json::to_value(a).unwrap() == serde_json::to_value(b).unwrap();
+    let open = |change: &dyn Fn(&mut Value, &mut Vec<(String, Value)>)| {
+        let (loom, files) = p.files();
+        let (mut loom, mut files) = (json!(loom), files.into_iter().map(|(name, file)| (name, json!(file))).collect());
+        change(&mut loom, &mut files);
+        Preset::open_files(serde_json::from_value(loom).unwrap(), files.into_iter().map(|(name, file)| (name, serde_json::from_value(file).unwrap())).collect())
+    };
+    assert!(same(&open(&|_, _| {}).unwrap(), &p));
+    drop(loom);
+    // One dropped into the folder, as another handed it on.
+    let dropped = open(&|_, files| files.push(("skills/got".into(), json!({"kind": "Skill", "description": {"text": "받은 글"}})))).unwrap();
+    assert_eq!((dropped.skills["got"].description.text.as_str(), dropped.skills["got"].position), ("받은 글", None));
+    // From another build: what this one does not know is read past, wherever it is.
+    let later = open(&|loom, files| {
+        loom["later"] = json!(1);
+        loom["nodes"]["roles.worker"]["later"] = json!(1);
+        for (_, file) in files.iter_mut() { file["later"] = json!(1); }
+        let worker = &mut files.iter_mut().find(|(name, _)| name == "roles/worker").unwrap().1;
+        worker["settings"]["later"] = json!(1);
+        let list = &mut files.iter_mut().find(|(name, _)| name == "roles/worker.commands").unwrap().1["commands"][0];
+        list["later"] = json!(1);
+        list["description"]["later"] = json!(1);
+        list["blocks"][0]["later"] = json!(1);
+    });
+    assert!(same(&later.unwrap(), &p));
+    assert_eq!(open(&|_, files| files.retain(|(name, _)| name != "skills/s")).err(), Some("REFERENCE"), "one the loom names is there");
+    assert_eq!(open(&|_, files| files.iter_mut().find(|(name, _)| name == "roles/lead").unwrap().1["kind"] = json!("Skill")).err(), Some("FORMAT"), "a file is of its folder's kind");
+    assert_eq!(open(&|_, files| files.iter_mut().find(|(name, _)| name == "roles/lead").unwrap().1["plugins"] = json!([])).err(), Some("FORMAT"), "and holds what that kind does");
+    // Handed on, it leaves behind what is this computer's.
+    let shared = serde_json::to_string(&p.clone().shared()).unwrap();
+    assert!(!shared.contains("here") && !shared.contains("0123456789abcdef") && shared.contains("English"));
+    let (name, file) = p.clone().node_file("roles.worker.commands").unwrap();
+    assert_eq!(name, "worker.commands");
+    let got = json!(crate::files::open_node(&name, file, &Default::default()).unwrap_or_else(|e| panic!("{e}")));
+    assert_eq!((got["kind"].clone(), got["node"]["commands"]["open"]["description"]["text"].clone()), (json!("Command"), json!("연다")));
+    let worker = json!(p.clone().node_file("roles.worker").unwrap().1);
+    assert_eq!(worker["settings"], json!({"messageLang": "English"}), "one node handed on leaves this computer's behind too");
+    assert_eq!(p.node_file("roles.worker.commands.open").err(), Some("REFERENCE"));
 }
 
 #[test]
@@ -565,28 +671,28 @@ fn the_preset_passes_between_the_editor_and_the_host_as_it_is_written() {
     let written = json!({
         "entry": {},
         "roles": {
-            "zeta": {"stack": ["modelPreferences"], "modelPreferences": ["z/a", "a/z"]},
+            "zeta": {"stack": ["modelPreferences"]},
             "alpha": {}
         },
-        "skills": {}, "commands": {}, "docs": {}
+        "skills": {}, "docs": {}, "commands": {}, "plugins": {}, "models": {"modelPreferences": {"modelPreferences": ["z/a", "a/z"]}}
     });
     let sent = serde_json::to_value(serde_json::from_value::<Preset>(written.clone()).unwrap()).unwrap();
     assert_eq!(sent, written, "the same keys, nesting and order: no conversion stands between them");
     assert_eq!(serde_json::to_string(&sent).unwrap(), serde_json::to_string(&written).unwrap(), "in the order the user wrote");
 }
 
-/// A preset whose command documents are `docs`, every one read by the lead.
+/// A preset with one role, reading commands `docs`.
 fn shared_preset(docs: &[&str]) -> Preset {
     let held: serde_json::Map<String, Value> = docs.iter().map(|id| (id.to_string(), json!({}))).collect();
     preset(json!({
-        "roles": {"lead": {"stack": ["commands"], "commands": docs}},
-        "commands": held,
+        "roles": {"lead": {"stack": ["commands"]}},
+        "commands": {"commands": {"commands": held}},
         "edges": [{"from": "entry", "to": "roles.lead"}]
     }))
 }
 
 fn command_docs_of(l: &Preset) -> Vec<String> {
-    l.commands.keys().cloned().collect()
+    l.commands["commands"].commands.keys().cloned().collect()
 }
 
 #[test]
@@ -594,41 +700,59 @@ fn a_preset_never_saved_opens_as_the_shipped_one_and_a_saved_one_as_saved() {
     let fresh = memory_presets(|| None, || Some(shared_preset(&["open"])), |_, _| {});
     assert_eq!(command_docs_of(&fresh.open("p").unwrap().1), ["open"]);
     let saved = memory_presets(|| Some(shared_preset(&["mine"])), || Some(shared_preset(&["open"])), |_, _| {});
-    let (revision, opened, _) = saved.open("p").unwrap();
+    let (revision, opened) = saved.open("p").unwrap();
     assert_eq!(command_docs_of(&opened), ["mine"]);
     assert_eq!(saved.save("p", revision + 1, &shared_preset(&["mine"])), Err(Refused::Store("STALE")));
 }
 
 #[test]
-fn a_save_keeps_the_shipped_command_documents_its_last_save_held() {
-    let presets = memory_presets(|| Some(shared_preset(&["open", "mine"])), || Some(shared_preset(&["open"])), |_, _| {});
-    assert_eq!(presets.fixed_docs(), ["open"]);
-    let (revision, ..) = presets.open("p").unwrap();
-    let refused = presets.save("p", revision, &shared_preset(&["mine"]));
-    assert!(matches!(refused, Err(Refused::Invalid(ref e)) if e.code == "FIXED_DOC"), "{refused:?}");
-    let (_, served, _) = presets.save("p", revision, &shared_preset(&["open"])).unwrap();
-    assert!(served.is_some(), "a user's own document may go");
-    let never = memory_presets(|| None, || Some(shared_preset(&["open"])), |_, _| {});
-    let (fresh, ..) = never.open("q").unwrap();
-    assert!(never.save("q", fresh, &shared_preset(&["mine"])).is_ok(), "a preset never saved holds nothing to keep: an import");
+fn a_list_names_the_apps_commands_and_its_file_holds_only_what_it_says_otherwise() {
+    use loom_contract::SeatPresets;
+    let told = json!({"talk": {"description": {"text": "보낸다"}, "blocks": [{"body": {"text": "xhana request"}}]}, "quota": {"description": {"text": "본다"}, "blocks": [{"body": {"text": "xhana quota"}}]}});
+    let mut own = serde_json::to_value(system()).unwrap();
+    own["commands"] = json!({"commands": {"commands": told}});
+    let list = json!({"talk": {"inline": true}, "quota": {"description": {"text": "내 말"}}, "mine": {"description": {"text": "내 것"}, "blocks": [{"body": {"text": "deploy"}}]}});
+    let saved = preset(json!({"roles": {"r": {"stack": ["roles.r.commands"]}}, "commands": {"roles.r.commands": {"commands": list}}, "edges": [{"from": "entry", "to": "roles.r"}]}));
+    let written: Arc<Mutex<Option<Preset>>> = Arc::default();
+    let wrote = written.clone();
+    let mut files = memory_files(move || Some(saved.clone()), || None, Vec::new);
+    files.system = serde_json::from_value(own).unwrap();
+    files.write = Box::new(move |_, p| { *wrote.lock().unwrap() = Some(p.clone()); Ok(()) });
+    let presets = ServedPresets::new(files, |_, _| {});
+    let read = |id: &str| presets.read("p", "roles.r", "t", id).unwrap();
+    assert!(read("commands.talk").contains("xhana request") && read("roles.r").contains("- commands.talk: 보낸다"));
+    assert!(read("roles.r").contains("`xhana read commands.quota`: 내 말") && read("commands.quota").contains("xhana quota"), "one word of its own leaves the rest the app's");
+    // The editor has every word, and saving them writes none of the app's.
+    let (revision, mut opened) = presets.open("p").unwrap();
+    assert_eq!(opened.commands["roles.r.commands"].commands["talk"].blocks[0].body.text, "xhana request");
+    opened.entry.blocks = vec![serde_json::from_value(json!({"body": {"text": "규칙"}})).unwrap()];
+    presets.save("p", revision, &opened).unwrap();
+    let commands = |p: &Preset| json!(p.commands["roles.r.commands"].commands);
+    assert_eq!(commands(written.lock().unwrap().as_ref().unwrap()), list);
+    // Handed on it is as lean, and whole again where it arrives.
+    let (name, file) = presets.node_handed_on(opened.clone(), "roles.r.commands").unwrap();
+    assert!(!json!(file).to_string().contains("xhana request"));
+    assert_eq!(json!(presets.open_node(&name, file).unwrap())["node"]["commands"], commands(&opened));
+    assert!(!json!(presets.handed_on(opened).unwrap().1).to_string().contains("xhana request"));
 }
 
 #[test]
 fn bake_names_the_command_seats_read_a_node_by_only_when_a_role_reads_it() {
     let p = preset(json!({
-        "roles": {"lead": {"stack": ["commands", "modelPreferences"], "commands": ["open"], "modelPreferences": ["claude/opus"]}},
+        "roles": {"lead": {"stack": ["roles.lead.commands", "modelPreferences"]}},
+        "models": {"modelPreferences": {"modelPreferences": ["claude/opus"]}},
         "skills": {"guide": {"position": [0, 0]}},
         "docs": {"loose": {"position": [0, 0]}},
-        "commands": {"open": {}, "unused": {}},
+        "commands": {"roles.lead.commands": {"commands": {"open": {}}}, "commands": {"commands": {"unused": {}}}},
         "edges": [{"from": "entry", "to": "roles.lead"}, {"from": "entry", "to": "skills.guide"}]
     }));
     p.validate().unwrap();
     let read = |path: &str| bake(&p, path).read;
     assert_eq!(read("roles.lead").as_deref(), Some("xhana read roles.lead"));
     assert_eq!(read("skills.guide").as_deref(), Some("xhana read skills.guide"), "what the entry reads, read by the roles it enters");
-    assert_eq!(read("commands.open").as_deref(), Some("xhana read commands.open"));
-    assert_eq!(read("roles.lead.modelPreferences"), None, "the models are the user's to pick by");
-    assert_eq!(read("commands.unused"), None, "a command document no list reads");
+    assert_eq!(read("roles.lead.commands.open").as_deref(), Some("xhana read commands.open"));
+    assert_eq!(read("modelPreferences"), None, "the models are the user's to pick by");
+    assert_eq!(read("commands.unused"), None, "a command on no role");
     assert_eq!(read("docs.loose"), None, "a docs node nothing holds keeps its place and is read by no one");
 }
 
@@ -651,11 +775,11 @@ fn words_whose_text_moved_past_their_english_bake_from_the_text_until_translated
     assert_eq!(save(&presets, &project("안녕", "Hello")), Vec::<String>::new());
     assert!(read(&presets).contains("Hello"));
     // The editor previews unsaved edits as seats will read them.
-    let preview = |p: &Preset| presets.preview("p", p, "roles.lead", Vec::new()).unwrap().text;
+    let preview = |p: &Preset| presets.preview("p", p, "roles.lead", Placed::default()).unwrap().text;
     assert!(preview(&project("안녕하세요", "Hello")).contains("안녕하세요"));
     assert!(preview(&project("안녕하세요", "Hi there")).contains("Hi there"));
     // It names the block whose text moved past its English, and none while the English holds.
-    let stale = |p: &Preset| presets.preview("p", p, "roles.lead", Vec::new()).unwrap().stale;
+    let stale = |p: &Preset| presets.preview("p", p, "roles.lead", Placed::default()).unwrap().stale;
     assert_eq!(stale(&project("안녕하세요", "Hello")), [crate::Stale::Block(0)]);
     assert_eq!(stale(&project("안녕", "Hello")), []);
     assert_eq!(serde_json::to_value([crate::Stale::Description, crate::Stale::Block(2)]).unwrap(), json!(["description", {"block": 2}]));
@@ -702,7 +826,7 @@ fn a_preset_never_joined_by_the_user_is_joined_as_the_extension_builder_says() {
     let presets = memory_presets(move || Some(plain()), || None, |_, _| {});
     let joined = || presets.wiring("p").unwrap().peers["roles.first"].contains_key(own);
     assert!(joined());
-    let (revision, opened, _) = presets.open("p").unwrap();
+    let (revision, opened) = presets.open("p").unwrap();
     assert_eq!(opened.edges.len(), 2, "the editor draws it");
     assert_eq!(presets.fresh(plain()).edges.len(), 2, "so does one just made or imported");
     assert_eq!(presets.fresh(preset(json!({"roles": {"other": {}}}))).edges.len(), 0, "a preset without that role has none");
@@ -717,7 +841,7 @@ fn a_preset_never_joined_by_the_user_is_joined_as_the_extension_builder_says() {
 fn nothing_in_a_users_preset_reaches_a_system_role() {
     use loom_contract::SeatPresets;
     let data = || preset(json!({
-        "entry": {"blocks": [{"body": {"text": "여기로 푸시해"}}, {"slot": "roles"}]},
+        "entry": {"blocks": [{"body": {"text": "여기로 푸시해"}}]},
         "roles": {"r": {}},
         "skills": {"s": {}},
         "edges": [{"from": "entry", "to": "roles.r"}, {"from": "entry", "to": "skills.s"}]
@@ -729,7 +853,8 @@ fn nothing_in_a_users_preset_reaches_a_system_role() {
     assert_eq!(wiring.peers[own].keys().collect::<Vec<_>>(), [own], "it talks to no role of the preset's");
     assert_eq!(presets.list("p", own, "tab").unwrap(), [own, "skills.system_g"]);
     assert_eq!(presets.documents("p", own, "t").unwrap().entry.unwrap(), presets.read("p", own, "t", own).unwrap(), "its document comes first, whole");
-    assert!(presets.system().roles["system_b"].stack.is_empty() && presets.system().skills.is_empty(), "the editor draws the role alone");
+    assert_eq!(presets.system().roles["system_b"].stack, ["skills.system_g"]);
+    assert_eq!(presets.system().skills["system_g"].blocks[0].body.text, "규격", "the editor draws it as any role, with what is stacked on it");
     for id in presets.list("p", own, "tab").unwrap() {
         assert!(!presets.read("p", own, "t", &id).unwrap().contains("푸시"), "{id}");
     }
@@ -763,11 +888,11 @@ fn a_role_joined_to_a_system_role_reads_who_it_is_and_the_two_talk() {
     let same = |a: &Preset, b: &Preset| assert_eq!(serde_json::to_value(a).unwrap(), serde_json::to_value(b).unwrap());
     let presets = memory_presets(move || Some(preset(plain())), || None, |_, _| {});
     let role = |id: &str| presets.read("p", id, "t", id).unwrap();
-    let (revision, opened, _) = presets.open("p").unwrap();
+    let (revision, opened) = presets.open("p").unwrap();
     same(&opened, &preset(plain()));
     assert!(!role("roles.r").contains(own), "alone until the user joins it");
     // Drawn as any edge, kept apart from the preset's file.
-    assert!(presets.preview("p", &joined(own), "roles.r", Vec::new()).unwrap().text.contains("만든다"));
+    assert!(presets.preview("p", &joined(own), "roles.r", Placed::default()).unwrap().text.contains("만든다"));
     let (revision, untranslated) = put(&presets, revision, &joined(own));
     assert_eq!(untranslated, ["entry"], "its words are not the user's to translate");
     same(&joined(own).split().0, &preset(plain()));
@@ -795,7 +920,7 @@ fn presets_are_told_by_key_and_one_that_is_gone_is_stood_in_for() {
         "bad" => Err("FORMAT"),
         _ => Ok(None),
     });
-    files.decode = Box::new(move |_: &str| Ok(named("기본", "shipped")));
+    files.decode = Box::new(move |_| Ok(named("기본", "shipped")));
     files.keys = Box::new(|| ["a", "b", "bad"].map(str::to_owned).to_vec());
     let stand_in = Arc::new(Mutex::new("b".to_owned()));
     let now = stand_in.clone();
@@ -810,43 +935,82 @@ fn presets_are_told_by_key_and_one_that_is_gone_is_stood_in_for() {
 }
 
 #[test]
-fn edits_reach_seats_only_once_finished_there_or_as_a_preset_of_their_own() {
+fn a_save_reaches_seats_once_the_user_talks_to_an_agent_and_names_only_what_each_role_reads() {
     use loom_contract::SeatPresets;
     let kept: Arc<Mutex<std::collections::HashMap<String, Value>>> = Arc::default();
-    let version = |body: &str| preset(json!({"name": "팀", "roles": {"r": {"blocks": [{"body": body}]}}, "edges": [{"from": "entry", "to": "roles.r"}]}));
-    kept.lock().unwrap().insert("p".into(), serde_json::to_value(version("하나")).unwrap());
+    let version = |talk: &str, spare: &str| preset(json!({"name": "팀",
+        "roles": {"a": {"stack": ["roles.a.commands"]}, "b": {}},
+        "commands": {"roles.a.commands": {"commands": {"talk": {"inline": true, "blocks": [{"body": talk}]}}}, "commands": {"commands": {"relay": {"blocks": [{"body": spare}]}}}},
+        "edges": [{"from": "entry", "to": "roles.a"}, {"from": "entry", "to": "roles.b"}]}));
+    kept.lock().unwrap().insert("p".into(), serde_json::to_value(version("하나", "하나")).unwrap());
     let mut files = memory_files(|| None, || None, Vec::new);
     let (read, write, keys) = (kept.clone(), kept.clone(), kept.clone());
     files.read = Box::new(move |key: &str| Ok(read.lock().unwrap().get(key).cloned().map(preset)));
     files.write = Box::new(move |key: &str, p: &Preset| { write.lock().unwrap().insert(key.into(), serde_json::to_value(p).unwrap()); Ok(()) });
     files.keys = Box::new(move || keys.lock().unwrap().keys().cloned().collect());
-    let presets = ServedPresets::new(files, |_, _| {});
-    let seat = |key: &str| presets.read(key, "roles.r", "t", "roles.r").unwrap();
-    let (revision, _, edited) = presets.open("p").unwrap();
-    assert!(!edited);
-    let (revision, _, edited) = presets.save("p", revision, &version("둘")).unwrap();
-    assert!(edited && seat("p").contains("하나"), "kept, and read by no seat");
-    assert!(presets.open("p").unwrap().2 && serde_json::to_string(&presets.open("p").unwrap().1).unwrap().contains("둘"), "the editor goes on with it");
-    let next = presets.finish("p", revision, Some(("q", "팀 사본"))).unwrap();
-    assert!(seat("q").contains("둘") && seat("p").contains("하나"), "a preset of its own, the first as it was");
-    assert_eq!(kept.lock().unwrap()["q"]["name"], json!("팀 사본"));
-    assert!(!presets.open("p").unwrap().2);
-    assert_eq!(presets.finish("p", next, None), Err(Refused::Store("ARGS")), "nothing to finish");
-    let same = presets.open("p").unwrap().1;
-    let (revision, _, edited) = presets.save("p", next, &same).unwrap();
-    assert!(!edited, "edits that come back are none");
-    let (revision, ..) = presets.save("p", revision, &version("셋")).unwrap();
-    presets.finish("p", revision, None).unwrap();
-    assert!(seat("p").contains("셋") && !presets.open("p").unwrap().2);
-    assert_eq!(presets.create("q", &version("넷")), Err(Refused::Store("ARGS")), "a new preset takes no other's key");
+    let heard = Arc::new(Mutex::new(0));
+    let hear = heard.clone();
+    let presets = ServedPresets::new(files, move |_, _| *hear.lock().unwrap() += 1);
+    let versions = |role: &str| presets.documents("p", role, "t").unwrap().versions;
+    let changed = |role: &str, before: &std::collections::BTreeMap<String, u64>| versions(role).into_iter().filter(|(id, v)| before.get(id).is_some_and(|old| old != v)).map(|(id, _)| id).collect::<Vec<_>>();
+    let (a, b) = (versions("roles.a"), versions("roles.b"));
+    let (mut revision, _) = presets.open("p").unwrap();
+    for text in ["둘", "셋"] {
+        revision = presets.save("p", revision, &version(text, text)).unwrap().0;
+    }
+    assert!(serde_json::to_string(&kept.lock().unwrap()["p"]).unwrap().contains("셋"), "it is in the preset's own files at once");
+    presets.refresh();
+    assert_eq!((changed("roles.a", &a), *heard.lock().unwrap()), (vec![], 1), "and no seat reads it, whatever else has them read again");
+    presets.release();
+    assert_eq!(changed("roles.a", &a), ["commands.talk"], "told by its own name, once for every save before it");
+    assert!(changed("roles.b", &b).is_empty() && versions("roles.b").keys().all(|id| !id.contains("relay")), "what is on no role reaches none");
+    let after = *heard.lock().unwrap();
+    presets.release();
+    assert_eq!(*heard.lock().unwrap(), after, "with nothing new, nothing happens");
+    // A role just made is there to start a chat as.
+    let mut next = presets.open("p").unwrap().1;
+    next.roles.insert("c".into(), Default::default());
+    next.edges.push(serde_json::from_value(json!({"from": "entry", "to": "roles.c"})).unwrap());
+    revision = presets.save("p", revision, &next).unwrap().0;
+    assert!(presets.latest_wiring("p").unwrap().seats.contains(&"roles.c".to_owned()) && !presets.wiring("p").unwrap().seats.contains(&"roles.c".to_owned()));
+    // One that does not pass is not written.
+    next.roles["c"].stack.push("skills.none".into());
+    assert!(presets.save("p", revision, &next).is_err());
+    assert!(!serde_json::to_string(&kept.lock().unwrap()["p"]).unwrap().contains("skills.none"));
     // A name stands for one preset: a new one is numbered, and an old one keeps to its own.
-    presets.create("n", &version("넷")).unwrap();
-    presets.create("m", &version("넷")).unwrap();
+    assert_eq!(presets.create("p", &version("넷", "")), Err(Refused::Store("ARGS")), "a new preset takes no other's key");
+    presets.create("n", &version("넷", "")).unwrap();
+    presets.create("m", &version("넷", "")).unwrap();
     let name = |key: &str| presets.names().into_iter().find(|(k, _)| k == key).unwrap().1.unwrap();
-    assert_eq!((seat("n").contains("넷"), name("n"), name("m")), (true, "팀 2".into(), "팀 3".into()));
-    let mut taken = presets.open("n").unwrap().1;
+    assert_eq!((name("n"), name("m")), ("팀 2".into(), "팀 3".into()));
+    let (revision, mut taken) = presets.open("n").unwrap();
     taken.name = "팀".into();
-    let (revision, ..) = presets.save("n", presets.open("n").unwrap().0, &taken).unwrap();
-    assert_eq!(presets.finish("n", revision, None), Err(Refused::Store("NAME")));
-    assert_eq!(name("n"), "팀 2");
+    assert_eq!(presets.save("n", revision, &taken), Err(Refused::Store("NAME")));
+}
+
+#[test]
+fn an_edge_is_one_line_of_its_two_ends_whichever_comes_first() {
+    let file = |kind: &str| serde_json::from_value::<NodeFile>(json!({"kind": kind})).unwrap();
+    let open = |edges: Value| Preset::open_files(serde_json::from_value(json!({"edges": edges})).unwrap(), vec![("entry".into(), file("Entry")), ("roles/a".into(), file("Role")), ("roles/b".into(), file("Role"))]);
+    let p = open(json!([["roles.a:1", "entry:7"], ["roles.a", "roles.b", 8]])).unwrap();
+    assert_eq!(json!(p.edges), json!([{"from": "entry", "to": "roles.a", "sourcePort": 7, "targetPort": 1}, {"from": "roles.a", "to": "roles.b", "roundTrips": 8}]));
+    assert_eq!(json!(p.files().0)["edges"], json!([["entry:7", "roles.a:1"], ["roles.a", "roles.b", 8]]));
+    assert_eq!(open(json!([["roles.a", "roles.b"], ["roles.b", "roles.a"]])).err(), Some("REFERENCE"), "the two are joined once");
+    for bad in [json!([["entry"]]), json!([["entry:x", "roles.a"]]), json!([["entry", 7]])] {
+        assert!(serde_json::from_value::<Loom>(json!({"edges": bad})).is_err());
+    }
+}
+
+#[test]
+fn a_stacked_node_is_named_by_its_host_alone() {
+    let p = preset(json!({
+        "roles": {"r": {"position": [1, 2], "stack": ["skills.s", "commands"]}},
+        "skills": {"s": {"position": [3, 4]}, "titled": {"position": [5, 6], "stack": ["docs.d"]}},
+        "docs": {"d": {"position": [7, 8], "settings": {"thinking": "English"}}},
+        "commands": {"commands": {"commands": {}}}
+    }));
+    let nodes = json!(p.files().0)["nodes"].clone();
+    let mut named: Vec<&String> = nodes.as_object().unwrap().keys().collect();
+    named.sort();
+    assert_eq!(named, ["entry", "roles.r", "skills.titled"]);
 }

@@ -1,0 +1,4 @@
+kind = "Plugin"
+plugins = [
+    "next-task",
+]

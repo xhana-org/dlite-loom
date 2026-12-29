@@ -12,7 +12,7 @@ type Known = BTreeSet<String>;
 pub(crate) type Scripts = loom_plugins::Scripts<script_process::ScriptProcess>;
 
 pub(crate) fn shelf(data: &AppData) -> Shelf {
-    Shelf::new(data.plugins(), |text| local_files::decode_project(text, loom_plugins::VERSION, Manifest::open))
+    Shelf::new(data.plugins(), |text| local_files::decode_project(text, Manifest::open))
 }
 
 /// The plugins the user was told of and let run.

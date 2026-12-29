@@ -370,7 +370,6 @@ export const tool = style({
   selectors: {
     ...inPaper(toolBox),
     ...inPaper({ color: neutral.text, background: color.hover }, ":hover:enabled"),
-    ...inPaper({ color: neutral.text, background: color.hover }, "[aria-expanded=true]"),
   },
 });
 globalStyle(`${paper} ${tool} > svg.lucide`, { width: vars.icon.sm, height: vars.icon.sm, display: "block" });
@@ -384,26 +383,6 @@ export const actions = style({
   transition: `opacity ${motion.duration.fast} ${motion.ease.standard}`,
   selectors: { [`${block}:hover &, ${block}:focus-within &`]: { opacity: 1 } },
   "@media": { [responsive.touch]: { opacity: 1 } },
-});
-
-/** The app's lead-in for an auto section, opened only to edit it. */
-export const guide = style({
-  display: "grid",
-  gap: space[1],
-  marginTop: space[0.5],
-});
-
-export const guideHead = style({
-  display: "flex",
-  alignItems: "center",
-  gap: space[2],
-});
-
-export const guideActions = style({
-  display: "flex",
-  alignItems: "center",
-  gap: space[0.5],
-  marginLeft: "auto",
 });
 
 export const itemList = style({

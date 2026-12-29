@@ -5,9 +5,9 @@
 | 하려는 일 | 읽을 문서 |
 |---|---|
 | 앱의 플러그인 기능을 고친다 | 이 문서 |
-| 플러그인을 만든다. manifest, 화면 API, 스크립트 통신을 본다 | [`builtin/plugin-authoring.md`](../modules/skill_bake/builtin/plugin-authoring.md) |
-| 프리셋 파일(`.toml`)을 쓴다 | [`builtin/skill-authoring.md`](../modules/skill_bake/builtin/skill-authoring.md) |
-| 받은 플러그인을 검토한다 | [`builtin/security-review.md`](../modules/skill_bake/builtin/security-review.md) |
+| 플러그인을 만든다. manifest, 화면 API, 스크립트 통신을 본다 | [`skills/system_plugin-authoring.toml`](../modules/skill_bake/embedded/system_preset/skills/system_plugin-authoring.toml) |
+| 프리셋(`.loom`과 노드 `.toml`)을 쓴다 | [`skills/system_skill-authoring.toml`](../modules/skill_bake/embedded/system_preset/skills/system_skill-authoring.toml) |
+| 받은 플러그인을 검토한다 | [`roles/system_security-review.toml`](../modules/skill_bake/embedded/system_preset/roles/system_security-review.toml) |
 
 작성자에게 보이는 규격이 바뀌면 위 문서를 같은 변경에서 고친다. 여기에는 옮겨 적지 않는다.
 
@@ -16,7 +16,8 @@
 | 개념 | 정하는 것 | 코드 |
 |---|---|---|
 | manifest (`plugin.toml`) | 플러그인이 무엇인지: 스크립트, 데이터, 에이전트용 사용법 | `modules/plugins/src/manifest.rs` |
-| 핀 | 누구에게 닿는지: 범위, 역할, 선택적인 화면 자리 | `modules/workspace/src/pins.rs` |
+| 플러그인 노드 | 어느 역할이 쓰는지: 역할에 쌓은 노드가 이름을 적는다 | `modules/skill_bake/src/model.rs` `PluginList` |
+| 핀 | 어디에 켜고 보여 주는지: 범위, 화면을 볼 역할, 선택적인 화면 자리 | `modules/workspace/src/pins.rs` |
 | 데이터 | 읽고 쓰고 구독하는 파일. 쓰는 쪽을 구분하지 않는다 | `modules/plugins/src/data.rs` |
 | 참여자 | 주소가 있고 `request`·`respond`·`--wait`를 쓰는 주체: 좌석과 플러그인 | `modules/agent_session/src/talk.rs` `Party` |
 
@@ -38,7 +39,7 @@ index.html ──plugin_view──▶ 격리된 프레임 ──loom:save──�
 | 스크립트 수명, 편지 대기열 | `modules/plugins/src/scripts.rs` `Scripts`. 조건은 `wanted`가 판단하고, 켜고 끄는 일은 `settle`만 한다. 앱은 `World`로 지금의 상태를 읽는 법을 넣어 준다 |
 | 설치, 수정, 삭제 듣기 | `modules/plugins/src/folders.rs` |
 | 앱에 든 플러그인 | `modules/plugins/src/bundled.rs`, `bundled/` |
-| 사용법을 역할의 문서로 넣기 | `modules/skill_bake/src/plugins.rs`, 문구는 `instruction-phrases.json` `plugin*` |
+| 사용법을 역할의 문서로 넣기, 노드에 이름 더하기 | `modules/skill_bake/src/plugins.rs`, 문구는 `instruction-phrases.json` `plugin*` |
 | 누가 누구에게 쓸 수 있는지 | `modules/agent_session/src/talk.rs` `line`. 그 뒤의 횟수, 전달, 기다리기(`Waiting`)는 모두에게 같다 |
 | 열린 세션, 소유 세션, 화면 없는 플러그인의 자리 | `modules/workspace/src/pins.rs` `open`, `owner`, `grant` |
 | 잇기: 확인 기록, 스크립트가 따를 상태 | `app/host/src/plugins.rs`, 핀은 `app/host/src/pins.rs` |
@@ -74,7 +75,7 @@ index.html ──plugin_view──▶ 격리된 프레임 ──loom:save──�
 
 1. **폴더가 유일한 기준이다.** `index.html`이나 `plugin.toml`이 있으면 플러그인이다. 폴더의 다른 내용은 보지 않는다.
 2. **확인은 플러그인마다 한 번이다.** 이름만 `known-plugins.json`에 적고, 폴더가 사라지면 지운다. 확인 전에는 스크립트가 돌지 않고 에이전트가 읽지 않는다. 확인 뒤의 수정은 묻지 않는다.
-3. 에이전트용인지는 manifest의 `description`이, 누구에게 닿는지는 핀이 정한다. 좌석이 플러그인에 요청할 수 있는지도 그 좌석이 `plugins.<이름>` 문서를 읽는지로 판단한다.
+3. 에이전트용인지는 manifest의 `description`이, 어느 역할이 쓰는지는 프리셋의 플러그인 노드가, 어디에 켜졌는지는 핀이 정한다. 노드에 있고 핀이 켜진 곳에서만 읽으며, 세션 하나에 놓은 것은 노드에 없어도 그 세션이 읽는다. 역할을 말하고 놓으면 노드에도 더해진다. 좌석이 플러그인에 요청할 수 있는지도 그 좌석이 `plugins.<이름>` 문서를 읽는지로 판단한다.
 4. 플러그인은 호스트에 하나이고 스크립트마다 프로세스도 하나다. `call`만 요청마다 뜨며, 다른 프로세스와 같은 목록에서 관리한다. 앱은 실행 시간과 출력을 판정하지 않고, 종료 코드가 0이 아닐 때만 실패로 전한다.
 5. 스크립트는 `while`의 조건이 맞는 동안만 돈다. 핀, 배치, 세션 신분, 열린 화면, 폴더가 바뀌면 `soon`으로 다시 계산한다. **상태는 적용하는 잠금 안에서 읽는다**: 늦게 읽은 쪽이 늦게 적용되므로 옛 상태가 이기지 않는다. 세션은 사이드바에 탭이 있으면 열린 것이다.
 6. 스스로 끝났거나 사용자가 멈춘 스크립트는 사용자가 실행할 때까지 다시 켜지 않는다. manifest가 고치는 중에 깨져도 도는 것은 계속 돈다.
@@ -106,7 +107,7 @@ index.html ──plugin_view──▶ 격리된 프레임 ──loom:save──�
 | 프레임의 이벤트, 색 | `plugin-frame.html`, 플러그인 빌드법 3절 |
 | 고정 자리의 처음 크기 | `dockSizes.ts`, 플러그인 빌드법의 크기 표, `bundled/`의 `@media` |
 | `session`·`workspace`·`all` | `loom_contract::Span`. 핀의 범위와 데이터의 `per`가 함께 쓴다 |
-| `xhana` 명령 | `loom_contract::XHANA`, 스킬 빌드법 5절, 플러그인 빌드법 6절, 기본 프리셋의 명령 문서(빌더도 `talk`·`askuser`·`plugin`은 이것을 읽는다) |
+| `xhana` 명령 | `loom_contract::XHANA`, 스킬 빌드법 3절, 플러그인 빌드법 6절, 기본 프리셋의 명령 문서(빌더도 `talk`·`askuser`·`plugin`은 이것을 읽는다) |
 | 자리의 이름 | `Side`, `NO_PLACE` 문구, 스킬 빌드법, 플러그인 빌드법, 기본 프리셋의 `commands.plugin`(빌더도 이것을 읽는다) |
 
 테스트: `cargo test -p loom_plugins -p skill_bake -p loom_agent_session -p loom_host`. `the_builders_guides_say_what_the_app_takes`가 문서의 명령 표와 manifest 예제를 실제 앱과 맞춘다.

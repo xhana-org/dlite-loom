@@ -1,7 +1,9 @@
 import { createEffect, createSignal, Show } from "solid-js";
 import { bake, presetPlugins, type PresetPlugin } from "../../../services/bake";
-import { idOf } from "../state/graph";
+import { hostOf, idOf } from "../state/graph";
 import { work as w } from "../state/workspaceStore";
+import { pluginsOf } from "../../../shared/state/pins";
+import { shownWorkspace } from "../../../shared/state/presets";
 import * as css from "./PluginPage.css";
 
 /** Why seats do not read the plugin. */
@@ -46,6 +48,30 @@ export function PluginPage(props: { path: string }) {
       </div>
       <Show when={problem()} fallback={<pre class={css.guide}>{text()}</pre>}>
         <p class={css.problem} role="status">{problem()}</p>
+      </Show>
+    </div>
+  </div>;
+}
+
+/** A plugin list: the plugins its role reads in the shown workspace, as they are written into the role's document. */
+export function PluginListPage(props: { path: string }) {
+  const [text, setText] = createSignal("");
+  const host = () => hostOf(w.state.preset, props.path);
+  const request = () => ({ path: props.path, key: w.presetKey(), preset: w.capture(), workspace: shownWorkspace()?.id, on: pluginsOf(host() ?? "").join() });
+  createEffect(request, ({ path, key, preset, workspace }) => {
+    let gone = false;
+    bake(key, preset, path, workspace).then((baked) => { if (!gone) setText(() => baked.slots.plugins?.map((item) => item.text).join("\n") ?? ""); },
+      () => { if (!gone) setText(() => ""); });
+    return () => { gone = true; };
+  });
+  return <div class={css.paper}>
+    <div class={css.stack}>
+      <div class={css.pageInfo} role="group" aria-label="플러그인 목록">
+        <strong class={css.title}>{props.path}</strong>
+        <span class={css.hint}>{host() ? `${idOf(host()!)} 역할의 문서에 자동으로 실리는 플러그인` : "역할 위에 붙이면 그 역할이 고른 플러그인을 씁니다."}</span>
+      </div>
+      <Show when={text()} fallback={<p class={css.hint}>속성에서 플러그인을 고르세요. 이 워크스페이스에 켜진 것만 실립니다.</p>}>
+        <pre class={css.guide}>{text()}</pre>
       </Show>
     </div>
   </div>;

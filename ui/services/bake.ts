@@ -1,19 +1,14 @@
 import { call } from "./host";
 
-/** Node kinds, as skill_bake names them. A command document (`CommandDoc`) is a page, never a card. */
-export type Kind = "Entry" | "Role" | "Skill" | "Docs" | "CommandDoc" | "PluginDoc" | "Command" | "Model";
-export type AutoSlot = "roles" | "references" | "commands" | "plugins" | "communication" | "instructions";
+/** Node kinds, as skill_bake names them. A command (`CommandDoc`) and a plugin (`PluginDoc`) are pages, never cards. */
+export type Kind = "Entry" | "Role" | "Skill" | "Docs" | "CommandDoc" | "PluginDoc" | "Command" | "Plugin" | "Model";
+export type AutoSlot = "skills" | "docs" | "commands" | "plugins" | "communication" | "instructions";
 /** A translatable field: `text` is the truth, as the user wrote it; `en`, filled by the translate step, is what bakes when present. */
 export type Words = { text: string; en?: string };
 /** Text the user writes: a title (none for a bare body) and a body, both words. */
 export type TextBlock = { title?: Words; body?: Words };
-/** Items the graph fills in. No `title` means the slot's own; no `description` means the slot's lead-in. A node holds one per slot. */
-export type AutoBlock = { slot: AutoSlot; title?: Words; description?: Words };
-export type Block = TextBlock | AutoBlock;
-export const isAuto = (b: Block): b is AutoBlock => "slot" in b;
-export const isText = (b: Block): b is TextBlock => !isAuto(b);
-/** Whether two blocks are the same block of a node: auto blocks of one slot. The others are known by their place. */
-export const sameBlock = (a: Block, b: Block) => isAuto(a) && isAuto(b) && a.slot === b.slot;
+/** What the graph fills in at the end of a document, in this order. */
+export const AUTO_SLOTS: readonly AutoSlot[] = ["skills", "docs", "commands", "plugins", "communication", "instructions"];
 
 /** A place on the canvas, in whole units. A node only stacked on others has none: it sits under its host. */
 export type Position = [number, number];
@@ -30,22 +25,23 @@ export type RoleSettings = {
   peerRoundTrips?: number;
 };
 export type DocSettings = { thinking?: string };
-export type Entry = { position?: Position; blocks?: Block[]; settings?: EntrySettings };
+export type Entry = { position?: Position; blocks?: TextBlock[]; settings?: EntrySettings };
 export type Role = {
   position?: Position;
   description?: Words;
-  /** What is stacked on it, in order: node paths, and the words of its own lists. */
+  /** What is stacked on it, in order, by path. */
   stack?: string[];
-  /** The command documents it reads, in order. */
-  commands?: string[];
-  inlineCommands?: string[];
-  blocks?: Block[];
+  blocks?: TextBlock[];
   settings?: RoleSettings;
-  modelPreferences?: Preferences;
 };
-export type Doc = { position?: Position; description?: Words; stack?: string[]; blocks?: Block[]; settings?: DocSettings };
-/** One of a role's own lists stacked on no role: kept where the user left it, read by no seat. */
-export type Loose = { position: Position } & Pick<Role, "commands" | "inlineCommands" | "modelPreferences">;
+export type Doc = { position?: Position; description?: Words; stack?: string[]; blocks?: TextBlock[]; settings?: DocSettings;
+  /** A command: its document comes with the role's own. */
+  inline?: boolean };
+/** The nodes that hold a list: the commands a role runs, with all it takes to use each; the plugins it uses, by name; the
+ * models pointed out when the user picks one for it. */
+export type CommandList = { position?: Position; commands: Record<string, Doc> };
+export type PluginList = { position?: Position; plugins: string[] };
+export type ModelList = { position?: Position; modelPreferences: Preferences };
 /** An edge, known by its two ends: one edge a way, and one a pair for roles. */
 export type Edge = {
   from: string;
@@ -55,16 +51,17 @@ export type Edge = {
   /** Role to role only: turnarounds two worker seats of these roles get before a user writes again (5 when unset). */
   roundTrips?: number;
 };
-/** The preset, exactly as the `.toml` file writes it and the host passes it. */
+/** The preset, exactly as the host passes it. The lists are each by their path. */
 export type Preset = {
   /** What the user calls it; no other preset has it. */
   name?: string;
   entry: Entry;
   roles: Record<string, Role>;
   skills: Record<string, Doc>;
-  commands: Record<string, Doc>;
   docs: Record<string, Doc>;
-  island?: Loose[];
+  commands: Record<string, CommandList>;
+  plugins: Record<string, PluginList>;
+  models: Record<string, ModelList>;
   edges?: Edge[];
 };
 export type SlotItem = { text: string; target?: string; kind?: string };
@@ -86,17 +83,16 @@ export type GraphRules = {
   /** `enter`: the source lists the target as a role to take. `talk`: the two communicate, one edge a pair. */
   edges: { enter: [Kind, Kind][]; talk: [Kind, Kind][] };
 };
-/** Default block layouts owned by skill_bake (block-templates.json): a kind names its layout, and each auto slot
- * has its own title and lead-in for a block that holds none, in the words documents bake in. */
+/** The app's own words around a user's, from skill_bake: a kind names its layout of default blocks
+ * (block-templates.json), and each auto slot has its title and lead-in (inject.json), the same in every document. */
 export type BlockTemplates = {
-  inlineCommands: string[];
-  layouts: Record<string, Block[]>;
+  layouts: Record<string, TextBlock[]>;
   slots: Partial<Record<AutoSlot, { title: string; description: string }>>;
   kinds: Partial<Record<Kind, string>>;
 };
 export const templates = () => call<BlockTemplates>("templates");
 export const graphRules = () => call<GraphRules>("graph_rules");
-/** The roles built into the app: shown, never edited. */
+/** The nodes built into the app: shown, never edited. */
 export const extensionBuilder = () => call<Preset>("extension_builder");
 /** A plugin on the host with something to say to agents, which a role uses by its name. `review`: the user did not let it run
  * yet. `broken`: its `plugin.toml` cannot be read. `has_view`: it has something to show. */

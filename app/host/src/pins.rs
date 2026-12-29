@@ -30,9 +30,12 @@ fn present(data: &AppData) -> Result<(Pins, Vec<(usize, Pin)>), &'static str> {
 }
 
 /// The plugins shown to the seat of `role` on `tab`.
-pub(crate) fn placed(data: &AppData, tab: &str, role: &str) -> Vec<String> {
-    let (Ok(layout), Ok((pins, _))) = (layout(data), present(data)) else { return Vec::new() };
-    layout.here(tab).map(|here| pins.plugins(Here { role: Some(role), ..here })).unwrap_or_default()
+pub(crate) fn placed(data: &AppData, tab: &str, role: &str) -> skill_bake::Placed {
+    let (Ok(layout), Ok((pins, _))) = (layout(data), present(data)) else { return Default::default() };
+    layout.here(tab).map(|here| {
+        let here = Here { role: Some(role), ..here };
+        skill_bake::Placed { on: pins.plugins(here), given: pins.given(here) }
+    }).unwrap_or_default()
 }
 
 /// The workspace tab `tab` is in.

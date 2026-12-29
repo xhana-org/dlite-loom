@@ -228,9 +228,8 @@ pub struct Wiring<Peers, Roles, Models, Seats, Folder, Executions> {
 pub mod head {
     /// The command a seat reads its role's documents with; a document's id follows it.
     pub const READ: &str = "xhana read";
-    /// Heads a seat's next prompt after a save changed documents its role reads:
-    /// ``Updated, read again: `xhana read <id>`, …``.
-    pub const UPDATED: &str = "Updated, read again";
+    /// Ends the head of a seat's next prompt after documents its role reads changed: `<id>, … changed.`
+    pub const UPDATED: &str = "changed.";
     /// A letter's head is one line before its body: `[xhana <kind>] <label>: <name>`.
     pub const LETTER: &str = "xhana";
     /// The kind of the host's letter that a worker seat stopped.

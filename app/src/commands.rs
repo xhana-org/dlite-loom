@@ -9,6 +9,8 @@ macro_rules! app_commands {
             quit_cancelled,
             import_project,
             export_project,
+            import_node,
+            export_node,
             import_documents,
             terminal_drop_text,
             workspace_pick_folder,

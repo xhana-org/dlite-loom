@@ -9,7 +9,7 @@ mod subscription;
 pub use bundled::install;
 pub use data::{At, DataFile, Save};
 pub use folders::watch_folders;
-pub use manifest::{Data, Decode, Manifest, Script, VERSION, While};
+pub use manifest::{Data, Decode, Manifest, Script, While};
 pub use scripts::{Desk, Held, Letter, Placed, Said, ScriptState, Scripts, State, World};
 pub use subscription::{Followed, Read, Source, Watches};
 use loom_contract::{Span, is_node_id};

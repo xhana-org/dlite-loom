@@ -2,12 +2,13 @@
   "ports": 12,
   "kinds": {
     "Entry": { "holds": ["Skill", "Docs"] },
-    "Role": { "stack": true, "holds": ["Skill", "Docs", "Command", "Model"] },
+    "Role": { "stack": true, "holds": ["Skill", "Docs", "Command", "Plugin", "Model"] },
     "Skill": { "stack": true, "holds": ["Docs"] },
     "Docs": {},
     "PluginDoc": {},
     "CommandDoc": {},
     "Command": { "stackOnly": true },
+    "Plugin": { "stackOnly": true },
     "Model": { "stackOnly": true }
   },
   "edges": {

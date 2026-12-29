@@ -1,0 +1,5 @@
+kind = "Command"
+
+[[commands]]
+id = "talk"
+inline = true
