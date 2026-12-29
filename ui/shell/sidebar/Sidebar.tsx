@@ -6,6 +6,7 @@ import type { Screen } from "../nav/ScreenNav";
 import { gitOverviews, prefetchGitOverview } from "../../screens/git/gitState";
 import { presetEntry, presetName, presetOf } from "../../shared/state/presets";
 import { useAgentTabs } from "../../shared/state/agentTabs";
+import { useTerminalTabs } from "../../shared/state/terminalTabs";
 import { registry } from "../../shared/state/agentRegistry";
 import { ProviderIcon } from "../../shared/components/ProviderIcon";
 import { BRAND_LOGO_PATHS, BRAND_LOGO_VIEWBOX } from "../../shared/icons/brandLogo";
@@ -89,6 +90,7 @@ export function Sidebar(props:{
   answeredAt:Record<string, number>;
 }) {
   const agents = useAgentTabs();
+  const terminals = useTerminalTabs();
   const [clock, setClock] = createSignal(Date.now());
   createEffect(() => Object.keys(props.answeredAt).length > 0, hasAny => {
     if (!hasAny) return;
@@ -452,10 +454,11 @@ export function Sidebar(props:{
                 const terminal = () => ops.kindOf(t()) === "terminal";
                 const provider = createMemo(() => agents.provider(t().id));
                 const identity = () => agents.label(t().id, { showEmoji: false });
-                const title = () => terminal() ? undefined : agents.title(t().id);
-                const tabLabel = () => terminal() ? ops.terminalName(t()) : title() || identity();
+                const title = () => terminal() ? terminals.title(t().id) : agents.title(t().id);
+                const peekText = () => terminal() ? terminals.shell(t().id) : title() ? identity() : undefined;
+                const tabLabel = () => terminal() ? title() || ops.terminalName(t()) : title() || identity();
                 const preview = () => roles.visible(t());
-                const canPeek = () => !!title() || children().some(child => !!agents.title(child.id));
+                const canPeek = () => !!peekText() || children().some(child => !!agents.title(child.id));
                 const foldedActive = () => t().folded && children().some(child => child.id === w().active);
                 const open = () => roles.peeked() === t().id;
                 const peekedGroup = () => showsIdentity(t(), roles.peeked());
@@ -510,14 +513,14 @@ export function Sidebar(props:{
                           </Show>
                         </span>
                         <button class={css.label} aria-current={shown() ? "true" : undefined}>
-                          <span ref={label} class={css.labelClip} data-preview={title() && preview() ? "" : undefined}
-                            data-sliding={title() && roles.dragging(t()) ? "" : undefined}>
+                          <span ref={label} class={css.labelClip} data-preview={peekText() && preview() ? "" : undefined}
+                            data-sliding={peekText() && roles.dragging(t()) ? "" : undefined}>
                             <span class={css.labelHit}>
-                              <span class={css.labelText} aria-hidden={title() && preview() ? "true" : "false"}>{tabLabel()}</span>
+                              <span class={css.labelText} aria-hidden={peekText() && preview() ? "true" : "false"}>{tabLabel()}</span>
                             </span>
-                            <Show when={title()}>
-                              <span class={css.roleText} aria-hidden={preview() ? "false" : "true"}>{identity()}</span>
-                            </Show>
+                            <Show when={peekText()}>{peek =>
+                              <span class={css.roleText} aria-hidden={preview() ? "false" : "true"}>{peek()}</span>
+                            }</Show>
                           </span>
                         </button>
                         <Dot state={t().folded ? ops.strongest([props.activity[t().id], ...children().map(child => props.activity[child.id])]) : props.activity[t().id]}/>

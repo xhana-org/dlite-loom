@@ -27,6 +27,16 @@ fn known(program: &Path) -> Option<&'static Known> {
     SHELLS.iter().find(|shell| shell.names.iter().any(|n| n.eq_ignore_ascii_case(name)))
 }
 
+/// Short display name of a resolved shell program (e.g. "pwsh", "powershell", "bash", "zsh").
+pub fn display_name(program: &Path) -> String {
+    let stem = program.file_stem().and_then(OsStr::to_str).unwrap_or("");
+    if known(program).is_some() {
+        stem.to_ascii_lowercase()
+    } else {
+        stem.to_owned()
+    }
+}
+
 /// The program `shell` names, by its name or its path; when it is empty, the one this computer opens by
 /// itself. None: there is no such program. Names are looked up on the PATH a new terminal gets, which
 /// on Windows is the registry's now, not the one the app started with.

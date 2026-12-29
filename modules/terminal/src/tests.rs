@@ -68,8 +68,10 @@ impl Shell for FakeShell {
     fn resize(&self, _: u16, _: u16) -> bool {
         true
     }
+    fn name(&self) -> &str {
+        "bash"
+    }
 }
-// Tests that drive FakeShell share its pipe slot, so they take turns.
 static FAKE_TURN: Mutex<()> = Mutex::new(());
 
 // A shell that prints nothing and keeps its pipe open, so sessions stay alive.
@@ -224,4 +226,51 @@ fn the_active_writer_keeps_the_session_until_idle() {
     // Once the desktop has been quiet for HOLD, a device may type again.
     assert!(hold.take(&phone, t + HOLD * 3));
     assert!(!hold.take(&tablet, t + HOLD * 3));
+}
+
+#[test]
+fn identities_report_shell_name_and_last_entered_command() {
+    let _turn = FAKE_TURN.lock().unwrap();
+    let console = Console::<FakeShell>::default();
+    assert!(console.start("t1", None, 60, 8, None, &[]).unwrap());
+    assert!(!console.start("t1", None, 60, 8, None, &[]).unwrap());
+    let (mut out, _) = FAKE.lock().unwrap().take().unwrap();
+    let settle = || thread::sleep(Duration::from_millis(80));
+
+    let id = |c: &Console<FakeShell>| c.identities(&["t1".into()]).remove("t1").unwrap();
+    assert_eq!(id(&console), TerminalIdentity { shell: "bash".into(), last_command: None });
+
+    // Before a prompt mark, typing and Enter are not recorded (e.g. password prompt).
+    assert!(!console.input("t1", DESK, Input::Text("secret".into())).unwrap());
+    assert!(!console.input("t1", DESK, Input::Key { key: "Enter".into(), shift: false, ctrl: false, alt: false }).unwrap());
+    assert_eq!(id(&console).last_command, None);
+
+    // At a prompt, fast typing + Enter updates last_command immediately even before PTY echo.
+    out.write_all(b"\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
+    settle();
+    assert!(!console.input("t1", DESK, Input::Text("cargo test".into())).unwrap());
+    assert!(console.input("t1", DESK, Input::Key { key: "Enter".into(), shift: false, ctrl: false, alt: false }).unwrap());
+    assert_eq!(id(&console).last_command.as_deref(), Some("cargo test"));
+
+    // Leading space is ignored (shell history privacy convention), keeping the previous title.
+    out.write_all(b"\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
+    settle();
+    assert!(!console.input("t1", DESK, Input::Text(" secret-cmd".into())).unwrap());
+    assert!(!console.input("t1", DESK, Input::Key { key: "Enter".into(), shift: false, ctrl: false, alt: false }).unwrap());
+    assert_eq!(id(&console).last_command.as_deref(), Some("cargo test"));
+
+    // Shell history (ArrowUp -> screen fallback) is read from the screen on Enter.
+    out.write_all(b"\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
+    settle();
+    assert!(!console.input("t1", DESK, Input::Key { key: "ArrowUp".into(), shift: false, ctrl: false, alt: false }).unwrap());
+    out.write_all(b"git status").unwrap();
+    settle();
+    assert!(console.input("t1", DESK, Input::Key { key: "Enter".into(), shift: false, ctrl: false, alt: false }).unwrap());
+    assert_eq!(id(&console).last_command.as_deref(), Some("git status"));
+
+    // App-submitted command updates last_command too.
+    out.write_all(b"\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
+    settle();
+    assert!(console.input("t1", DESK, Input::Submit("npm test".into())).unwrap());
+    assert_eq!(id(&console).last_command.as_deref(), Some("npm test"));
 }

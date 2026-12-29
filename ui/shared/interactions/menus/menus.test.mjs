@@ -120,12 +120,13 @@ test("workspace and tab chip menus follow their target and limits", () => {
 
 test("file browser folder, file, and empty menus match their target specs", () => {
   const folder = buildFolderItemMenu({ path: "E:\\proj", name: "proj", handlers });
-  assert.deepEqual(ids(folder), ["copy-path", "rename", "add-to-workspace", "pin-to-home", "|copy", "cut", "|delete"]);
+  assert.deepEqual(ids(folder), ["copy-path", "rename", "change-icon", "add-to-workspace", "pin-to-home", "|copy", "cut", "|delete"]);
   calls.length = 0;
   folder.forEach(e => e.run());
   assert.deepEqual(calls, [
     ["copyPath", "E:\\proj"],
     ["rename", "E:\\proj"],
+    ["changeIcon", "E:\\proj", "proj", true],
     ["addToWorkspace", "E:\\proj", "proj"],
     ["pinToHome", "E:\\proj", "proj"],
     ["copy", "E:\\proj"],
@@ -136,18 +137,47 @@ test("file browser folder, file, and empty menus match their target specs", () =
   const rootFolder = buildFolderItemMenu({ path: "E:\\", name: "E:\\", isRoot: true, handlers });
   assert.equal(rootFolder[0].disabled, undefined);
   assert.equal(rootFolder[1].disabled, true);
-  assert.equal(rootFolder[4].disabled, true);
+  assert.equal(rootFolder[5].disabled, true);
 
   const file = buildFileItemMenu({ path: "E:\\proj\\a.txt", name: "a.txt", handlers });
-  assert.deepEqual(ids(file), ["copy-path", "rename", "pin-to-home", "|copy-file", "cut", "|delete"]);
-  assert.equal(file[3].label, "파일 복사");
+  assert.deepEqual(ids(file), ["copy-path", "rename", "change-icon", "pin-to-home", "|copy-file", "cut", "|delete"]);
+  assert.equal(file[4].label, "파일 복사");
 
   const image = buildFileItemMenu({ path: "E:\\proj\\bg.png", name: "bg.png", isImage: true, handlers });
-  assert.deepEqual(ids(image), ["copy-path", "rename", "pin-to-home", "set-home-background", "|copy-file", "cut", "|delete"]);
+  assert.deepEqual(ids(image), ["copy-path", "rename", "change-icon", "pin-to-home", "set-home-background", "|copy-file", "cut", "|delete"]);
+
+  calls.length = 0;
+  const withTarget = buildFileItemMenu({
+    path: "E:\\proj\\a.txt",
+    name: "a.txt",
+    openTarget: "main",
+    handlers,
+  });
+  assert.deepEqual(ids(withTarget), ["copy-path", "rename", "change-icon", "pin-to-home", "|open-target", "|copy-file", "cut", "|delete"]);
+  const openEntry = withTarget.find(e => e.id === "open-target");
+  assert.equal(openEntry.submenu.length, 2);
+  assert.equal(openEntry.submenu[0].checked, true);
+  assert.equal(openEntry.submenu[1].checked, false);
+  openEntry.submenu[1].run();
+  assert.deepEqual(calls, [["setOpenTarget", "tab"]]);
 
   const emptyDisabled = buildFolderEmptyMenu({ canPaste: false, handlers });
   assert.deepEqual(ids(emptyDisabled), ["paste"]);
   assert.equal(emptyDisabled[0].disabled, true);
+
+  calls.length = 0;
+  const defaultFolder = buildFolderItemMenu({ path: "E:\\proj\\misc", name: "misc", isDefaultIcon: true, isOpen: true, handlers });
+  const folderIconEntry = defaultFolder.find(e => e.id === "change-icon");
+  assert.equal(folderIconEntry.submenu.length, 2);
+  folderIconEntry.submenu[1].run();
+  const defaultFile = buildFileItemMenu({ path: "E:\\proj\\a.unknown", name: "a.unknown", isDefaultIcon: true, handlers });
+  const fileIconEntry = defaultFile.find(e => e.id === "change-icon");
+  assert.equal(fileIconEntry.submenu.length, 2);
+  fileIconEntry.submenu[1].run();
+  assert.deepEqual(calls, [
+    ["changeIcon", "E:\\proj\\misc", "misc", true, "default:folder-open", true],
+    ["changeIcon", "E:\\proj\\a.unknown", "a.unknown", false, "default:file"],
+  ]);
   assert.equal(emptyDisabled[0].run, undefined);
 
   const emptyEnabled = buildFolderEmptyMenu({ canPaste: true, handlers });

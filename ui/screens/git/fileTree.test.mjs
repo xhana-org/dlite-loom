@@ -71,3 +71,11 @@ test("handles binary files, null stats, and same-folder vs cross-folder renames"
   assert.equal(sub.children[0].name, "d.ts");
   assert.equal(src.children[1].name, "a.ts → b.ts");
 });
+
+test("a folder given as one stays a single row and counts the files in it", () => {
+  const file = (path, inside = null) => ({ path, from: null, change: "untracked", added: null, removed: null, binary: false, inside });
+  const [app, top] = buildFileTree([file("app/node_modules/", 20000), file("app/a.ts"), file("out/", 300)]);
+  assert.equal(app.fileCount, 20001);
+  assert.deepEqual(app.children.map(c => c.name), ["a.ts", "node_modules/"]);
+  assert.deepEqual([top.kind, top.name], ["file", "out/"]);
+});

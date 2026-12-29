@@ -13,7 +13,7 @@ import { changeSetting, setting, shouldReduceMotion } from "../../../shared/stat
 import { animation as timing } from "../../../shared/tokens/theme.css";
 import { byUser, originLabel } from "../labels";
 import { useAgent } from "../state/agentContext";
-import { chatFileOverlay, registerChatOverlayHost } from "../state/chatFileOverlay";
+import { chatFileOverlay, registerOverlayHost } from "../state/chatFileOverlay";
 import { composerInset } from "../state/stageInsets";
 import { createTurnWindow } from "./turnWindow";
 import { ChatFileOverlay } from "./ChatFileOverlay";
@@ -493,7 +493,7 @@ export function ChatView() {
   const overlayOpen = () => chat.active() && !!chatFileOverlay();
   createEffect(() => [dock(), composerInset()] as const, ([line, height]) => { if (line) line.style.height = height; });
   createEffect(overlayOpen, open => { if (!open) setComposerHidden(() => false); });
-  onSettled(() => registerChatOverlayHost(() => chat.active()));
+  onSettled(() => registerOverlayHost("chat", () => chat.active()));
 
   return <div class={css.chatPage} data-chat-view="" data-preparing={chat.preparing() ? "yes" : undefined} data-centered={chat.centered() ? "yes" : undefined}>
     <Show when={status() && !chat.preparing()}>

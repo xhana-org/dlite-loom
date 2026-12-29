@@ -2,6 +2,7 @@ import type { Kind } from "../../../services/bake";
 import type { PaneSide } from "../../../services/workspaces";
 import { kindLabel } from "../../nodeKinds.ts";
 import { roleLabel } from "../../state/agentLabels.ts";
+import { FILE_OPEN_TARGETS, type FileOpenTarget } from "../../state/fileOpenTarget.ts";
 import type { ContextMenuEntry } from "../contextMenu";
 import { chordLabel } from "../shortcuts.ts";
 import type { SettingKey } from "../../settingsCatalog.ts";
@@ -317,6 +318,8 @@ export const TAB_ITEM_SPECS: Record<TabMenuItemId, (ctx: TabMenuContext) => Cont
 
 /** 폴더 뷰 우클릭 메뉴가 부리는 화면 기능 — FolderView.tsx가 구현해 넘긴다. */
 export interface FileBrowserMenuHandlers {
+  setOpenTarget?: (target: FileOpenTarget) => void;
+  changeIcon?: (path: string, name: string, folder: boolean, presetPattern?: string, open?: boolean) => void;
   copyPath: (path: string) => void;
   rename: (path: string) => void;
   addToWorkspace?: (path: string, name: string) => void;
@@ -430,6 +433,7 @@ export const PIN_ITEM_SPECS: Record<PinMenuItemId, (ctx: PinMenuContext) => Cont
 export type FolderItemMenuItemId =
   | "copy-path"
   | "rename"
+  | "change-icon"
   | "add-to-workspace"
   | "pin-to-home"
   | "copy"
@@ -441,6 +445,10 @@ export interface FolderItemMenuContext {
   name: string;
   /** 드라이브 루트 등 직접 수정·삭제할 수 없는 항목. */
   isRoot?: boolean;
+  /** 매핑 없이 기본 폴더 아이콘으로 표시 중인지. true면 '현재 폴더 / 현재 유형' 2계층 메뉴를 연다. */
+  isDefaultIcon?: boolean;
+  /** 현재 트리에서 펼쳐져 있는지(기본 폴더의 '현재 유형'이 열린/접힌 폴더를 구분한다). */
+  isOpen?: boolean;
   handlers: FileBrowserMenuHandlers;
 }
 
@@ -461,6 +469,29 @@ export const FOLDER_ITEM_SPECS: Record<
     disabled: isRoot,
     run: isRoot ? undefined : () => handlers.rename(path),
   }),
+  "change-icon": ({ path, name, isDefaultIcon, isOpen, handlers }) =>
+    !handlers.changeIcon
+      ? null
+      : isDefaultIcon
+        ? {
+            id: "change-icon",
+            label: "아이콘 변경",
+            icon: "paw-print",
+            submenu: [
+              { id: "change-icon-current", label: "현재 폴더", run: () => handlers.changeIcon?.(path, name, true, undefined, isOpen) },
+              {
+                id: "change-icon-type",
+                label: isOpen ? "현재 유형 (열린 폴더)" : "현재 유형 (접힌 폴더)",
+                run: () => handlers.changeIcon?.(path, name, true, isOpen ? "default:folder-open" : "default:folder", isOpen),
+              },
+            ],
+          }
+        : {
+            id: "change-icon",
+            label: "아이콘 변경…",
+            icon: "paw-print",
+            run: () => handlers.changeIcon?.(path, name, true),
+          },
   "add-to-workspace": ({ path, name, handlers }) =>
     !handlers.addToWorkspace
       ? null
@@ -476,6 +507,7 @@ export const FOLDER_ITEM_SPECS: Record<
       : {
           id: "pin-to-home",
           label: "홈 화면에 고정",
+          icon: "star",
           run: () => handlers.pinToHome?.(path, name),
         },
   copy: ({ path, isRoot, handlers }) => ({
@@ -501,12 +533,16 @@ export const FOLDER_ITEM_SPECS: Record<
   }),
 };
 
-export type FileItemMenuItemId = "copy-path" | "rename" | "pin-to-home" | "set-home-background" | "copy-file" | "cut" | "delete";
+export type FileItemMenuItemId = "open-target" | "copy-path" | "rename" | "change-icon" | "pin-to-home" | "set-home-background" | "copy-file" | "cut" | "delete";
 
 export interface FileItemMenuContext {
   path: string;
   name: string;
   isImage?: boolean;
+  /** 매핑 없이 기본 파일 아이콘으로 표시 중인지. true면 '현재 파일 / 현재 유형' 2계층 메뉴를 연다. */
+  isDefaultIcon?: boolean;
+  /** 현재 화면 컨텍스트(채팅/터미널)의 파일 열기 위치. */
+  openTarget?: FileOpenTarget;
   handlers: FileBrowserMenuHandlers;
 }
 
@@ -514,6 +550,20 @@ export const FILE_ITEM_SPECS: Record<
   FileItemMenuItemId,
   (ctx: FileItemMenuContext) => ContextMenuEntry | null
 > = {
+  "open-target": ({ openTarget, handlers }) =>
+    !openTarget || !handlers.setOpenTarget
+      ? null
+      : {
+          id: "open-target",
+          label: "여는 위치",
+          icon: "columns-2-plus-left",
+          submenu: FILE_OPEN_TARGETS.map(({ id, label }) => ({
+            id: `open-target-${id}`,
+            label,
+            checked: openTarget === id,
+            run: () => handlers.setOpenTarget?.(id),
+          })),
+        },
   "copy-path": ({ path, handlers }) => ({
     id: "copy-path",
     label: "경로 복사",
@@ -526,12 +576,32 @@ export const FILE_ITEM_SPECS: Record<
     icon: "pencil",
     run: () => handlers.rename(path),
   }),
+  "change-icon": ({ path, name, isDefaultIcon, handlers }) =>
+    !handlers.changeIcon
+      ? null
+      : isDefaultIcon
+        ? {
+            id: "change-icon",
+            label: "아이콘 변경",
+            icon: "paw-print",
+            submenu: [
+              { id: "change-icon-current", label: "현재 파일", run: () => handlers.changeIcon?.(path, name, false) },
+              { id: "change-icon-type", label: "현재 유형 (기본 파일)", run: () => handlers.changeIcon?.(path, name, false, "default:file") },
+            ],
+          }
+        : {
+            id: "change-icon",
+            label: "아이콘 변경…",
+            icon: "paw-print",
+            run: () => handlers.changeIcon?.(path, name, false),
+          },
   "pin-to-home": ({ path, name, handlers }) =>
     !handlers.pinToHome
       ? null
       : {
           id: "pin-to-home",
           label: "홈 화면에 고정",
+          icon: "star",
           run: () => handlers.pinToHome?.(path, name),
         },
   "set-home-background": ({ path, isImage, handlers }) =>

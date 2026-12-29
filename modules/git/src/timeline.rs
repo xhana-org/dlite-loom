@@ -6,7 +6,7 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex, Weak,
+        Arc, Mutex, RwLock, Weak,
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
@@ -15,7 +15,10 @@ use std::{
 
 const FILE: usize = 512 * 1024;
 const CACHE: usize = 16 * 1024 * 1024;
+/// Entries kept for readers. More files than this at once are skipped: they could not be shown anyway.
+const HELD: usize = 120;
 const HISTORY: usize = 2 * 1024 * 1024;
+const EXCLUDE: &str = ".git/info/exclude";
 const TTL: Duration = Duration::from_secs(90);
 type Image = FileImage<String>;
 type Shared = Arc<Mutex<Feed>>;
@@ -36,22 +39,31 @@ struct Entry {
 #[derive(Default, Serialize)]
 pub struct Page {
     ready: bool,
+    /// This reader's place was lost: it missed entries.
     gap: bool,
+    /// How many times changes may have gone unseen.
+    lost: u64,
     initial: usize,
     entries: Vec<Entry>,
     after: u64,
     more: bool,
 }
 
+struct Reader {
+    seen: Instant,
+    /// The last entry this reader says it has.
+    after: u64,
+}
+
 #[derive(Default)]
 struct Feed {
-    readers: HashMap<String, Instant>,
+    readers: HashMap<String, Reader>,
     entries: VecDeque<Entry>,
     bytes: usize,
     last: u64,
     initial: usize,
     ready: bool,
-    gap: bool,
+    lost: u64,
     error: Option<Problem>,
 }
 
@@ -61,7 +73,24 @@ impl Feed {
         entry.id = self.last;
         self.bytes += entry.weight;
         self.entries.push_back(entry);
-        while self.entries.len() > 120 || self.bytes > HISTORY {
+        while self.entries.len() > HELD || self.bytes > HISTORY {
+            self.bytes -= self.entries.pop_front().unwrap().weight;
+        }
+    }
+
+    /// Records what a reader has; a new one starts at the end. Returns where it reads on from.
+    fn read(&mut self, client: &str, after: u64) -> (bool, u64) {
+        let new = !self.readers.contains_key(client);
+        let after = if new { self.last } else { after };
+        self.readers.insert(client.to_owned(), Reader { seen: Instant::now(), after });
+        self.release();
+        (new, after)
+    }
+
+    /// Drops the entries every reader has: no one asks for them again.
+    fn release(&mut self) {
+        let Some(had) = self.readers.values().map(|r| r.after).min() else { return };
+        while self.entries.front().is_some_and(|e| e.id <= had) {
             self.bytes -= self.entries.pop_front().unwrap().weight;
         }
     }
@@ -84,7 +113,8 @@ impl Feed {
         Page {
             ready: self.ready,
             initial: self.initial,
-            gap: self.gap || cursor != start,
+            gap: cursor != start,
+            lost: self.lost,
             entries,
             after,
             more: after < self.last,
@@ -111,10 +141,7 @@ where
                 }
                 let root = self.root(folder)?;
                 let feed = Shared::default();
-                feed.lock()
-                    .unwrap()
-                    .readers
-                    .insert(client.to_owned(), Instant::now());
+                feed.lock().unwrap().read(client, 0);
                 let worker = feed.clone();
                 let repo = self.repo.clone();
                 std::thread::Builder::new()
@@ -149,11 +176,8 @@ where
         if state.readers.len() >= 32 && !state.readers.contains_key(client) {
             return Err("GIT_WATCH_LIMIT".into());
         }
-        let new = state
-            .readers
-            .insert(client.to_owned(), Instant::now())
-            .is_none();
-        let mut page = state.page(if new { state.last } else { after });
+        let (new, from) = state.read(client, after);
+        let mut page = state.page(from);
         page.gap |= new && after != 0;
         Ok(page)
     }
@@ -161,13 +185,14 @@ where
 
 fn alive(feed: &Shared) -> bool {
     let mut f = feed.lock().unwrap();
-    f.readers.retain(|_, t| t.elapsed() < TTL);
+    f.readers.retain(|_, r| r.seen.elapsed() < TTL);
     !f.readers.is_empty()
 }
 
 #[derive(Default)]
 struct Snapshots {
     files: HashMap<String, Image>,
+    /// Least recently changed first.
     order: VecDeque<String>,
     bytes: usize,
 }
@@ -180,28 +205,72 @@ fn size(image: &Image) -> usize {
 }
 
 impl Snapshots {
-    fn put(&mut self, path: String, image: Image) -> bool {
-        let mut retained = true;
+    fn put(&mut self, path: String, image: Image) {
         if let Some(old) = self.files.get(&path) {
             self.bytes -= size(old);
+            self.order.retain(|p| *p != path);
         } else {
-            self.order.push_back(path.clone());
             self.bytes += path.len() * 2;
         }
         self.bytes += size(&image);
-        self.files.insert(path.clone(), image);
+        self.order.push_back(path.clone());
+        self.files.insert(path, image);
         while self.files.len() > 4096 || self.bytes > CACHE {
             let oldest = self.order.pop_front().unwrap();
-            if oldest == path {
-                self.order.push_back(oldest);
-                continue;
-            }
             let old = self.files.remove(&oldest).unwrap();
             self.bytes -= size(&old) + 2 * oldest.len();
-            retained = false;
         }
-        retained
     }
+
+    fn drop_where(&mut self, gone: impl Fn(&str) -> bool) {
+        let bytes = &mut self.bytes;
+        self.files.retain(|p, image| {
+            let keep = !gone(p);
+            if !keep { *bytes -= size(image) + 2 * p.len(); }
+            keep
+        });
+        self.order.retain(|p| self.files.contains_key(p));
+    }
+}
+
+/// Whether `path` or a folder above it is among the ignored ones.
+fn covered(ignored: &HashSet<String>, path: &str) -> bool {
+    ignored.contains(path) || path.match_indices('/').any(|(i, _)| ignored.contains(&path[..=i]))
+}
+
+/// A file git reads its ignore rules from.
+fn holds_rules(path: &str) -> bool {
+    path == EXCLUDE || path.rsplit('/').next() == Some(".gitignore")
+}
+
+/// Reads the files that differ from the index; any other is compared with the index when it changes.
+fn baseline<R: WorktreeFiles<Path, Text = String>>(repo: &R, root: &Path, feed: &Shared) -> Result<(Snapshots, usize)> {
+    let mut cache = Snapshots::default();
+    let mut read = 0;
+    for p in repo.candidates(root, &[])? {
+        if cache.files.contains_key(&p) || p.len() > 4096 {
+            continue;
+        }
+        if read >= 4096 || cache.bytes + FILE > CACHE || !alive(feed) {
+            break;
+        }
+        read += 1;
+        let image = repo.image(root, &p, false, FILE).unwrap_or(Image::Omitted);
+        cache.put(p, image);
+    }
+    Ok((cache, read))
+}
+
+/// Throws the queue away until it is calm again; false when the last reader left meanwhile.
+fn settled(rx: &mpsc::Receiver<String>, overflow: &AtomicBool, feed: &Shared) -> bool {
+    while alive(feed) {
+        std::thread::sleep(Duration::from_millis(500));
+        let more = rx.try_iter().take(1024).count();
+        if !overflow.swap(false, Ordering::Relaxed) && more < 64 {
+            return true;
+        }
+    }
+    false
 }
 
 fn observe<R: WorktreeFiles<Path, Text = String>>(
@@ -213,33 +282,22 @@ fn observe<R: WorktreeFiles<Path, Text = String>>(
     let (tx, rx) = mpsc::sync_channel(1024);
     let overflow = Arc::new(AtomicBool::new(false));
     let lost = overflow.clone();
+    // Kept out of the queue: a build writes thousands of files there.
+    let ignored = Arc::new(RwLock::new(HashSet::<String>::new()));
+    let skip = ignored.clone();
     let _watch = watch.watch(root, WatchScope::Tree, move |p| {
         if let Some(p) = p {
-            if p.components().any(|part| part.as_os_str().eq_ignore_ascii_case(".git")) { return; }
             let Some(name) = p.to_str() else { return };
-            if name.len() <= 4096 && tx.try_send(name.replace(std::path::MAIN_SEPARATOR, "/")).is_ok() {
-                return;
-            }
+            let name = name.replace(std::path::MAIN_SEPARATOR, "/");
+            if name != EXCLUDE && p.components().any(|part| part.as_os_str().eq_ignore_ascii_case(".git")) { return; }
+            if covered(&skip.read().unwrap(), &name) { return; }
+            if name.len() > 4096 || tx.try_send(name).is_ok() { return; }
         }
         lost.store(true, Ordering::Relaxed);
     }).map_err(|_| Problem::from("GIT_FAILED"))?;
-    let mut cache = Snapshots::default();
-    let mut initial = 0;
-    for p in repo.candidates(root, &[])? {
-        if cache.files.contains_key(&p) {
-            continue;
-        }
-        if initial >= 4096 || p.len() > 4096 || !alive(feed) {
-            feed.lock().unwrap().gap = true;
-            break;
-        }
-        initial += 1;
-        let image = repo.image(root, &p, false, FILE).unwrap_or(Image::Omitted);
-        if !cache.put(p, image) {
-            feed.lock().unwrap().gap = true;
-            break;
-        }
-    }
+    let look = || repo.ignored(root, &[]).map(|p| p.into_iter().collect()).unwrap_or_default();
+    *ignored.write().unwrap() = look();
+    let (mut cache, initial) = baseline(&repo, root, feed)?;
     {
         let mut f = feed.lock().unwrap();
         f.initial = initial;
@@ -251,22 +309,32 @@ fn observe<R: WorktreeFiles<Path, Text = String>>(
             Ok(p) => {
                 paths.push(p);
                 std::thread::sleep(Duration::from_millis(100));
-                paths.extend(rx.try_iter().take(255));
+                paths.extend(rx.try_iter().take(1023));
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => return Err("GIT_FAILED".into()),
             Err(_) => (),
         }
-        let rescan = overflow.swap(false, Ordering::Relaxed);
-        if rescan {
-            feed.lock().unwrap().gap = true;
-            paths.extend(repo.candidates(root, &[])?.into_iter().take(4096));
-            paths.extend(cache.files.keys().cloned());
+        // Rules may come late or go; many new paths at once may be a folder not known as ignored yet.
+        if paths.len() > HELD || paths.iter().any(|p| holds_rules(p)) {
+            let now: HashSet<String> = look();
+            cache.drop_where(|p| covered(&now, p));
+            paths.retain(|p| p != EXCLUDE && !covered(&now, p));
+            *ignored.write().unwrap() = now;
         }
         // Keep the last occurrence, so the last file saved appears at the bottom.
         let mut seen = HashSet::new();
         paths.reverse();
         paths.retain(|p| p.len() <= 4096 && seen.insert(p.clone()));
         paths.reverse();
+        if overflow.load(Ordering::Relaxed) || paths.len() > HELD {
+            // An install or a checkout: nothing is compared, later changes start from what it left.
+            feed.lock().unwrap().lost += 1;
+            drop(std::mem::take(&mut cache));
+            if !settled(&rx, &overflow, feed) { return Ok(()); }
+            *ignored.write().unwrap() = look();
+            cache = baseline(&repo, root, feed).map(|(cache, _)| cache).unwrap_or_default();
+            continue;
+        }
         let mut paths = paths.as_slice();
         while !paths.is_empty() {
             if !alive(feed) {
@@ -283,15 +351,29 @@ fn observe<R: WorktreeFiles<Path, Text = String>>(
                 .count();
             let batch = &paths[..n];
             let allowed: HashSet<_> = repo.candidates(root, batch)?.into_iter().collect();
+            let refused: Vec<_> = batch.iter()
+                .filter(|p| !allowed.contains(*p) && !covered(&ignored.read().unwrap(), p))
+                .cloned().collect();
+            if !refused.is_empty() {
+                let found = repo.ignored(root, &refused).map(|p| p.into_iter().collect::<Vec<_>>()).unwrap_or_default();
+                let mut known = ignored.write().unwrap();
+                // A folder comes before what is in it, and stands for all of it.
+                for p in found {
+                    if known.len() < 4096 && !covered(&known, &p) { known.insert(p); }
+                }
+            }
             for path in batch {
+                if overflow.load(Ordering::Relaxed) { break; }
                 if !allowed.contains(path) && !cache.files.contains_key(path) {
                     continue;
                 }
                 let Ok(now) = repo.image(root, path, false, FILE) else {
-                    feed.lock().unwrap().gap = true;
+                    feed.lock().unwrap().lost += 1;
                     continue;
                 };
                 if !allowed.contains(path) && now != Image::Missing {
+                    // Ignored since its snapshot was taken.
+                    cache.drop_where(|p| p == path);
                     continue;
                 }
                 let index;
@@ -306,11 +388,10 @@ fn observe<R: WorktreeFiles<Path, Text = String>>(
                     continue;
                 }
                 let entry = change(path, old, &now);
-                if !cache.put(path.clone(), now) {
-                    feed.lock().unwrap().gap = true;
-                }
+                cache.put(path.clone(), now);
                 feed.lock().unwrap().push(entry);
             }
+            if overflow.load(Ordering::Relaxed) { break; }
             paths = &paths[n..];
         }
     }
@@ -423,6 +504,57 @@ mod tests {
         assert_eq!(page.entries[0].id, 881);
         assert_eq!(feed.page(page.after).entries[0].id, page.after + 1);
         assert!(feed.page(1000).entries.is_empty());
+    }
+
+    #[test]
+    fn entries_every_reader_has_are_released() {
+        let mut feed = Feed::default();
+        feed.read("a", 0);
+        feed.read("b", 0);
+        for _ in 0..5 {
+            feed.push(change("a", &Image::Missing, &Image::Text("one".into())));
+        }
+        feed.read("a", 5);
+        assert_eq!(feed.entries.len(), 5);
+        let (_, from) = feed.read("b", 3);
+        assert_eq!(feed.entries.len(), 2);
+        // An answer that got lost is asked for again.
+        for _ in 0..2 {
+            let page = feed.page(from);
+            assert!(!page.gap);
+            assert_eq!(page.entries.iter().map(|e| e.id).collect::<Vec<_>>(), [4, 5]);
+        }
+        feed.read("b", 5);
+        assert!(feed.entries.is_empty());
+        assert_eq!(feed.bytes, 0);
+        assert!(!feed.page(5).gap);
+    }
+
+    #[test]
+    fn a_file_changed_again_outlives_older_ones() {
+        let mut cache = Snapshots::default();
+        for n in 0..31 {
+            cache.put(n.to_string(), Image::Text("x".repeat(FILE)));
+        }
+        assert_eq!(cache.files.len(), 31);
+        cache.put("0".into(), Image::Text("y".repeat(FILE)));
+        cache.put("31".into(), Image::Text("x".repeat(FILE)));
+        assert!(cache.files.contains_key("0"));
+        assert!(!cache.files.contains_key("1"));
+        assert_eq!(cache.order.len(), cache.files.len());
+    }
+
+    #[test]
+    fn dropped_snapshots_give_their_bytes_back() {
+        let mut cache = Snapshots::default();
+        for p in ["out/a", "out/b/c", "outer", "x/out"] {
+            cache.put(p.into(), Image::Text("text".into()));
+        }
+        let ignored = HashSet::from(["out/".to_owned()]);
+        cache.drop_where(|p| covered(&ignored, p));
+        assert_eq!(cache.order, ["outer", "x/out"]);
+        cache.drop_where(|_| true);
+        assert_eq!((cache.bytes, cache.order.len()), (0, 0));
     }
 
     #[test]

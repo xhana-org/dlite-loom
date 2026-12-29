@@ -4,7 +4,9 @@ import { call } from "./host";
 export type GitProblem = { code:string; detail:string|null };
 export type LayerKey = { kind:"unstaged" } | { kind:"staged" } | { kind:"commit"; oid:string };
 export type GitChange = "added"|"modified"|"deleted"|"renamed"|"copied"|"type"|"unmerged"|"untracked";
-export type GitFile = { path:string; from:string|null; change:GitChange; added:number|null; removed:number|null; binary:boolean };
+export type GitFile = { path:string; from:string|null; change:GitChange; added:number|null; removed:number|null; binary:boolean;
+  /** Files in it, for a large untracked folder given as one; its `path` ends in `/`. */
+  inside:number|null };
 export type GitCommit = { parents:string[]; short:string; subject:string; author:string; time:number };
 export type GitLayer = { key:LayerKey; commit:GitCommit|null; files:GitFile[]|null };
 export type GitCommitPage = { layers:GitLayer[]; more:boolean };
@@ -35,7 +37,7 @@ export type TimelineEntry = {
   id:number; time:number; path:string; change:GitChange; patch:GitPatch|null; weight:number;
 };
 type TimelinePage = {
-  ready:boolean; gap:boolean; initial:number; entries:TimelineEntry[]; after:number; more:boolean;
+  ready:boolean; gap:boolean; lost:number; initial:number; entries:TimelineEntry[]; after:number; more:boolean;
 };
 export const gitTimeline = (folder:string, client:string, after:number, close=false) =>
   call<TimelinePage>("git_timeline", {folder, client, after, close});
@@ -44,6 +46,9 @@ export const gitTimeline = (folder:string, client:string, after:number, close=fa
 export const gitOverview = (folder:string|null) => call<GitOverview|null>("git_overview",{folder});
 export const setGitBase = (root:string, base:string|null) => call<GitOverview>("git_set_base",{root,base});
 export const gitFiles = (root:string, layer:LayerKey) => call<GitFile[]>("git_files",{root,layer});
+/** The next stretch of what is directly in a folder given as one. */
+export const gitFolder = (root:string, path:string, offset:number) =>
+  call<{ files:GitFile[]; total:number }>("git_folder",{root,path,offset});
 export const gitCommits = (root:string, head:string, base:string|null, offset:number, limit=30) =>
   call<GitCommitPage>("git_commits",{root,head,base,offset,limit});
 export const gitPatch = (root:string, layer:LayerKey, file:{path:string; from:string|null; untracked:boolean}) =>
@@ -53,6 +58,8 @@ export const checkoutCommit = (root:string, commit:string) => call<GitOverview>(
 /** Stage or unstage files by repository path; no paths means every change. */
 export const stageFiles = (root:string, paths:string[]) => call<GitOverview>("git_stage",{root,paths});
 export const unstageFiles = (root:string, paths:string[]) => call<GitOverview>("git_unstage",{root,paths});
+/** Adds an untracked file or folder to the repository's `.gitignore`. */
+export const ignorePath = (root:string, path:string) => call<GitOverview>("git_ignore",{root,path});
 export const commitStaged = (root:string, message:string) => call<GitOverview>("git_commit",{root,message}, "extended");
 /** Updates what is known of the remote; false when not needed. `auto`: nobody asked, so the host decides whether one is due. */
 export const gitFetch = (root:string, auto:boolean) => call<boolean>("git_fetch",{root,auto});

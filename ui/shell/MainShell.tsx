@@ -18,6 +18,7 @@ import { activeHost, can, currentStatus, hostStatus, watchRecord } from "../serv
 import { desktop, watchQuit } from "../services/native";
 import { subscribe } from "../services/window";
 import { AgentTabs, createAgentTabs, pruneReloadDrafts } from "../shared/state/agentTabs";
+import { TerminalTabs, createTerminalTabs } from "../shared/state/terminalTabs";
 import { bindShownWorkspace, presetOf, startPresets } from "../shared/state/presets";
 import { followPins } from "../shared/state/pins";
 import { followUsage, openUsage } from "../shared/state/usage";
@@ -26,6 +27,7 @@ import { sendPrompt, startAgent } from "../services/agents";
 import { loadLayout, saveLayout, type Layout } from "../services/workspaces";
 import { ContextMenu } from "../shared/components/ContextMenu";
 import { Firewall } from "../shared/components/Firewall";
+import { FileIconPicker } from "../shared/components/FileIconPicker";
 import { FolderPicker } from "../shared/components/FolderPicker";
 import { NoticeSlot } from "../shared/components/NoticeSlot";
 import { Tooltip } from "../shared/components/Tooltip";
@@ -79,6 +81,7 @@ export function MainShell(props: { splash: JSX.Element }) {
     report(tab, now.waiting ? "choice" : now.busy ? "busy" : null);
     noteAnswered(tab, now.answered_ms);
   });
+  const terminals = createTerminalTabs();
   const drawer = createSidebarDrawer(drawerMode);
   const { dismiss } = drawer;
   let sessionBack: (() => boolean) | undefined;
@@ -167,6 +170,7 @@ export function MainShell(props: { splash: JSX.Element }) {
   function show(next: Layout, removed: string[]) {
     latest = next;
     agents.sync(next.workspaces.flatMap(ws => ws.tabs.filter(t => tabs.kindOf(t) === "agent").map(t => t.id)));
+    terminals.sync(next.workspaces.flatMap(ws => ws.tabs.filter(t => tabs.kindOf(t) === "terminal").map(t => t.id)));
     setLayout(() => next);
     const tab = tabs.current(next)?.tab?.id;
     for (const id of removed) {
@@ -412,7 +416,7 @@ export function MainShell(props: { splash: JSX.Element }) {
     document.documentElement.dataset.textSize = String(level);
   });
 
-  return <AgentTabs value={agents}><div class={css.layout} onKeyDown={drawer.keyDown}
+  return <AgentTabs value={agents}><TerminalTabs value={terminals}><div class={css.layout} onKeyDown={drawer.keyDown}
     data-contrast={setting("appearance.highContrast") ? "yes" : undefined}
     data-reduce={setting("appearance.reduceMotion") ? "yes" : undefined}
     onDragOver={e => e.preventDefault()}
@@ -491,7 +495,8 @@ export function MainShell(props: { splash: JSX.Element }) {
     </Show>
     <Firewall label="릴레이 대상"><RelayTargetPicker /></Firewall>
     <FolderPicker />
+    <FileIconPicker />
     <Tooltip />
     <ContextMenu />
-  </div></AgentTabs>;
+  </div></TerminalTabs></AgentTabs>;
 }

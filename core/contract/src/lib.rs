@@ -193,6 +193,9 @@ pub trait WorktreeFiles<P: ?Sized> {
     type Paths: IntoIterator<Item = Self::Text>;
     /// Empty input selects initially dirty paths.
     fn candidates(&self, root: &P, paths: &[Self::Text]) -> Result<Self::Paths, GitError<Self::Text>>;
+    /// What git ignores among `paths` and the folders above them, a folder ending in `/`.
+    /// Empty input selects the ignored folders there are now.
+    fn ignored(&self, root: &P, paths: &[Self::Text]) -> Result<Self::Paths, GitError<Self::Text>>;
     fn image(&self, root: &P, path: &str, index: bool, limit: usize)
         -> Result<FileImage<Self::Text>, GitError<Self::Text>>;
 }
@@ -278,6 +281,10 @@ pub trait Shell: Sized {
     /// shell, `start` when it did not start.
     fn open(shell: &str, cols: u16, rows: u16, directory: Option<&Self::Directory>, env: &[(&str, &str)]) -> Result<(Self, Self::Reader, Self::Writer), &'static str>;
     fn resize(&self, cols: u16, rows: u16) -> bool;
+    /// Short display name of the opened shell (e.g. "pwsh", "bash", "zsh").
+    fn name(&self) -> &str {
+        ""
+    }
 }
 
 /// An agent the app can start, as this computer has it now: its row in the runtime's table, what the
@@ -1105,6 +1112,8 @@ pub struct FileChange<S> {
     pub added: Option<u32>,
     pub removed: Option<u32>,
     pub binary: bool,
+    /// Files in it, for a large untracked folder given as one; its `path` ends in `/`.
+    pub inside: Option<u32>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1193,6 +1202,8 @@ pub trait Repository<P: ?Sized> {
     /// A child-before-parent walk from a fixed commit, excluding the base and its ancestors.
     fn history(&self, root: &P, head: &str, base: Option<&str>, offset: usize, limit: usize) -> Result<Self::Commits, GitError<Self::Text>>;
     fn files(&self, root: &P, layer: Layer<&str>) -> Result<Self::Files, GitError<Self::Text>>;
+    /// What is directly in an untracked `folder` (ending in `/`), folders first and each given as one; no line counts.
+    fn folder(&self, root: &P, folder: &str) -> Result<Self::Files, GitError<Self::Text>>;
     /// Hunks of one file in a layer, at most `max_lines` diff lines; `untracked` reads a file
     /// git does not track as all added.
     fn hunks(&self, root: &P, layer: Layer<&str>, path: &str, from: Option<&str>, untracked: bool, max_lines: usize)
@@ -1207,6 +1218,8 @@ pub trait Repository<P: ?Sized> {
     fn stage(&self, root: &P, paths: &[&str]) -> Result<(), GitError<Self::Text>>;
     /// Takes `paths` back out of the index; no paths unstages everything.
     fn unstage(&self, root: &P, paths: &[&str]) -> Result<(), GitError<Self::Text>>;
+    /// Has git ignore the untracked `path` (repository-relative, a folder ending in `/`) from now on.
+    fn ignore(&self, root: &P, path: &str) -> Result<(), GitError<Self::Text>>;
     /// Commits the index with `message`; git refuses an empty index or message.
     fn commit(&self, root: &P, message: &str) -> Result<(), GitError<Self::Text>>;
     /// Brings the remote-tracking branches up to date with the current branch's remote, without

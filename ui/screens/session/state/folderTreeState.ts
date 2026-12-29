@@ -4,6 +4,7 @@ import { createSignal } from "solid-js";
 // Simple rule: if a recorded folder exists in the listing, expand it; if missing or unreadable, drop it.
 
 const STORAGE_KEY = "loom.folderTreeExpanded";
+const PATH_STORAGE_KEY = "loom.folderTreePath";
 const DEFAULT_WORKSPACE = "__default__";
 const MAX_WORKSPACES = 64;
 const MAX_PATHS = 256;
@@ -112,3 +113,36 @@ export const pruneMissingFolders = (id: string | null | undefined, parent: strin
 
 export const forgetFolderPath = (id: string | null | undefined, path: string) =>
   update(id, cur => removePathAndDescendants(cur, path));
+
+// Per-workspace last browsed folder root (in-memory + localStorage).
+function readStoredPaths(): Record<string, string | null> {
+  const out: Record<string, string | null> = {};
+  try {
+    const parsed = JSON.parse(globalThis.localStorage?.getItem(PATH_STORAGE_KEY) ?? "{}") as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object") return out;
+    for (const [ws, val] of Object.entries(parsed).slice(0, MAX_WORKSPACES)) {
+      if (val === null || (typeof val === "string" && val.length > 0)) out[ws] = val;
+    }
+  } catch {}
+  return out;
+}
+
+const lastPaths: Record<string, string | null> = readStoredPaths();
+
+/** Returns the last browsed folder path for `workspaceId`, or `undefined` if never customized. */
+export function workspaceFolderPath(id: string | null | undefined): string | null | undefined {
+  const ws = wsKey(id);
+  return ws in lastPaths ? lastPaths[ws] : undefined;
+}
+
+/** Remembers the browsed folder root for `workspaceId` so switching workspaces restores each one's place. */
+export function setWorkspaceFolderPath(id: string | null | undefined, path: string | null) {
+  const ws = wsKey(id);
+  if (lastPaths[ws] === path) return;
+  lastPaths[ws] = path;
+  try {
+    const trimmed: Record<string, string | null> = {};
+    for (const k of Object.keys(lastPaths).slice(-MAX_WORKSPACES)) trimmed[k] = lastPaths[k]!;
+    globalThis.localStorage?.setItem(PATH_STORAGE_KEY, JSON.stringify(trimmed));
+  } catch {}
+}

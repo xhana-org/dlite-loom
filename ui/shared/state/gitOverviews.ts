@@ -8,10 +8,12 @@ import { gitOverview, type GitFile, type GitOverview, type LayerKey } from "../.
 const [overviews, setOverviews] = createSignal<Record<string, GitOverview | null>>({}, { name: "gitOverviews.overviews" });
 
 /** Plain mirrors outside signals so imperative loaders never read signals untracked (UI 4-2, 4-6). */
+let latestOverviews: Record<string, GitOverview | null> = {};
 const snapshots = new Map<string, string>();
 const fetching = new Map<string, Promise<GitOverview | null>>();
 
 export const gitOverviews = overviews;
+export const currentGitOverviews = () => latestOverviews;
 export const hasGitOverview = (folder: string) => snapshots.has(folder);
 
 export function readGitOverview(folder: string) {
@@ -36,7 +38,8 @@ export function publishGitOverview(folder: string | null, overview: GitOverview 
   const serialized = JSON.stringify(overview);
   if (snapshots.get(folder) === serialized) return;
   snapshots.set(folder, serialized);
-  setOverviews(prev => ({ ...prev, [folder]: overview }));
+  latestOverviews = { ...latestOverviews, [folder]: overview };
+  setOverviews(() => latestOverviews);
 }
 
 /** Normalizes a filesystem path for cross-separator, case-insensitive lookup. */

@@ -37,6 +37,12 @@ export const rest = (tab:string, revision:number) => call<boolean>("terminal_res
 /** Calls `wake` with a resting tab's id at its shell's next output. Resolves to the unsubscribe. */
 export const onWake = (wake:(tab:string)=>void) => listen<string>("terminal-wake",wake);
 export const send = (tab:string, input:Input) => call<void>("terminal_input",{tab,input});
+/** Running terminal summary for the sidebar: its shell name and last entered command. */
+export type TerminalIdentity = { shell:string; last_command?:string };
+export const terminalIdentities = (keys:string[]) =>
+  call<Record<string, TerminalIdentity>>("terminal_identities",{keys});
+export const onTerminalIdentityChanged = (listener:(tab:string)=>void) =>
+  listen<string>("terminal-identity-changed",listener);
 export type PreviewKind = "text" | "image" | "dir" | "model" | "spreadsheet" | "pdf";
 export type SpreadsheetData = { sheetNames:string[]; sheetName:string; rows:string[][]; truncated:boolean };
 export type SourcePreview = {

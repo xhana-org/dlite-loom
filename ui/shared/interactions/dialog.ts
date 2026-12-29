@@ -177,7 +177,7 @@ export interface RowField {
 export type DialogItem = DialogButton | RowField | ActionRowField | ChoiceField | SelectField | CycleField | SwitchField | CountField | TimeField | TextField | NoteField | MeterField | PictureField;
 
 /** 섹션 머리·목차에 서는 그림 이름 — 그림 자체는 껍데기(dialog/Dialog.tsx)가 고른다. */
-export type DialogIcon = "settings" | "close" | "refresh" | "chart" | "text-size" | "chat" | "usage" | "terminal" | "mobile" | "notify" | "agent" | "tailnet" | "direct" | "unlink";
+export type DialogIcon = "settings" | "close" | "refresh" | "chart" | "text-size" | "chat" | "usage" | "terminal" | "mobile" | "notify" | "agent" | "tailnet" | "direct" | "unlink" | "license";
 
 /** 섹션 안의 하위 카드 묶음 — 소제목과 독립 카드로 나뉜다. */
 export interface DialogGroup {
@@ -206,6 +206,8 @@ export interface DialogSection {
   groups?: DialogGroup[];
   /** 항목이 없을 때 보일 글. 없으면 빈 섹션은 조립에서 빠진다. */
   empty?: string;
+  /** true면 넓은 화면 목차의 좌하단에 고정한다(예: 오픈소스 라이선스). */
+  bottom?: boolean;
 }
 
 export interface DialogView {

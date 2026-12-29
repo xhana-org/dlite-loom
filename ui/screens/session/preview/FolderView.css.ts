@@ -22,9 +22,10 @@ export const bar = style({
   alignItems: "center",
   gap: space[1.5],
   flexShrink: 0,
+  marginTop: space[2],
   marginInline: space[2],
   padding: `${space[1]} ${space[1.5]} ${space[1]} ${space[2]}`,
-  borderRadius: radius.xl,
+  borderRadius: radius.lg,
   background: color.surface,
 });
 
@@ -82,7 +83,7 @@ export const card = style({
   minHeight: 0,
   margin: `0 ${space[2]} ${space[3]}`,
   padding: space[1.5],
-  borderRadius: radius.xl,
+  borderRadius: radius.lg,
   background: color.surface,
   overflowY: "auto",
   overscrollBehavior: "contain",
@@ -191,8 +192,7 @@ globalStyle(`button.${enterBtn}${enterBtn} > svg.lucide`, { width: icon.sm, heig
 
 export const fileSpacer = style({ width: icon.sm, flexShrink: 0 });
 export const folderIcon = style({ display: "grid", placeItems: "center", flexShrink: 0, color: color.accent });
-globalStyle(`${folderIcon} > svg.lucide`, { width: icon.sm, height: icon.sm });
-export const fileIcon = style({ width: icon.sm, height: icon.sm, flexShrink: 0, color: color.textMuted });
+export const fileIcon = style({ width: icon.lg, height: icon.lg, flexShrink: 0, color: color.textMuted });
 
 export const label = style({ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" });
 globalStyle(`${fileBtn} > .${label}`, { flex: "0 1 auto" });

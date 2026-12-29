@@ -1,6 +1,6 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { tint } from "../../../shared/tokens/color";
-import { syntaxColors } from "../../../shared/tokens/syntax";
+import { syntaxKindColors } from "../../../shared/tokens/syntax";
 import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, markdown: mdToken, motion, radius, stroke, space } = vars;
@@ -41,8 +41,8 @@ globalStyle(`${markdown} pre`, {
   border,
 });
 globalStyle(`${markdown} pre code`, { padding: 0, background: "none", color: "inherit" });
-for (const [token, tone] of Object.entries(syntaxColors)) {
-  globalStyle(`${markdown} pre code [data-syntax="${token}"]`, { color: tone });
+for (const [kind, tone] of Object.entries(syntaxKindColors)) {
+  globalStyle(`${markdown} pre code [data-syntax="${kind}"]`, { color: tone });
 }
 globalStyle(`${markdown} table`, { borderCollapse: "collapse", display: "block", overflowX: "auto" });
 globalStyle(`${markdown} :is(th, td)`, { padding: `${space[1]} ${space[2]}`, border });

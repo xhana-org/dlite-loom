@@ -1,4 +1,5 @@
 import { globalStyle } from "@vanilla-extract/css";
+import { syntaxKindColors } from "../shared/tokens/syntax";
 import { vars } from "../shared/tokens/theme.css";
 
 globalStyle("*, *::before, *::after", { boxSizing: "border-box" });
@@ -28,3 +29,8 @@ globalStyle("body", {
 
 // Top-layer dialogs and popovers must never inherit pointer-events: none from floating overlay ancestors.
 globalStyle("dialog, [popover]", { pointerEvents: "auto" });
+
+// CSS Custom Highlight API syntax colors — paints code tokens with zero extra <span> DOM nodes.
+for (const [kind, tone] of Object.entries(syntaxKindColors)) {
+  globalStyle(`::highlight(syn-${kind})`, { color: tone });
+}

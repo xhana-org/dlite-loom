@@ -148,6 +148,8 @@ pub struct Key {
 pub const TEXT_SIZE: &str = "appearance.textSize";
 pub const HIGH_CONTRAST: &str = "appearance.highContrast";
 pub const REDUCE_MOTION: &str = "appearance.reduceMotion";
+/// User file/folder icon rule overrides serialized as compact JSON (`{"*.css.ts":"css","src/":"folder-src"}`).
+pub const FILE_ICONS: &str = "appearance.fileIcons";
 /// Where a clicked web address opens: the system browser (true) or the preview pane (false, default).
 pub const LINKS_WEB_IN_BROWSER: &str = "links.webInBrowser";
 /// Fetch from the remote on a schedule while a Git screen is shown, and the minutes between two.
@@ -176,6 +178,7 @@ pub const KEYS: &[Key] = &[
     Key { key: TEXT_SIZE, kind: Kind::Count { min: 0, max: 3, default: 1 } },
     Key { key: HIGH_CONTRAST, kind: Kind::Toggle { default: false } },
     Key { key: REDUCE_MOTION, kind: Kind::Toggle { default: false } },
+    Key { key: FILE_ICONS, kind: Kind::Text { max: 16_384 } },
     Key { key: CHAT_HISTORY_LINES, kind: Kind::Count { min: 500, max: 100_000, default: 20_000 } },
     Key { key: CHAT_SHOW_INPUT_TOKENS, kind: Kind::Toggle { default: true } },
     Key { key: CHAT_SHOW_OUTPUT_TOKENS, kind: Kind::Toggle { default: true } },

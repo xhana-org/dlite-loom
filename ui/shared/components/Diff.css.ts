@@ -1,7 +1,7 @@
 import { createGlobalVar, globalStyle, style } from "@vanilla-extract/css";
 import { tint } from "../tokens/color";
 import { responsive } from "../tokens/responsive";
-import { syntaxColors } from "../tokens/syntax";
+import { syntaxKindColors } from "../tokens/syntax";
 import { vars } from "../tokens/theme.css";
 
 const { color, font, git, icon, motion, space, stroke } = vars;
@@ -19,8 +19,8 @@ export const diff = style({
   fontSize: font.size.sm,
   lineHeight: 1.55,
 });
-for (const [token, tone] of Object.entries(syntaxColors)) {
-  globalStyle(`${diff} [data-syntax="${token}"]`, { color: tone });
+for (const [kind, tone] of Object.entries(syntaxKindColors)) {
+  globalStyle(`${diff} [data-syntax="${kind}"]`, { color: tone });
 }
 
 /** A hunk's header: its line ranges and enclosing section; a click folds the hunk. */

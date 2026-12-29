@@ -8,6 +8,7 @@ import { openAppWindow } from "../../../shared/state/appWindows";
 import type { Here } from "../../../shared/state/pinRules";
 import { homeOf, keepHomes, keepPins } from "../../../shared/state/pins";
 import { meetPlugins, showPlugin } from "./pluginScripts";
+import { reloadFileDocument } from "./fileDocument";
 import { isFilesAddress, previewAddress } from "./previewAddress";
 import { addressOf, isWeb, type PreviewView } from "./previewView";
 import { defaultSystemPins } from "./systemViews";
@@ -31,7 +32,7 @@ export type Scene = Here & { folder?: string | null };
 const emptyScene: Scene = { workspace: null, session: null, folder: null };
 let sceneSource: (() => Scene) | undefined;
 const shownScene = () => sceneSource?.() ?? emptyScene;
-const shownFolder = () => shownScene().folder ?? null;
+export const shownFolder = () => shownScene().folder ?? null;
 let nextId = 1;
 
 function commit(next: Views) {
@@ -86,7 +87,7 @@ export const arrangement = () => {
 export function navigate(id: string, view: PreviewView) {
   commit(change(latest, id, v => ({ ...v, view, back: [...v.back, v.view].slice(-HISTORY), forward: [] })));
 }
-const replace = (id: string, view: PreviewView) => commit(change(latest, id, v => ({ ...v, view })));
+export const replace = (id: string, view: PreviewView) => commit(change(latest, id, v => ({ ...v, view })));
 
 /** A web page keeps its own history (desktop only); other views step through theirs. */
 export function canStep(view: OpenView | null | undefined, direction: "back" | "forward") {
@@ -110,7 +111,9 @@ export async function reload(id: string) {
   if (!open) return;
   const { view } = open;
   if (view.kind === "web") { if (localDesktop) await webStep(id, "reload").catch(() => {}); }
-  else if (view.kind === "file" || view.kind === "none") {
+  else if (view.kind === "file") {
+    await reloadFileDocument(view.source.path);
+  } else if (view.kind === "none") {
     const path = addressOf(view);
     try {
       const next = await readPath(path, null);

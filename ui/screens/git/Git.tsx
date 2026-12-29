@@ -11,13 +11,14 @@ import { clearNotice, postNotice } from "../../shared/interactions/notices";
 import { registerPullRefresh } from "../../shared/interactions/pullRefresh";
 import { runInNewTerminal } from "../../shared/state/terminalRun";
 import {
-  checkoutCommit, commitStaged, createBranch, gitFetch, removeWorktree, setGitBase, stageFiles, switchBranch, unstageFiles,
+  checkoutCommit, commitStaged, createBranch, gitFetch, ignorePath, removeWorktree, setGitBase, stageFiles, switchBranch, unstageFiles,
   type GitOverview,
 } from "../../services/git";
 import {
   branchFromRequest, cancelHistoryPage, gitCommitAction, gitOverviews, hasGitOverview,
   historyScopeOf, publishGitOverview, readGitOverview,
 } from "./gitState";
+import { asProblem } from "../../shared/gitFormat";
 import { gitNotices } from "./notices";
 import { Stack } from "./Stack";
 import { Worktrees } from "./Worktrees";
@@ -25,6 +26,8 @@ import * as css from "./Git.css";
 
 /** Refresh while the screen is shown, so agents' commits and edits appear as floors. */
 const POLL_MS = 5_000;
+/** A slow read is followed by a rest this many times as long, so a large repository is not read all the time. */
+const REST = 10;
 /** How often a shown screen tells the host it is there; the host decides whether a fetch is due. */
 const FETCH_CHECK_MS = 30_000;
 const EMPTY:GitOverview = {
@@ -57,6 +60,8 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
   let target: string | null = null;
   let generation = 0;
   let again = false;
+  /** A read took too long: only the user starts the next one. */
+  let paused = false;
   let nameInput:HTMLInputElement|undefined;
 
   const locals = createMemo(()=>overview()?.branches.filter(b=>!b.remote) ?? [],{name:"Git.locals"});
@@ -104,11 +109,14 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
       const next = await request();
       if (ticket !== generation) return "err";
       publishGitOverview(path, next);
+      paused = false;
       setRevision(n => n + 1);
       if (!quiet) clearNotice("git", undefined, "git");
       return "ok";
     } catch (error) {
       if (ticket === generation) {
+        paused = asProblem(error).code === "GIT_TIMEOUT";
+        if (paused) { postNotice(gitNotices.paused(() => void refresh())); return "err"; }
         if (!hasGitOverview(path)) publishGitOverview(path, null);
         if (error !== "OFFLINE" && currentStatus().link === "open") postNotice(gitNotices.problem(error));
       }
@@ -122,7 +130,7 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
 
   async function refresh(quiet = false) {
     const path = target;
-    if (!path) return;
+    if (!path || quiet && paused) return;
     if (working) { again = true; return; }
     const run = act(() => readGitOverview(path), quiet);
     if (quiet) reading = run;
@@ -191,20 +199,25 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
   createEffect(() => props.active && can("view") ? folder() : null, path => {
     target = path;
     again = false;
+    paused = false;
     if (!path) return;
     // Quiet like the poll: `busy` is for what the user asked for, not for showing another folder (UI 4-7).
-    void refresh(true);
+    let clock = 0, left = false;
+    async function poll() {
+      const start = performance.now();
+      if (document.visibilityState === "visible") await refresh(true);
+      if (!left) clock = window.setTimeout(poll, Math.max(POLL_MS, (performance.now() - start) * REST));
+    }
+    void poll();
     const release = registerPullRefresh(refreshAll);
-    const clock = window.setInterval(() => {
-      if (document.visibilityState === "visible") void refresh(true);
-    }, POLL_MS);
     return () => {
       generation++;
       target = null;
       again = false;
       clearNotice("git", undefined, "git");
       release();
-      clearInterval(clock);
+      left = true;
+      clearTimeout(clock);
     };
   });
   const scope = createMemo(() => {
@@ -244,6 +257,10 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
     } finally {
       setMoving(()=>null);
     }
+  }
+  async function ignore(path:string) {
+    const r = root();
+    if(r && manage() && !busy())await act(()=>ignorePath(r,path));
   }
   async function commit() {
     const r = root(), text = message().trim();
@@ -344,7 +361,7 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
         <p class={css.empty}>{props.folder ? unread() ? "" : "Git 저장소가 아니에요" : "사이드바에서 워크스페이스를 고르세요"}</p>}>
         {/* Not keyed: a refresh keeps the open floors and selected diff. */}
         {_ => <Stack overview={overview() ?? EMPTY} revision={revision()} compact={props.compact} active={props.active}
-          bindBack={props.bindBack} moving={moving()} move={manage() ? move : undefined} />}
+          bindBack={props.bindBack} moving={moving()} move={manage() ? move : undefined} ignore={manage() ? ignore : undefined} />}
       </Show>
       <Show when={overview() && manage() && props.compact}>
         <footer class={css.mobileCommitBar}>

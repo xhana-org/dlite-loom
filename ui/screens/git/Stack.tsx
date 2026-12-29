@@ -3,6 +3,7 @@ import ChevronDown from "@lucide/solid/icons/chevron-down";
 import ChevronLeft from "@lucide/solid/icons/chevron-left";
 import ChevronRight from "@lucide/solid/icons/chevron-right";
 import CircleCheckBig from "@lucide/solid/icons/circle-check-big";
+import EyeOff from "@lucide/solid/icons/eye-off";
 import Folder from "@lucide/solid/icons/folder";
 import FolderOpen from "@lucide/solid/icons/folder-open";
 import GitCommitHorizontal from "@lucide/solid/icons/git-commit-horizontal";
@@ -13,10 +14,12 @@ import Undo2 from "@lucide/solid/icons/undo-2";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { Diff } from "../../shared/components/Diff";
 import { activeHost } from "../../services/host";
+import { stepFocus } from "../../shared/interactions/arrows";
 import { openMenu } from "../../shared/interactions/contextMenu";
 import { canPullFrom, followHorizontalDrag, framePull, settlesOpen } from "../../shared/interactions/horizontalPull";
 import { buildGitCommitMenu } from "../../shared/interactions/menus";
 import { press } from "../../shared/interactions/press";
+import { register } from "../../shared/interactions/shortcuts";
 import {
   clearActiveGitLayer,
   focusedGitLayer,
@@ -27,11 +30,14 @@ import {
   setActiveGitLayer,
 } from "./gitState";
 import { buildFileTree, type TreeEntry } from "./fileTree";
-import { gitFiles, gitPatch, type GitFile, type GitLayer, type GitOverview, type GitPatch, type GitProblem, type LayerKey } from "../../services/git";
+import { gitFiles, gitFolder, gitPatch, type GitFile, type GitLayer, type GitOverview, type GitPatch, type GitProblem, type LayerKey } from "../../services/git";
 import { asProblem, CHANGE, layerId, problemText, when } from "../../shared/gitFormat";
+import { postNotice } from "../../shared/interactions/notices";
+import { gitNotices } from "./notices";
 import * as css from "./Stack.css";
 
 type Loaded<T> = T | GitProblem | "loading";
+type Below = { files: GitFile[]; total: number; loading: boolean };
 type Selection = { id: string; root: string; key: LayerKey; file: GitFile };
 
 const DEFAULT_LIST_PCT = 36;
@@ -53,6 +59,8 @@ function followSelection(sel: Selection, layers: readonly GitLayer[]): Selection
     const found = layers.find(l => l.key.kind === k.kind)?.files?.find(f => f.path === file.path && f.from === file.from);
     if (found) return k === key && same(found, file) ? sel : { id: fileId(k, found), root: sel.root, key: k, file: found };
   }
+  // Picked in an opened folder, which the layer gives as one.
+  if (layers.some(l => l.key.kind === key.kind && l.files?.some(f => f.inside != null && file.path.startsWith(f.path)))) return sel;
   return null;
 }
 
@@ -75,12 +83,15 @@ export function Stack(props: {
   /** Active stage/unstage request for skeleton progress feedback. */
   moving?: { to: "stage" | "unstage"; paths: string[] } | null;
   /** Stage or unstage files' paths (none: every change); absent where this device may not change the repository. */
-  move?: (to: "stage" | "unstage", paths: string[]) => void;
+  move?: (to: "stage" | "unstage", paths: string[]) => Promise<void>;
+  /** Adds an untracked folder to `.gitignore`; absent where this device may not change the repository. */
+  ignore?: (path: string) => Promise<void>;
 }) {
   const [open, setOpen] = createSignal<string[]>(["staged", "unstaged"]);
   const [collapsedDirs, setCollapsedDirs] = createSignal<Record<string, boolean>>({});
   const [selectedDir, setSelectedDir] = createSignal<string | null>(null);
   const [diffOpen, setDiffOpen] = createSignal(false);
+  const [listFocused, setListFocused] = createSignal(false);
   const [commitFiles, setCommitFiles] = createSignal<Record<string, Loaded<GitFile[]>>>({});
   const [patches, setPatches] = createSignal<Record<string, Loaded<GitPatch>>>({});
   /** Plain mirrors outside signals so effect/async handlers never read signals untracked (UI 4-2, 4-6). */
@@ -147,6 +158,31 @@ export function Stack(props: {
     setDiffOpen(() => false);
     return true;
   });
+
+  function stepFile(by: number, compact: boolean) {
+    if (!listEl) return;
+    const items = [...listEl.querySelectorAll<HTMLElement>("[data-git-file]")];
+    if (!items.length) return;
+    if (!items.includes(document.activeElement as HTMLElement)) {
+      items.find(el => el.getAttribute("aria-current") === "true")?.focus({ preventScroll: true });
+    }
+    stepFocus(items, by);
+    const next = document.activeElement as HTMLElement | null;
+    if (!next || !items.includes(next)) return;
+    next.scrollIntoView({ block: "nearest" });
+    if (!compact && next.getAttribute("aria-current") !== "true") next.click();
+  }
+
+  createEffect(
+    () => ({ on: props.active && !(props.compact && diffOpen()) && listFocused(), compact: props.compact }),
+    ({ on, compact }) => {
+      if (!on) return;
+      return register({
+        ArrowUp: () => stepFile(-1, compact),
+        ArrowDown: () => stepFile(1, compact),
+      });
+    },
+  );
 
   // Reset mobile drawer, folders, & caches when switching repository.
   createEffect(root, () => {
@@ -269,6 +305,8 @@ export function Stack(props: {
 
   function selectFile(key: LayerKey, file: GitFile, root: string, compact: boolean) {
     pendingPick = undefined;
+    // A folder given as one has no diff.
+    if (file.inside != null) return;
     setSelectedDir(() => null);
     setSelected(() => ({ id: fileId(key, file), root, key, file }));
     setActiveGitLayer(root, key);
@@ -433,6 +471,8 @@ export function Stack(props: {
     layerKey: LayerKey;
     direction: "stage" | "unstage" | null;
     pending: Set<string>;
+    /** Rows of an opened folder: read it again after one of them was staged or ignored. */
+    changed?: () => void;
   }) {
     return (
       <For each={p.entries} keyed={entry => entry.kind === "folder" ? "d:" + entry.id : "f:" + fileId(p.layerKey, entry.file)}>
@@ -445,33 +485,73 @@ export function Stack(props: {
             const isPending = () => p.pending.has(f().path);
             const isDirtyStaged = () => p.layerKey.kind === "staged" && unstagedPaths().has(f().path);
             const fullPath = () => f().from ? `${f().from} → ${f().path}` : f().path;
-            return (
+            const isFolder = () => f().inside != null;
+            /** One level of a folder given as one, while it is open. */
+            const [below, setBelow] = createSignal<Below | null>(null);
+            let held: Below | null = null, ticket = 0;
+            const show = (next: Below | null) => { held = next; setBelow(() => next); };
+            async function read(files: GitFile[]) {
+              const turn = ++ticket, before = held;
+              show({ files, total: before?.total ?? 0, loading: true });
+              try {
+                const page = await gitFolder(props.overview.root, f().path, files.length);
+                if (turn === ticket) show({ files: [...files, ...page.files], total: page.total, loading: false });
+              } catch (error) {
+                if (turn !== ticket) return;
+                show(files.length && before ? { ...before, loading: false } : null);
+                postNotice(gitNotices.problem(error));
+              }
+            }
+            /** Folding also drops an answer still out. */
+            const fold = () => { ticket++; show(null); };
+            const pick = () => {
+              if (isPending()) return;
+              if (!isFolder()) selectFile(p.layerKey, f(), props.overview.root, props.compact);
+              else if (held) fold();
+              else void read([]);
+            };
+            return (<>
               <div class={css.fileRow} data-selected={active() ? "yes" : undefined}>
                 <div
                   role="button"
                   tabindex={0}
                   class={css.file}
+                  data-git-file={!isFolder() && !isPending() ? "" : undefined}
                   aria-current={active() ? "true" : undefined}
                   onKeyDown={e => {
-                    if (isPending()) return;
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
-                      selectFile(p.layerKey, f(), props.overview.root, props.compact);
+                      pick();
                     }
                   }}
-                  onClick={() => { if (!isPending()) selectFile(p.layerKey, f(), props.overview.root, props.compact); }}
-                  data-tip={`${CHANGE[f().change][1]} · ${fullPath()}`}
+                  onClick={pick}
+                  aria-expanded={isFolder() ? below() ? "true" : "false" : undefined}
+                  data-tip={isFolder() ? "파일이 많아 묶어 두었어요. 눌러서 펼치기" : `${CHANGE[f().change][1]} · ${fullPath()}`}
                 >
-                  <span class={[css.letter, css.letterTone[f().change]]}>{CHANGE[f().change][0]}</span>
+                  <Show when={isFolder()} fallback={<span class={[css.letter, css.letterTone[f().change]]}>{CHANGE[f().change][0]}</span>}>
+                    <ChevronRight class={css.folderChevron} data-open={below() ? "yes" : undefined} aria-hidden="true" />
+                  </Show>
                   <span class={css.filePath} data-dirty={isDirtyStaged() ? "yes" : undefined}>
                     <span class={css.skeletonText} data-moving={isPending() ? "yes" : undefined}>{fileEntry().name}</span>
                   </span>
                   <span class={css.meta}>
-                    {f().binary ? "바이너리" : f().added === null ? "" : <Counts added={f().added ?? 0} removed={f().removed ?? 0} />}
+                    {isFolder() ? below()?.loading ? "읽는 중…" : `파일 ${f().inside!.toLocaleString()}개` : f().binary ? "바이너리" : f().added === null ? "" : <Counts added={f().added ?? 0} removed={f().removed ?? 0} />}
                   </span>
                 </div>
                 <Show when={props.move && p.direction} keyed>{dir =>
                   <div class={css.rowActions} data-hidden={props.moving ? "yes" : undefined}>
+                    <Show when={isFolder() && props.ignore}>
+                      <button
+                        type="button"
+                        class={css.rowAction}
+                        aria-label=".gitignore"
+                        data-tip=".gitignore"
+                        disabled={!!props.moving}
+                        onClick={e => { e.stopPropagation(); void props.ignore?.(f().path).then(p.changed); }}
+                      >
+                        <EyeOff aria-hidden="true" />
+                      </button>
+                    </Show>
                     <Show when={dir === "stage"}>
                       <button
                         type="button"
@@ -493,7 +573,7 @@ export function Stack(props: {
                       onClick={e => {
                         e.stopPropagation();
                         const item = f();
-                        props.move?.(dir, item.from ? [item.from, item.path] : [item.path]);
+                        void props.move?.(dir, item.from ? [item.from, item.path] : [item.path]).then(p.changed);
                       }}
                     >
                       {dir === "stage" ? <Plus aria-hidden="true" /> : <Minus aria-hidden="true" />}
@@ -501,7 +581,18 @@ export function Stack(props: {
                   </div>}
                 </Show>
               </div>
-            );
+              <Show when={below()?.files.length ? below() : null}>{open =>
+                <div class={css.treeBranch}>
+                  <TreeNodes layerKey={p.layerKey} direction={p.direction} pending={p.pending} changed={() => { if (held) void read([]); }}
+                    entries={open().files.map(file => ({ kind: "file", name: file.path.slice(f().path.length), file }))} />
+                  <Show when={open().files.length < open().total}>
+                    <button type="button" class={css.move} disabled={open().loading} onClick={() => { if (held) void read(held.files); }}>
+                      더 보기 · {(open().total - open().files.length).toLocaleString()}개 남음
+                    </button>
+                  </Show>
+                </div>}
+              </Show>
+            </>);
           })()}>
             {(() => {
               const folder = () => entry() as Extract<TreeEntry, { kind: "folder" }>;
@@ -559,7 +650,7 @@ export function Stack(props: {
                           disabled={!!props.moving}
                           onClick={e => {
                             e.stopPropagation();
-                            props.move?.(dir, folder().paths);
+                            void props.move?.(dir, folder().paths);
                           }}
                         >
                           {dir === "stage" ? <Plus aria-hidden="true" /> : <Minus aria-hidden="true" />}
@@ -635,7 +726,12 @@ export function Stack(props: {
       <div
         ref={el => { listEl = el; }}
         class={css.listPane}
+        tabindex={-1}
         inert={props.compact && diffOpen()}
+        onFocusIn={() => setListFocused(() => true)}
+        onFocusOut={e => {
+          if (!listEl?.contains(e.relatedTarget as Node | null)) setListFocused(() => false);
+        }}
       >
         <Show
           when={inspectedCommit()}
@@ -667,7 +763,7 @@ export function Stack(props: {
                           {kind() === "staged" ? <CircleCheckBig aria-hidden="true" /> : <LoaderCircle aria-hidden="true" />}
                         </span>
                         <span class={css.title}>{kind() === "staged" ? "Staged" : "Changes"}</span>
-                        <span class={css.count}>{files().length}</span>
+                        <span class={css.count}>{files().reduce((n, f) => n + (f.inside ?? 1), 0)}</span>
                       </div>
                       <Show when={props.move && to() === "stage" && files().length > 0}>
                         <button
@@ -690,7 +786,7 @@ export function Stack(props: {
                           type="button"
                           class={css.move}
                           disabled={!!props.moving}
-                          onClick={e => { e.stopPropagation(); props.move?.(to()!, []); }}
+                          onClick={e => { e.stopPropagation(); void props.move?.(to()!, []); }}
                         >
                           {to() === "stage" ? "Stage All" : "Unstage All"}
                         </button>

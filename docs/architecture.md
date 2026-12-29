@@ -52,7 +52,7 @@
 | `ScriptLaunch` | `plugins` | 플러그인 스크립트 실행. 가드를 놓으면 스크립트와 그것이 띄운 프로세스까지 종료, 종료 코드 통지. 입력을 주면 stdin으로 넣고 출력을 함께 돌려준다 |
 | `PluginDesk` · `PluginLetter` | `agent_session` | 좌석의 요청과 응답을 플러그인에 전달하고, 플러그인의 소유 세션을 답한다. 구현은 `loom_plugins::Desk` |
 | `Span` · `PLUGINS` | `workspace` · `skill_bake` | 범위의 낱말(`session`·`workspace`·`all`), 플러그인 문서이자 주소의 접두사 |
-| `WorktreeFiles` · `FileImage` | `git` | Git 대상 경로, 인덱스 및 디스크의 텍스트 조회 |
+| `WorktreeFiles` · `FileImage` | `git` | Git 대상 경로, 무시 경로, 인덱스 및 디스크의 텍스트 조회 |
 | `Settings` | `policy` | 사용자 설정의 정적 타입 표현 |
 | 채팅 기록 프로토콜 | `agent_session` | `ChatTurn`·`ChatHistory`·`ChatCursor`·`ChatUpdate`. 항목 타입과 무관한 확정 턴 이어받기 형식(§6) |
 | 권한 판정 | `remote_access` | `Scope`(`view ⊂ manage`), `Principal`(anonymous·device·local·agent(탭)·plugin(이름)), `Access`(public·device(scope)·local·agent). 권한 판정은 `Principal::allows` 단일 함수로 수행. `agent`와 `plugin`은 `Access::Agent`만 통과 |
@@ -218,11 +218,11 @@
 | 6-6 | `app → loom_quota::Meter::watch → AppData + local_files` (`app/host/src/usage.rs`) | 계정을 읽거나 지울 때, 설정이 바뀔 때 마지막 답을 `usage.json`에 비동기로 쓴다(내용이 같으면 쓰지 않음). 사용자 플러그인용이며 앱은 읽지 않는다 |
 | 6-6 | `app → AppData + local_files + loom_policy::store` | `settings`·`save_settings`(변경 키만 점 표기로 전송), `settings.json` 입출력 및 `settings-changed`(전체 View) 발행. UI는 첫 View를 받은 뒤에 메인 화면을 띄우며 기본값을 따로 두지 않는다 |
 | 6-2 | `modules → loom_policy::store()` | 모듈이 설정 직접 구독: `store().current()` 또는 `store().subscribe(...)`(등록 시 1회 + 변경 시). `plugins`는 검토 요청을 만들 때마다 `language`를 읽어 마지막 줄에 싣는다. 채팅 보관소는 캡처마다 `chat.historyLines` 참조. `agent_session`은 세션이 열릴 때마다 `store().permission_mode(agent)`를 물어 세션의 `mode` 종류 옵션에 적용(세션 설정이 mode를 지정하면 그쪽 우선, meta에 저장하지 않음) |
-| 6-1 | `modules/git → Repository ← git_cli::GitCli` | 설치된 `git` 기계 출력 파싱: `status --porcelain=v2 --branch -z`, `diff`/`diff-tree --raw --numstat -z`(충돌 경로 1개로 병합), HEAD와 제외 기준 OID를 고정한 `log --topo-order --skip`(부모 OID 포함)·`for-each-ref`(브랜치 끝 OID 포함), 통합 diff(hunk 범위 기반 읽기, 파일당 4000줄·8 MiB). 미추적 파일은 `ls-files --others --exclude-standard` + `diff --no-index /dev/null`. 쓰기는 `add -A --`·`reset -q --`(첫 커밋 전 저장소 포함)·`commit -q -m`. 원격은 `fetch --quiet --no-write-fetch-head`(로그인 창 없음, 60초 뒤 종료, 원격이 없으면 하지 않음). worktree는 `worktree list --porcelain -z`·`worktree add -q [-b 브랜치] -- 폴더 [브랜치]`(브랜치는 `check-ref-format --branch` 먼저)·`worktree remove --`. `GIT_OPTIONAL_LOCKS=0`, `--literal-pathspecs`, 사용자 입력 `-` 시작 금지 및 `--end-of-options`, Windows 콘솔 창 숨김 |
+| 6-1 | `modules/git → Repository ← git_cli::GitCli` | 설치된 `git` 기계 출력 파싱: `status --porcelain=v2 --branch -z`, `diff`/`diff-tree --raw --numstat -z`(충돌 경로 1개로 병합), HEAD와 제외 기준 OID를 고정한 `log --topo-order --skip`(부모 OID 포함)·`for-each-ref`(브랜치 끝 OID 포함), 통합 diff(hunk 범위 기반 읽기, 파일당 4000줄·8 MiB). 미추적 파일은 `ls-files --others --exclude-standard` + `diff --no-index /dev/null`. 파일 200개를 넘는 미추적 폴더는 한 항목으로 묶고(`inside`), 줄 수는 크기·수정 시각이 바뀐 파일만 조회당 200ms까지 센다. 묶인 폴더는 펼칠 때만 한 단계씩 읽는다(`git_folder`, 200개씩). 작업 트리·인덱스 조회는 10초에 종료(`GIT_TIMEOUT`). 쓰기는 `.gitignore` 규칙 추가·`add -A --`·`reset -q --`(첫 커밋 전 저장소 포함)·`commit -q -m`. 원격은 `fetch --quiet --no-write-fetch-head`(로그인 창 없음, 60초 뒤 종료, 원격이 없으면 하지 않음). worktree는 `worktree list --porcelain -z`·`worktree add -q [-b 브랜치] -- 폴더 [브랜치]`(브랜치는 `check-ref-format --branch` 먼저)·`worktree remove --`. `GIT_OPTIONAL_LOCKS=0`, `--literal-pathspecs`, 사용자 입력 `-` 시작 금지 및 `--end-of-options`, Windows 콘솔 창 숨김 |
 | 6-1 | `modules/git → FileWatch ← file_watch::NativeWatch` | 저장소 루트의 하위 트리 변경 감지 |
-| 6-1 | `modules/git → WorktreeFiles ← git_cli::GitCli` | 폴더별 감시 공유, 이벤트 1024개 초과 시 재조회, 100ms 묶음에서 마지막 저장 순서로 직전 내용과 줄 비교. 파일당 512 KiB, 스냅샷 4096개·16 MiB, 이력 120건·2 MiB 한도. 오래된 항목부터 제거 |
-| 6-6 | `app → loom_git::Workbench` | `git_timeline`(View)으로 구독자별 마지막 번호 이후 최대 16건 조회 및 종료. 폴더 8개, 폴더당 32명, 90초 미갱신 시 구독 해제 |
-| 6-6 | `app → AppData + local_files + loom_git::Workbench` | `git_overview`(현재 워크스페이스 폴더 우선, 없으면 저장 폴더)·`git_open`·`git_set_base`·`git_files`·`git_patch`·`git_switch`·`git_create_branch`·`git_stage`·`git_unstage`·`git_commit`·`git_fetch`·`git_remove_worktree`. `git-view.json`에 작업 폴더·저장소별 기준 저장. 브랜치 전환·생성·스테이지·커밋 후 새 스택 반환, 거절 시 `GIT_REFUSED` + git 원문 |
+| 6-1 | `modules/git → WorktreeFiles ← git_cli::GitCli` | 폴더별 감시 공유, 무시 경로는 큐에 넣지 않음(`.gitignore`·`.git/info/exclude` 변경 시 다시 읽고 해당 스냅샷 제거, 새 무시 경로는 처음 만날 때 등록), 이벤트 1024개 또는 한 묶음 120개 파일 초과 시 비교하지 않고 건너뛴 뒤 잠잠해지면 기준 스냅샷만 다시 읽음, 100ms 묶음에서 마지막 저장 순서로 직전 내용과 줄 비교. 파일당 512 KiB, 스냅샷 4096개·16 MiB, 이력 120건·2 MiB 한도. 스냅샷은 변경된 지 가장 오래된 파일부터, 이력은 오래된 항목부터 제거 |
+| 6-6 | `app → loom_git::Workbench` | `git_timeline`(View)으로 구독자별 마지막 번호 이후 최대 16건 조회 및 종료. 모든 구독자가 받은 이력은 바로 제거. 폴더 8개, 폴더당 32명, 90초 미갱신 시 구독 해제 |
+| 6-6 | `app → AppData + local_files + loom_git::Workbench` | `git_overview`(현재 워크스페이스 폴더 우선, 없으면 저장 폴더)·`git_open`·`git_set_base`·`git_files`·`git_folder`·`git_patch`·`git_switch`·`git_create_branch`·`git_stage`·`git_unstage`·`git_ignore`·`git_commit`·`git_fetch`·`git_remove_worktree`. `git-view.json`에 작업 폴더·저장소별 기준 저장. 브랜치 전환·생성·스테이지·커밋 후 새 스택 반환, 거절 시 `GIT_REFUSED` + git 원문 |
 
 #### 스킬 베이크 · 프로젝트 파일 · 창 상태
 
@@ -350,8 +350,8 @@
 
 | 파일 | 역할 |
 | --- | --- |
-| `screens/git/Git.tsx` · `Stack.tsx` · `gitState.ts` · `shell/sidebar/GitGraph.tsx` · `gitTree.ts` · `shared/components/Diff.tsx` · `Worktrees.tsx` · `shared/gitFormat.ts` · `shared/codeHighlight.ts` · `services/git.ts` | 사이드바 워크스페이스 폴더 상속, 브랜치 표시·전환·생성, 커밋 입력, 기준 선택(자동=upstream), 5초 폴링(변화 없으면 그대로), 새로 고침은 fetch도 함께(실패하면 알림에서 새 터미널 탭의 `git fetch`로 로그인), 그래프에 원격 브랜치 끝과 upstream에만 있는 커밋, 그래프와 목록이 이력 페이지를 공유하고 커밋 OID로 기존 행을 유지, 층 스택 카드(스테이징→변경 사항→커밋)·파일/전체 스테이지·언스테이지, hunk 접기, 넓은 화면 좌우·좁은 화면 통합 diff(Shiki), 연결된 worktree가 있을 때만 헤더의 작업 트리 시트(브랜치·폴더·지우기) |
-| `screens/session/preview/DiffTimeline.tsx` | 프리뷰 주소 `diff`에서 세로형 변경 이력 표시. 최근 80건·384 KiB 가중치 이내, 위로 스크롤하면 읽는 목록 고정 |
+| `screens/git/Git.tsx` · `Stack.tsx` · `gitState.ts` · `shell/sidebar/GitGraph.tsx` · `gitTree.ts` · `shared/components/Diff.tsx` · `Worktrees.tsx` · `shared/gitFormat.ts` · `shared/codeHighlight.ts` · `services/git.ts` | 사이드바 워크스페이스 폴더 상속, 브랜치 표시·전환·생성, 커밋 입력, 기준 선택(자동=upstream), 5초 폴링(변화 없으면 그대로, 직전 조회 시간의 10배까지 쉬고 시간 초과 시 멈춘 뒤 `다시 시도`), 새로 고침은 fetch도 함께(실패하면 알림에서 새 터미널 탭의 `git fetch`로 로그인), 그래프에 원격 브랜치 끝과 upstream에만 있는 커밋, 그래프와 목록이 이력 페이지를 공유하고 커밋 OID로 기존 행을 유지, 층 스택 카드(스테이징→변경 사항→커밋)·파일/전체 스테이지·언스테이지, hunk 접기, 넓은 화면 좌우·좁은 화면 통합 diff(Shiki), 연결된 worktree가 있을 때만 헤더의 작업 트리 시트(브랜치·폴더·지우기) |
+| `screens/session/preview/DiffTimeline.tsx` | 프리뷰 주소 `diff`에서 세로형 변경 이력 표시. 최근 80건·384 KiB 가중치 이내. 최근 20건 중 파일별 마지막 변경만 펼치고 나머지는 헤더만 두며(누르면 펼침), 가려진 동안에는 행을 새로 그리지 않음. 위로 스크롤하면 읽는 목록 고정 |
 | `screens/settings/openSettings.ts` · `catalog.ts` · `shared/state/settings.ts` · `services/settings.ts` | 설정 다이얼로그 진입, 구역·항목 정의, 전역 낙관적 상태(`setting(key)`, 실패 시 롤백), 변경 키 저장·`settings-changed` 구독 |
 
 ---

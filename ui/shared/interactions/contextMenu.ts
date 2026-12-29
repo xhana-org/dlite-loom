@@ -11,7 +11,10 @@ export type ContextMenuIcon =
   | "clipboard-paste"
   | "pencil"
   | "folder-plus"
-  | "scissors";
+  | "scissors"
+  | "paw-print"
+  | "star"
+  | "columns-2-plus-left";
 
 export interface ContextMenuEntry {
   id: string;

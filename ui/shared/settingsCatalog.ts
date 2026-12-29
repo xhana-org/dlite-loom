@@ -10,6 +10,8 @@ type Words = {
   hint: string;
   /** 이 토글 키가 켜져 있을 때만 보인다. */
   when?: string;
+  /** 전용 UI(예: 아이콘 선택창)에서만 편집하고 설정 창 목록에는 노출하지 않는다. */
+  hidden?: boolean;
 };
 
 /** 한 설정의 화면 정의. kind는 백엔드 `Kind`와 같은 낱말이다. */
@@ -35,6 +37,7 @@ export const SPECS = {
   "appearance.textSize": { kind: "count", cycle: true, label: "글자 크기", steps: ["작게", "보통", "크게", "매우 크게"], hint: "글자와 아이콘 크기 변경" },
   "appearance.highContrast": { kind: "toggle", cycle: true, label: "대비", choices: ["기본", "높게"], hint: "글자를 선명하게 표시" },
   "appearance.reduceMotion": { kind: "toggle", label: "애니메이션 감소", choices: OFF_ON, hint: "화면 전환과 버튼 효과 감소" },
+  "appearance.fileIcons": { kind: "text", hidden: true, label: "파일 아이콘 규칙", placeholder: "{}", hint: "" },
   "chat.historyLines": { kind: "count", label: "기록 보관 줄 수", unit: "줄", hint: "세션마다 채팅 기록을 이만큼 보관" },
   "chat.showInputTokens": { kind: "toggle", label: "입력 토큰 표시", choices: OFF_ON, hint: "각 응답 아래에 입력 토큰 수 표시" },
   "chat.showOutputTokens": { kind: "toggle", label: "출력 토큰 표시", choices: OFF_ON, hint: "각 응답 아래에 출력 토큰 수 표시" },

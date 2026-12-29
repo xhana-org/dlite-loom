@@ -4,7 +4,7 @@
 //! The stack, top first: working tree (unstaged and untracked), index (staged), then each
 //! commit on HEAD that the base does not have, newest to oldest, down to the base.
 
-use loom_contract::{BranchWorktrees, Change, GitError, LineKind, Repository};
+use loom_contract::{BranchWorktrees, Change, FileChange, GitError, LineKind, Repository};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 mod timeline;
 use timeline::Timelines;
 
+/// Rows of an opened folder given at a time.
+const FOLDER_LIMIT: usize = 200;
 /// Commits shown above the base; the stack says when there are more.
 pub const COMMIT_LIMIT: usize = 50;
 /// Newest commits shown of those the upstream has and HEAD does not; `HeadView::behind` counts them all.
@@ -133,6 +135,16 @@ pub struct FileView {
     pub added: Option<u32>,
     pub removed: Option<u32>,
     pub binary: bool,
+    /// Files in it, for a large untracked folder given as one; its `path` ends in `/`.
+    pub inside: Option<u32>,
+}
+
+/// A stretch of what is directly in a folder that a layer gives as one.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct FolderPage {
+    pub files: Vec<FileView>,
+    /// How many there are from the first on.
+    pub total: usize,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -225,6 +237,18 @@ fn line_name(kind: LineKind) -> &'static str {
         LineKind::Added => "added",
         LineKind::Removed => "removed",
         LineKind::NoNewline => "no-newline",
+    }
+}
+
+fn file_view<S: AsRef<str>>(f: FileChange<S>) -> FileView {
+    FileView {
+        path: owned(&f.path),
+        from: f.from.as_ref().map(owned),
+        change: change_name(f.change),
+        added: f.added,
+        removed: f.removed,
+        binary: f.binary,
+        inside: f.inside,
     }
 }
 
@@ -346,14 +370,14 @@ impl<R: Repository<Path>> Workbench<R> {
     }
 
     pub fn files(&self, root: &Path, key: &LayerKey) -> Result<Vec<FileView>> {
-        Ok(self.repo.files(root, key.layer())?.into_iter().map(|f| FileView {
-            path: owned(&f.path),
-            from: f.from.as_ref().map(owned),
-            change: change_name(f.change),
-            added: f.added,
-            removed: f.removed,
-            binary: f.binary,
-        }).collect())
+        Ok(self.repo.files(root, key.layer())?.into_iter().map(file_view).collect())
+    }
+
+    /// One level of an untracked folder, read only when the user opens it.
+    pub fn folder(&self, root: &Path, folder: &str, offset: usize) -> Result<FolderPage> {
+        let all: Vec<_> = self.repo.folder(root, folder)?.into_iter().collect();
+        let total = all.len();
+        Ok(FolderPage { files: all.into_iter().skip(offset).take(FOLDER_LIMIT).map(file_view).collect(), total })
     }
 
     pub fn patch(&self, root: &Path, key: &LayerKey, file: &FileRef) -> Result<Patch> {
@@ -414,6 +438,11 @@ impl<R: Repository<Path>> Workbench<R> {
     pub fn unstage(&self, root: &Path, paths: &[String]) -> Result<()> {
         let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
         Ok(self.repo.unstage(root, &paths)?)
+    }
+
+    /// Has git ignore an untracked file or folder from now on.
+    pub fn ignore(&self, root: &Path, path: &str) -> Result<()> {
+        Ok(self.repo.ignore(root, path)?)
     }
 
     /// Fetches from the remote; false when that was not needed. `auto`: nobody asked, a shown screen only

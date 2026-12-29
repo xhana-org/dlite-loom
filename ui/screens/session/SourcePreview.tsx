@@ -1,16 +1,37 @@
 import Code from "@lucide/solid/icons/code";
 import Eye from "@lucide/solid/icons/eye";
+import FileDiff from "@lucide/solid/icons/file-diff";
+import FileX from "@lucide/solid/icons/file-x";
 import ImageIcon from "@lucide/solid/icons/image";
-import { createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
+import type { GitPatch } from "../../services/git";
 import type { SourcePreview } from "../../services/terminal";
+import { Diff } from "../../shared/components/Diff";
+import { gitChangeForFile, gitOverviews } from "../../shared/state/gitOverviews";
 import { CodePreview } from "./preview/CodePreview";
 import { isMarkdown } from "./preview/markdownFile";
 import { MarkdownView } from "./preview/MarkdownView";
 import { ModelViewport } from "./preview/ModelViewport";
 import { homeState, setHomeBackground } from "./state/bookmarks";
+import {
+  fileDocument,
+  loadFilePatch,
+  loadFileSource,
+  resolveFileMode,
+  seedFileSource,
+  setFileViewMode,
+} from "./state/fileDocument";
 import * as css from "./SourcePreview.css";
 
 export const fileName = (path: string) => path.split(/[\\/]/).pop() || path;
+
+export const FILE_ERROR_REASON: Record<string, string> = {
+  binary: "이 형식은 미리 볼 수 없습니다.",
+  large: "파일이 너무 커서 미리 볼 수 없습니다.",
+  path: "파일을 찾거나 읽을 수 없습니다.",
+  reading: "파일을 읽는 중…",
+  DENIED: "이 기기에는 파일을 열 권한이 없습니다.",
+};
 
 function base64ToBlobUrl(b64: string, mime: string): string {
   const bin = atob(b64);
@@ -20,12 +41,11 @@ function base64ToBlobUrl(b64: string, mime: string): string {
 }
 
 const MARKDOWN_KEY = "loom.markdownSource";
-/** This device last read Markdown files as their source. */
 function markdownSource() {
   try { return localStorage.getItem(MARKDOWN_KEY) !== null; } catch { return false; }
 }
 function keepMarkdownSource(on: boolean) {
-  try { if (on) localStorage.setItem(MARKDOWN_KEY, ""); else localStorage.removeItem(MARKDOWN_KEY); } catch { /* as shown until the file is opened again */ }
+  try { if (on) localStorage.setItem(MARKDOWN_KEY, ""); else localStorage.removeItem(MARKDOWN_KEY); } catch {}
 }
 
 /** Lines text adds at an edge when scrolled near it. */
@@ -33,10 +53,14 @@ const STEP = 150;
 /** How near an edge (px) the scroll gets before more lines come in. */
 const EDGE = 240;
 
-/** A file drawn by its kind. Text starts with 200 lines around the asked line, wrapped, and grows
- * toward whichever end is scrolled near. Markdown shows as it reads, with a button over it to its source and back;
- * one opened at a line starts at its source, where the line is. */
-export function SourceView(props: { source: SourcePreview; onOpen: (target: string) => void }) {
+/** Renders a loaded SourcePreview by its kind (text, markdown, image, 3D model, spreadsheet, PDF). */
+function SourceContent(props: {
+  source: SourcePreview;
+  patch: GitPatch | null;
+  hasGitChange: boolean;
+  onShowDiff: () => void;
+  onOpen: (target: string) => void;
+}) {
   let body: HTMLDivElement | undefined;
   const file = props.source;
   const kind = file.kind ?? "text";
@@ -48,6 +72,7 @@ export function SourceView(props: { source: SourcePreview; onOpen: (target: stri
   const [pdfUrl, setPdfUrl] = createSignal<string | null>(null);
   const markdown = isText && isMarkdown(file.path);
   const [reading, setReading] = createSignal(markdown && file.line <= 1 && !markdownSource());
+
   function toggleReading() {
     const next = !reading();
     setReading(() => next);
@@ -71,7 +96,6 @@ export function SourceView(props: { source: SourcePreview; onOpen: (target: stri
     if (b < lines.length && pane.scrollTop + pane.clientHeight > pane.scrollHeight - EDGE) {
       setRange(() => [a, Math.min(lines.length, b + STEP)] as const);
     } else if (a > 0 && pane.scrollTop < EDGE) {
-      // Lines added above push the view down; keep what was on screen in place.
       const before = pane.scrollHeight;
       setRange(() => [Math.max(0, a - STEP), b] as const);
       requestAnimationFrame(() => { pane.scrollTop += pane.scrollHeight - before; });
@@ -84,77 +108,159 @@ export function SourceView(props: { source: SourcePreview; onOpen: (target: stri
       createdUrl = base64ToBlobUrl(file.text, file.mime ?? "application/pdf");
       setPdfUrl(() => createdUrl);
     }
-    // After layout: only a shown pane has rows to measure.
     if (isText) requestAnimationFrame(center);
     return () => { if (createdUrl) URL.revokeObjectURL(createdUrl); };
   });
 
+  return <>
+    <Switch>
+      <Match when={kind === "image"}>
+        <div class={css.imageStage}>
+          <img
+            class={css.image}
+            alt={fileName(file.path)}
+            src={`data:${file.mime ?? "image/png"};base64,${file.text}`}
+          />
+        </div>
+      </Match>
+      <Match when={kind === "model"}>
+        <ModelViewport base64={file.text} />
+      </Match>
+      <Match when={kind === "spreadsheet" && file.sheet}>{sheet =>
+        <div class={css.sheetWrap}>
+          <table class={css.sheetTable}>
+            <tbody>
+              <For each={sheet().rows}>{row =>
+                <tr>
+                  <For each={row}>{cell => <td>{cell}</td>}</For>
+                </tr>}
+              </For>
+            </tbody>
+          </table>
+        </div>}
+      </Match>
+      <Match when={kind === "pdf" && pdfUrl()}>{url =>
+        <iframe class={css.pdfFrame} src={url()} title={fileName(file.path)} />}
+      </Match>
+      <Match when={reading()}>
+        <MarkdownView path={file.path} text={file.text} onOpen={target => props.onOpen(target)} />
+      </Match>
+      <Match when={isText}>
+        <CodePreview
+          path={file.path}
+          lines={lines}
+          shown={range()}
+          patch={props.patch}
+          currentLine={file.line}
+          currentColumn={file.column}
+          wrap
+          onRef={el => {
+            body = el;
+            el.addEventListener("scroll", grow, { passive: true });
+          }}
+        />
+      </Match>
+    </Switch>
+    <Show when={props.hasGitChange || markdown || kind === "image"}>
+      <div class={css.floatingTools}>
+        <Show when={props.hasGitChange}>
+          <button type="button" class={css.reading} aria-label="변경 부분만 보기" data-tip="변경 부분만 보기" onClick={props.onShowDiff}>
+            <FileDiff aria-hidden="true" />
+          </button>
+        </Show>
+        <Show when={markdown}>
+          <button type="button" class={css.reading} aria-label={reading() ? "원문 보기" : "렌더링해서 보기"}
+            data-tip={reading() ? "원문 보기" : "렌더링해서 보기"} onClick={toggleReading}>
+            <Show when={reading()} fallback={<Eye aria-hidden="true" />}><Code aria-hidden="true" /></Show>
+          </button>
+        </Show>
+        <Show when={kind === "image"}>
+          <button
+            type="button"
+            class={css.reading}
+            data-active={homeState().background === file.path ? "yes" : undefined}
+            aria-label={homeState().background === file.path ? "홈 배경 해제" : "홈 배경으로 설정"}
+            data-tip={homeState().background === file.path ? "홈 배경 해제" : "홈 배경으로 설정"}
+            onClick={() => void setHomeBackground(homeState().background === file.path ? null : file.path)}
+          >
+            <ImageIcon aria-hidden="true" />
+          </button>
+        </Show>
+      </div>
+    </Show>
+  </>;
+}
+
+/**
+ * Unified file document viewer shared by preview tabs, pinned panes, and the chat file overlay.
+ * Automatically renders Git Diff for staged/unstaged files (unless opened at a specific line)
+ * and lets the user toggle between Diff and Source view.
+ */
+export function SourceView(props: {
+  path: string;
+  initialSource?: SourcePreview;
+  onOpen: (target: string) => void;
+}) {
+  createEffect(() => props.initialSource, initial => {
+    if (initial) seedFileSource(initial);
+  });
+
+  const doc = createMemo(() => fileDocument(props.path), { name: "SourceView.doc" });
+  const gitChange = createMemo(() => gitChangeForFile(gitOverviews(), props.path), { name: "SourceView.gitChange" });
+  const mode = createMemo(() => resolveFileMode(doc(), !!gitChange()), { name: "SourceView.mode" });
+
+  createEffect(
+    () => ({ path: props.path, mode: mode(), hasChange: !!gitChange() }),
+    ({ path, mode, hasChange }) => {
+      if (hasChange) void loadFilePatch(path);
+      if (mode === "source") void loadFileSource(path);
+    },
+  );
+
   return (
     <div class={css.frame}>
-      <Switch>
-        <Match when={kind === "image"}>
-          <div class={css.imageStage}>
-            <img
-              class={css.image}
-              alt={fileName(file.path)}
-              src={`data:${file.mime ?? "image/png"};base64,${file.text}`}
-            />
-          </div>
-        </Match>
-        <Match when={kind === "model"}>
-          <ModelViewport base64={file.text} />
-        </Match>
-        <Match when={kind === "spreadsheet" && file.sheet}>{sheet =>
-          <div class={css.sheetWrap}>
-            <table class={css.sheetTable}>
-              <tbody>
-                <For each={sheet().rows}>{row =>
-                  <tr>
-                    <For each={row}>{cell => <td>{cell}</td>}</For>
-                  </tr>}
-                </For>
-              </tbody>
-            </table>
-          </div>}
-        </Match>
-        <Match when={kind === "pdf" && pdfUrl()}>{url =>
-          <iframe class={css.pdfFrame} src={url()} title={fileName(file.path)} />}
-        </Match>
-        <Match when={reading()}>
-          <MarkdownView path={file.path} text={file.text} onOpen={target => props.onOpen(target)} />
-        </Match>
-        <Match when={isText}>
-          <CodePreview
-            path={file.path}
-            lines={lines}
-            shown={range()}
-            currentLine={file.line}
-            currentColumn={file.column}
-            wrap
-            onRef={el => {
-              body = el;
-              el.addEventListener("scroll", grow, { passive: true });
-            }}
-          />
-        </Match>
-      </Switch>
-      <Show when={markdown}>
-        <button type="button" class={css.reading} aria-label={reading() ? "원문 보기" : "렌더링해서 보기"}
-          data-tip={reading() ? "원문 보기" : "렌더링해서 보기"} onClick={toggleReading}>
-          <Show when={reading()} fallback={<Eye aria-hidden="true" />}><Code aria-hidden="true" /></Show>
-        </button>
-      </Show>
-      <Show when={kind === "image"}>
-        <button
-          type="button"
-          class={css.reading}
-          data-active={homeState().background === file.path ? "yes" : undefined}
-          aria-label={homeState().background === file.path ? "홈 배경 해제" : "홈 배경으로 설정"}
-          data-tip={homeState().background === file.path ? "홈 배경 해제" : "홈 배경으로 설정"}
-          onClick={() => void setHomeBackground(homeState().background === file.path ? null : file.path)}
+      <Show
+        when={mode() === "diff"}
+        fallback={
+          <Switch>
+            <Match when={doc().source} keyed>{source =>
+              <SourceContent
+                source={source}
+                patch={gitChange() ? doc().patch : null}
+                hasGitChange={!!gitChange()}
+                onShowDiff={() => setFileViewMode(props.path, "diff")}
+                onOpen={props.onOpen}
+              />}
+            </Match>
+            <Match when={doc().loadingSource}>
+              <div class={css.blank}>파일을 읽는 중…</div>
+            </Match>
+            <Match when={doc().sourceError}>{err =>
+              <div class={css.blank}>
+                <FileX class={css.noneIcon} aria-hidden="true" />
+                <strong>{fileName(props.path)}</strong>
+                <span>{FILE_ERROR_REASON[err()] ?? "파일을 읽을 수 없습니다."}</span>
+              </div>}
+            </Match>
+          </Switch>
+        }
+      >
+        <Show
+          when={doc().patch && doc().patchRelPath ? { patch: doc().patch!, relPath: doc().patchRelPath! } : null}
+          fallback={<div class={css.blank}>파일을 읽는 중…</div>}
         >
-          <ImageIcon aria-hidden="true" />
-        </button>
+          {diff => (
+            <div class={css.diffBody} data-text-region="">
+              <Diff patch={diff().patch} path={diff().relPath} />
+            </div>
+          )}
+        </Show>
+        <div class={css.floatingTools}>
+          <button type="button" class={css.reading} aria-label="전체 코드 보기" data-tip="전체 코드 보기"
+            onClick={() => setFileViewMode(props.path, "source")}>
+            <Code aria-hidden="true" />
+          </button>
+        </div>
       </Show>
     </div>
   );

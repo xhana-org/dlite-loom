@@ -7,6 +7,7 @@ import { SCOPES, WAYS } from "./remote.ts";
 import { accountKey, relayName } from "../../accounts.ts";
 import type { AppUpdate } from "../../state/appUpdate";
 import { closeButton, type DialogSpecs } from "./shared.ts";
+import { licenseGroups } from "./licenses.ts";
 
 // ── 설정 ──────────────────────────────────────────────────────────────────────
 
@@ -134,7 +135,7 @@ function appItems(app: AppInstallContext): DialogItem[] {
   ];
 }
 export type SettingsDialogItemId = "close" | "problem";
-export type SettingsDialogSectionId = "general" | "chat" | "workspace" | "agents" | "accounts" | "notify" | "devices";
+export type SettingsDialogSectionId = "general" | "chat" | "workspace" | "agents" | "accounts" | "notify" | "devices" | "licenses";
 
 /** 연결된 기기 칸 문맥. 등록된 기기를 관리하는 곳은 여기 하나다: 데스크톱 창은 모두를 보고 권한을 바꾸며, 기기는 자기 자신만 본다. */
 export interface DevicesContext {
@@ -585,6 +586,10 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
       ],
       ctx.devices.desktop ? "아직 등록된 기기가 없어요." : undefined,
     ), actions: [{ kind: "button", id: "connect", label: "다른 데스크톱 연결", run: ctx.devices.connect }] }),
+    licenses: () => ({
+      ...tabSection("licenses", "오픈소스 라이선스", "license", licenseGroups()),
+      bottom: true,
+    }),
   },
   status: (ctx) => ctx.failure || undefined,
 };

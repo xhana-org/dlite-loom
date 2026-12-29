@@ -6,10 +6,13 @@ import Check from "@lucide/solid/icons/check";
 import ChevronRight from "@lucide/solid/icons/chevron-right";
 import ClipboardCopy from "@lucide/solid/icons/clipboard-copy";
 import ClipboardPaste from "@lucide/solid/icons/clipboard-paste";
+import Columns2PlusLeft from "@lucide/solid/icons/columns-2-plus-left";
 import Copy from "@lucide/solid/icons/copy";
 import FolderPlus from "@lucide/solid/icons/folder-plus";
+import PawPrint from "@lucide/solid/icons/paw-print";
 import Pencil from "@lucide/solid/icons/pencil";
 import Scissors from "@lucide/solid/icons/scissors";
+import Star from "@lucide/solid/icons/star";
 import Trash from "@lucide/solid/icons/trash";
 import X from "@lucide/solid/icons/x";
 import * as css from "./ContextMenu.css";
@@ -157,6 +160,9 @@ function Items(props: { entries: ContextMenuEntry[]; collapse?: () => void; recl
           {entry.icon === "pencil" && <Pencil aria-hidden="true"/>}
           {entry.icon === "folder-plus" && <FolderPlus aria-hidden="true"/>}
           {entry.icon === "scissors" && <Scissors aria-hidden="true"/>}
+          {entry.icon === "paw-print" && <PawPrint aria-hidden="true"/>}
+          {entry.icon === "star" && <Star aria-hidden="true"/>}
+          {entry.icon === "columns-2-plus-left" && <Columns2PlusLeft aria-hidden="true"/>}
           {entry.label}
           {entry.checked && <span class={css.keys}><Check aria-hidden="true"/></span>}
           <Show when={entry.submenu} fallback={<Show when={entry.keys}><span class={css.keys}>{entry.keys}</span></Show>}>

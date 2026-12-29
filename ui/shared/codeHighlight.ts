@@ -7,8 +7,9 @@ import {
   type ThemedToken,
 } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
+import { shikiColorToKind, type SyntaxKind, type SyntaxSpan } from "./syntaxKinds.ts";
 
-export type { GrammarState, ThemedToken };
+export type { GrammarState, SyntaxKind, SyntaxSpan };
 
 type LangLoader = () => Promise<{ default: LanguageRegistration[] }>;
 
@@ -89,14 +90,39 @@ export function resolveLang(pathOrLang: string): LangSpec | null {
   return LANG_BY_KEY[ext] ?? null;
 }
 
-export async function highlightLines(text: string, pathOrLang: string): Promise<ThemedToken[][] | null> {
-  return (await highlightPart(text, pathOrLang))?.tokens ?? null;
+/** Converts Shiki line tokens into compact engine-neutral spans, dropping default-color tokens and merging adjacent peers. */
+export function tokensToSpans(lines: readonly (readonly Pick<ThemedToken, "content" | "color">[])[]): SyntaxSpan[][] {
+  return lines.map(tokens => {
+    const spans: SyntaxSpan[] = [];
+    let offset = 0;
+    for (const token of tokens) {
+      const len = token.content.length;
+      const start = offset;
+      const end = offset + len;
+      offset = end;
+      if (len === 0) continue;
+      const kind = token.color ? shikiColorToKind[token.color] : undefined;
+      if (!kind) continue;
+      // Whitespace-only tokens need no foreground highlight unless continuing the same span (e.g. inside strings/comments).
+      const prev = spans[spans.length - 1];
+      if (prev && prev.kind === kind && prev.end === start) {
+        prev.end = end;
+      } else if (token.content.trim().length > 0) {
+        spans.push({ start, end, kind });
+      }
+    }
+    return spans;
+  });
+}
+
+export async function highlightLines(text: string, pathOrLang: string): Promise<SyntaxSpan[][] | null> {
+  return (await highlightPart(text, pathOrLang))?.spans ?? null;
 }
 
 /** Highlights one part of a file, going on from the grammar state the part above it ended in (none: from scratch),
  * and hands back the state this part ends in, for the part below. */
 export async function highlightPart(text: string, pathOrLang: string, from?: GrammarState):
-  Promise<{ tokens: ThemedToken[][]; state: GrammarState | undefined } | null> {
+  Promise<{ spans: SyntaxSpan[][]; state: GrammarState | undefined } | null> {
   const spec = resolveLang(pathOrLang);
   if (!spec || !text) return null;
   try {
@@ -115,7 +141,7 @@ export async function highlightPart(text: string, pathOrLang: string, from?: Gra
       await pending;
     }
     const result = hl.codeToTokens(text, { lang: spec.id, theme: "css-variables", grammarState: from });
-    return { tokens: result.tokens, state: result.grammarState };
+    return { spans: tokensToSpans(result.tokens), state: result.grammarState };
   } catch {
     return null;
   }

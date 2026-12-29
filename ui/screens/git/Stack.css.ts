@@ -75,6 +75,7 @@ export const listPane = style({
   overflowY: "auto",
   overscrollBehavior: "contain",
   scrollbarWidth: "none",
+  outline: "none",
   background: color.bg,
   "@media": {
     [compact]: {
@@ -400,7 +401,7 @@ export const file = style({
   fontWeight: font.weight.normal,
   outline: "none",
   selectors: {
-    "&:focus-visible": { boxShadow: `inset 0 0 0 ${stroke[1]} ${color.accent}` },
+    "&:focus-visible:not([aria-current=true])": { boxShadow: `inset 0 0 0 ${stroke[1]} ${color.accent}` },
   },
 });
 
@@ -520,7 +521,7 @@ export const letterTone = styleVariants({
 });
 
 export const filePath = style({
-  flex: 1,
+  flex: "0 1 auto",
   fontFamily: font.family.mono,
   overflow: "hidden",
   textOverflow: "ellipsis",

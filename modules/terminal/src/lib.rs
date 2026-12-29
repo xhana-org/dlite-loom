@@ -18,6 +18,7 @@ use alacritty_terminal::{
     vte::ansi::Processor,
 };
 use loom_contract::Shell;
+use serde::Serialize;
 use shell_marks::{Mark, Piece};
 use std::{
     collections::HashMap,
@@ -35,6 +36,27 @@ type Result<T> = std::result::Result<T, &'static str>;
 const HISTORY_LIMIT: usize = 512;
 /// Live sessions at once, one per terminal tab. Starting one more is refused.
 pub const MAX_SESSIONS: usize = 64;
+
+/// Summary of a running terminal tab for the sidebar: its shell and last entered command.
+#[derive(Serialize, Clone, PartialEq, Eq, Debug)]
+pub struct TerminalIdentity {
+    pub shell: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_command: Option<String>,
+}
+
+const MAX_COMMAND_TITLE_CHARS: usize = 120;
+
+fn clean_command_title(raw: &str) -> Option<String> {
+    if raw.starts_with(' ') {
+        return None;
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains(['\r', '\n']) {
+        return None;
+    }
+    Some(trimmed.chars().take(MAX_COMMAND_TITLE_CHARS).collect())
+}
 
 #[derive(Clone, Copy)]
 struct Size(u16, u16);
@@ -89,11 +111,16 @@ impl Engine {
                 shell.seen = true;
                 shell.at_prompt = true;
                 shell.line = None;
+                shell.typed = Some(CommandLine::default());
             }
             Piece::Mark(Mark::Input) => shell.line = command_line::Start::at_cursor(term, true),
-            Piece::Mark(Mark::Command) => shell.at_prompt = false,
+            Piece::Mark(Mark::Command) => {
+                shell.at_prompt = false;
+                shell.typed = None;
+            }
             Piece::Mark(Mark::Done { failed }) => {
                 shell.at_prompt = false;
+                shell.typed = None;
                 shell.failed = failed;
             }
             Piece::Mark(Mark::Directory(path)) => shell.directory = Some(path),
@@ -146,6 +173,8 @@ struct Session<P> {
     hold: Hold,
     /// What relative links resolve against: the shell's reported folder, or a prompt's.
     directory: display::Directory,
+    /// The last command entered at the shell prompt.
+    last_command: Option<String>,
     /// The last capture and its revision; a capture that differs gets a new revision.
     frame: Option<Arc<Frame>>,
     revision: u64,
@@ -171,11 +200,12 @@ where
 
     /// Starts the tab's shell in `directory` with `env` added, or lets a running one be shown again.
     /// `shell` is this tab's own (empty: the one the computer picks); None: the settings' `terminal.shell`.
-    pub fn start(&self, tab: &str, shell: Option<&str>, cols: u16, rows: u16, directory: Option<&P::Directory>, env: &[(&str, &str)]) -> Result<()> {
+    /// Returns true when a new shell process was started.
+    pub fn start(&self, tab: &str, shell: Option<&str>, cols: u16, rows: u16, directory: Option<&P::Directory>, env: &[(&str, &str)]) -> Result<bool> {
         let mut sessions = self.0.lock().unwrap();
         if let Some(s) = sessions.get(tab) {
             if !s.lock().unwrap().engine.lock().unwrap().ended {
-                return Ok(());
+                return Ok(false);
             }
         } else if sessions.len() >= MAX_SESSIONS {
             return Err("sessions");
@@ -243,12 +273,33 @@ where
             tx,
             hold: Hold::default(),
             directory: Default::default(),
+            last_command: None,
             frame: None,
             revision: 0,
         })));
         drop(sessions);
         drop(replaced);
-        Ok(())
+        Ok(true)
+    }
+
+    /// Running terminal summaries (shell name and last command) for the requested tab ids.
+    pub fn identities(&self, tabs: &[String]) -> HashMap<String, TerminalIdentity> {
+        let sessions: Vec<(String, Arc<Mutex<Session<P>>>)> = {
+            let map = self.0.lock().unwrap();
+            tabs.iter()
+                .filter_map(|tab| map.get(tab).map(|s| (tab.clone(), s.clone())))
+                .collect()
+        };
+        sessions
+            .into_iter()
+            .map(|(tab, session)| {
+                let s = session.lock().unwrap();
+                (tab, TerminalIdentity {
+                    shell: s.shell.name().to_owned(),
+                    last_command: s.last_command.clone(),
+                })
+            })
+            .collect()
     }
 
     /// Ends the tab's shell (the shell process is killed when its session drops).
@@ -274,7 +325,8 @@ where
 
     /// Types into the tab's shell. Another writer gets `held` while the session's active writer
     /// typed within `HOLD`; a resize follows the size setting and is nobody's typing.
-    pub fn input(&self, tab: &str, by: &Writer, input: Input) -> Result<()> {
+    /// Returns true when the tab's last entered command changed.
+    pub fn input(&self, tab: &str, by: &Writer, input: Input) -> Result<bool> {
         let session = self.session(tab)?;
         let mut guard = session.lock().unwrap();
         let s = &mut *guard;
@@ -290,7 +342,7 @@ where
             *s.size.lock().unwrap() = next;
             e.term.resize(next);
             e.dirty = true;
-            return Ok(());
+            return Ok(false);
         }
         if !s.hold.take(by, Instant::now()) {
             return Err("held");
@@ -301,19 +353,54 @@ where
                 return Err("mouse");
             }
         }
-        let entered = matches!(&input, Input::Submit(_)) || matches!(&input, Input::Key { key, .. } if key == "Enter");
-        let bytes = input.encode(*e.term.mode())?;
         // A shell that marks only its prompt has drawn it by the time someone types.
         if e.shell.at_prompt && e.shell.line.is_none() {
             e.shell.line = command_line::Start::at_cursor(&e.term, false);
         }
+        let entered = matches!(&input, Input::Submit(_))
+            || matches!(&input, Input::Key { key, ctrl: false, alt: false, .. } if key == "Enter");
+        let submitted = if entered && e.shell.at_prompt {
+            match &input {
+                Input::Submit(text) => clean_command_title(text),
+                _ => e
+                    .shell
+                    .typed
+                    .as_ref()
+                    .map(|l| l.text.clone())
+                    .or_else(|| e.shell.line.as_ref().and_then(|start| start.read(&e.term)).map(|l| l.text))
+                    .and_then(|text| clean_command_title(&text)),
+            }
+        } else {
+            None
+        };
+        let next_typed = if entered || !e.shell.at_prompt {
+            None
+        } else {
+            let base = e
+                .shell
+                .typed
+                .clone()
+                .or_else(|| e.shell.line.as_ref().and_then(|start| start.read(&e.term)));
+            base.and_then(|line| line.apply_input(&input))
+        };
+        let bytes = input.encode(*e.term.mode())?;
         s.tx.try_send(bytes).map_err(|_| "busy")?;
+        let mut changed = false;
+        if let Some(cmd) = submitted
+            && s.last_command.as_deref() != Some(cmd.as_str())
+        {
+            s.last_command = Some(cmd);
+            changed = true;
+        }
         // The command runs until the shell marks its next prompt.
         if entered {
             e.shell.at_prompt = false;
+            e.shell.typed = None;
             e.dirty = true;
+        } else if e.shell.at_prompt {
+            e.shell.typed = next_typed;
         }
-        Ok(())
+        Ok(changed)
     }
 
     /// For a tab whose reader holds `revision`: when nothing new waits to be read, keeps

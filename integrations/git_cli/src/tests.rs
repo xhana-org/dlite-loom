@@ -82,7 +82,7 @@ fn real_repository_layers_and_branches() {
     fs::write(dir.join("a.txt"), "one\ntwo\n").unwrap();
     sh(dir, &["add", "."]);
     sh(dir, &["commit", "-qm", "init"]);
-    let cli = GitCli;
+    let cli = GitCli::default();
     let root = cli.root(&dir.join(".")).unwrap();
     cli.create(&root, "feat", "main").unwrap();
     assert!(cli.create(&root, "bad..name", "main").is_err());
@@ -151,7 +151,7 @@ fn real_worktrees_are_added_listed_and_removed() {
     sh(&dir, &["add", "."]);
     sh(&dir, &["commit", "-qm", "init"]);
     sh(&dir, &["branch", "old"]);
-    let cli = GitCli;
+    let cli = GitCli::default();
     let root = cli.root(&dir).unwrap();
     let fresh = tmp.path().join("repo.worktrees").join("feat-x");
     cli.add_worktree(&root, &fresh, "feat/x", true).unwrap();
@@ -188,13 +188,13 @@ fn merge_pages_keep_both_parents_even_after_head_moves() {
     sh(dir, &["checkout", "-q", "main"]);
     sh(dir, &["commit", "--allow-empty", "-qm", "left"]);
     sh(dir, &["merge", "--no-ff", "-qm", "join", "side"]);
-    let head = GitCli.resolve_commit(dir, "HEAD").unwrap();
-    let first = GitCli.history(dir, &head, None, 0, 2).unwrap();
-    let side = GitCli.branches(dir).unwrap().into_iter().find(|b| b.name == "side").unwrap();
+    let head = GitCli::default().resolve_commit(dir, "HEAD").unwrap();
+    let first = GitCli::default().history(dir, &head, None, 0, 2).unwrap();
+    let side = GitCli::default().branches(dir).unwrap().into_iter().find(|b| b.name == "side").unwrap();
     assert_eq!(first[0].parents.len(), 2);
     assert_eq!(first[0].parents[1], side.oid);
     sh(dir, &["commit", "--allow-empty", "-qm", "new"]);
-    let next = GitCli.history(dir, &head, None, 2, 2).unwrap();
+    let next = GitCli::default().history(dir, &head, None, 2, 2).unwrap();
     assert_eq!(next.len(), 2);
     assert_ne!(first[1].oid, next[0].oid);
     assert!(first[0].parents.contains(&first[1].oid) && first[0].parents.contains(&next[0].oid));
@@ -214,21 +214,24 @@ fn fetch_moves_only_the_remote_branches_and_a_stuck_git_is_ended() {
     sh(&there, &["config", "user.email", "t@example.com"]);
     sh(&there, &["commit", "-qm", "one", "--allow-empty"]);
     // No remote: nothing to do.
-    GitCli.fetch(&there).unwrap();
+    GitCli::default().fetch(&there).unwrap();
     sh(tmp.path(), &["clone", "-q", there.to_str().unwrap(), here.to_str().unwrap()]);
     sh(&there, &["commit", "-qm", "two", "--allow-empty"]);
-    let before = GitCli.head(&here).unwrap();
+    let before = GitCli::default().head(&here).unwrap();
     assert_eq!(before.behind, 0);
-    GitCli.fetch(&here).unwrap();
-    let after = GitCli.head(&here).unwrap();
+    GitCli::default().fetch(&here).unwrap();
+    let after = GitCli::default().head(&here).unwrap();
     assert_eq!((after.oid, after.behind), (before.oid, 1));
     assert!(!here.join(".git/FETCH_HEAD").exists());
     sh(&here, &["remote", "set-url", "origin", tmp.path().join("gone").to_str().unwrap()]);
-    assert!(matches!(GitCli.fetch(&here), Err(GitError::Refused(_))));
+    assert!(matches!(GitCli::default().fetch(&here), Err(GitError::Refused(_))));
 
     let mut stuck = git(&here);
     stuck.args(["-c", "alias.stuck=!sleep 5", "stuck"]);
     let started = Instant::now();
     assert!(matches!(bounded(stuck, Duration::from_millis(200)), Err(GitError::TimedOut)));
+    let mut stuck = git(&here);
+    stuck.args(["cat-file", "--batch"]).stdin(Stdio::piped());
+    assert!(matches!(listing_for(stuck, Duration::from_millis(200)), Err(GitError::TimedOut)));
     assert!(started.elapsed() < Duration::from_secs(4));
 }

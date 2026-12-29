@@ -1,13 +1,11 @@
 import ArrowUp from "@lucide/solid/icons/arrow-up";
 import ChevronLeft from "@lucide/solid/icons/chevron-left";
 import ChevronRight from "@lucide/solid/icons/chevron-right";
-import FileText from "@lucide/solid/icons/file-text";
-import Folder from "@lucide/solid/icons/folder";
-import FolderOpen from "@lucide/solid/icons/folder-open";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { deleteEntry, pasteEntry, renameEntry } from "../../../services/files";
 import { currentStatus } from "../../../services/host";
 import { hostFolders, type Folder as FolderItem } from "../../../services/workspaces";
+import { FileIcon } from "../../../shared/components/FileIcon";
 import { RenameInput, type FolderPageState } from "../../../shared/components/FolderEntries";
 import { openMenu } from "../../../shared/interactions/contextMenu";
 import { dragSource } from "../../../shared/interactions/drag";
@@ -17,6 +15,8 @@ import {
   buildFolderItemMenu,
   type FileBrowserMenuHandlers,
 } from "../../../shared/interactions/menus";
+import { isUsingDefaultIcon, openFileIconPicker } from "../../../shared/state/fileIcons";
+import { fileOpenTarget, setFileOpenTarget } from "../../../shared/state/fileOpenTarget";
 import {
   diffStatsForFolder,
   gitOverviews,
@@ -25,6 +25,7 @@ import {
   type DiffCounts,
 } from "../../../shared/state/gitOverviews";
 import { addHomeItem, isImagePath, setHomeBackground } from "../state/bookmarks";
+import { activeOverlayContext } from "../state/chatFileOverlay";
 import { clearFileClipboard, copyToClipboard, cutToClipboard, fileClipboard } from "../state/fileClipboard";
 import {
   forgetFolderPath,
@@ -112,6 +113,11 @@ export function FolderView(props: {
   }
 
   const handlers: FileBrowserMenuHandlers = {
+    setOpenTarget: target => {
+      const ctx = activeOverlayContext();
+      if (ctx) setFileOpenTarget(ctx, target);
+    },
+    changeIcon: (path, name, folder, pattern, open) => openFileIconPicker({ path, name, folder, pattern, open }),
     copyPath: path => { void navigator.clipboard.writeText(path).catch(() => {}); },
     rename: path => setRenaming(() => path),
     addToWorkspace: props.onAddWorkspace,
@@ -149,6 +155,18 @@ export function FolderView(props: {
 
   const cutPath = () => { const clip = fileClipboard(); return clip?.mode === "cut" ? clip.path : null; };
 
+  const openFileMenu = (x: number, y: number, path: string, name: string) => {
+    const ctx = activeOverlayContext();
+    openMenu(x, y, buildFileItemMenu({
+      path,
+      name,
+      isImage: isImagePath(path),
+      isDefaultIcon: isUsingDefaultIcon(path, false),
+      openTarget: ctx ? fileOpenTarget(ctx) : undefined,
+      handlers,
+    }));
+  };
+
   function DiffBadge(p: { path: string }) {
     return <Show when={statsOf(p.path)}>{s =>
       <span class={css.diffMeta}>
@@ -173,15 +191,29 @@ export function FolderView(props: {
                   const el = e.currentTarget as HTMLElement;
                   dragSource(e, { kind: "folderPath", id: dirPath() }, {
                     copy: () => el,
-                    hold: (x, y) => openMenu(x, y, buildFolderItemMenu({ path: dirPath(), name: dirName(), isRoot: p.isRootLevel && currentPath() === null, handlers })),
+                    hold: (x, y) => openMenu(x, y, buildFolderItemMenu({
+                      path: dirPath(),
+                      name: dirName(),
+                      isRoot: p.isRootLevel && currentPath() === null,
+                      isDefaultIcon: isUsingDefaultIcon(dirPath(), true),
+                      isOpen: isOpen(),
+                      handlers,
+                    })),
                   });
                 }}
                 onContextMenu={e => {
                   e.preventDefault(); e.stopPropagation();
-                  openMenu(e.clientX, e.clientY, buildFolderItemMenu({ path: dirPath(), name: dirName(), isRoot: p.isRootLevel && currentPath() === null, handlers }));
+                  openMenu(e.clientX, e.clientY, buildFolderItemMenu({
+                    path: dirPath(),
+                    name: dirName(),
+                    isRoot: p.isRootLevel && currentPath() === null,
+                    isDefaultIcon: isUsingDefaultIcon(dirPath(), true),
+                    isOpen: isOpen(),
+                    handlers,
+                  }));
                 }}>
                 <ChevronRight class={css.treeChevron} data-open={isOpen() ? "yes" : undefined} aria-hidden="true" />
-                <span class={css.folderIcon} aria-hidden="true">{isOpen() ? <FolderOpen /> : <Folder />}</span>
+                <span class={css.folderIcon} aria-hidden="true"><FileIcon path={dirPath()} folder open={isOpen()} /></span>
                 <span class={css.label}>{dirName()}</span>
                 <DiffBadge path={dirPath()} />
               </div>
@@ -193,7 +225,7 @@ export function FolderView(props: {
             </div>
           }>
             <div class={css.renameRow}>
-              <span class={css.folderIcon} aria-hidden="true"><Folder /></span>
+              <span class={css.folderIcon} aria-hidden="true"><FileIcon path={dirPath()} folder /></span>
               <RenameInput initial={dirName()} isDir
                 onCommit={next => commitRename(dirPath(), next)}
                 onCancel={() => setRenaming(() => null)} />
@@ -213,22 +245,22 @@ export function FolderView(props: {
               const el = e.currentTarget as HTMLElement;
               dragSource(e, { kind: "filePath", id: filePath() }, {
                 copy: () => el,
-                hold: (x, y) => openMenu(x, y, buildFileItemMenu({ path: filePath(), name: fileName(), isImage: isImagePath(filePath()), handlers })),
+                hold: (x, y) => openFileMenu(x, y, filePath(), fileName()),
               });
             }}
             onContextMenu={e => {
               e.preventDefault(); e.stopPropagation();
-              openMenu(e.clientX, e.clientY, buildFileItemMenu({ path: filePath(), name: fileName(), isImage: isImagePath(filePath()), handlers }));
+              openFileMenu(e.clientX, e.clientY, filePath(), fileName());
             }}>
             <span class={css.fileSpacer} aria-hidden="true" />
-            <FileText class={css.fileIcon} aria-hidden="true" />
+            <FileIcon path={filePath()} class={css.fileIcon} />
             <span class={css.label}>{fileName()}</span>
             <DiffBadge path={filePath()} />
           </div>
         }>
           <div class={css.renameRow}>
             <span class={css.fileSpacer} aria-hidden="true" />
-            <FileText class={css.fileIcon} aria-hidden="true" />
+            <FileIcon path={filePath()} class={css.fileIcon} />
             <RenameInput initial={fileName()} isDir={false}
               onCommit={next => commitRename(filePath(), next)}
               onCancel={() => setRenaming(() => null)} />

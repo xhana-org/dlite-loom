@@ -233,6 +233,10 @@ globalStyle(`${root} ${nav} button[aria-current=true]`, {
   color: color.text,
   fontWeight: font.weight.semibold,
 });
+globalStyle(`${root} ${nav} button[data-bottom=yes]`, {
+  marginTop: "auto",
+  "@media": { [compact]: { marginTop: 0 } },
+});
 export const navLabel = style({
   flex: 1,
   minWidth: 0,

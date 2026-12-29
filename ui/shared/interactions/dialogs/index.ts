@@ -58,7 +58,7 @@ export interface DialogBlueprint<Item extends string, Section extends string> {
 const SETTINGS_DIALOG: DialogBlueprint<SettingsDialogItemId, SettingsDialogSectionId> = {
   title: "설정", icon: "settings", size: "wide", nav: true,
   header: ["close"], banner: ["problem"],
-  sections: ["general", "chat", "workspace", "agents", "accounts", "notify", "devices"], footer: [],
+  sections: ["general", "chat", "workspace", "agents", "accounts", "notify", "devices", "licenses"], footer: [],
 };
 
 /** 에이전트 사용량(하단바를 누르면). 섹션은 보이는 에이전트마다 하나. */

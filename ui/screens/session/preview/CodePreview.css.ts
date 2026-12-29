@@ -1,7 +1,7 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { tint } from "../../../shared/tokens/color";
 import { container, responsive } from "../../../shared/tokens/responsive";
-import { syntaxColors } from "../../../shared/tokens/syntax";
+import { syntaxKindColors } from "../../../shared/tokens/syntax";
 import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, radius, space, stroke } = vars;
@@ -45,8 +45,8 @@ export const code = style({
   },
 });
 
-for (const [token, tone] of Object.entries(syntaxColors)) {
-  globalStyle(`${code} [data-syntax="${token}"]`, { color: tone });
+for (const [kind, tone] of Object.entries(syntaxKindColors)) {
+  globalStyle(`${code} [data-syntax="${kind}"]`, { color: tone });
 }
 
 export const row = style({
@@ -101,16 +101,20 @@ export const gutter = style({
     '&[data-change="+"]': {
       color: vars.git.added,
       opacity: 1,
-      textAlign: "center",
-      paddingRight: 0,
     },
     '&[data-change="-"]': {
       color: vars.git.removed,
       opacity: 1,
+    },
+    [`${row}[data-diff=yes] &[data-change="+"]`]: {
       textAlign: "center",
       paddingRight: 0,
     },
-    '&[data-change=" "]': {
+    [`${row}[data-diff=yes] &[data-change="-"]`]: {
+      textAlign: "center",
+      paddingRight: 0,
+    },
+    [`${row}[data-diff=yes] &[data-change=" "]`]: {
       textAlign: "center",
       paddingRight: 0,
     },

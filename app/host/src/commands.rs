@@ -177,6 +177,13 @@ struct Base {
 }
 
 #[derive(Deserialize)]
+struct FolderArgs {
+    root: PathBuf,
+    path: String,
+    offset: usize,
+}
+
+#[derive(Deserialize)]
 struct Files {
     root: PathBuf,
     layer: loom_git::LayerKey,
@@ -226,6 +233,12 @@ struct Create {
 }
 
 /// Files to stage or unstage; none means every change.
+#[derive(Deserialize)]
+struct IgnoreArgs {
+    root: PathBuf,
+    path: String,
+}
+
 #[derive(Deserialize)]
 struct Paths {
     root: PathBuf,
@@ -729,7 +742,11 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
                 Some(key) => core.agents.account_env(key).ok_or_else(|| json!("NO_ACCOUNT"))?,
             };
             let env: Vec<(&str, &str)> = env.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect();
-            done(core.terminal.start(&a.tab, a.shell.as_deref(), a.cols, a.rows, a.directory.as_deref(), &env))
+            let started = core.terminal.start(&a.tab, a.shell.as_deref(), a.cols, a.rows, a.directory.as_deref(), &env).map_err(|e| json!(e))?;
+            if started {
+                core.publish("terminal-identity-changed", Access::Device(Scope::View), json!(a.tab));
+            }
+            ok(())
         }
         "terminal_input" => {
             let a: TabInput = args(a)?;
@@ -737,7 +754,11 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
                 Principal::Device { id, .. } => loom_terminal::Writer::Device(id.clone()),
                 Principal::Local | Principal::Anonymous | Principal::Agent { .. } | Principal::Plugin { .. } => loom_terminal::Writer::Desktop,
             };
-            done(core.terminal.input(&a.tab, &by, a.input))
+            let changed = core.terminal.input(&a.tab, &by, a.input).map_err(|e| json!(e))?;
+            if changed {
+                core.publish("terminal-identity-changed", Access::Device(Scope::View), json!(a.tab));
+            }
+            ok(())
         }
         "terminal_link" => {
             let a: TabTarget = args(a)?;
@@ -747,6 +768,13 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         "terminal_frame" => {
             let a: FrameArgs = args(a)?;
             ok(core.terminal.terminal_update(&a.tab, a.revision))
+        }
+        "terminal_identities" => {
+            let keys = args::<Keys>(a)?.keys;
+            if keys.len() > loom_workspace::MAX_WORKSPACES * loom_workspace::MAX_TABS {
+                return Err(json!("SIZE"));
+            }
+            ok(core.terminal.identities(&keys))
         }
         // A tab whose screen is still the reader's stops reading; `terminal-wake` (data: tab)
         // fires once at its shell's next output.
@@ -1029,6 +1057,10 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             let a: Files = args(a)?;
             done(core.git.files(&a.root, &a.layer))
         }
+        "git_folder" => {
+            let a: FolderArgs = args(a)?;
+            done(core.git.folder(&a.root, &a.path, a.offset))
+        }
         "git_commits" => {
             let a: CommitsArgs = args(a)?;
             done(core.git.history(&a.root, &a.head, a.base.as_deref(), a.offset, a.limit.unwrap_or(loom_git::COMMIT_LIMIT)))
@@ -1073,6 +1105,13 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             let a: Paths = args(a)?;
             done((|| {
                 core.git.unstage(&a.root, &a.paths)?;
+                core.git.overview(&a.root, &git_view(core)?)
+            })())
+        }
+        "git_ignore" => {
+            let a: IgnoreArgs = args(a)?;
+            done((|| {
+                core.git.ignore(&a.root, &a.path)?;
                 core.git.overview(&a.root, &git_view(core)?)
             })())
         }
@@ -1351,6 +1390,7 @@ mod tests {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)));
         }
         assert_eq!(crate::access("terminal_frame"), Some(Access::Device(Scope::View)));
+        assert_eq!(crate::access("terminal_identities"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("terminal_input"), Some(Access::Device(Scope::Manage)));
         assert_eq!(crate::access("app_update"), Some(Access::Device(Scope::Manage)));
         // Reading an agent session is viewing; starting, prompting or answering it is managing.

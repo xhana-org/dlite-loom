@@ -18,9 +18,58 @@ const GAP: usize = 3;
 
 #[derive(Serialize, Clone, PartialEq, Default, Debug)]
 pub struct CommandLine {
-    text: String,
+    pub(crate) text: String,
     /// Characters of `text` before the shell's cursor.
-    cursor: usize,
+    pub(crate) cursor: usize,
+}
+
+impl CommandLine {
+    fn splice(&self, at: usize, erase: usize, put: &str) -> Self {
+        let mut chars: Vec<char> = self.text.chars().collect();
+        let end = at.min(chars.len());
+        let start = end.saturating_sub(erase);
+        let inserted: Vec<char> = put.chars().collect();
+        let cursor = start + inserted.len();
+        chars.splice(start..end, inserted);
+        Self { text: chars.into_iter().collect(), cursor }
+    }
+
+    /// Applies `input` to the tracked command line; None when only the shell knows (completion, its history).
+    pub(crate) fn apply_input(&self, input: &crate::Input) -> Option<Self> {
+        match input {
+            crate::Input::Text(s) => Some(self.splice(self.cursor, 0, s)),
+            crate::Input::Paste(s) => (!s.chars().any(char::is_control)).then(|| self.splice(self.cursor, 0, s)),
+            crate::Input::Edit { shift, erase, text } => {
+                let len = self.text.chars().count();
+                let at = (self.cursor as i64 + i64::from(*shift)).clamp(0, len as i64) as usize;
+                Some(self.splice(at, usize::from(*erase), text))
+            }
+            crate::Input::Submit(_) => Some(Self::default()),
+            crate::Input::Key { key, shift, ctrl, alt } => {
+                if *ctrl && !*alt && key.eq_ignore_ascii_case("c") {
+                    return Some(Self::default());
+                }
+                if *ctrl || *alt || *shift {
+                    return None;
+                }
+                let len = self.text.chars().count();
+                match key.as_str() {
+                    "Backspace" => Some(if self.cursor > 0 { self.splice(self.cursor, 1, "") } else { self.clone() }),
+                    "Delete" => Some(if self.cursor < len {
+                        Self { text: self.splice(self.cursor + 1, 1, "").text, cursor: self.cursor }
+                    } else {
+                        self.clone()
+                    }),
+                    "ArrowLeft" => Some(Self { text: self.text.clone(), cursor: self.cursor.saturating_sub(1) }),
+                    "ArrowRight" => Some(Self { text: self.text.clone(), cursor: (self.cursor + 1).min(len) }),
+                    "Home" => Some(Self { text: self.text.clone(), cursor: 0 }),
+                    "End" => Some(Self { text: self.text.clone(), cursor: len }),
+                    _ => None,
+                }
+            }
+            crate::Input::Click { .. } | crate::Input::Wheel { .. } | crate::Input::Resize { .. } => Some(self.clone()),
+        }
+    }
 }
 
 /// Where the command line starts, kept as the prompt's text before it on its row: rows move with the

@@ -8,6 +8,7 @@ import ChartColumn from "@lucide/solid/icons/chart-column";
 import Clock from "@lucide/solid/icons/clock";
 import GripVertical from "@lucide/solid/icons/grip-vertical";
 import RotateCw from "@lucide/solid/icons/rotate-cw";
+import Scale from "@lucide/solid/icons/scale";
 import Settings from "@lucide/solid/icons/settings";
 import X from "@lucide/solid/icons/x";
 import Gauge from "@lucide/solid/icons/gauge";
@@ -43,7 +44,7 @@ export function Dialog() {
 
 const ICONS: Record<DialogIcon, Component<{"aria-hidden"?:"true"}>> = {
   settings: Settings, close: X, refresh: RotateCw, chart: ChartColumn, "text-size": Type, chat: MessagesSquare, usage: Gauge, terminal: SquareTerminal, mobile: Smartphone, notify: Bell, agent: Bot,
-  tailnet: Network, direct: Zap, unlink: Unplug,
+  tailnet: Network, direct: Zap, unlink: Unplug, license: Scale,
 };
 /** 섹션 그림(없으면 아무것도). */
 function SectionIcon(props:{icon?:DialogIcon}) {
@@ -153,6 +154,7 @@ function Panel(props:{open:OpenDialog}) {
             <div class={css.navList}>
             <For each={view().sections} keyed={section=>section.id}>{section=>(
               <button aria-current={current()?.id===section().id?"true":"false"}
+                data-bottom={section().bottom?"yes":undefined}
                 onClick={()=>open(section().id)}>
                 <SectionIcon icon={section().icon}/>
                 <span class={css.navLabel}>{section().title}</span>

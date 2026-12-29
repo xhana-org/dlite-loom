@@ -3,7 +3,9 @@ import { watchDropZone, type Point } from "../../services/external";
 import { NoticeSlot } from "../../shared/components/NoticeSlot";
 import { postNotice } from "../../shared/interactions/notices";
 import { setting } from "../../shared/state/settings";
+import { ChatFileOverlay } from "./chat/ChatFileOverlay";
 import { sessionNotices } from "./notices";
+import { registerOverlayHost } from "./state/chatFileOverlay";
 import { TerminalContext } from "./state/terminalContext";
 import { useTerminalSession } from "./state/useTerminalSession";
 import type { SessionPreviews } from "./state/views";
@@ -58,14 +60,21 @@ export function Session(props: {
     return !!hit && root.contains(hit);
   };
 
-  onSettled(() => watchDropZone({
-    over: p => setDropping(() => over(p)),
-    leave: () => setDropping(() => false),
-    drop(paths, p) {
-      setDropping(() => false);
-      if (paths.length && over(p)) void session.dropPaths(paths);
-    },
-  }, () => postNotice(sessionNotices.dropZoneFailed("terminal"))));
+  onSettled(() => {
+    const releaseHost = registerOverlayHost("terminal", () => props.active);
+    const releaseDrop = watchDropZone({
+      over: p => setDropping(() => over(p)),
+      leave: () => setDropping(() => false),
+      drop(paths, p) {
+        setDropping(() => false);
+        if (paths.length && over(p)) void session.dropPaths(paths);
+      },
+    }, () => postNotice(sessionNotices.dropZoneFailed("terminal")));
+    return () => {
+      releaseHost();
+      releaseDrop?.();
+    };
+  });
 
   return <TerminalContext value={session}>
     <section ref={root} class={css.session} aria-label="터미널" data-dropping={dropping() ? "yes" : undefined}>
@@ -78,6 +87,7 @@ export function Session(props: {
           <div class={css.dropHint} aria-hidden="true">놓으면 경로를 터미널에 넣습니다</div>
         </Show>
         <TerminalSurface />
+        <ChatFileOverlay active={props.active} />
       </div>
       <CommandBar tab={props.tab} />
     </section>

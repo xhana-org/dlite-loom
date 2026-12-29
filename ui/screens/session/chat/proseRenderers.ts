@@ -1,8 +1,10 @@
 import { highlightLines } from "../../../shared/codeHighlight";
+import { paintSyntaxBlock } from "../../../shared/syntaxHighlightDom";
 import { mermaidTheme } from "../../../shared/tokens/mermaid";
 
 type Cancelled = () => boolean;
-type Renderer = (source: string, element: HTMLElement, cancelled: Cancelled) => Promise<Node | null>;
+type OnDispose = (cleanup: () => void) => void;
+type Renderer = (source: string, element: HTMLElement, cancelled: Cancelled, onDispose?: OnDispose) => Promise<Node | null>;
 
 const DIAGRAM_SELECTOR = 'pre > code[class~="language-mermaid" i]';
 const DIAGRAM_LIMIT = 50_000;
@@ -46,22 +48,14 @@ function rememberDiagram(key: string, value: CachedDiagram) {
   }
 }
 
-const code: Renderer = async (source, element, cancelled) => {
+const code: Renderer = async (source, element, cancelled, onDispose) => {
   const lang = element.className.match(/\blanguage-([\w+-]+)/)?.[1];
   if (!lang) return null;
-  const lines = await highlightLines(source, lang);
-  if (!lines || cancelled()) return null;
-  const fragment = document.createDocumentFragment();
-  lines.forEach((line, index) => {
-    if (index) fragment.append("\n");
-    for (const token of line) {
-      const span = document.createElement("span");
-      if (token.color) span.dataset.syntax = token.color;
-      span.textContent = token.content;
-      fragment.append(span);
-    }
-  });
-  return fragment;
+  const lineSpans = await highlightLines(source, lang);
+  if (!lineSpans || cancelled()) return null;
+  const cleanup = paintSyntaxBlock(element, source, lineSpans);
+  if (cleanup) onDispose?.(cleanup);
+  return null;
 };
 
 const math: Renderer = async (source, element, cancelled) => {
@@ -109,7 +103,7 @@ const regions: readonly { selector: string; render: Renderer; limit: number }[] 
 const targets = regions.map(region => region.selector).join(", ");
 
 // Load independent engines concurrently, with just one active render per engine in this view.
-export async function enhanceProse(root: HTMLElement, cancelled: Cancelled) {
+export async function enhanceProse(root: HTMLElement, cancelled: Cancelled, onDispose?: OnDispose) {
   const groups = new Map<typeof regions[number], HTMLElement[]>();
   for (const element of root.querySelectorAll<HTMLElement>(targets)) {
     const region = regions.find(({ selector }) => element.matches(selector))!;
@@ -130,7 +124,7 @@ export async function enhanceProse(root: HTMLElement, cancelled: Cancelled) {
       const source = element.textContent ?? "";
       if (!source || source.length > limit) continue;
       try {
-        const result = await render(source, element, cancelled);
+        const result = await render(source, element, cancelled, onDispose);
         if (cancelled() || !root.contains(element)) return;
         if (result) element.replaceChildren(result);
       } catch {

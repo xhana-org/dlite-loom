@@ -5,7 +5,7 @@ import { vars } from "../../shared/tokens/theme.css";
 
 const { color, font, icon, radius, shadow, size, space, stroke, zIndex } = vars;
 
-/** A file preview's column in its tab. */
+/** Unified file viewer frame (Source + Diff + loading/error). */
 export const frame = style({
   position: "relative",
   flex: 1,
@@ -15,13 +15,44 @@ export const frame = style({
   flexDirection: "column",
 });
 
-/** Over a Markdown file: to its source and back. */
-export const reading = style({});
-globalStyle(`button.${reading}${reading}`, {
+export const diffBody = style({
+  flex: "1 1 0",
+  minHeight: 0,
+  overflowX: "clip",
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+  paddingBottom: "var(--dock-height, 0px)",
+});
+
+export const blank = style({
+  flex: 1,
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: space[1.5],
+  padding: space[4],
+  paddingBottom: "var(--dock-height, 0px)",
+  textAlign: "center",
+  color: color.textMuted,
+  fontSize: font.size.sm,
+});
+
+export const noneIcon = style({ width: icon.xl, height: icon.xl, opacity: 0.6 });
+
+/** Floating bottom-right controls (Diff <-> Source toggle, Markdown render toggle, image home background). */
+export const floatingTools = style({
   position: "absolute",
   right: space[4],
-  bottom: space[4],
+  bottom: `calc(var(--dock-height, 0px) + ${space[4]})`,
   zIndex: zIndex.raised,
+  display: "flex",
+  alignItems: "center",
+  gap: space[2],
+});
+
+export const reading = style({});
+globalStyle(`button.${reading}${reading}`, {
   display: "grid",
   placeItems: "center",
   width: size[10],

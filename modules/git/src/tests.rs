@@ -56,7 +56,7 @@ impl Repository<Path> for Fake {
         }).collect())
     }
     fn files(&self, _: &Path, layer: Layer<&str>) -> std::result::Result<Self::Files, E> {
-        let file = |change| FileChange { path: "f".into(), from: None, change, added: Some(1), removed: Some(0), binary: false };
+        let file = |change| FileChange { path: "f".into(), from: None, change, added: Some(1), removed: Some(0), binary: false, inside: None };
         Ok(match layer {
             Layer::Unstaged => vec![file(Change::Modified), file(Change::Untracked)],
             Layer::Staged if self.staged => vec![file(Change::Added)],
@@ -70,8 +70,14 @@ impl Repository<Path> for Fake {
     fn switch(&self, _: &Path, _: &str) -> std::result::Result<(), E> { Ok(()) }
     fn checkout(&self, _: &Path, _: &str) -> std::result::Result<(), E> { Ok(()) }
     fn create(&self, _: &Path, _: &str, _: &str) -> std::result::Result<(), E> { Ok(()) }
+    fn folder(&self, _: &Path, folder: &str) -> std::result::Result<Self::Files, E> {
+        Ok((0..450).map(|i| FileChange {
+            path: format!("{folder}{i}"), from: None, change: Change::Untracked, added: None, removed: None, binary: false, inside: None,
+        }).collect())
+    }
     fn stage(&self, _: &Path, _: &[&str]) -> std::result::Result<(), E> { Ok(()) }
     fn unstage(&self, _: &Path, _: &[&str]) -> std::result::Result<(), E> { Ok(()) }
+    fn ignore(&self, _: &Path, _: &str) -> std::result::Result<(), E> { Ok(()) }
     fn commit(&self, _: &Path, _: &str) -> std::result::Result<(), E> { Ok(()) }
     fn fetch(&self, root: &Path) -> std::result::Result<(), E> {
         *self.fetched.lock().unwrap() += 1;
@@ -248,4 +254,16 @@ fn an_unasked_fetch_waits_out_its_age_per_repository_and_a_failure_counts() {
     assert_eq!(*bench.repo.fetched.lock().unwrap(), 4);
     // The default settings: on, minutes apart.
     assert_eq!((bench.fetch(&root(), true), bench.fetch(&root(), false)), (Ok(false), Ok(true)));
+}
+
+#[test]
+fn an_opened_folder_comes_in_stretches() {
+    let bench = Workbench::new(Fake::default());
+    let page = |offset| {
+        let page = bench.folder(Path::new("r"), "out/", offset).unwrap();
+        (page.files.first().map(|f| f.path.clone()), page.files.len(), page.total)
+    };
+    assert_eq!(page(0), (Some("out/0".into()), 200, 450));
+    assert_eq!(page(400), (Some("out/400".into()), 50, 450));
+    assert_eq!(page(450), (None, 0, 450));
 }

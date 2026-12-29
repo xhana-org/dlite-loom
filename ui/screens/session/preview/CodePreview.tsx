@@ -1,10 +1,50 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
-import { highlightLines, highlightPart, type GrammarState, type ThemedToken } from "../../../shared/codeHighlight";
+import type { GitPatch } from "../../../services/git";
+import { highlightLines, highlightPart, type GrammarState, type SyntaxSpan } from "../../../shared/codeHighlight";
+import { paintSyntaxLine } from "../../../shared/syntaxHighlightDom";
 import * as css from "./CodePreview.css";
 
 export interface DiffLineItem {
   kind: " " | "+" | "-";
   text: string;
+}
+
+interface InlinePatchIndex {
+  added: ReadonlySet<number>;
+  removedBefore: ReadonlyMap<number, readonly string[]>;
+}
+
+/** Indexes a GitPatch into O(1) line lookups so windowed rendering pays zero extra cost. */
+function indexPatch(patch: GitPatch | null | undefined): InlinePatchIndex | null {
+  if (!patch || !patch.hunks.length) return null;
+  const added = new Set<number>();
+  const removedBefore = new Map<number, string[]>();
+  for (const hunk of patch.hunks) {
+    let cursor = Math.max(1, hunk.new_start);
+    for (const line of hunk.lines) {
+      if (line.kind === "added") {
+        const at = line.new ?? cursor;
+        added.add(at);
+        cursor = at + 1;
+      } else if (line.kind === "context") {
+        cursor = (line.new ?? cursor) + 1;
+      } else if (line.kind === "removed") {
+        const list = removedBefore.get(cursor);
+        if (list) list.push(line.text);
+        else removedBefore.set(cursor, [line.text]);
+      }
+    }
+  }
+  return added.size > 0 || removedBefore.size > 0 ? { added, removedBefore } : null;
+}
+
+/** Paints a single code line via CSS.highlights (zero token `<span>`s) or minimal span fallback. */
+function SyntaxLine(props: { text: string; spans: readonly SyntaxSpan[] | null }) {
+  let el!: HTMLSpanElement;
+  createEffect(() => [props.text, props.spans] as const, ([text, spans]) => {
+    return paintSyntaxLine(el, text, spans);
+  });
+  return <span ref={node => { el = node; }} class={css.lineText} />;
 }
 
 export function CodePreview(props: {
@@ -14,6 +54,8 @@ export function CodePreview(props: {
   lines?: string[];
   /** The 0-based [start, end) of `lines` drawn; all of them when absent. */
   shown?: readonly [number, number];
+  /** Optional git patch overlaid inline onto the full file without disabling windowed rendering. */
+  patch?: GitPatch | null;
   /** Diff lines (inline diff mode for chat tool calls). */
   diffLines?: DiffLineItem[];
   currentLine?: number;
@@ -22,8 +64,8 @@ export function CodePreview(props: {
   compact?: boolean;
   onRef?: (el: HTMLDivElement) => void;
 }) {
-  /** Tokens by line: by diff line in diff mode, by the file's own line number otherwise. */
-  const [tokens, setTokens] = createSignal<readonly (ThemedToken[] | undefined)[] | null>(null);
+  /** Syntax spans by line: by diff line in diff mode, by the file's own line number otherwise. */
+  const [spans, setSpans] = createSignal<readonly (SyntaxSpan[] | undefined)[] | null>(null);
   const isDiff = () => props.diffLines !== undefined;
   // Diff mode: the diff's text as one string, a memo, so new line arrays with the same text never re-highlight.
   const diffSource = createMemo(() => isDiff() ? props.diffLines!.map(d => d.text).join("\n") : null);
@@ -31,12 +73,12 @@ export function CodePreview(props: {
   createEffect(() => [props.path, diffSource()] as const, ([path, joined]) => {
     if (joined === null) return;
     if (!joined) {
-      setTokens(() => null);
+      setSpans(() => null);
       return;
     }
     let cancelled = false;
     void highlightLines(joined, path).then(result => {
-      if (!cancelled) setTokens(() => result);
+      if (!cancelled) setSpans(() => result);
     });
     return () => { cancelled = true; };
   });
@@ -56,33 +98,41 @@ export function CodePreview(props: {
     parts = parts.then(async () => {
       if (want.lines !== done.lines || want.path !== done.path) {
         Object.assign(done, { lines: want.lines, path: want.path, start: want.start, end: want.start, below: undefined });
-        setTokens(() => null);
+        setSpans(() => null);
       }
-      const place = (at: number, part: ThemedToken[][]) =>
-        setTokens(current => { const next = [...current ?? []]; part.forEach((line, k) => { next[at + k] = line; }); return next; });
+      const place = (at: number, part: SyntaxSpan[][]) =>
+        setSpans(current => { const next = [...current ?? []]; part.forEach((line, k) => { next[at + k] = line; }); return next; });
       if (want.end > done.end) {
         const at = done.end;
         const part = await highlightPart(want.lines.slice(at, want.end).join("\n"), want.path, done.below);
         if (!part || want.lines !== done.lines) return;
         done.end = want.end;
         done.below = part.state;
-        place(at, part.tokens);
+        place(at, part.spans);
       }
       if (want.start < done.start) {
         const at = want.start;
         const part = await highlightPart(want.lines.slice(at, done.start).join("\n"), want.path);
         if (!part || want.lines !== done.lines) return;
         done.start = at;
-        place(at, part.tokens);
+        place(at, part.spans);
       }
     });
   });
 
   const wrap = () => props.wrap ?? true;
+  const patchIndex = createMemo(() => isDiff() ? null : indexPatch(props.patch), { name: "CodePreview.patchIndex" });
   const rows = createMemo(() => {
     const [start, end] = props.shown ?? [0, props.lines?.length ?? 0];
     return Array.from({ length: Math.max(0, end - start) }, (_, k) => start + k);
   });
+  const eofRemoved = () => {
+    const idx = patchIndex();
+    const total = props.lines?.length ?? 0;
+    const end = props.shown ? props.shown[1] : total;
+    if (!idx || end < total) return undefined;
+    return idx.removedBefore.get(total + 1);
+  };
 
   return (
     <div
@@ -96,48 +146,56 @@ export function CodePreview(props: {
       <Show
         when={isDiff()}
         fallback={
-          <For each={rows()}>{i => {
-            // Keyed by line number: lines the view grows by come in as new rows, the rest stay as they are.
-            const line = () => props.lines![i] ?? "";
-            const n = i + 1;
-            const isCurrent = () => props.currentLine != null && n === props.currentLine;
-            const lineTokens = () => tokens()?.[i] ?? null;
-            const chars = () => Array.from(line());
-            const col = () => Math.min(chars().length, (props.currentColumn ?? 1) - 1);
-            return (
-              <div class={css.row} data-current={isCurrent() ? "yes" : "no"}>
-                <span class={css.gutter} data-mark={n} aria-hidden="true" />
-                <span class={css.lineText}>
+          <>
+            <For each={rows()}>{i => {
+              // Keyed by line number: lines the view grows by come in as new rows, the rest stay as they are.
+              const line = () => props.lines![i] ?? "";
+              const n = i + 1;
+              const isCurrent = () => props.currentLine != null && n === props.currentLine;
+              const isAdded = () => patchIndex()?.added.has(n) ?? false;
+              const removed = () => patchIndex()?.removedBefore.get(n);
+              const lineSpans = () => spans()?.[i] ?? null;
+              const chars = () => Array.from(line());
+              const col = () => Math.min(chars().length, (props.currentColumn ?? 1) - 1);
+              return <>
+                <Show when={removed()}>{gone =>
+                  <For each={gone()} keyed={false}>{text =>
+                    <div class={css.row} data-change="-">
+                      <span class={css.gutter} data-mark="−" data-change="-" aria-hidden="true" />
+                      <span class={css.lineText}>{text() || " "}</span>
+                    </div>}
+                  </For>}
+                </Show>
+                <div class={css.row} data-current={isCurrent() ? "yes" : "no"} data-change={isAdded() ? "+" : undefined}>
+                  <span class={css.gutter} data-mark={n} data-change={isAdded() ? "+" : undefined} aria-hidden="true" />
                   <Show
                     when={isCurrent() && props.currentColumn}
-                    fallback={
-                      <Show when={lineTokens()} fallback={line() || " "}>{toks =>
-                        <For each={toks()} keyed={false}>{t =>
-                          <span data-syntax={t().color}>{t().content}</span>}
-                        </For>}
-                      </Show>
-                    }
+                    fallback={<SyntaxLine text={line()} spans={lineSpans()} />}
                   >
-                    {chars().slice(0, col()).join("")}<mark>{chars()[col()] ?? " "}</mark>{chars().slice(col() + 1).join("")}
+                    <span class={css.lineText}>
+                      {chars().slice(0, col()).join("")}<mark>{chars()[col()] ?? " "}</mark>{chars().slice(col() + 1).join("")}
+                    </span>
                   </Show>
-                </span>
-              </div>
-            );
-          }}</For>
+                </div>
+              </>;
+            }}</For>
+            <Show when={eofRemoved()}>{gone =>
+              <For each={gone()} keyed={false}>{text =>
+                <div class={css.row} data-change="-">
+                  <span class={css.gutter} data-mark="−" data-change="-" aria-hidden="true" />
+                  <span class={css.lineText}>{text() || " "}</span>
+                </div>}
+              </For>}
+            </Show>
+          </>
         }
       >
         <For each={props.diffLines ?? []} keyed={false}>{(line, i) => {
-          const lineTokens = () => tokens()?.[i] ?? null;
+          const lineSpans = () => spans()?.[i] ?? null;
           return (
             <div class={css.row} data-diff="yes" data-change={line().kind}>
               <span class={css.gutter} data-mark={line().kind} data-change={line().kind} aria-hidden="true" />
-              <span class={css.lineText}>
-                <Show when={lineTokens()} fallback={line().text || " "}>{toks =>
-                  <For each={toks()} keyed={false}>{t =>
-                    <span data-syntax={t().color}>{t().content}</span>}
-                  </For>}
-                </Show>
-              </span>
+              <SyntaxLine text={line().text} spans={lineSpans()} />
             </div>
           );
         }}</For>

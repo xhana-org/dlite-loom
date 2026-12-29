@@ -143,6 +143,8 @@ pub(crate) struct ShellState {
     pub failed: bool,
     /// Where the command line starts on the prompt drawn last.
     pub line: Option<crate::command_line::Start>,
+    /// Optimistic command line tracked from inputs since the prompt; None when only the shell knows.
+    pub typed: Option<crate::command_line::CommandLine>,
     pub directory: Option<String>,
 }
 

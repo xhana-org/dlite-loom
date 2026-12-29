@@ -25,8 +25,13 @@ export function Prose(props: { html: string; plain?: boolean; live?: boolean; re
     if (!live) {
       stopLive();
       let cancelled = false;
-      void enhanceProse(body, () => cancelled);
-      return () => { cancelled = true; };
+      const cleanups: (() => void)[] = [];
+      void enhanceProse(body, () => cancelled, fn => cleanups.push(fn));
+      return () => {
+        cancelled = true;
+        for (const fn of cleanups) fn();
+        cleanups.length = 0;
+      };
     }
     const hasPending = hydrateCachedDiagrams(body);
     if (!hasPending || liveTimer !== undefined) return;

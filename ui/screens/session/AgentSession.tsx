@@ -62,7 +62,7 @@ export function AgentSession(props: {
         over: () => props.active && !chat.preparing() ? el.getBoundingClientRect() : null,
         drop: item => {
           if (!props.active || chat.preparing()) return;
-          void openChatFileOverlay(item.id);
+          openChatFileOverlay(item.id);
           if (props.compact) props.previews.hide();
         },
       });

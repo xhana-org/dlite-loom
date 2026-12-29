@@ -131,6 +131,7 @@ const PIN_MENU: Blueprint<PinMenuItemId> = ["all", "workspace", "session"];
 const FOLDER_ITEM_MENU: Blueprint<FolderItemMenuItemId> = [
   "copy-path",
   "rename",
+  "change-icon",
   "add-to-workspace",
   "pin-to-home",
   "|",
@@ -144,8 +145,11 @@ const FOLDER_ITEM_MENU: Blueprint<FolderItemMenuItemId> = [
 const FILE_ITEM_MENU: Blueprint<FileItemMenuItemId> = [
   "copy-path",
   "rename",
+  "change-icon",
   "pin-to-home",
   "set-home-background",
+  "|",
+  "open-target",
   "|",
   "copy-file",
   "cut",

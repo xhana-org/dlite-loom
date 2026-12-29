@@ -1,17 +1,14 @@
 import Box from "@lucide/solid/icons/box";
 import FileCode from "@lucide/solid/icons/file-code";
 import FileDiff from "@lucide/solid/icons/file-diff";
-import FileText from "@lucide/solid/icons/file-text";
 import FileX from "@lucide/solid/icons/file-x";
-import FolderIcon from "@lucide/solid/icons/folder";
 import Globe from "@lucide/solid/icons/globe";
-import ImageIcon from "@lucide/solid/icons/image";
 import Play from "@lucide/solid/icons/play";
 import Puzzle from "@lucide/solid/icons/puzzle";
 import ShieldQuestionMark from "@lucide/solid/icons/shield-question-mark";
 import Square from "@lucide/solid/icons/square";
-import TableIcon from "@lucide/solid/icons/table";
 import { Match, Show, Switch } from "solid-js";
+import { FileIcon } from "../../../shared/components/FileIcon";
 import { pluginStateOf, togglePlugin } from "../state/pluginScripts";
 import type { PreviewView } from "../state/previewView";
 import * as css from "./ViewLabel.css";
@@ -21,13 +18,11 @@ export function ViewIcon(props: { view?: PreviewView | null }) {
   return <Switch fallback={<FileCode aria-hidden="true" />}>
     <Match when={kind() === "diff"}><FileDiff aria-hidden="true" /></Match>
     <Match when={kind() === "plugin"}><Puzzle aria-hidden="true" /></Match>
-    <Match when={kind() === "folder"}><FolderIcon aria-hidden="true" /></Match>
+    <Match when={props.view?.kind === "folder"}><FileIcon path={props.view?.kind === "folder" ? (props.view.path ?? "") : ""} folder /></Match>
     <Match when={kind() === "web"}><Globe aria-hidden="true" /></Match>
     <Match when={kind() === "none"}><FileX aria-hidden="true" /></Match>
-    <Match when={kind() === "image"}><ImageIcon aria-hidden="true" /></Match>
     <Match when={kind() === "model"}><Box aria-hidden="true" /></Match>
-    <Match when={kind() === "spreadsheet"}><TableIcon aria-hidden="true" /></Match>
-    <Match when={kind() === "pdf"}><FileText aria-hidden="true" /></Match>
+    <Match when={props.view?.kind === "file"}><FileIcon path={props.view?.kind === "file" ? props.view.source.path : ""} /></Match>
   </Switch>;
 }
 

@@ -1,20 +1,21 @@
 import ChevronRight from "@lucide/solid/icons/chevron-right";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import type { GitHunk, GitLine, GitPatch } from "../../services/git";
-import { highlightLines, type ThemedToken } from "../codeHighlight";
+import { highlightLines, type SyntaxSpan } from "../codeHighlight";
 import { canPullFrom, followHorizontalDrag, framePull, settlesOpen } from "../interactions/horizontalPull";
+import { paintSyntaxLine } from "../syntaxHighlightDom";
 import { responsive } from "../tokens/responsive";
 import * as css from "./Diff.css";
 
-type Tokens = ThemedToken[] | null;
-/** One line as drawn: the git line and its syntax tokens. */
-type Drawn = { line:GitLine; tokens:Tokens };
+type Spans = SyntaxSpan[] | null;
+/** One line as drawn: the git line and its syntax spans. */
+type Drawn = { line:GitLine; spans:Spans };
 
 const SIGN = { context:"", added:"+", removed:"−", "no-newline":"" } as const;
 
-/** Highlights the old and the new side apart, so each side reads as code, then hands every line its tokens. */
-function useTokens(patch:()=>GitPatch, path:()=>string) {
-  const [sides,setSides] = createSignal<{old:ThemedToken[][]; new:ThemedToken[][]}|null>(null);
+/** Highlights the old and the new side apart, so each side reads as code, then hands every line its spans. */
+function useSpans(patch:()=>GitPatch, path:()=>string) {
+  const [sides,setSides] = createSignal<{old:SyntaxSpan[][]; new:SyntaxSpan[][]}|null>(null);
   const texts = createMemo(()=>{
     const old:string[] = [], next:string[] = [];
     for(const h of patch().hunks)for(const l of h.lines){
@@ -31,31 +32,39 @@ function useTokens(patch:()=>GitPatch, path:()=>string) {
     });
     return ()=>{ cancelled = true; };
   });
-  /** Per hunk, per line: its tokens (null until highlighted, or for a language Shiki lacks). */
+  /** Per hunk, per line: its syntax spans (null until highlighted, or for a language without grammar). */
   return createMemo(()=>{
     const s = sides();
     let o = 0, n = 0;
     return patch().hunks.map(h=>h.lines.map((l):Drawn=>{
-      if(l.kind==="context"){ o++; return { line:l, tokens:s?.new[n++] ?? null }; }
-      if(l.kind==="removed")return { line:l, tokens:s?.old[o++] ?? null };
-      if(l.kind==="added")return { line:l, tokens:s?.new[n++] ?? null };
-      return { line:l, tokens:null };
+      if(l.kind==="context"){ o++; return { line:l, spans:s?.new[n++] ?? null }; }
+      if(l.kind==="removed")return { line:l, spans:s?.old[o++] ?? null };
+      if(l.kind==="added")return { line:l, spans:s?.new[n++] ?? null };
+      return { line:l, spans:null };
     }));
   });
 }
 
+function SyntaxLine(props:{text:string; spans:Spans}) {
+  let el!: HTMLSpanElement;
+  createEffect(() => [props.text, props.spans] as const, ([text, spans]) => {
+    return paintSyntaxLine(el, text, spans);
+  });
+  return <span ref={node => { el = node; }} class={css.text} />;
+}
+
 function Code(props:{drawn:Drawn}) {
-  return <span class={css.text}>
-    {props.drawn.line.kind==="no-newline" ? <span class={css.muted}>파일 끝에 줄바꿈 없음</span> :
-      <Show when={props.drawn.tokens} fallback={props.drawn.line.text || " "}>{tokens=>
-        <For each={tokens()} keyed={false}>{t=><span data-syntax={t().color}>{t().content}</span>}</For>}
-      </Show>}
-  </span>;
+  return <Show
+    when={props.drawn.line.kind==="no-newline"}
+    fallback={<SyntaxLine text={props.drawn.line.text} spans={props.drawn.spans} />}
+  >
+    <span class={css.text}><span class={css.muted}>파일 끝에 줄바꿈 없음</span></span>
+  </Show>;
 }
 
 /** A file's unified vertical patch; each hunk folds on its header. On compact screens, line numbers slide in from the right on left-swipe. */
 export function Diff(props:{patch:GitPatch; path:string}) {
-  const drawn = useTokens(()=>props.patch, ()=>props.path);
+  const drawn = useSpans(()=>props.patch, ()=>props.path);
   const [folded,setFolded] = createSignal<number[]>([]);
   const [numsOpen,setNumsOpen] = createSignal(false);
   const fold = (i:number) => setFolded(list=>list.includes(i) ? list.filter(x=>x!==i) : [...list,i]);

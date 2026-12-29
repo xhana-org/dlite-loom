@@ -84,7 +84,7 @@ function finalizeFolder(node: MutableFolder): TreeFolder {
         removed += f.removed ?? 0;
         hasStats = true;
       }
-      fileCount += 1;
+      fileCount += f.inside ?? 1;
       if (f.from) paths.push(f.from);
       paths.push(f.path);
     }
@@ -120,7 +120,8 @@ export function buildFileTree(files: readonly GitFile[]): TreeEntry[] {
       }
       cursor = next;
     }
-    cursor.files.push({ kind: "file", name: displayFileName(file, dirs, name), file });
+    const label = displayFileName(file, dirs, name.replace(/\/$/, ""));
+    cursor.files.push({ kind: "file", name: file.inside == null ? label : label + "/", file });
   }
 
   const topFolders = [...root.folders.values()]

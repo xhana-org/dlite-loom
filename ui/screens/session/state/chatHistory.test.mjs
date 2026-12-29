@@ -5,7 +5,7 @@ import { EMPTY, keep, mergeLive, prepend, textCursor, trimHistory } from "./chat
 import { lineDiff } from "../chat/diff.ts";
 import { inputQueue } from "./inputQueue.ts";
 import { terminalCell } from "../grid/prose.ts";
-import { TimelineWindow } from "./timelineWindow.ts";
+import { openRows, TimelineWindow } from "./timelineWindow.ts";
 import { previewAddress } from "./previewAddress.ts";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
@@ -316,4 +316,12 @@ test("scroll pin hysteresis unpins immediately on upward scroll and repins only 
   assert.equal(nextPinned(false, 500, 1600 - 600 - REPIN_DISTANCE - 1, 1600, 600), false);
   assert.equal(nextPinned(false, 500, 1600 - 600 - REPIN_DISTANCE, 1600, 600), true);
   assert.equal(nextPinned(false, 990, 985, 1600, 600), false);
+});
+
+test("RT Diff opens the newest 20 changes, and of one file only its last", () => {
+  const rows = Array.from({ length: 30 }, (_, n) => ({ path: String(n) }));
+  assert.deepEqual([...openRows(rows)].map(r => Number(r.path)).sort((a, b) => a - b), Array.from({ length: 20 }, (_, n) => n + 10));
+  const same = [{ path: "a" }, { path: "b" }, { path: "a" }];
+  assert.deepEqual([...openRows(same)], [same[2], same[1]]);
+  assert.equal(openRows([]).size, 0);
 });

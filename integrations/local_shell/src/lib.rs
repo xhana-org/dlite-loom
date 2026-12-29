@@ -7,6 +7,7 @@ mod shells;
 pub struct LocalShell {
     master: Box<dyn MasterPty + Send>,
     child: Box<dyn Child + Send + Sync>,
+    name: String,
 }
 
 fn size(cols: u16, rows: u16) -> PtySize {
@@ -19,12 +20,12 @@ fn size(cols: u16, rows: u16) -> PtySize {
 }
 
 impl LocalShell {
-    fn spawn(cmd: CommandBuilder, cols: u16, rows: u16) -> Option<(Self, Box<dyn Read + Send>, Box<dyn Write + Send>)> {
+    fn spawn(cmd: CommandBuilder, name: String, cols: u16, rows: u16) -> Option<(Self, Box<dyn Read + Send>, Box<dyn Write + Send>)> {
         let pair = native_pty_system().openpty(size(cols, rows)).ok()?;
         let reader = pair.master.try_clone_reader().ok()?;
         let writer = pair.master.take_writer().ok()?;
         let child = pair.slave.spawn_command(cmd).ok()?;
-        Some((Self { master: pair.master, child }, reader, writer))
+        Some((Self { master: pair.master, child, name }, reader, writer))
     }
 }
 
@@ -34,7 +35,9 @@ impl loom_contract::Shell for LocalShell {
     type Directory = std::path::Path;
 
     fn open(shell: &str, cols: u16, rows: u16, directory: Option<&std::path::Path>, env: &[(&str, &str)]) -> Result<(Self, Self::Reader, Self::Writer), &'static str> {
-        let mut cmd = shells::command(&shells::find(shell).ok_or("shell")?);
+        let program = shells::find(shell).ok_or("shell")?;
+        let name = shells::display_name(&program);
+        let mut cmd = shells::command(&program);
         cmd.env("TERM", "xterm-256color");
         for (name, value) in env {
             cmd.env(name, value);
@@ -43,10 +46,13 @@ impl loom_contract::Shell for LocalShell {
         if let Some(folder) = directory.filter(|d| d.is_dir()).map(std::path::Path::to_path_buf).or_else(std::env::home_dir) {
             cmd.cwd(folder);
         }
-        Self::spawn(cmd, cols, rows).ok_or("start")
+        Self::spawn(cmd, name, cols, rows).ok_or("start")
     }
     fn resize(&self, cols: u16, rows: u16) -> bool {
         self.master.resize(size(cols, rows)).is_ok()
+    }
+    fn name(&self) -> &str {
+        &self.name
     }
 }
 impl Drop for LocalShell {
@@ -68,7 +74,7 @@ fn conpty_roundtrip() {
         "-Command",
         "[Console]::WriteLine('READY'); $line = [Console]::ReadLine(); [Console]::WriteLine($line.ToUpperInvariant())",
     ]);
-    let (shell, mut reader, mut writer) = LocalShell::spawn(cmd, 80, 24).unwrap();
+    let (shell, mut reader, mut writer) = LocalShell::spawn(cmd, "powershell".into(), 80, 24).unwrap();
     let (tx, rx) = sync_channel(1);
     thread::spawn(move || {
         let mut ready = false;

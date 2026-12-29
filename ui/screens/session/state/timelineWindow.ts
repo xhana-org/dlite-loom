@@ -1,11 +1,24 @@
 import type { TimelineEntry } from "../../../services/git";
 
+/** How many of the newest changes show their lines without a click. */
+const OPEN = 20;
+
+/** The rows open by themselves: among the newest ones, each file's last change. */
+export function openRows<T extends Pick<TimelineEntry, "path">>(rows: T[]): Set<T> {
+  const paths = new Set<string>(), open = new Set<T>();
+  for (const row of rows.slice(-OPEN).reverse()) {
+    if (paths.has(row.path)) continue;
+    paths.add(row.path);
+    open.add(row);
+  }
+  return open;
+}
+
 /** Retain one immutable reading window while new pages advance the live tail. */
 export class TimelineWindow {
   live: TimelineEntry[] = [];
   held: TimelineEntry[] | null = null;
   top = 0;
-  trimmed = false;
   private weight = 0;
 
   append(entries: TimelineEntry[]) {
@@ -13,7 +26,6 @@ export class TimelineWindow {
     for (const row of entries) this.weight += row.weight;
     let first = 0;
     while (rows.length - first > 80 || this.weight > 384 * 1024) this.weight -= rows[first++]!.weight;
-    this.trimmed ||= first > 0;
     this.live = first ? rows.slice(first) : rows;
   }
 

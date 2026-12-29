@@ -203,12 +203,12 @@ test("the screen's table and the backend's KEYS name the same keys with the same
 test("every grouped key has a spec, sits in one group, and shows only while its toggle is on", () => {
   const keys = Object.values(GROUPS).flatMap((group) => group.keys);
   assert.equal(new Set(keys).size, keys.length);
-  const perAgent = Object.keys(SPECS).filter((key) => SPECS[key].kind === "perAgent");
-  assert.deepEqual([...keys, ...perAgent].sort(), Object.keys(SPECS).sort(), "every key has its place");
+  const ungrouped = Object.keys(SPECS).filter((key) => SPECS[key].kind === "perAgent" || SPECS[key].hidden);
+  assert.deepEqual([...keys, ...ungrouped].sort(), Object.keys(SPECS).sort(), "every key has its place");
   for (const spec of Object.values(SPECS)) if (spec.when) assert.equal(SPECS[spec.when].kind, "toggle");
   const rules = Object.entries(SPECS).filter(([, s]) => s.kind !== "perAgent").map(([key, s]) => ({ key, kind: s.kind, min: 0, max: 9, default: 0, choices: ["ko", "en"] }));
   const view = buildSettingsDialog(settings({ rules }));
-  assert.deepEqual(view.sections.map((s) => s.id), ["general", "chat", "workspace", "accounts", "notify"]);
+  assert.deepEqual(view.sections.map((s) => s.id), ["general", "chat", "workspace", "accounts", "notify", "licenses"]);
   assert.ok(view.nav);
 });
 
@@ -316,7 +316,7 @@ test("settings fields follow the backend's rules", () => {
   assert.equal(view.banner[0].tone, "warn");
   assert.equal(view.status, "x");
   // A key the backend does not have gets no field.
-  assert.deepEqual(buildSettingsDialog(settings()).sections.map((s) => s.id), ["notify"]);
+  assert.deepEqual(buildSettingsDialog(settings()).sections.map((s) => s.id), ["notify", "licenses"]);
 });
 
 test("each installed agent picks the permission mode its sessions open in, from its own modes", () => {
@@ -586,4 +586,18 @@ test("launcher dialogs list installed plugins and wire rename/background fields"
   bgView.sections[0].items[1].save("E:\\bg.png");
   bgView.footer[0].run();
   assert.deepEqual(actions, [["save", "E:\\bg.png"], ["browse"]]);
+});
+
+test("settings dialog pins an open-source licenses tab at the bottom covering every NOTICE project", () => {
+  const view = buildSettingsDialog(settings({}));
+  const tab = view.sections.find((s) => s.id === "licenses");
+  assert.ok(tab);
+  assert.equal(tab.bottom, true);
+  assert.equal(tab.icon, "license");
+  const notice = readFileSync("NOTICE", "utf8");
+  const urls = [...notice.matchAll(/https:\/\/github\.com\/[^\s]+/g)].map((m) => m[0]);
+  const text = tab.groups.flatMap((g) => g.items.map((i) => ("text" in i ? i.text : ""))).join("\n");
+  for (const url of urls) {
+    assert.ok(text.includes(url), `licenses tab missing NOTICE source: ${url}`);
+  }
 });

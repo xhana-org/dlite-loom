@@ -7,8 +7,9 @@ use loom_contract::{Branch, Change, Commit, DiffLine, FileChange, GitError, Head
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
+mod untracked;
 mod worktree;
 
 /// Listing output larger than this is refused rather than read.
@@ -18,17 +19,28 @@ const MAX_PATCH: u64 = 8 * 1024 * 1024;
 
 /// A fetch still going after this is ended.
 const FETCH_LIMIT: Duration = Duration::from_secs(60);
+/// So is a look at the working tree or index: it is taken again and again.
+const READ_LIMIT: Duration = Duration::from_secs(10);
 
 type Error = GitError<String>;
 type Result<T> = std::result::Result<T, Error>;
 
-#[derive(Default, Clone, Copy)]
-pub struct GitCli;
+#[derive(Default, Clone)]
+pub struct GitCli {
+    counts: Arc<Mutex<untracked::Counts>>,
+}
 
 fn git(root: &Path) -> Command {
+    let mut cmd = plain(root);
+    cmd.arg("--literal-pathspecs");
+    cmd
+}
+
+/// Git without `--literal-pathspecs`, for a command that refuses it.
+fn plain(root: &Path) -> Command {
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(root)
-        .args(["--no-pager", "--literal-pathspecs", "-c", "color.ui=never", "-c", "core.quotepath=off"])
+        .args(["--no-pager", "-c", "color.ui=never", "-c", "core.quotepath=off"])
         // Reads never take the index lock, so an agent's git in the terminal is not blocked.
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -44,13 +56,27 @@ fn git(root: &Path) -> Command {
 
 /// Runs git and returns its stdout, up to `cap` bytes; the flag says whether it was cut.
 /// Exit codes outside `ok` are refusals carrying git's own message.
-fn run(mut cmd: Command, ok: &[i32], cap: u64) -> Result<(Vec<u8>, bool)> {
+fn run(cmd: Command, ok: &[i32], cap: u64) -> Result<(Vec<u8>, bool)> {
+    run_for(cmd, ok, cap, Duration::MAX)
+}
+
+/// As [`run`], ending git when its output is not complete by `limit`.
+fn run_for(mut cmd: Command, ok: &[i32], cap: u64, limit: Duration) -> Result<(Vec<u8>, bool)> {
     let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| {
         if e.kind() == ErrorKind::NotFound { GitError::Missing } else { GitError::Failed }
     })?;
-    let mut out = Vec::new();
     let stdout = child.stdout.take().ok_or(GitError::Failed)?;
-    stdout.take(cap + 1).read_to_end(&mut out).map_err(|_| GitError::Failed)?;
+    let (done, read) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut out = Vec::new();
+        let _ = done.send(stdout.take(cap + 1).read_to_end(&mut out).map(|_| out));
+    });
+    let Ok(out) = read.recv_timeout(limit) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(GitError::TimedOut);
+    };
+    let mut out = out.map_err(|_| GitError::Failed)?;
     if out.len() as u64 > cap {
         out.truncate(cap as usize);
         let _ = child.kill();
@@ -72,7 +98,15 @@ fn run(mut cmd: Command, ok: &[i32], cap: u64) -> Result<(Vec<u8>, bool)> {
 }
 
 fn listing(cmd: Command) -> Result<Vec<u8>> {
-    match run(cmd, &[0], MAX_LISTING)? {
+    listing_for(cmd, Duration::MAX)
+}
+
+fn reading(cmd: Command) -> Result<Vec<u8>> {
+    listing_for(cmd, READ_LIMIT)
+}
+
+fn listing_for(cmd: Command, limit: Duration) -> Result<Vec<u8>> {
+    match run_for(cmd, &[0], MAX_LISTING, limit)? {
         (_, true) => Err(GitError::Failed),
         (out, false) => Ok(out),
     }
@@ -171,7 +205,7 @@ impl Repository<Path> for GitCli {
     fn head(&self, root: &Path) -> Result<Head<String>> {
         let mut cmd = git(root);
         cmd.args(["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=no", "--ignore-submodules=all"]);
-        Ok(parse_head(&listing(cmd)?))
+        Ok(parse_head(&reading(cmd)?))
     }
 
     fn branches(&self, root: &Path) -> Result<Vec<Branch<String>>> {
@@ -206,24 +240,15 @@ impl Repository<Path> for GitCli {
     fn files(&self, root: &Path, layer: Layer<&str>) -> Result<Vec<FileChange<String>>> {
         let mut cmd = git(root);
         Self::layer_args(&mut cmd, layer, &["--no-ext-diff", "-z", "--raw", "--numstat"])?;
-        let mut files = parse_changes(&listing(cmd)?);
+        let mut files = parse_changes(&reading(cmd)?);
         if layer == Layer::Unstaged {
-            let mut others = git(root);
-            others.args(["ls-files", "--others", "--exclude-standard", "-z"]);
-            files.extend(fields(&listing(others)?).into_iter().map(|path| {
-                let rel = text(path);
-                let (added, removed, binary) = count_untracked(&root.join(&rel));
-                FileChange {
-                    path: rel,
-                    from: None,
-                    change: Change::Untracked,
-                    added,
-                    removed,
-                    binary,
-                }
-            }));
+            files.extend(self.untracked(root)?);
         }
         Ok(files)
+    }
+
+    fn folder(&self, root: &Path, folder: &str) -> Result<Self::Files> {
+        untracked::folder(root, folder)
     }
 
     fn hunks(&self, root: &Path, layer: Layer<&str>, path: &str, from: Option<&str>, untracked: bool, max_lines: usize)
@@ -276,6 +301,10 @@ impl Repository<Path> for GitCli {
         let mut cmd = git(root);
         cmd.args(["reset", "-q", "--"]).args(paths);
         listing(cmd).map(drop)
+    }
+
+    fn ignore(&self, root: &Path, path: &str) -> Result<()> {
+        untracked::ignore(root, path)
     }
 
     fn commit(&self, root: &Path, message: &str) -> Result<()> {
@@ -422,7 +451,7 @@ fn parse_changes(bytes: &[u8]) -> Vec<FileChange<String>> {
             (None, f.get(i + 1))
         };
         let Some(path) = path else { break };
-        files.push(FileChange { path: text(path), from, change: change(letter), added: None, removed: None, binary: false });
+        files.push(FileChange { path: text(path), from, change: change(letter), added: None, removed: None, binary: false, inside: None });
         i += if pair { 3 } else { 2 };
     }
     for file in &mut files {
@@ -498,25 +527,6 @@ fn parse_hunks(bytes: &[u8], max_lines: usize) -> (Vec<Hunk<String, Vec<DiffLine
         hunk.lines.push(DiffLine { kind, text, old: old_no, new: new_no });
     }
     (hunks, false)
-}
-
-/// Cap on reading an untracked file to compute its line count for the Changes list.
-const MAX_UNTRACKED_STATS_BYTES: u64 = 1024 * 1024;
-const BINARY_PROBE_BYTES: usize = 8000;
-
-fn count_untracked(path: &Path) -> (Option<u32>, Option<u32>, bool) {
-    let Ok(meta) = std::fs::metadata(path) else { return (None, None, false) };
-    if !meta.is_file() || meta.len() > MAX_UNTRACKED_STATS_BYTES {
-        return (None, None, false);
-    }
-    let Ok(bytes) = std::fs::read(path) else { return (None, None, false) };
-    let probe = &bytes[..bytes.len().min(BINARY_PROBE_BYTES)];
-    if probe.contains(&0) {
-        return (None, None, true);
-    }
-    let lines = bytes.iter().filter(|&&b| b == b'\n').count()
-        + usize::from(!bytes.is_empty() && !bytes.ends_with(b"\n"));
-    (Some(lines.min(u32::MAX as usize) as u32), Some(0), false)
 }
 
 #[cfg(test)]

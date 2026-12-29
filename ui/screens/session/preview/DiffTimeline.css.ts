@@ -222,18 +222,38 @@ export const entry = style({
   borderBottom: `${stroke[1]} solid ${color.border}`,
 });
 
-export const file = style({
+/** A change's header; a click folds its lines. */
+export const file = style({});
+globalStyle(`button.${file}${file}`, {
   position: "sticky",
   top: 0,
   zIndex: zIndex.raised,
   display: "flex",
   alignItems: "center",
   gap: space[2],
+  width: "100%",
+  minWidth: 0,
+  fontFamily: "inherit",
+  fontSize: font.size.xs,
+  fontWeight: font.weight.normal,
   fontVariantNumeric: "tabular-nums",
+  textAlign: "left",
   padding: `${space[2]} ${space[3]}`,
+  color: color.textMuted,
   background: color.surface,
+  border: "none",
   borderBottom: `${stroke[1]} solid ${color.border}`,
+  borderRadius: 0,
   whiteSpace: "nowrap",
+  cursor: "pointer",
+});
+globalStyle(`button.${file}${file}:hover`, { background: color.hover });
+export const chevron = style({
+  width: icon.sm,
+  height: icon.sm,
+  flex: "none",
+  transition: `transform ${ease}`,
+  selectors: { [`${file}[aria-expanded=true] &`]: { transform: "rotate(90deg)" } },
 });
 
 export const time = style({
@@ -243,6 +263,7 @@ export const time = style({
 
 export const path = style({
   flex: 1,
+  minWidth: 0,
   overflowWrap: "anywhere",
   whiteSpace: "normal",
   color: color.text,

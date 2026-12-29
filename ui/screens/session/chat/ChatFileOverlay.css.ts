@@ -55,12 +55,7 @@ export const titleWrap = style({
   },
 });
 
-export const fileIcon = style({
-  width: icon.sm,
-  height: icon.sm,
-  flexShrink: 0,
-  color: color.textMuted,
-});
+export const fileIcon = style({ width: icon.sm, height: icon.sm, flexShrink: 0, color: color.textMuted });
 
 export const title = style({
   minWidth: 0,
@@ -102,12 +97,7 @@ globalStyle(`button.${headerBtn}${headerBtn}`, {
   color: color.textMuted,
   cursor: "pointer",
   transition: `background ${ease}, color ${ease}`,
-  "@media": {
-    [responsive.compact]: {
-      width: size[9],
-      height: size[9],
-    },
-  },
+  "@media": { [responsive.compact]: { width: size[9], height: size[9] } },
 });
 globalStyle(`button.${headerBtn}${headerBtn}:hover:enabled`, { background: tint(color.text, 10), color: color.text });
 globalStyle(`button.${headerBtn}${headerBtn}:disabled`, { opacity: 0.35, cursor: "default" });
@@ -132,28 +122,3 @@ export const body = style({
   flexDirection: "column",
   overflow: "hidden",
 });
-
-export const diffBody = style({
-  flex: "1 1 0",
-  minHeight: 0,
-  overflowX: "clip",
-  overflowY: "auto",
-  overscrollBehavior: "contain",
-  paddingBottom: "var(--dock-height, 0px)",
-});
-
-export const blank = style({
-  flex: 1,
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: space[1.5],
-  padding: space[4],
-  paddingBottom: "var(--dock-height, 0px)",
-  textAlign: "center",
-  color: color.textMuted,
-  fontSize: font.size.sm,
-});
-
-export const noneIcon = style({ width: icon.xl, height: icon.xl, opacity: 0.6 });
