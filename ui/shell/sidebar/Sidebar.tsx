@@ -39,6 +39,7 @@ import Plus from "@lucide/solid/icons/plus";
 import SquareTerminal from "@lucide/solid/icons/square-terminal";
 import Bot from "@lucide/solid/icons/bot";
 import MessagesSquare from "@lucide/solid/icons/messages-square";
+import CreditCardX from "@lucide/solid/icons/credit-card-x";
 
 const newId = ops.newId;
 const WARN_AFTER_MS = 5 * 60_000;
@@ -98,13 +99,13 @@ export function Sidebar(props:{
     const id = window.setInterval(() => setClock(() => Date.now()), 15_000);
     return () => window.clearInterval(id);
   });
-  function ledAge(tabId: string): "warn" | "stale" | undefined {
+  function ledAge(tabId: string): "fresh" | "warn" | "stale" | undefined {
     const at = props.answeredAt[tabId];
     if (at == null) return undefined;
     const age = clock() - at;
     if (age >= STALE_AFTER_MS) return "stale";
     if (age >= WARN_AFTER_MS) return "warn";
-    return undefined;
+    return "fresh";
   }
   async function pick() {
     try { return await pickWorkspaceFolder(); }
@@ -128,9 +129,49 @@ export function Sidebar(props:{
     props.openTab(tab);
   }
   const roles = createRolePreview(matchMedia(responsive.reducedMotion).matches ? 0 : animation.enter.duration);
+  const [managingWorkspaces, setManagingWorkspaces] = createSignal<Set<string>>(new Set());
+  function isManaging(workspaceId: string) {
+    return can("manage") && managingWorkspaces().has(workspaceId);
+  }
+  function setManaging(workspaceId: string, on: boolean) {
+    setManagingWorkspaces(prev => {
+      if (prev.has(workspaceId) === on) return prev;
+      const next = new Set(prev);
+      if (on) next.add(workspaceId);
+      else next.delete(workspaceId);
+      return next;
+    });
+  }
+  function toggleManage(workspace: WorkspaceEntry) {
+    roles.dismiss();
+    const next = !managingWorkspaces().has(workspace.id);
+    if (next && workspace.collapsed) {
+      props.change(l => ops.toggleCollapsed(l, workspace.id));
+    }
+    setManaging(workspace.id, next);
+  }
   createEffect(() => props.mobile && !props.drawerOpen, closed => {
     if (closed) roles.dismiss();
   });
+  createEffect(
+    () => ({
+      reset: props.screen !== "session" || !can("manage") || (props.mobile && !props.drawerOpen),
+      valid: new Set(props.layout.workspaces.filter(w => w.tabs.length > 0).map(w => w.id)),
+    }),
+    ({ reset, valid }) => {
+      setManagingWorkspaces(prev => {
+        if (!prev.size) return prev;
+        if (reset) return new Set<string>();
+        let changed = false;
+        const next = new Set<string>();
+        for (const id of prev) {
+          if (valid.has(id)) next.add(id);
+          else changed = true;
+        }
+        return changed ? next : prev;
+      });
+    },
+  );
   // Only newly mounted rows share a stagger, including workers deep in the list.
   let revealIndex = 0;
   function staggerRow(el:HTMLLIElement) {
@@ -155,8 +196,9 @@ export function Sidebar(props:{
     handled = true;
     rowMenu(e.clientX,e.clientY,kind,id);
   }
-  function beginSwipe(e: TouchEvent, item: Tab, track: HTMLElement, actions: HTMLElement, label: HTMLElement | null) {
+  function beginSwipe(e: TouchEvent, workspaceId: string, item: Tab, track: HTMLElement, actions: HTMLElement, label: HTMLElement | null) {
     endSwipe(e);
+    if (isManaging(workspaceId)) return;
     if (e.touches.length !== 1 || (e.target as Element).closest("button[aria-label]")) return;
     const actionsWidth = activeHost.canNow("manage") ? actions.getBoundingClientRect().width : 0;
     if (!label && !actionsWidth) return;
@@ -420,8 +462,9 @@ export function Sidebar(props:{
     <ul class={css.list} ref={el => dropZone(el, "workspaceList", {
       onDrop: (item, at) => props.change(l => ops.moveWorkspace(l, item.id, at)),
     })}>
-      <For each={props.layout.workspaces} keyed={w => w.id}>{w =>
-        <li class={css.workspace} data-drag-id={w().id} data-active={w().id === props.layout.active ? "" : undefined}>
+      <For each={props.layout.workspaces} keyed={w => w.id}>{w => {
+        const managing = () => isManaging(w().id);
+        return <li class={css.workspace} data-drag-id={w().id} data-active={w().id === props.layout.active ? "" : undefined}>
           <div class={css.row} data-kind="workspace" data-active={w().id === props.layout.active ? "" : undefined}
             onPointerDown={e => { handled = false; beginDrag(e, { kind: "workspace", id: w().id }, "workspace"); }}
             onContextMenu={e => contextMenu(e,"workspace",w().id)}
@@ -429,6 +472,9 @@ export function Sidebar(props:{
               if(handled && e.detail)return;
               roles.dismiss();
               const workspace = w();
+              if (props.layout.active === workspace.id && !workspace.collapsed) {
+                setManaging(workspace.id, false);
+              }
               props.change(l => {
                 if (l.active === workspace.id) return ops.toggleCollapsed(l, workspace.id);
                 const selected = ops.selectWorkspace(l, workspace.id);
@@ -440,6 +486,11 @@ export function Sidebar(props:{
             <button class={css.label} aria-expanded={w().collapsed ? "false" : "true"}
               title={w().folder ?? "홈 폴더"}>{ops.workspaceName(w())}</button>
             <Show when={w().collapsed}><Dot state={ops.strongest(w().tabs.map(t => props.activity[t.id]))}/></Show>
+            <button class={css.icon} data-tip={managing() ? "세션 정리 마치기" : "세션 닫기·삭제"}
+              aria-label={managing() ? "세션 정리 마치기" : "세션 닫기·삭제"}
+              aria-pressed={managing() ? "true" : "false"}
+              disabled={!can("manage") || !w().tabs.length}
+              onClick={e => { e.stopPropagation(); toggleManage(w()); }}><CreditCardX/></button>
             <button class={css.icon} data-tip="새 터미널" aria-label="새 터미널" disabled={!can("manage") || w().tabs.length >= ops.MAX_TABS}
               onClick={e => { e.stopPropagation(); addTab(w().id, undefined, "terminal"); }}><SquareTerminal/></button>
             <button class={css.icon} data-tip="새 에이전트" aria-label="새 에이전트" disabled={!can("manage") || w().tabs.length >= ops.MAX_TABS}
@@ -460,9 +511,14 @@ export function Sidebar(props:{
                 const preview = () => roles.visible(t());
                 const canPeek = () => !!peekText() || children().some(child => !!agents.title(child.id));
                 const foldedActive = () => t().folded && children().some(child => child.id === w().active);
-                const open = () => roles.peeked() === t().id;
+                const open = () => managing() || roles.peeked() === t().id;
                 const peekedGroup = () => showsIdentity(t(), roles.peeked());
                 let track!: HTMLDivElement, actions!: HTMLDivElement, label!: HTMLSpanElement;
+                createEffect(managing, active => {
+                  if (!active || !track || !actions) return;
+                  const width = actions.getBoundingClientRect().width;
+                  if (width > 0) track.style.setProperty("--actions-width", `${width}px`);
+                });
                 return <li ref={staggerRow} class={css.row} data-kind={t().parent ? "worker" : "tab"}
                   data-drag-id={t().id} data-parent-id={t().parent ?? ""}
                   data-gesture={peekedGroup() ? "" : undefined}
@@ -473,7 +529,7 @@ export function Sidebar(props:{
                     handled = false;
                     beginDrag(e, { kind: tab.parent ? "worker" : "tab", id: tab.id }, "tab");
                   }}
-                  onTouchStart={e => beginSwipe(e, t(), track, actions, canPeek() ? label : null)}
+                  onTouchStart={e => beginSwipe(e, w().id, t(), track, actions, canPeek() ? label : null)}
                   onTouchMove={e => swipe?.move(e)}
                   onTouchEnd={endSwipe} onTouchCancel={endSwipe}
                   onContextMenu={e => contextMenu(e,"tab",t().id)}
@@ -524,7 +580,11 @@ export function Sidebar(props:{
                           </span>
                         </button>
                         <Dot state={t().folded ? ops.strongest([props.activity[t().id], ...children().map(child => props.activity[child.id])]) : props.activity[t().id]}/>
-                        <Show when={!t().parent} fallback={<span class={css.workerLed} data-age={ledAge(t().id)} aria-hidden="true"/>}>
+                        <Show when={!t().parent} fallback={
+                          <Show when={ledAge(t().id)}>{age =>
+                            <span class={css.workerLed} data-age={age()} aria-hidden="true"/>
+                          }</Show>
+                        }>
                           <Show when={!terminal()}>
                             <Show when={children().length}>
                               <span class={css.countSlot}>
@@ -542,12 +602,12 @@ export function Sidebar(props:{
                       </div>
                       <div ref={actions} class={css.actions} inert={!open()}>
                         <Show when={can("manage")}>
-                          <button class={css.close} aria-label={tabLabel() + (terminal() ? " 닫기 (셸 종료)" : " 닫기")}
-                            onClick={e => { e.stopPropagation(); roles.dismiss(); handlers.closeTab(t().id); }}>닫기</button>
                           <Show when={!terminal()}>
                             <button class={css.remove} aria-label={tabLabel() + " 세션 삭제"}
                               onClick={e => { e.stopPropagation(); roles.dismiss(); handlers.deleteTab(t().id); }}>삭제</button>
                           </Show>
+                          <button class={css.close} aria-label={tabLabel() + (terminal() ? " 닫기 (셸 종료)" : " 닫기")}
+                            onClick={e => { e.stopPropagation(); roles.dismiss(); handlers.closeTab(t().id); }}>닫기</button>
                         </Show>
                       </div>
                     </div>
@@ -556,8 +616,8 @@ export function Sidebar(props:{
               }}</For>
             </ul>
           </Show>
-        </li>}
-      </For>
+        </li>;
+      }}</For>
     </ul>
     </Show>
     <Show when={props.screen === "git"}>

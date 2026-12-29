@@ -22,7 +22,6 @@ export const bar = style({
   alignItems: "center",
   gap: space[1.5],
   flexShrink: 0,
-  marginTop: space[2],
   marginInline: space[2],
   padding: `${space[1]} ${space[1.5]} ${space[1]} ${space[2]}`,
   borderRadius: radius.lg,

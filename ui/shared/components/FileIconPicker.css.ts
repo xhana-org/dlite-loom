@@ -54,7 +54,6 @@ export const header = style({
   gap: space[2.5],
   minHeight: size[12],
   padding: `${space[2.5]} ${space[4]} ${space[2.5]} ${space[5]}`,
-  borderBottom: `${stroke[1]} solid ${color.border}`,
   background: mix(color.surface, 20, color.bg),
 });
 
@@ -76,6 +75,23 @@ export const title = style({
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
+});
+
+export const headerActions = style({
+  display: "flex",
+  alignItems: "center",
+  gap: space[2.5],
+  flexShrink: 0,
+});
+
+export const credit = style({
+  fontSize: font.size.xs,
+  color: color.textMuted,
+  opacity: 0.72,
+  whiteSpace: "nowrap",
+  "@media": {
+    [responsive.compact]: { display: "none" },
+  },
 });
 
 export const closeBtn = style({
@@ -122,34 +138,32 @@ export const searchIcon = style({
 export const searchInput = style({
   width: "100%",
   padding: `${space[2]} ${space[3]} ${space[2]} ${space[8]}`,
-  border: `${stroke[1]} solid ${color.border}`,
+  border: "none",
   borderRadius: radius.md,
   background: color.bg,
   color: color.text,
   fontFamily: font.family.ui,
   fontSize: font.size.sm,
   outline: "none",
-  transition: `border-color ${ease}, box-shadow ${ease}`,
+  transition: `box-shadow ${ease}`,
   ":focus": {
-    borderColor: color.accent,
-    boxShadow: `0 0 0 ${stroke[1]} ${tint(color.accent, 30)}`,
+    boxShadow: `0 0 0 ${stroke[1]} ${tint(color.accent, 45)}`,
   },
 });
 
 export const monoInput = style({
   width: "100%",
   padding: `${space[2]} ${space[3]}`,
-  border: `${stroke[1]} solid ${color.border}`,
+  border: "none",
   borderRadius: radius.md,
   background: color.bg,
   color: color.text,
   fontFamily: font.family.mono,
   fontSize: font.size.sm,
   outline: "none",
-  transition: `border-color ${ease}, box-shadow ${ease}`,
+  transition: `box-shadow ${ease}`,
   ":focus": {
-    borderColor: color.accent,
-    boxShadow: `0 0 0 ${stroke[1]} ${tint(color.accent, 30)}`,
+    boxShadow: `0 0 0 ${stroke[1]} ${tint(color.accent, 45)}`,
   },
 });
 
@@ -164,7 +178,6 @@ export const grid = style({
   padding: space[2.5],
   borderRadius: radius.lg,
   background: color.bg,
-  border: `${stroke[1]} solid ${color.border}`,
 });
 
 export const tile = style({
@@ -205,7 +218,6 @@ export const ruleBox = style({
   padding: space[3],
   borderRadius: radius.lg,
   background: color.surfaceLight,
-  border: `${stroke[1]} solid ${color.border}`,
 });
 
 export const ruleHeader = style({
@@ -242,7 +254,6 @@ export const footer = style({
   justifyContent: "space-between",
   gap: space[2],
   padding: `${space[3]} ${space[4]}`,
-  borderTop: `${stroke[1]} solid ${color.border}`,
   background: mix(color.surface, 20, color.bg),
 });
 
@@ -255,7 +266,7 @@ export const footerActions = style({
 
 export const btn = style({
   padding: `${space[2]} ${space[4]}`,
-  border: `${stroke[1]} solid ${color.border}`,
+  border: "none",
   borderRadius: radius.md,
   background: color.raised,
   color: color.text,
@@ -269,7 +280,6 @@ export const btn = style({
 
 export const primaryBtn = style([btn, {
   background: color.accent,
-  borderColor: color.accent,
   color: color.onAccent,
   fontWeight: font.weight.semibold,
   ":hover": { background: color.accent, opacity: 0.9 },
@@ -277,7 +287,6 @@ export const primaryBtn = style([btn, {
 
 export const dangerBtn = style([btn, {
   color: color.danger,
-  background: "transparent",
-  borderColor: tint(color.danger, 45),
-  ":hover": { background: tint(color.danger, 14) },
+  background: tint(color.danger, 10),
+  ":hover": { background: tint(color.danger, 18) },
 }]);

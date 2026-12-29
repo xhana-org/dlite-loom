@@ -439,6 +439,8 @@ buttonRule(icon, {
   transition: `background ${ease}, color ${ease}`,
 });
 buttonRule(`${icon}:hover:enabled`, { background: surface.hover, color: color.text });
+buttonRule(`${icon}[aria-pressed=true]`, { background: tint(color.accent, 14), color: color.accent });
+buttonRule(`${icon}[aria-pressed=true]:hover:enabled`, { background: tint(color.accent, 22), color: color.accent });
 buttonRule(`${icon}:disabled`, { opacity: 0.35, cursor: "default" });
 buttonRule(`${icon}:focus-visible`, { boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}` });
 buttonRule(`${title} ${icon}`, {
@@ -590,7 +592,10 @@ buttonRule(close, {
   borderRadius: 0,
   color: color.text,
   background: tint(color.text, 10),
+  transition: `background ${ease}`,
 });
+buttonRule(`${close}:hover`, { background: tint(color.text, 16) });
+buttonRule(`${close}:focus-visible`, { boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}` });
 
 export const remove = style({});
 buttonRule(remove, {
@@ -601,7 +606,10 @@ buttonRule(remove, {
   borderRadius: 0,
   color: color.danger,
   background: tint(color.danger, 15),
+  transition: `background ${ease}`,
 });
+buttonRule(`${remove}:hover`, { background: tint(color.danger, 24) });
+buttonRule(`${remove}:focus-visible`, { boxShadow: `inset 0 0 0 ${stroke[2]} ${color.danger}` });
 
 // ── 사이드바 너비 리사이즈 핸들 ──────────────────────────────────
 

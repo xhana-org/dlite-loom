@@ -134,9 +134,12 @@ export function FileIconPicker() {
                 <FileIcon iconId={selectedIcon()} folder={req().folder} open={req().open} class={css.titleIcon} />
                 <span class={css.title}>아이콘 변경 — {headingName()}</span>
               </div>
-              <button type="button" class={css.closeBtn} aria-label="닫기" onClick={closeFileIconPicker}>
-                <X aria-hidden="true" />
-              </button>
+              <div class={css.headerActions}>
+                <span class={css.credit}>VS Code Symbols · Miguel Solorio</span>
+                <button type="button" class={css.closeBtn} aria-label="닫기" onClick={closeFileIconPicker}>
+                  <X aria-hidden="true" />
+                </button>
+              </div>
             </div>
 
             <div class={css.body}>
