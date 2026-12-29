@@ -1,3 +1,5 @@
+import Monitor from "@lucide/solid/icons/monitor";
+import X from "@lucide/solid/icons/x";
 import { createSignal, onCleanup, Show } from "solid-js";
 import { activeHost, call, easyTicket, pairingKey, signIn, viaEasy, type Scope } from "../../services/host";
 import { addDesktop } from "../../shared/components/AddDesktop";
@@ -121,28 +123,51 @@ export function Pairing(props: { revoked: boolean }) {
   return (
     <Show when={!viaEasy || ticket() || waiting()} fallback={<NeedLink message={`${why()} 데스크톱 원격 접근 창에서 새 QR을 받아 주세요.`.trim()}/>}>
       <div class={css.page}>
-        <div class={css.card}>
-          <h1>DliteLoom 원격 연결</h1>
-          <Show when={why()}><p class={css.danger} role="alert">{why()}</p></Show>
-          <Show when={waiting()} fallback={
-            <form class={css.form} onSubmit={(event) => void submit(event)}>
-              <Show when={!viaEasy} fallback={<p>이 기기의 이름을 정하고 등록을 요청하세요. 데스크톱에서 승인하면 연결돼요.</p>}>
-                <p>데스크톱의 원격 접근 창에서 6자리 코드를 받아 입력하세요.</p>
-                <label>등록 코드
-                  <input class={css.code} inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength={6}
+        <header class={css.head}>
+          <h1 class={css.title}>원격 연결</h1>
+          <div class={css.brand}>
+            <img class={css.icon} src="icons/loom-apple-touch-180.png" alt=""/>
+            <span class={css.brandName}>DliteLoom</span>
+          </div>
+        </header>
+        <Show when={why()}><p class={css.danger} role="alert">{why()}</p></Show>
+        <Show when={waiting()} fallback={
+          <form class={css.card} onSubmit={(event) => void submit(event)}>
+            <Show when={!viaEasy}>
+              <div class={css.section}>
+                <p class={css.hint}>데스크톱의 원격 접근 창에서 6자리 코드를 받아 입력하세요.</p>
+                <label class={css.field}>
+                  <span class={css.fieldLabel}>등록 코드</span>
+                  <input class={`${css.input} ${css.code}`} inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength={6}
                     required value={code()} onInput={(event) => setCode(() => event.currentTarget.value.replace(/\D/g, "").slice(0, 6))}/>
                 </label>
-              </Show>
-              <label>기기 이름
-                <input maxlength={40} required value={name()} onInput={(event) => { nameEdited = true; setName(() => event.currentTarget.value); }}/>
+              </div>
+              <div class={css.divider} aria-hidden="true"/>
+            </Show>
+            <div class={css.section}>
+              <label class={css.field}>
+                <span class={css.fieldLabel}>기기 이름 설정</span>
+                <input class={css.input} maxlength={40} required value={name()} onInput={(event) => { nameEdited = true; setName(() => event.currentTarget.value); }}/>
               </label>
               <button class={css.primary} type="submit" disabled={(!viaEasy && code().length !== 6) || !name().trim()}>등록 요청</button>
-            </form>
-          }>
-            <p>데스크톱에서 승인을 기다리는 중이에요…</p>
-            <button onClick={() => wait(null)}>취소</button>
-          </Show>
-        </div>
+            </div>
+          </form>
+        }>
+          <div class={css.waitCard}>
+            <button class={css.close} type="button" aria-label="취소" onClick={() => wait(null)}>
+              <X class={css.closeIcon}/>
+            </button>
+            <div class={css.radar} aria-hidden="true">
+              <span class={css.ring}/>
+              <span class={css.ringDelay}/>
+              <span class={css.orb}><Monitor class={css.waitIcon}/></span>
+            </div>
+            <div class={css.waitCopy}>
+              <p class={css.waitText}>데스크톱에서 승인을 기다리는 중</p>
+              <p class={css.waitSub}>데스크톱 화면에서 이 기기를 승인해 주세요</p>
+            </div>
+          </div>
+        </Show>
       </div>
     </Show>
   );

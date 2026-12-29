@@ -1,12 +1,23 @@
-import type { InstallStrategy } from "./install";
+import type { InstallStep, InstallStrategy } from "./install";
 
 // iOS and iPadOS: no install event; Safari (16.4+) adds the page from its share sheet, and other
 // iOS browsers only from 16.4 on as well. iPadOS reports itself as a Mac with touch.
 
-const STEPS = [
-  "공유 버튼(□↑)을 누릅니다. 안 보이면 ⋯ 안에 있어요.",
-  "목록을 내려 '홈 화면에 추가'를 고르고 '추가'를 누릅니다.",
-] as const;
+const STEPS: readonly InstallStep[] = [
+  [
+    { kind: "text", text: "브라우저의" },
+    { kind: "icon", name: "square-arrow-up-exit" },
+    { kind: "text", text: "또는" },
+    { kind: "icon", name: "ellipsis" },
+    { kind: "text", text: "클릭" },
+  ],
+  [
+    { kind: "icon", name: "square-plus" },
+    { kind: "label", text: "홈 화면에 추가" },
+    { kind: "sep", name: "chevron-right" },
+    { kind: "label", text: "추가" },
+  ],
+];
 
 export function apple(): boolean {
   const agent = navigator.userAgent;

@@ -23,7 +23,7 @@ import { ask, askLink, button, devices, guide, lower, mount, say } from "./page"
 // The browser offers the installation once, maybe before the UI is there to hear it (beforeInstallPrompt.ts).
 window.addEventListener("beforeinstallprompt", event => { event.preventDefault(); globalThis.loomInstallPrompt = event; });
 
-const LINK = "연결할 데스크톱의 원격 접근 창에 있는 QR이나 링크로 연결해요.";
+const LINK = "PC 앱 좌하단의 모바일 연결 버튼을 눌러 QR을 생성하세요.";
 const NOT_GOT = "데스크톱에서 화면을 받지 못했어요.";
 const SAID: Record<string|number, string> = {
   DENIED: "이 QR로는 연결할 수 없어요. 데스크톱 원격 접근 창에서 새 QR을 받아 주세요.",

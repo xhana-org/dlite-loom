@@ -10,6 +10,7 @@ import { hostFallbackName, readHostAlias, writeHostAlias } from "../../shared/st
 import { localDesktop } from "../../services/host";
 import { clearWebCache, desktop as inApp } from "../../services/native";
 import {
+  installStepText,
   installWay,
   watchInstall,
   type InstallWay,
@@ -48,7 +49,7 @@ function appInstall(way: InstallWay): AppInstallContext {
     case "prompt":
       return { way: "prompt", steps: [], install: () => void way.install() };
     case "manual":
-      return { way: "steps", steps: way.steps, install: () => {} };
+      return { way: "steps", steps: way.steps.map(installStepText), install: () => {} };
     case "none":
       return {
         way: "steps",

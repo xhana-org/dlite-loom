@@ -11,7 +11,7 @@ const CLOSED = "카메라를 열지 못했어요. 카메라를 허용하고 다�
 export function scanQr(take:(text:string)=>boolean|Promise<boolean>, page:HTMLElement) {
   const video = make("video", css.video), words = make("p", css.words, POINT), close = make("button", css.close, "닫기");
   const box = make("dialog", css.box, video, make("div", css.foot, words, close));
-  box.setAttribute("aria-label", "QR 찍기");
+  box.setAttribute("aria-label", "QR 촬영하기");
   words.setAttribute("role", "status");
   close.type = "button";
   close.onclick = () => box.close();
