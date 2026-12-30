@@ -11,9 +11,16 @@ import WandSparkles from "@lucide/solid/icons/wand-sparkles";
 import Workflow from "@lucide/solid/icons/workflow";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
+import { activeHost } from "../../services/host";
+import { fileSession } from "../../screens/skillBake/state/fileSession";
+import { work } from "../../screens/skillBake/state/workspaceStore";
+import { openMenu } from "../../shared/interactions/contextMenu";
+import { dragSource } from "../../shared/interactions/drag";
+import { buildPresetCardMenu } from "../../shared/interactions/menus";
+import { presetName, presetOf, presets, shownWorkspace } from "../../shared/state/presets";
 import * as css from "./NodeCarousel.css";
 
-type CatalogKind = "skill" | "node";
+type CatalogKind = "preset" | "skill" | "node";
 type Filter = "all" | CatalogKind;
 
 type CatalogItem = {
@@ -22,6 +29,8 @@ type CatalogItem = {
   name: string;
   desc: string;
   tag: string;
+  presetKey?: string;
+  readable?: boolean;
   icon: () => JSX.Element;
 };
 
@@ -41,23 +50,52 @@ const DUMMY_ITEMS: readonly CatalogItem[] = [
 
 const FILTERS: readonly { id: Filter; label: string }[] = [
   { id: "all", label: "전체" },
+  { id: "preset", label: "프리셋" },
   { id: "skill", label: "스킬" },
   { id: "node", label: "노드" },
 ];
 
+const BADGE_LABEL: Record<CatalogKind, string> = {
+  preset: "PRESET",
+  skill: "SKILL",
+  node: "NODE",
+};
+
 /**
- * Rolling vertical drum carousel for browsing Skills & Nodes in the Node sidebar.
- * Currently backed by dummy items.
+ * Rolling vertical drum carousel for browsing Presets, Skills & Nodes in the Node sidebar.
  */
-export function NodeCarousel() {
+export function NodeCarousel(props: { mobile: boolean }) {
   const [filter, setFilter] = createSignal<Filter>("all");
   const [activeIndex, setActiveIndex] = createSignal(0);
   let drumEl: HTMLDivElement | undefined;
   let raf: number | undefined;
+  let rollingTo: { index: number; top: number } | undefined;
+
+  const presetItems = createMemo<CatalogItem[]>(() =>
+    presets().presets.map(entry => {
+      const isOpen = entry.key === work.presetKey();
+      const name = isOpen ? (work.state.preset.name || entry.key) : presetName(entry);
+      const description = isOpen ? (work.state.preset.description ?? "") : (entry.description ?? "");
+      const desc = description.trim()
+        || (entry.workspaces.length ? `워크스페이스 ${entry.workspaces.length}개에서 사용 중` : "설명 없음");
+      return {
+        id: `preset:${entry.key}`,
+        kind: "preset",
+        name,
+        desc,
+        tag: `preset/${entry.key}`,
+        presetKey: entry.key,
+        readable: entry.name !== null,
+        icon: () => <Layers aria-hidden="true" />,
+      };
+    }),
+  { name: "NodeCarousel.presetItems" });
 
   const items = createMemo(() => {
     const f = filter();
-    return f === "all" ? DUMMY_ITEMS : DUMMY_ITEMS.filter(item => item.kind === f);
+    if (f === "all") return [...presetItems(), ...DUMMY_ITEMS];
+    if (f === "preset") return presetItems();
+    return DUMMY_ITEMS.filter(item => item.kind === f);
   }, { name: "NodeCarousel.items" });
 
   const focused = createMemo(() => items()[activeIndex()] ?? items()[0], { name: "NodeCarousel.focused" });
@@ -81,7 +119,14 @@ export function NodeCarousel() {
       el.style.setProperty("--roll-scale", scale.toFixed(3));
       el.style.setProperty("--roll-opacity", opacity.toFixed(3));
     }
-    setActiveIndex(() => nearest);
+    if (rollingTo) {
+      if (Math.abs(drumEl.scrollTop - rollingTo.top) <= 2 || nearest === rollingTo.index) {
+        rollingTo = undefined;
+        setActiveIndex(() => nearest);
+      }
+    } else {
+      setActiveIndex(() => nearest);
+    }
   }
 
   function scheduleVisuals() {
@@ -98,8 +143,28 @@ export function NodeCarousel() {
     const clamped = Math.max(0, Math.min(list.length - 1, index));
     const rowH = drumEl.firstElementChild?.getBoundingClientRect().height ?? 0;
     if (!rowH) return;
-    drumEl.scrollTo({ top: clamped * rowH, behavior: smooth ? "smooth" : "auto" });
+    const top = clamped * rowH;
+    rollingTo = smooth && Math.abs(drumEl.scrollTop - top) > 2 ? { index: clamped, top } : undefined;
     setActiveIndex(() => clamped);
+    drumEl.scrollTo({ top, behavior: smooth ? "smooth" : "auto" });
+  }
+
+  function presetMenu(x: number, y: number, key: string, readable: boolean) {
+    const here = shownWorkspace();
+    openMenu(x, y, buildPresetCardMenu({
+      key,
+      opened: work.presetKey() === key,
+      readable,
+      hasWorkspace: !!here,
+      applied: !!here && presetOf(here.id) === key,
+      fixed: key === "default",
+      canManage: activeHost.canNow("manage"),
+      handlers: {
+        open: target => void fileSession.openPreset(target),
+        apply: target => { if (here) void fileSession.apply(target, here.id); },
+        remove: target => void fileSession.deletePreset(target),
+      },
+    }));
   }
 
   onSettled(() => {
@@ -110,11 +175,16 @@ export function NodeCarousel() {
   });
 
   createEffect(() => filter(), () => {
+    rollingTo = undefined;
     setActiveIndex(() => 0);
     requestAnimationFrame(() => {
       drumEl?.scrollTo({ top: 0, behavior: "auto" });
       updateRollVisuals();
     });
+  });
+
+  createEffect(() => items().length, () => {
+    requestAnimationFrame(() => updateRollVisuals());
   });
 
   function onKeyDown(e: KeyboardEvent) {
@@ -125,7 +195,7 @@ export function NodeCarousel() {
   }
 
   return (
-    <section class={css.panel} aria-label="스킬 및 노드 탐색">
+    <section class={css.panel} aria-label="프리셋, 스킬 및 노드 탐색">
       <div class={css.header}>
         <span class={css.heading}>
           <Workflow aria-hidden="true" />
@@ -151,7 +221,7 @@ export function NodeCarousel() {
           class={css.drum}
           role="listbox"
           tabindex={0}
-          aria-label="스킬 및 노드 롤러"
+          aria-label="프리셋, 스킬 및 노드 롤러"
           onScroll={scheduleVisuals}
           onKeyDown={onKeyDown}
         >
@@ -161,14 +231,35 @@ export function NodeCarousel() {
               role="option"
               class={css.card}
               aria-selected={activeIndex() === idx() ? "true" : "false"}
-              onClick={() => rollTo(idx())}
+              data-open={item().presetKey && work.presetKey() === item().presetKey ? "true" : undefined}
+              onPointerDown={e => {
+                const cur = item();
+                if (!cur.presetKey || !e.isPrimary) return;
+                const el = e.currentTarget as HTMLElement;
+                dragSource(e, { kind: "preset", id: cur.presetKey }, {
+                  copy: () => activeHost.canNow("manage") ? el : null,
+                  hold: (x, y) => presetMenu(x, y, cur.presetKey!, cur.readable !== false),
+                });
+              }}
+              onContextMenu={e => {
+                const cur = item();
+                if (!cur.presetKey) return;
+                e.preventDefault();
+                e.stopPropagation();
+                presetMenu(e.clientX, e.clientY, cur.presetKey, cur.readable !== false);
+              }}
+              onClick={() => {
+                rollTo(idx());
+                const cur = item();
+                if (!props.mobile && cur.presetKey && cur.readable) void fileSession.openPreset(cur.presetKey);
+              }}
             >
               <span class={css.iconBox} data-kind={item().kind}>{item().icon()}</span>
               <span class={css.cardBody}>
                 <span class={css.cardTop}>
                   <span class={css.cardName}>{item().name}</span>
                   <span class={css.badge} data-kind={item().kind}>
-                    {item().kind === "skill" ? "SKILL" : "NODE"}
+                    {BADGE_LABEL[item().kind]}
                   </span>
                 </span>
                 <span class={css.cardDesc}>{item().desc}</span>
@@ -178,12 +269,12 @@ export function NodeCarousel() {
         </div>
       </div>
 
-      <Show when={focused()}>{item => (
+      <Show when={items().length > 0}>
         <div class={css.preview}>
-          <span class={css.previewTag}>{item().tag}</span>
-          <span>{activeIndex() + 1} / {items().length}</span>
+          <span class={css.previewTag}>{focused()?.tag ?? ""}</span>
+          <span>{Math.min(activeIndex() + 1, items().length)} / {items().length}</span>
         </div>
-      )}</Show>
+      </Show>
     </section>
   );
 }

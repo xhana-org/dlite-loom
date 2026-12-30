@@ -26,17 +26,25 @@ export function settlesOpen(progress: number, speed: number) {
 /** A surface owns the pull only if no control or horizontal scroller inside it owns the touch. */
 export function canPullFrom(e: TouchEvent, surface: Element | null | undefined, options?: { allowButtons?: boolean }) {
   if (!surface || e.touches.length !== 1 || !window.getSelection()?.isCollapsed) return false;
-  const blocked = options?.allowButtons
-    ? "dialog,[role=dialog],[role=menu],input,textarea,select,canvas,[data-gesture]"
-    : "dialog,[role=dialog],[role=menu],input,textarea,select,button,canvas,[data-gesture]";
+  const blocked = options?.allowButtons === false
+    ? "dialog,[role=dialog],[role=menu],input,textarea,select,button,canvas,[data-gesture]"
+    : "dialog,[role=dialog],[role=menu],input,textarea,select,canvas,[data-gesture]";
   for (const node of e.composedPath()) {
     if (node === surface) return true;
     if (!(node instanceof Element)) continue;
     if (node.matches(blocked)) return false;
     if (node instanceof HTMLElement && (node.isContentEditable ||
-        (node.scrollWidth > node.clientWidth && /auto|scroll/.test(getComputedStyle(node).overflowX)))) return false;
+        (node.scrollWidth > node.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(node).overflowX)))) return false;
   }
   return false;
+}
+
+/** Swallows the synthetic click fired right after a horizontal drag ends on a button. */
+function swallowClick() {
+  const stop = (ev: Event) => { ev.preventDefault(); ev.stopPropagation(); done(); };
+  const done = () => { window.clearTimeout(timer); window.removeEventListener("click", stop, true); };
+  const timer = window.setTimeout(done, 400);
+  window.addEventListener("click", stop, true);
 }
 
 const SLOP = 12;
@@ -125,6 +133,7 @@ function followDrag(start: TouchEvent, direction: 1 | -1, pull: HorizontalPull,
     /** True when the drag consumed the touch. */
     end(e: TouchEvent) {
       if (state !== "pulling") return false;
+      swallowClick();
       settle(e.type === "touchend" && e.timeStamp - lastTime <= REST_MS ? speed : 0);
       return true;
     },

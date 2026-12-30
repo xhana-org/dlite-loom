@@ -8,7 +8,7 @@ const SHIPPED = "default";
 const [presets, setPresets] = createSignal<Presets>({ default: SHIPPED, presets: [], own: [] });
 export { presets };
 /** The workspace on show, which the skill screen applies a preset to. */
-type WorkspaceSource = () => { id: string; name: string } | null;
+type WorkspaceSource = () => { id: string; name: string; folder?: string | null } | null;
 let workspaceSource: WorkspaceSource | undefined;
 export const shownWorkspace = () => workspaceSource?.() ?? null;
 

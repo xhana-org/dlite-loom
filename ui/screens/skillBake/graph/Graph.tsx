@@ -1,12 +1,12 @@
 import { anchors, height, looseCurve, nearest, ports, routes, snap, width } from "./ports";
 import { isList, at, canDock, children, deletable, edgeKey, edgeOf, kindAt, kindLabel, places, references, roots, stackable, stackOnly } from "../state/graph";
-import { localDesktop } from "../../../services/host";
+import { activeHost, can, localDesktop } from "../../../services/host";
 import { fileSession } from "../state/fileSession";
 import { Card, dockHeight, dockIndent, type Placement } from "./Card";
 import { createSignal, createEffect, onSettled, createMemo, For, Show } from "solid-js";
 import { bind, register } from "../../../shared/interactions/shortcuts";
 import { openMenu } from "../../../shared/interactions/contextMenu";
-import { dropArea } from "../../../shared/interactions/drag";
+import { dragSource, dropArea } from "../../../shared/interactions/drag";
 import { press } from "../../../shared/interactions/press";
 import { GRAPH_KEYS, buildGraphCanvasMenu, buildGraphEdgeMenu, buildGraphNodeMenu, type GraphMenuHandlers } from "../../../shared/interactions/menus";
 import { work as w } from "../state/workspaceStore";
@@ -14,7 +14,6 @@ import type { Point } from "../state/session";
 import type { Edge, Kind } from "../../../services/bake";
 import { NODE_KINDS } from "../../../shared/nodeKinds";
 import { AddNodeDialog } from "./AddNodeDialog";
-import { PresetBar } from "./PresetBar";
 import { PresetMenu, SaveState } from "./PresetTools";
 import Crosshair from "@lucide/solid/icons/crosshair";
 import Plus from "@lucide/solid/icons/plus";
@@ -549,27 +548,14 @@ export function Graph(props: { edit: (id: string) => void }) {
   });
   onSettled(() => { fit(); });
   let viewport: HTMLDivElement | undefined;
+  const presetName = () => w.state.preset.name || w.presetKey();
   return (
     <>
-      <div class={[css.bar, css.toolbar]}>
-        <PresetBar />
-        <span class={css.grow} />
-        <div class={css.addWrap}>
-          <button ref={addAnchor} class={css.tool} aria-label="노드 추가" aria-haspopup="menu" aria-expanded={adding() ? "true" : "false"}
-            onClick={() => setAdding(open => !open)}>
-            <Plus /><span class={css.toolLabel}>노드 추가</span>
-          </button>
-          <Show when={adding()}>
-            <AddNodeDialog kinds={addable()} anchor={addAnchor} add={menuHandlers.add}
-              onDragStart={beginAddDrag} close={() => setAdding(() => false)} />
-          </Show>
-        </div>
-        <PresetMenu tool={css.tool} />
-      </div>
       <div class={css.canvas} ref={el => {
         viewport = el;
         dropArea(el, "graphCanvas", {
           over: (item, pt) => {
+            if (item.kind === "preset") return item.id === w.presetKey() ? null : el.getBoundingClientRect();
             if (!item.id.startsWith("new:")) return null;
             const k = item.id.slice(4) as Kind;
             const p = toSvg(pt);
@@ -577,11 +563,42 @@ export function Graph(props: { edit: (id: string) => void }) {
             updateSlot(insertion(p, k));
             return new DOMRect(0, 0, 0, 0);
           },
-          drop: () => commitCarry(),
+          drop: (item) => {
+            if (item.kind === "preset") { void fileSession.openPreset(item.id); return; }
+            commitCarry();
+          },
         });
       }} tabindex={-1}
         onFocusIn={() => setFocused(true)}
         onFocusOut={e => { if (!viewport?.contains(e.relatedTarget as Node | null)) setFocused(false); }}>
+        <div class={css.toolbar}>
+          <span
+            class={css.presetTitle}
+            data-draggable={can("manage") ? "" : undefined}
+            data-tip={can("manage") ? "워크스페이스로 끌어 적용" : undefined}
+            onPointerDown={e => {
+              if (!activeHost.canNow("manage") || !e.isPrimary) return;
+              const el = e.currentTarget as HTMLElement;
+              dragSource(e, { kind: "preset", id: w.presetKey() }, { copy: () => el });
+            }}
+          >
+            {presetName()}
+          </span>
+          <span class={css.grow} />
+          <div class={css.actions}>
+            <div class={css.addWrap}>
+              <button ref={addAnchor} class={css.tool} aria-label="노드 추가" aria-haspopup="menu" aria-expanded={adding() ? "true" : "false"}
+                onClick={() => setAdding(open => !open)}>
+                <Plus /><span class={css.toolLabel}>노드 추가</span>
+              </button>
+              <Show when={adding()}>
+                <AddNodeDialog kinds={addable()} anchor={addAnchor} add={menuHandlers.add}
+                  onDragStart={beginAddDrag} close={() => setAdding(() => false)} />
+              </Show>
+            </div>
+            <PresetMenu tool={css.tool} />
+          </div>
+        </div>
         <svg
           ref={svg} width="100%" height="100%"
           viewBox={[camera().x,camera().y,camera().width,camera().height].join(" ")}
@@ -591,6 +608,7 @@ export function Graph(props: { edit: (id: string) => void }) {
           onPointerMove={motion}
           onPointerUp={e => end(e)}
           onPointerCancel={e => end(e,true)}
+          onTouchMove={e => { if (drag && drag.mode !== "wait") e.stopPropagation(); }}
           onPointerDown={e => { if (e.target === e.currentTarget) begin(e); }}
         >
           <defs>

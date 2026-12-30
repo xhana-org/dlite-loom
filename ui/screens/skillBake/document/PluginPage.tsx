@@ -4,6 +4,7 @@ import { hostOf, idOf } from "../state/graph";
 import { work as w } from "../state/workspaceStore";
 import { pluginsOf } from "../../../shared/state/pins";
 import { shownWorkspace } from "../../../shared/state/presets";
+import { DocumentPage, MetaField } from "./DocumentPage";
 import * as css from "./PluginPage.css";
 
 /** Why seats do not read the plugin. */
@@ -40,17 +41,29 @@ export function PluginPage(props: { path: string }) {
     if (found === undefined || found?.state === "ready") return "";
     return PROBLEMS[found?.state === "review" || found?.state === "broken" ? found.state : "missing"];
   };
-  return <div class={css.paper}>
-    <div class={css.stack}>
-      <div class={css.pageInfo} role="group" aria-label="문서 정보">
-        <strong class={css.title}>{idOf(props.path)}</strong>
-        <span class={css.hint}>{plugin()?.description?.text || "플러그인 폴더의 사용법을 그대로 읽습니다"}</span>
-      </div>
+  return (
+    <DocumentPage
+      readPath={props.path}
+      info={
+        <>
+          <MetaField label="플러그인" hint="플러그인 폴더의 사용법을 그대로 읽습니다">
+            <span class={css.titleText}>{idOf(props.path)}</span>
+          </MetaField>
+          <Show when={plugin()?.description?.text}>
+            {(desc) => (
+              <MetaField label="읽기 기준" hint="plugin.toml에 적힌 에이전트 안내">
+                <p class={css.summaryBox}>{desc()}</p>
+              </MetaField>
+            )}
+          </Show>
+        </>
+      }
+    >
       <Show when={problem()} fallback={<pre class={css.guide}>{text()}</pre>}>
         <p class={css.problem} role="status">{problem()}</p>
       </Show>
-    </div>
-  </div>;
+    </DocumentPage>
+  );
 }
 
 /** A plugin list: the plugins its role reads in the shown workspace, as they are written into the role's document. */
@@ -64,15 +77,21 @@ export function PluginListPage(props: { path: string }) {
       () => { if (!gone) setText(() => ""); });
     return () => { gone = true; };
   });
-  return <div class={css.paper}>
-    <div class={css.stack}>
-      <div class={css.pageInfo} role="group" aria-label="플러그인 목록">
-        <strong class={css.title}>{props.path}</strong>
-        <span class={css.hint}>{host() ? `${idOf(host()!)} 역할의 문서에 자동으로 실리는 플러그인` : "역할 위에 붙이면 그 역할이 고른 플러그인을 씁니다."}</span>
-      </div>
+  return (
+    <DocumentPage
+      readPath={props.path}
+      info={
+        <MetaField
+          label="플러그인 목록"
+          hint={host() ? `${idOf(host()!)} 역할의 문서에 자동으로 실리는 플러그인` : "역할 위에 붙이면 그 역할이 고른 플러그인을 씁니다."}
+        >
+          <span class={css.titleText}>{host() ? `${idOf(host()!)} · plugins` : idOf(props.path)}</span>
+        </MetaField>
+      }
+    >
       <Show when={text()} fallback={<p class={css.hint}>속성에서 플러그인을 고르세요. 이 워크스페이스에 켜진 것만 실립니다.</p>}>
         <pre class={css.guide}>{text()}</pre>
       </Show>
-    </div>
-  </div>;
+    </DocumentPage>
+  );
 }

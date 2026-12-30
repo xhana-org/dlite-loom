@@ -1,9 +1,11 @@
 import { globalStyle, style } from "@vanilla-extract/css";
+import { tint } from "../../shared/tokens/color";
 import { responsive } from "../../shared/tokens/responsive";
 import { vars } from "../../shared/tokens/theme.css";
 import { layout } from "../layout.css";
 
-const { color, radius, space, size, stroke } = vars;
+const { color, font, motion, radius, space, size, stroke } = vars;
+const ease = `${motion.duration.fast} ${motion.ease.standard}`;
 
 export const bar = style({
   display: "flex",
@@ -40,7 +42,67 @@ globalStyle(`${bar}:has(${titleSlot}:not(:empty))`, {
   borderBottomColor: color.border,
 });
 
-globalStyle(`${layout} ${bar} > button`, {
+export const versionText = style({
+  flexShrink: 0,
+  paddingInline: space[1.5],
+  fontFamily: font.family.mono,
+  fontSize: font.size.xs,
+  color: color.textMuted,
+  opacity: 0.72,
+  userSelect: "none",
+});
+
+export const versionBtn = style({});
+globalStyle(`${layout} ${bar} > button.${versionBtn}`, {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: space[1],
+  flexShrink: 0,
+  width: "auto",
+  height: size[6.5],
+  padding: `0 ${space[2]}`,
+  border: "none",
+  borderRadius: radius.full,
+  background: "transparent",
+  color: color.textMuted,
+  fontFamily: font.family.mono,
+  fontSize: font.size.xs,
+  fontWeight: font.weight.medium,
+  transition: `background ${ease}, color ${ease}`,
+});
+globalStyle(`${layout} ${bar} > button.${versionBtn}:hover:enabled`, {
+  background: tint(color.text, 6),
+  color: color.text,
+});
+globalStyle(`${layout} ${bar} > button.${versionBtn}[data-update=ready]`, {
+  background: tint(color.accent, 14),
+  color: color.accent,
+});
+globalStyle(`${layout} ${bar} > button.${versionBtn}[data-update=ready]:hover:enabled`, {
+  background: tint(color.accent, 22),
+});
+globalStyle(`${layout} ${bar} > button.${versionBtn}[data-error=true]`, {
+  color: color.danger,
+});
+
+export const oldVersion = style({
+  color: color.textMuted,
+  textDecoration: "line-through",
+  opacity: 0.75,
+});
+
+export const arrow = style({
+  color: color.textMuted,
+  opacity: 0.7,
+});
+
+export const newVersion = style({
+  color: color.accent,
+  fontWeight: font.weight.semibold,
+});
+
+export const winBtn = style({});
+globalStyle(`${layout} ${bar} > button.${winBtn}`, {
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
@@ -53,12 +115,12 @@ globalStyle(`${layout} ${bar} > button`, {
   color: color.textMuted,
 });
 
-globalStyle(`${layout} ${bar} > button:hover:enabled`, {
+globalStyle(`${layout} ${bar} > button.${winBtn}:hover:enabled`, {
   background: color.hover,
   color: color.text,
 });
 
-globalStyle(`${layout} ${bar} > button[data-close]:enabled:hover`, {
+globalStyle(`${layout} ${bar} > button.${winBtn}[data-close]:enabled:hover`, {
   background: color.danger,
   color: color.bg,
 });

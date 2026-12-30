@@ -1,16 +1,17 @@
-name = "기본"
+name = "Developer-default"
+description = "기본 개발 오케스트레이션 파이프라인"
 edges = [
     ["entry:7", "roles.orchestrator:1"],
     ["entry:8", "roles.worker:1"],
-    ["roles.orchestrator", "roles.worker"],
-    ["roles.worker", "roles.harnesser"],
     ["entry:3", "roles.harnesser:9"],
-    ["roles.orchestrator", "roles.harnesser"],
     ["entry:10", "roles.architect:4"],
+    ["entry", "roles.builder"],
+    ["roles.orchestrator", "roles.worker"],
+    ["roles.orchestrator", "roles.harnesser"],
     ["roles.orchestrator", "roles.architect"],
     ["roles.orchestrator", "roles.reviewer"],
-    ["entry", "roles.builder"],
     ["roles.orchestrator", "roles.builder"],
+    ["roles.worker", "roles.harnesser"],
 ]
 
 [nodes.entry]
@@ -21,7 +22,6 @@ position = [160, 119]
 stack = [
     "roles.orchestrator.commands",
     "docs.user-pref",
-    "docs.model-pref",
     "skills.delegate",
     "skills.manage",
     "roles.orchestrator.plugins",
@@ -31,7 +31,7 @@ stack = [
 position = [358, 119]
 stack = [
     "roles.worker.commands",
-    "roles.worker.modelPreferences",
+    "roles.worker.modelPref",
     "skills.report",
 ]
 

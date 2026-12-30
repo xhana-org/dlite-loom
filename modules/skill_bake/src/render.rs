@@ -43,7 +43,19 @@ fn entry_text(entry: &Entry) -> String {
                 text.push_str(&format!(" · {description}"));
             }
             if !models.is_empty() {
-                text.push_str(&format!("\n  - models: {}", models.join(", ")));
+                if models.iter().all(|m| m.note.is_empty()) {
+                    let keys: Vec<&str> = models.iter().map(|m| m.key.as_str()).collect();
+                    text.push_str(&format!("\n  - models: {}", keys.join(", ")));
+                } else {
+                    text.push_str("\n  - models:");
+                    for pref in models {
+                        if pref.note.is_empty() {
+                            text.push_str(&format!("\n    - `{}`", pref.key));
+                        } else {
+                            text.push_str(&format!("\n    - `{}`: {}", pref.key, pref.note));
+                        }
+                    }
+                }
             }
             if !lang.is_empty() {
                 text.push_str(&format!("\n  - lang: {lang}"));

@@ -154,6 +154,16 @@ export function Composer() {
     }
   }
 
+  function fitComposer() {
+    if (!composer) return;
+    if (!composer.value) {
+      composer.style.removeProperty("height");
+      return;
+    }
+    composer.style.height = "auto";
+    if (composer.scrollHeight > 0) composer.style.height = `${composer.scrollHeight}px`;
+  }
+
   async function submit() {
     if (sending || composing || !ready()) return;
     const value = composer.value;
@@ -164,6 +174,7 @@ export function Composer() {
     try {
       if (await chat.submit(value, files) && composer.value === value) {
         composer.value = "";
+        fitComposer();
         for (const item of attached()) if (item.url) URL.revokeObjectURL(item.url);
         setAttached(() => []);
       }
@@ -204,6 +215,7 @@ export function Composer() {
   createEffect(chat.draftEvent, ev => {
     if (!ev) return;
     composer.value += (composer.value ? "\n\n" : "") + ev.text;
+    fitComposer();
     focus();
   });
 
@@ -221,15 +233,19 @@ export function Composer() {
     if (kept !== null) {
       const { text, files } = JSON.parse(kept) as { text:string; files:{ text:string; name:string }[] };
       composer.value = text;
+      fitComposer();
       setAttached(() => files.map(file => ({ ...file, url: null })));
       sessionStorage.removeItem(draftKey);
     }
+    const observer = new ResizeObserver(() => fitComposer());
+    if (composer) observer.observe(composer);
     const stopKeep = beforePageExit(() => {
       const files = attached().map(({ text, name }) => ({ text, name }));
       if (composer.value || files.length) sessionStorage.setItem(draftKey, JSON.stringify({ text: composer.value, files }));
       else sessionStorage.removeItem(draftKey);
     });
     return () => {
+      observer.disconnect();
       stopKeep();
       ime.dispose();
       for (const item of attached()) if (item.url) URL.revokeObjectURL(item.url);
@@ -266,6 +282,7 @@ export function Composer() {
         drop: item => {
           if (!chat.active() || chat.preparing()) return;
           composer.value += (composer.value && !/\s$/.test(composer.value) ? " " : "") + item.id;
+          fitComposer();
           chat.prepareDraft();
           if (window.matchMedia(responsive.compact).matches) globalPreviews.hide();
           focus();
@@ -286,7 +303,7 @@ export function Composer() {
         <textarea ref={composer} rows={1} disabled={!ready()} aria-label="에이전트에게 보낼 내용"
           placeholder={touchTyping ? "에이전트에게 보낼 내용" : "에이전트에게 보낼 내용　·　Shift+Enter 줄바꿈"}
           onKeyDown={keydown}
-          onInput={e => { if (e.currentTarget.value) chat.prepareDraft(); }}
+          onInput={e => { fitComposer(); if (e.currentTarget.value) chat.prepareDraft(); }}
           onCompositionStart={() => { ime.start(); composing = true; }}
           onCompositionEnd={endComposition}
           onPaste={e => {

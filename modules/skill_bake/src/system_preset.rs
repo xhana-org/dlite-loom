@@ -1,25 +1,33 @@
-//! The system preset: app-only roles (such as security review) and the shipped command texts, compiled in
-//! from `embedded/system_preset/` and never shown in the graph editor.
+//! Embedded documents shipped with the app:
+//! - `embedded/commands.toml`: the single canonical definition of all shipped `xhana` commands.
+//! - `embedded/security-review.toml`: the standalone read-only security-review role document.
+use crate::files::{NodeFile, Placed};
 use crate::model::{Doc, Preset};
-use crate::Shipped;
 use indexmap::IndexMap;
 use serde_json::json;
 
-/// Its files.
-pub const SYSTEM_PRESET: Shipped = shipped!["embedded/system_preset":
-    "pipeline.loom",
-    "entry.toml",
-    "commands.toml",
-    "roles/system_security-review.toml",
-];
+/// The single canonical shipped commands document, living in the default preset so users can also override it.
+pub const SHIPPED_COMMANDS: &str = include_str!("../system_context/default_preset.ko/commands.toml");
+/// The standalone embedded security-review role document.
+pub const SECURITY_REVIEW: &str = include_str!("../embedded/security-review.toml");
+/// The builtin role path for security review.
+pub const SECURITY_REVIEW_ROLE: &str = "roles.system_security-review";
 
-/// Whether `path` names one of its nodes. No id of a user's preset holds a `_`, so none can pass for one.
+/// Whether `path` names an app-only builtin node. No id of a user's preset holds a `_`, so none can pass for one.
 pub(crate) fn is_system(path: &str) -> bool {
     path.split_once('.').is_some_and(|(_, id)| id.starts_with("system_"))
 }
 
+/// Assembles the two standalone embedded documents (commands + security review) into an internal `Preset`.
+pub(crate) fn embedded(commands: NodeFile, security_review: NodeFile) -> Result<Preset, &'static str> {
+    let mut preset = Preset::default();
+    preset.put("commands", commands, Placed::default())?;
+    preset.put(SECURITY_REVIEW_ROLE, security_review, Placed::default())?;
+    Ok(preset)
+}
+
 impl Preset {
-    /// Of the system preset: every command the app comes with and all it takes to use each, told here alone.
+    /// Every command the app comes with and all it takes to use each, told in `embedded/commands.toml` alone.
     pub(crate) fn told_commands(&self) -> &IndexMap<String, Doc> {
         static NONE: std::sync::LazyLock<IndexMap<String, Doc>> = std::sync::LazyLock::new(IndexMap::new);
         self.commands.get("commands").map_or(&NONE, |list| &list.commands)

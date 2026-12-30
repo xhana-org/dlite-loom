@@ -3,7 +3,6 @@ import { accountParts } from "../../shared/accounts";
 import { closeDialog, openDialog } from "../../shared/interactions/dialog";
 import { setAddingHost } from "../../shared/state/hostNavigation";
 import { buildSettingsDialog } from "../../shared/interactions/dialogs";
-import { appUpdate, checkAppUpdate, installAppUpdate } from "../../shared/state/appUpdate";
 import { changeSetting, settingsView } from "../../shared/state/settings";
 import { activeHost, currentStatus, type Scope } from "../../services/host";
 import { hostFallbackName, readHostAlias, writeHostAlias } from "../../shared/state/hostAlias";
@@ -229,11 +228,6 @@ function agentAccounts(): AgentAccounts {
   };
 }
 
-function updateCard() {
-  const update = appUpdate();
-  return update && { ...update, check: () => void checkAppUpdate(), install: () => void installAppUpdate() };
-}
-
 const [cacheStep, setCacheStep] = createSignal<WebCacheContext["step"]>("idle");
 async function clearCache() {
   setCacheStep(() => "clearing");
@@ -306,7 +300,6 @@ export function openSettings(section?: string) {
         release: (id) => void releaseDevice(desktop, id),
         connect: () => { closeDialog("settings"); setAddingHost(() => true); },
       },
-      update: updateCard(),
       cache: inApp ? { step: cacheStep(), clear: () => void clearCache() } : null,
       app: localDesktop ? null : appInstall(install()),
       close: () => closeDialog("settings"),

@@ -17,7 +17,7 @@ body = { text = """
 | `roles/<id>.toml` | `Role` | 역할의 상시 책임과 규칙 |
 | `roles/<id>.commands.toml` | `Command` | 역할이 쓰는 `xhana` 명령 |
 | `roles/<id>.plugins.toml` | `Plugin` | 역할이 쓰는 플러그인의 폴더 이름 |
-| `roles/<id>.modelPreferences.toml` | `Model` | 역할을 열 때 추천할 모델 키 |
+| `roles/<id>.modelPref.toml` | `Model` | 역할을 열 때 추천할 모델 키 |
 | `skills/<id>.toml` | `Skill` | 필요할 때 읽는 작업 절차 |
 | `docs/<id>.toml` | `Docs` | 참고 정보와 사용자 문서의 경로(`path`) |
 
@@ -46,7 +46,7 @@ position = [159, 6]
 position = [358, 119]
 stack = [
     "roles.worker.commands",
-    "roles.worker.modelPreferences",
+    "roles.worker.modelPref",
     "skills.report",
     "roles.worker.plugins",
 ]
@@ -137,9 +137,9 @@ plugins = ["next-task"]
 ```
 
 ```toml
-# roles/worker.modelPreferences.toml
+# roles/worker.modelPref.toml
 kind = "Model"
-modelPreferences = ["claude/opus/high"]
+modelPref = ["claude/opus/high"]
 ```
 
 모델 키는 `에이전트/모델[/강도]`이고, 사용자가 주었거나 기존 파일에 있는 것만 쓴다.
@@ -164,7 +164,7 @@ body = { text = '''
 | `xhana quota` | 에이전트별 잔여 사용량 |
 | `xhana code def\|ref\|impl <이름 \| 경로:줄[:열]> [문맥 파일] [-n <개수>] [--all]` / `xhana code outline <파일> [-n <개수>]` | 작업 폴더 코드의 정의·참조·구현 위치와 앞뒤 줄 / 파일의 정의·구현 구조와 줄 범위 |
 | `xhana askuser --question "<질문>" [--suggest "<답>"...] [--why "<이유>"]` | 사용자 의사결정 요청 |
-| `xhana askuser --model <역할 경로>` | 해당 역할에 사용할 모델 키 질의 |
+| `xhana askuser --model <역할 경로> [--suggest "<모델 키>"] [--why "<이유>"]` | 해당 역할에 사용할 모델 키 질의 |
 | `xhana place-plugin <플러그인> <자리> [--scope <범위>] [--role <역할 경로>]` | 플러그인 배치. 자리는 `header` `composer` `sidebar_right` `footer` `background`, 범위는 `session` `workspace` `all` |
 | `xhana unplace-plugin <플러그인> [--scope <범위>] [--role <역할 경로>]` | 플러그인 해제 |
 ''' }

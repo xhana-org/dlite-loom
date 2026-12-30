@@ -1,5 +1,4 @@
 import { localDesktop } from "./host";
-import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { subscribe } from "./window";
 
@@ -25,6 +24,3 @@ export function watchDropZone(zone: DropZone, failed: () => void) {
     else zone.over(css(payload.position));
   }), failed);
 }
-
-/** Markdown/YAML among dropped paths, read for import (at most 32 files, 2 MiB). */
-export const importDocuments = (paths: string[]) => invoke<[string, string][]>("import_documents", { paths });

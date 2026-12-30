@@ -1,27 +1,82 @@
-export { bar, grow, muted } from "../workspaceParts.css";
+export { grow, muted } from "../workspaceParts.css";
 import { style, globalStyle } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 import { tint } from "../../../shared/tokens/color";
 import { responsive } from "../../../shared/tokens/responsive";
 import { vars } from "../../../shared/tokens/theme.css";
-import { bar } from "../workspaceParts.css";
 
-const { color, font, space, motion, icon, palette, radius, shadow, size, zIndex } = vars;
+const { color, font, space, motion, icon, palette, radius, shadow, size, stroke, zIndex } = vars;
 
-// 그래프 툴바. 폰에서는 바탕 없이 서랍 버튼(MainShell drawerTrigger)과 같은 줄에 아이콘만 놓는다.
+// 그래프 캔버스 상단 오버레이 툴바. 모바일에서는 왼쪽 서랍 버튼·중앙 프리셋 이름·오른쪽 액션 아이콘을 놓는다.
 export const toolbar = style({
+  position: "absolute",
+  top: 0,
+  left: 0,
+  right: 0,
+  zIndex: zIndex.above,
+  display: "flex",
+  alignItems: "center",
+  gap: space[2],
+  padding: `${space[2.5]} ${space[3]} 0`,
+  pointerEvents: "none",
   "@media": {
     [responsive.medium]: {
-      paddingInlineStart: `calc(${size[12]} + ${space[3]})`,
+      paddingInlineStart: `calc(${size[12]} + ${space[3]} + ${space[2.5]})`,
     },
     [responsive.compact]: {
-      background: "transparent",
-      borderBottom: "none",
       padding: `${space[2.5]} ${space[2.5]} 0`,
+      minHeight: `calc(${size[12]} + ${space[2.5]})`,
       gap: 0,
     },
   },
 });
+
+export const presetTitle = style({
+  pointerEvents: "auto",
+  minWidth: 0,
+  maxWidth: "45%",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+  padding: `${space[1]} ${space[2]}`,
+  borderRadius: radius.md,
+  fontSize: font.size.sm,
+  fontWeight: font.weight.semibold,
+  color: color.text,
+  userSelect: "none",
+  transition: `background ${motion.duration.fast} ${motion.ease.standard}`,
+  selectors: {
+    "&[data-draggable]": { cursor: "grab" },
+    "&[data-draggable]:hover": { background: tint(color.surface, 75) },
+    "&[data-draggable]:active": { cursor: "grabbing" },
+    "&[data-afloat]": {
+      transform: "none",
+      maxWidth: "none",
+      background: color.surface,
+      border: `${stroke[1]} solid ${color.border}`,
+      boxShadow: shadow.float,
+    },
+  },
+  "@media": {
+    [responsive.compact]: {
+      position: "absolute",
+      left: "50%",
+      transform: "translateX(-50%)",
+      maxWidth: `calc(100% - 2 * (${size[12]} * 2 + ${space[3]}))`,
+      textAlign: "center",
+    },
+  },
+});
+
+export const actions = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: space[1],
+  flexShrink: 0,
+  pointerEvents: "auto",
+  "@media": { [responsive.compact]: { gap: 0 } },
+});
+
 export const toolLabel = style({
   "@media": { [responsive.compact]: { display: "none" } },
 });
@@ -33,7 +88,7 @@ export const addWrap = style({
 
 // 툴바 버튼: 배경·테두리 없는 글자 버튼 — 올리면 글자만 밝아진다.
 export const tool = style({});
-globalStyle(`${bar} button.${tool}`, {
+globalStyle(`${toolbar} button.${tool}`, {
   display: "inline-flex",
   alignItems: "center",
   gap: space[1],
@@ -44,23 +99,19 @@ globalStyle(`${bar} button.${tool}`, {
   color: color.textMuted,
   fontWeight: font.weight.medium,
   transition: `color ${motion.duration.fast} ${motion.ease.standard}`,
-});
-globalStyle(`${bar} button.${tool}:hover:enabled, ${bar} button.${tool}[aria-pressed=true], ${bar} button.${tool}[aria-expanded=true]`, {
-  background: "transparent",
-  color: color.text,
-});
-globalStyle(`${bar} button.${tool} > svg`, {
-  width: icon.sm,
-  height: icon.sm,
-  flexShrink: 0,
-  pointerEvents: "none",
-});
-globalStyle(`${bar}.${toolbar} button.${tool}`, {
   "@media": {
     [responsive.compact]: { justifyContent: "center", width: size[12], height: size[12], padding: 0, color: color.text },
   },
 });
-globalStyle(`${bar}.${toolbar} button.${tool} > svg`, {
+globalStyle(`${toolbar} button.${tool}:hover:enabled, ${toolbar} button.${tool}[aria-pressed=true], ${toolbar} button.${tool}[aria-expanded=true]`, {
+  background: "transparent",
+  color: color.text,
+});
+globalStyle(`${toolbar} button.${tool} > svg`, {
+  width: icon.sm,
+  height: icon.sm,
+  flexShrink: 0,
+  pointerEvents: "none",
   "@media": { [responsive.compact]: { width: icon.lg, height: icon.lg } },
 });
 export const brand = style({

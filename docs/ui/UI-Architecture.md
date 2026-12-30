@@ -166,3 +166,8 @@ screens/<screen>/
 - 백엔드 발신 사용자 문자열은 **키/코드 + 파라미터**로만 받고, 표시 문구 매핑은 UI가 소유한다.
 - i18n 도입 유예 중에는 가짜 딕셔너리(`t.xxx`)를 선제 생성하지 않고 리터럴로 쓰되, 동적 값은 템플릿 리터럴 대신 JSX 형제 노드(`{count}개 항목`)로 분리한다.
 - 개발은 한국어로 진행하되, 추후 json 마이그레이션 이후, json파일로 번역본을 관리한다. 따라서 백엔드계층에는 한국어가 남아선 안되며, tsx, ts에 하드코딩 하도록 한다.
+
+**5-5 (크로스브라우저 호환 — iOS Safari / WebKit 제약)**
+- CSS `field-sizing: content`는 iOS Safari(WebKit)에서 지원되지 않는다. 여러 줄 자동 확장이 필요한 `<textarea>`는 `field-sizing: content`에만 의존하지 말고, `ref`·`onInput`·값 변경(`createEffect`)·`ResizeObserver`에서 `el.style.height = "auto"; el.style.height = \`${el.scrollHeight}px\`;`로 높이를 직접 동기화한다(인라인 `style` prop이 아닌 명령형 DOM 갱신).
+- 최대 높이 캡이 없는 문서 블록형 `<textarea>`는 `overflow: hidden`을 함께 지정해 내부 스크롤바 없이 전체 내용이 펼쳐지게 유지한다.
+- 높이가 `auto`인 `display: flex; flex-direction: column` 컨테이너(특히 `narrow` `<dialog>`)의 자식 본문에 `flex: 1`(`flex-basis: 0%`) + `min-height: 0`을 주면 iOS Safari(WebKit)에서 본문 높이가 `0px`로 찌그러진다. `flex: "1 1 auto"`와 `min-height: 0`을 사용해 콘텐츠 높이를 유지하면서 `max-height` 초과 시에만 스크롤되게 한다.

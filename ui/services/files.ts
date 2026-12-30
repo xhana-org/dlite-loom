@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { call } from "./host";
-import type { Doc, Kind, Preset } from "./bake";
+import type { Doc, Preset } from "./bake";
 import type { SourcePreview } from "./terminal";
 
 /** A path picked in a folder tab or typed in the address bar, read for preview; a relative one from `base`. */
@@ -78,14 +78,6 @@ export const replaceFiles = (opts: {
   respect_gitignore: opts.respectGitignore,
 }, "extended");
 
-/** A preset the user picks by its `.loom`, read with its nodes as a copy (desktop only); null when cancelled. */
-export const importProject = () => invoke<Preset | null>("import_project");
-/** Writes a copy of the preset as a folder `name` in one the user picks (desktop only); its path, or null when cancelled. */
-export const exportProject = (name: string, data: Preset) => invoke<string | null>("export_project", { name, data });
-/** A node on its own: its kind, a name for it and what the preset would hold. */
-export type LooseNode = { kind: Kind; id: string; node: unknown };
-/** A node's `.toml` the user picks (desktop only); null when cancelled. */
-export const importNode = () => invoke<LooseNode | null>("import_node");
 /** Writes node `path` to a `.toml` of its own (desktop only); its path, or null when cancelled. */
 export const exportNode = (data: Preset, path: string) => invoke<string | null>("export_node", { data, path });
 

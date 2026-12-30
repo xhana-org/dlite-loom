@@ -36,7 +36,7 @@ pub(crate) fn wiring(p: &Preset) -> PresetWiring {
         if let Some(target) = &role.settings.execution {
             executions.insert(key.clone(), target.clone());
         }
-        let checked = p.node(&key).map(|node| crate::slots::models(p, &node)).unwrap_or_default();
+        let checked: Vec<String> = p.node(&key).map(|node| crate::slots::models(p, &node).into_iter().map(|m| m.key).collect()).unwrap_or_default();
         if !checked.is_empty() {
             models.insert(key.clone(), checked);
         }

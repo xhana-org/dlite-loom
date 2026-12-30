@@ -98,6 +98,9 @@ test("agent labels show the role without its section and only append assigned ad
   assert.equal(agentLabel("roles.reviewer", "pear"), "reviewer · 🍐 pear");
   assert.equal(agentLabel("roles.reviewer", "pear", false), "reviewer · pear");
   assert.equal(agentLabel("roles.reviewer", "unknown"), "reviewer · unknown");
+  assert.equal(agentLabel("roles.reviewer", "pear", { addressFirst: true }), "🍐 pear · reviewer");
+  assert.equal(agentLabel("roles.reviewer", "pear", { showEmoji: false, addressFirst: true }), "pear · reviewer");
+  assert.equal(agentLabel("roles.reviewer", "unknown", { addressFirst: true }), "unknown · reviewer");
 });
 
 const starter = {

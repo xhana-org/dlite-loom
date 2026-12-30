@@ -53,6 +53,11 @@ function row(host: Host): HostRow {
   };
 }
 
+export function activeHostLed(): { state: Light; label: string } {
+  const state = seen()[activeHost.id]?.light ?? "none";
+  return { state, label: LIGHTS[state] };
+}
+
 export function openHosts() {
   setFailure(() => null);
   // The one this page is on is told of by its own link.

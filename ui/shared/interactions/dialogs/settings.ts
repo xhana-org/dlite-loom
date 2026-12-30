@@ -5,7 +5,6 @@ import { GROUPS, SPECS, type GroupId, type SettingKey, type SettingValues, type 
 import type { DialogButton, DialogGroup, DialogIcon, DialogItem, DialogSection } from "../dialog";
 import { SCOPES, WAYS } from "./remote.ts";
 import { accountKey, relayName } from "../../accounts.ts";
-import type { AppUpdate } from "../../state/appUpdate";
 import { closeButton, type DialogSpecs } from "./shared.ts";
 import { licenseGroups } from "./licenses.ts";
 
@@ -29,8 +28,6 @@ export interface SettingsDialogContext {
   accounts: AgentAccounts;
   notify: NotifyContext;
   devices: DevicesContext;
-  /** 이 데스크톱 앱의 업데이트(스스로 바뀔 수 없는 앱이면 null). */
-  update: AppUpdateContext | null;
   /** 이 데스크톱 앱의 웹 캐시(데스크톱 창이 아니면 null). */
   cache: WebCacheContext | null;
   /** 이 기기의 홈 화면 앱(데스크톱 창이면 null). */
@@ -53,36 +50,11 @@ function cacheItems(c: WebCacheContext): DialogItem[] {
   ];
 }
 
-export interface AppUpdateContext extends AppUpdate {
-  check: () => void;
-  install: () => void;
-}
-
 export const UPDATE_FAILURES: Record<string, string> = {
   NETWORK: "새 버전을 확인하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.",
   DOWNLOAD: "새 버전을 받지 못했어요. 잠시 뒤 다시 해 주세요.",
   INSTALL: "새 버전을 설치하지 못했어요. dliteloom.com에서 직접 받아 설치해 주세요.",
 };
-
-/** 누르기 전에 멈추는 것을 알리는 줄이 확인을 대신한다. 버튼은 헤더 우측 끝에 두고 상태·경고문만 카드에 띄운다. */
-function updateGroup(u: AppUpdateContext): DialogGroup {
-  const installing = u.step === "installing", checking = u.step === "checking";
-  const text = u.version
-    ? `새 버전 ${u.version}이 있어요. 설치하면 앱이 다시 시작하고, 작업 중인 에이전트와 터미널은 멈춰요.`
-    : u.step === "latest" ? "최신 버전을 쓰고 있어요." : "";
-  const button: DialogButton = u.version
-    ? { kind: "button", id: "update", label: installing ? "받아서 설치하는 중…" : "설치하고 다시 시작", primary: true, disabled: installing, run: u.install }
-    : { kind: "button", id: "update", label: checking ? "확인 중…" : "새 버전 확인", disabled: checking, run: u.check };
-  return {
-    id: "update",
-    title: "업데이트",
-    actions: [button],
-    items: [
-      ...(text ? [{ kind: "note", id: "update-state", text } satisfies DialogItem] : []),
-      ...(u.failure ? [{ kind: "note", id: "update-failure", tone: "danger", text: UPDATE_FAILURES[u.failure] ?? "업데이트하지 못했어요. 잠시 뒤 다시 해 주세요." } satisfies DialogItem] : []),
-    ],
-  };
-}
 
 /** 기기 탭의 앱 설치 카드 문맥. installed = 홈 화면 앱으로 열림, prompt = 브라우저 설치 창, steps = 따라 할 순서. */
 export interface AppInstallContext {
@@ -558,7 +530,6 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
   },
   sections: {
     general: (ctx) => tabSection("general", "일반", "settings", [
-      ctx.update ? updateGroup(ctx.update) : null,
       groupCard("appearance", ctx),
       groupCard("app", ctx),
       ctx.cache ? card("cache", "저장 공간", cacheItems(ctx.cache)) : null,

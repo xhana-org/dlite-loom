@@ -12,8 +12,10 @@ export const AUTO_SLOTS: readonly AutoSlot[] = ["skills", "docs", "commands", "p
 
 /** A place on the canvas, in whole units. A node only stacked on others has none: it sits under its host. */
 export type Position = [number, number];
-/** Model keys (`agent/model/effort`, or `agent/model`), in the order the model dialog and a question for a model go by. */
-export type Preferences = string[];
+/** One preferred model on a role's model node: its key and an optional note describing when to use it. */
+export type ModelPref = { key: string; note?: string };
+/** Model preferences (`agent/model/effort`, or `agent/model`) with optional usage notes, in the user's order. */
+export type Preferences = ModelPref[];
 export type EntrySettings = { messageDirectory?: string; thinking?: string };
 export type RoleSettings = {
   execution?: { runtime:string; workspace:string };
@@ -43,7 +45,7 @@ export type Doc = { position?: Position; description?: Words; stack?: string[]; 
  * models pointed out when the user picks one for it. */
 export type CommandList = { position?: Position; commands: Record<string, Doc> };
 export type PluginList = { position?: Position; plugins: string[] };
-export type ModelList = { position?: Position; modelPreferences: Preferences };
+export type ModelList = { position?: Position; modelPref: Preferences };
 /** An edge, known by its two ends: one edge a way, and one a pair for roles. */
 export type Edge = {
   from: string;
@@ -57,6 +59,8 @@ export type Edge = {
 export type Preset = {
   /** What the user calls it; no other preset has it. */
   name?: string;
+  /** Optional short description of this preset, stored in `.loom`. */
+  description?: string;
   entry: Entry;
   roles: Record<string, Role>;
   skills: Record<string, Doc>;

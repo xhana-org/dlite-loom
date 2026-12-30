@@ -7,7 +7,7 @@ use crate::graph::Link;
 use crate::model::{Kind, Preset, Node, Words};
 use crate::plugins::{Listed, Offer, Placed, files, listed};
 use crate::project_file::Invalid;
-use crate::system_preset::is_system;
+use crate::system_preset::{embedded, is_system};
 use crate::slots::{attached, included};
 use crate::wiring::{PresetWiring, wiring};
 use crate::output::Output;
@@ -37,6 +37,8 @@ pub struct PresetFiles {
     pub read: Box<Read>,
     /// Stores preset `key`.
     pub write: Box<Write>,
+    /// Deletes preset `key` and its sidecar files.
+    pub delete: Box<dyn Fn(&str) -> Result<(), &'static str> + Send + Sync>,
     /// A shipped preset's files, opened.
     pub decode: Box<Decode>,
     /// Preset `key`'s English with the texts each was translated from; `None` when none was kept.
@@ -48,14 +50,18 @@ pub struct PresetFiles {
     pub stand_in: Box<dyn Fn() -> String + Send + Sync>,
     /// Where the file for docs node `id` is when it names none.
     pub document: Box<dyn Fn(&str) -> String + Send + Sync>,
-    /// The system preset ([`crate::SYSTEM_PRESET`]).
-    pub system: Preset,
+    /// The single canonical shipped commands document (`embedded/commands.toml`).
+    pub commands: NodeFile,
+    /// The standalone embedded security-review role document (`embedded/security-review.toml`).
+    pub security_review: NodeFile,
     /// The plugins on this computer that have a guide.
     pub plugins: Box<dyn Fn() -> Vec<Offer> + Send + Sync>,
     /// The plugins on where the seat of a role on a tab is: `placed(tab, role)`.
     pub placed: Box<dyn Fn(&str, &str) -> Placed + Send + Sync>,
     /// The data files of a plugin as the seat on a tab has them, each there to read and write: `copies(tab, plugin)`.
     pub copies: Box<dyn Fn(&str, &str) -> Vec<(String, PathBuf)> + Send + Sync>,
+    /// Reads a `Docs` node's external file live for `xhana read`: `read_doc(tab, path)`.
+    pub read_doc: Box<dyn Fn(&str, &str) -> Option<String> + Send + Sync>,
 }
 /// Why a save was not stored: the schema does not hold, or the store refused (`STALE`, `WRITE`, …).
 #[derive(Debug, PartialEq, Serialize)]
@@ -81,7 +87,8 @@ pub struct ServedPresets {
     released: Arc<Mutex<HashMap<String, Released>>>,
     /// The presets saved since: seats do not read those saves yet.
     edited: Arc<Mutex<BTreeSet<String>>>,
-    /// The system preset, baked once: app-only roles (e.g. security review) and shipped command words.
+    /// The baked embedded documents (security review role + canonical shipped commands).
+    embedded: Arc<Preset>,
     system: Arc<Served>,
 }
 
@@ -123,6 +130,8 @@ pub(crate) struct Served {
     pub(crate) included: HashMap<String, Vec<String>>,
     /// The entry each role's seats come in by, by the role's path; roles no entry enters have none.
     pub(crate) entries: HashMap<String, String>,
+    /// External file path of each `Docs` node, by its node path, read live on `xhana read`.
+    pub(crate) doc_paths: HashMap<String, String>,
     pub(crate) wiring: PresetWiring,
 }
 
@@ -149,18 +158,17 @@ pub const SHIPPED: &str = "default";
 impl ServedPresets {
     /// `changed(key, ids)` hears each newly served save of preset `key`, with the documents it bakes
     /// otherwise than the save served before (none for the first).
-    pub fn new(mut files: PresetFiles, changed: impl Fn(&str, &[String]) + Send + Sync + 'static) -> Self {
-        // It ships with the app, whose tests bake it.
-        let told = files.system.told_commands().clone();
-        files.system.fill_commands(&told);
-        let mut system = passed(&files.system).expect("system_preset");
+    pub fn new(files: PresetFiles, changed: impl Fn(&str, &[String]) + Send + Sync + 'static) -> Self {
+        let embedded = embedded(files.commands.clone(), files.security_review.clone()).expect("embedded documents");
+        let mut system = passed(&embedded).expect("embedded documents");
         // Its role's own document is what comes ahead of the first prompt.
         for (role, docs) in &mut system.reads {
             docs.retain(|id, _| id != "entry");
             system.entries.insert(role.clone(), role.clone());
         }
+        let embedded = Arc::new(embedded);
         let system = Arc::new(system);
-        Self { system, files: Arc::new(files), revision: Arc::default(), changed: Arc::new(changed), served: Arc::default(), released: Arc::default(), edited: Arc::default() }
+        Self { embedded, system, files: Arc::new(files), revision: Arc::default(), changed: Arc::new(changed), served: Arc::default(), released: Arc::default(), edited: Arc::default() }
     }
 
     /// The preset the app ships, in the language set in the settings (else the first one shipped).
@@ -173,13 +181,20 @@ impl ServedPresets {
         self.whole(preset)
     }
 
-    /// Every preset, the shipped one's first: its key, and its name, `None` when its file cannot be read.
-    pub fn names(&self) -> Vec<(String, Option<String>)> {
+    /// Every preset, the shipped one's first: its key, its name (`None` when unreadable), and its description.
+    pub fn summaries(&self) -> Vec<(String, Option<String>, Option<String>)> {
         let others = (self.files.keys)().into_iter().filter(|key| key != SHIPPED);
         std::iter::once(SHIPPED.to_owned()).chain(others).map(|key| {
-            let name = self.current(&key).ok().map(|preset| preset.name);
-            (key, name)
+            match self.current(&key) {
+                Ok(preset) => (key, Some(preset.name), (!preset.description.is_empty()).then_some(preset.description)),
+                Err(_) => (key, None, None),
+            }
         }).collect()
+    }
+
+    /// Every preset, the shipped one's first: its key, and its name, `None` when its file cannot be read.
+    pub fn names(&self) -> Vec<(String, Option<String>)> {
+        self.summaries().into_iter().map(|(key, name, _)| (key, name)).collect()
     }
 
     /// Whether a preset other than `key` goes by `name`; one with none goes by its key.
@@ -210,7 +225,7 @@ impl ServedPresets {
     /// `preset`, from its files, with the words of the app's commands: files hold only what a list says otherwise, and
     /// everything else here and in the editor holds them all. A docs node with no `path` is given one.
     fn whole(&self, mut preset: Preset) -> Preset {
-        preset.fill_commands(self.files.system.told_commands());
+        preset.fill_commands(self.embedded.told_commands());
         for (id, doc) in &mut preset.docs {
             doc.path.get_or_insert_with(|| (self.files.document)(id));
         }
@@ -225,7 +240,7 @@ impl ServedPresets {
 
     /// `preset` as its files hold it.
     fn lean(&self, mut preset: Preset) -> Preset {
-        preset.drop_told(self.files.system.told_commands());
+        preset.drop_told(self.embedded.told_commands());
         preset
     }
 
@@ -242,7 +257,7 @@ impl ServedPresets {
 
     /// A node's file from elsewhere, named `name`, as a node on its own.
     pub fn open_node(&self, name: &str, file: NodeFile) -> Result<Loose, &'static str> {
-        crate::files::open_node(name, file, self.files.system.told_commands())
+        crate::files::open_node(name, file, self.embedded.told_commands())
     }
 
     /// Preset `key` as the editor opens it, with the version a save must name.
@@ -252,7 +267,7 @@ impl ServedPresets {
 
     /// Every command the app comes with, in its own words: what a new command list starts from.
     pub fn shipped_commands(&self) -> impl Serialize + use<> {
-        self.files.system.told_commands().clone()
+        self.embedded.told_commands().clone()
     }
 
     /// Stores `data` as preset `key` when it passes and `revision` is the version stored. Seats go on reading it as
@@ -298,6 +313,21 @@ impl ServedPresets {
         own.validate().map_err(Refused::Invalid)?;
         own.name = self.free_name(&own.name);
         self.revision.change(|| self.store(key, &own, &own.matched(&Matched::new()))).map_err(Refused::Store)
+    }
+
+    /// Removes a user-created preset `key`. The shipped preset cannot be deleted.
+    pub fn delete(&self, key: &str) -> Result<u64, &'static str> {
+        if key == BUILTIN || key == SHIPPED {
+            return Err("DENIED");
+        }
+        if !(self.files.keys)().iter().any(|k| k == key) {
+            return Err("MISSING");
+        }
+        let revision = self.revision.change(|| (self.files.delete)(key))?;
+        lock(&self.served).retain(|(k, _), _| k != key);
+        lock(&self.released).remove(key);
+        lock(&self.edited).remove(key);
+        Ok(revision)
     }
 
     /// Writes what is new of the preset and of what is kept beside it.
@@ -380,7 +410,7 @@ impl ServedPresets {
     /// lists the plugins `placed`; a plugin's own document is there placed or not.
     pub fn preview(&self, key: &str, data: &Preset, path: &str, mut placed: Placed) -> Result<Output, &'static str> {
         if is_system(path) {
-            return Ok(bake(&self.files.system, path));
+            return Ok(bake(&self.embedded, path));
         }
         let before = self.matched(key, data)?;
         let matched = data.matched(&before);
@@ -477,6 +507,13 @@ impl SeatPresets for ServedPresets {
         let served = self.seated(preset, role, tab)?;
         let path = served.reads.get(role).ok_or("UNAVAILABLE")?.get(id).ok_or("UNKNOWN_ID")?;
         let mut text = served.told(path).ok_or("UNKNOWN_ID")?;
+        if let Some(doc_path) = served.doc_paths.get(path)
+            && let Some(body) = (self.files.read_doc)(tab, doc_path)
+            && !body.is_empty()
+        {
+            text.push_str("\n\n");
+            text.push_str(&body);
+        }
         if let Some(plugin) = id.strip_prefix(PLUGINS) {
             text.push_str(&files(&(self.files.copies)(tab, plugin)));
         }
@@ -522,7 +559,8 @@ fn passed(data: &Preset) -> Result<Served, &'static str> {
     let reads = data.roles().filter_map(|(role, _)| Some((role.clone(), read_by(data, &role)?.into_iter().map(|n| (n.name, n.path)).collect()))).collect();
     let entries = data.roles().filter_map(|(role, _)| Some((role.clone(), entry_of(data, &role)?.path))).collect();
     let included = data.nodes().filter(|n| n.kind == Kind::Role).map(|n| (n.path.clone(), included(data, &n).into_iter().map(|d| d.path).collect())).collect();
-    Ok(Served { texts, reads, included, entries, wiring: wiring(data) })
+    let doc_paths = data.docs.iter().filter_map(|(id, doc)| Some((format!("docs.{id}"), doc.path.clone()?))).collect();
+    Ok(Served { texts, reads, included, entries, doc_paths, wiring: wiring(data) })
 }
 
 /// The command seats read document `path` of `p` by, when some role's seats read it.

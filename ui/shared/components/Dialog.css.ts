@@ -65,7 +65,13 @@ globalStyle(`${wide} > ${grabber}`, { "@media": { [compact]: { display: "block" 
 export const narrow = style({
   ...base,
   width: container.lg,
-  maxHeight: "85vh",
+  maxHeight: "85dvh",
+  "@media": {
+    [compact]: {
+      borderRadius: radius.xl,
+      border: `${stroke[1]} solid ${tint(color.border, 60)}`,
+    },
+  },
 });
 /** 다이얼로그 안 규칙의 뿌리 — 작업 화면 전역의 button·input 모양을 이긴다. */
 const root = `:is(${wide}, ${narrow})`;
@@ -213,7 +219,7 @@ globalStyle(`${root} ${header} > button${back}:focus-visible`, {
 
 // ── 목차 ──────────────────────────────────────────────────────────────────────
 
-export const body = style({ display: "flex", flex: 1, minHeight: 0 });
+export const body = style({ display: "flex", flex: "1 1 auto", minHeight: 0 });
 export const nav = style({
   position: "relative",
   zIndex: vars.zIndex.raised,
@@ -343,8 +349,9 @@ export const providerIcon = style({
 // ── 섹션 ──────────────────────────────────────────────────────────────────────
 
 export const sections = style({
-  flex: 1,
+  flex: "1 1 auto",
   minWidth: 0,
+  minHeight: 0,
   overflowY: "auto",
   padding: `${space[3]} ${space[5]} ${space[5]}`,
   "@media": { [compact]: { padding: `${space[2]} ${space[3]} ${space[5]}` } },

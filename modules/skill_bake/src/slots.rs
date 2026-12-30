@@ -2,7 +2,7 @@
 //! its own settings. Nothing here decides how an entry is written; `render` does.
 use crate::communication::{message_format, message_language};
 use crate::graph::Link;
-use crate::model::{Kind, Preset, Node, Of};
+use crate::model::{Kind, ModelPref, Preset, Node, Of};
 use crate::output::Output;
 use crate::phrases::{fill, phrases};
 use crate::system_preset::is_system;
@@ -17,7 +17,7 @@ pub(crate) enum Entry {
     Included { path: String, description: String },
     /// A peer this node talks to and may open, with the models the user picked for it and the language and format
     /// this node writes in.
-    Peer { path: String, description: String, models: Vec<String>, lang: String, format: String },
+    Peer { path: String, description: String, models: Vec<ModelPref>, lang: String, format: String },
     Instruction(String),
 }
 
@@ -133,10 +133,10 @@ fn talk(p: &Preset, node: &Node, peer: &Node) -> Entry {
 }
 
 /// The models the user picked for role `node`, in their order.
-pub(crate) fn models(p: &Preset, node: &Node) -> Vec<String> {
+pub(crate) fn models(p: &Preset, node: &Node) -> Vec<ModelPref> {
     let Of::Role(role) = node.of else { return Vec::new() };
     match p.list_of(role, Kind::Model).map(|list| list.of) {
-        Some(Of::Models(keys)) => keys.iter().map(|key| key.trim().to_owned()).collect(),
+        Some(Of::Models(prefs)) => prefs.iter().map(|pref| ModelPref { key: pref.key.trim().to_owned(), note: pref.note.trim().to_owned() }).collect(),
         _ => Vec::new(),
     }
 }

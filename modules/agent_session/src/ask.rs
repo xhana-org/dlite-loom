@@ -41,11 +41,14 @@ pub struct AskQuestion {
     pub why: Option<String>,
 }
 
-/// `--model <role>`: the role a seat is to open as, by its path.
-#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+/// `--model <role> [--suggest <model>] [--why <reason>]`: the role a seat is to open as, with optional AI recommendation.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AskModel {
     pub model: String,
+    #[serde(default)]
+    pub suggest: Vec<String>,
+    pub why: Option<String>,
 }
 
 /// One questionnaire, as the user sees it and the session keeps it.
@@ -68,12 +71,15 @@ pub enum Step {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         options: Vec<String>,
     },
-    /// The model a seat of `role` opens on, `models` being those its model node holds. The answer is one
-    /// model key, one of them or any other.
+    /// The model a seat of `role` opens on, `models` being those its model node holds, with optional AI recommendation and reason.
     Model {
         role: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         models: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recommend: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<String>,
     },
 }
 
@@ -114,9 +120,13 @@ fn read(asked: Vec<AskStep>, models: impl Fn(&str) -> Result<Vec<String>, Refusa
                 && options.len() <= MAX_OPTIONS && options.iter_mut().all(|o| fit(o, LABEL)))
                 .then_some(Step::Choice { question, why, options }).ok_or_else(|| "ARGS".into())
         }
-        AskStep::Model(AskModel { model }) => {
+        AskStep::Model(AskModel { model, suggest, mut why }) => {
             let role = model.trim().to_owned();
-            Ok(Step::Model { models: models(&role)?, role })
+            let mut recommend = suggest.into_iter().next();
+            if !fit_opt(&mut recommend, LABEL) || !fit_opt(&mut why, QUESTION) {
+                return Err("ARGS".into());
+            }
+            Ok(Step::Model { models: models(&role)?, role, recommend, why })
         }
     }).collect()
 }

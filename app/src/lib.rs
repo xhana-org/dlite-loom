@@ -120,35 +120,11 @@ fn save_size(app: &tauri::AppHandle, window: &tauri::Window) {
     }
 }
 
-#[tauri::command]
-async fn import_project(host: tauri::State<'_, Host>) -> Result<Option<skill_bake::Preset>, &'static str> {
-    Ok(local_files::import_bundle(skill_bake::Preset::open_files)?.map(|preset| host.running.presets().fresh(preset)))
-}
-
-#[tauri::command]
-async fn export_project(host: tauri::State<'_, Host>, name: String, data: skill_bake::Preset) -> Result<Option<std::path::PathBuf>, &'static str> {
-    local_files::export_bundle(&name, &host.running.presets().handed_on(data)?)
-}
-
-/// One node's file, picked by the user, for the open preset.
-#[tauri::command]
-async fn import_node(host: tauri::State<'_, Host>) -> Result<Option<skill_bake::Loose>, &'static str> {
-    let picked = local_files::import_file(|name, file: skill_bake::NodeFile| Ok((name.to_owned(), file)))?;
-    picked.map(|(name, file)| host.running.presets().open_node(&name, file)).transpose()
-}
-
 /// The node at `path` of `data` as a file of its own.
 #[tauri::command]
 async fn export_node(host: tauri::State<'_, Host>, data: skill_bake::Preset, path: String) -> Result<Option<std::path::PathBuf>, &'static str> {
     let (name, file) = host.running.presets().node_handed_on(data, &path)?;
     local_files::export_file(&name, &file)
-}
-
-/// Markdown/YAML among dropped paths, read for import. The screen calls this only for drops
-/// outside the terminal, so a path dropped there is typed instead of imported.
-#[tauri::command]
-async fn import_documents(paths: Vec<std::path::PathBuf>) -> Result<Vec<(String, String)>, &'static str> {
-    tauri::async_runtime::spawn_blocking(move || local_files::dropped_documents(paths)).await.map_err(|_| "READ")?
 }
 
 /// Dropped paths typed the way the tab's shell reads them (`shell` as the tab was started with); the

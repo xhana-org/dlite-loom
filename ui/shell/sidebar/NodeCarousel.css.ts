@@ -108,6 +108,7 @@ export const drum = style({
   zIndex: 1,
   flex: "1 1 0",
   minHeight: 0,
+  overflowX: "hidden",
   overflowY: "auto",
   overscrollBehavior: "contain",
   scrollSnapType: "y mandatory",
@@ -144,6 +145,16 @@ export const card = style({
     "&[aria-selected=true]": {
       color: color.text,
     },
+    "&[data-open=true]": {
+      color: color.text,
+    },
+    "&[data-afloat]": {
+      transform: "none",
+      opacity: 1,
+      background: color.surface,
+      border: `${stroke[1]} solid ${color.border}`,
+      boxShadow: vars.shadow.float,
+    },
     "&:focus-visible": {
       boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}`,
     },
@@ -163,6 +174,10 @@ export const iconBox = style({
   background: tint(color.text, 7),
   color: color.textMuted,
   selectors: {
+    "&[data-kind=preset]": {
+      background: tint(color.accent, 16),
+      color: color.accent,
+    },
     "&[data-kind=skill]": {
       background: tint(palette.violet, 16),
       color: palette.violet,
@@ -213,6 +228,10 @@ export const badge = style({
   letterSpacing: "0.04em",
   lineHeight: 1.5,
   selectors: {
+    "&[data-kind=preset]": {
+      background: tint(color.accent, 18),
+      color: color.accent,
+    },
     "&[data-kind=skill]": {
       background: tint(palette.violet, 18),
       color: palette.violet,

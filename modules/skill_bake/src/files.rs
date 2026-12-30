@@ -12,6 +12,8 @@ use serde_json::{Value, json};
 pub struct Loom {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    description: String,
     /// What is joined, one a line.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     edges: Vec<Line>,
@@ -62,7 +64,7 @@ impl From<Line> for Vec<Value> {
 /// What the `.loom` says of one node. One that stands has a position; one stacked is named by the node it is on, in its
 /// order there, and is here only when nodes are stacked on it in turn.
 #[derive(Default, Deserialize, Serialize)]
-struct Placed {
+pub(crate) struct Placed {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     position: Option<Point>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -70,7 +72,7 @@ struct Placed {
 }
 
 /// One node's file.
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NodeFile {
     kind: Kind,
@@ -85,12 +87,12 @@ pub struct NodeFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     plugins: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    model_preferences: Option<Preferences>,
+    model_pref: Option<Preferences>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     commands: Option<Vec<Command>>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct Command {
     id: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -140,7 +142,7 @@ fn unset<T: Default + for<'a> Deserialize<'a>>(settings: Value) -> Result<T> {
 
 impl NodeFile {
     fn of(kind: Kind) -> Self {
-        Self { kind, description: Words::default(), path: None, settings: Value::Null, blocks: Vec::new(), plugins: None, model_preferences: None, commands: None }
+        Self { kind, description: Words::default(), path: None, settings: Value::Null, blocks: Vec::new(), plugins: None, model_pref: None, commands: None }
     }
 
     fn words(kind: Kind, description: &Words, settings: Value, blocks: &[TextBlock]) -> Self {
@@ -149,7 +151,7 @@ impl NodeFile {
 
     /// Whether it holds only what a node of its kind does.
     fn holds(&self) -> bool {
-        let lists = [self.commands.is_some(), self.plugins.is_some(), self.model_preferences.is_some()];
+        let lists = [self.commands.is_some(), self.plugins.is_some(), self.model_pref.is_some()];
         if self.path.is_some() && self.kind != Kind::Docs {
             return false;
         }
@@ -167,8 +169,8 @@ impl NodeFile {
 
 impl Preset {
     /// Puts the node at `path`, as its file and the `.loom` have it.
-    fn put(&mut self, path: &str, file: NodeFile, at: Placed) -> Result<()> {
-        let NodeFile { description, path: document, settings, blocks, plugins, model_preferences, commands, kind } = file;
+    pub(crate) fn put(&mut self, path: &str, file: NodeFile, at: Placed) -> Result<()> {
+        let NodeFile { description, path: document, settings, blocks, plugins, model_pref, commands, kind } = file;
         let Placed { position, stack } = at;
         let id = path.split_once('.').map_or(path, |(_, id)| id).to_owned();
         if !matches!(kind, Kind::Entry | Kind::Role | Kind::Skill) && !stack.is_empty() {
@@ -191,7 +193,7 @@ impl Preset {
                 self.commands.insert(path.to_owned(), CommandList { position, commands: held });
             }
             Kind::Plugin => { self.plugins.insert(path.to_owned(), PluginList { position, plugins: plugins.unwrap_or_default() }); }
-            Kind::Model => { self.models.insert(path.to_owned(), ModelList { position, model_preferences: model_preferences.unwrap_or_default() }); }
+            Kind::Model => { self.models.insert(path.to_owned(), ModelList { position, model_pref: model_pref.unwrap_or_default() }); }
             Kind::CommandDoc | Kind::PluginDoc => return Err("FORMAT"),
         }
         Ok(())
@@ -202,14 +204,8 @@ impl Preset {
         Self::gather(loom, files)?.open()
     }
 
-    /// The system preset ([`crate::SYSTEM_PRESET`]): its ids are ones the schema gives no user's preset, and its edges may
-    /// name roles that are not its own.
-    pub fn open_system(loom: Loom, files: Vec<(String, NodeFile)>) -> Result<Self> {
-        Self::gather(loom, files)
-    }
-
     fn gather(loom: Loom, files: Vec<(String, NodeFile)>) -> Result<Self> {
-        let Loom { name, nodes, edges } = loom;
+        let Loom { name, description, nodes, edges } = loom;
         let mut held: IndexMap<String, NodeFile> = IndexMap::new();
         for (name, file) in files {
             let path = name.replacen('/', ".", 1);
@@ -218,7 +214,7 @@ impl Preset {
             }
             held.insert(path, file);
         }
-        let mut preset = Preset { name, ..Preset::default() };
+        let mut preset = Preset { name, description, ..Preset::default() };
         for (path, placed) in nodes {
             preset.put(&path, held.shift_remove(&path).ok_or("REFERENCE")?, placed)?;
         }
@@ -236,7 +232,7 @@ impl Preset {
 
     /// The preset as its files.
     pub fn files(&self) -> (Loom, Vec<(String, NodeFile)>) {
-        let mut loom = Loom { name: self.name.clone(), nodes: IndexMap::new(), edges: self.edges.iter().cloned().map(Line).collect() };
+        let mut loom = Loom { name: self.name.clone(), description: self.description.clone(), nodes: IndexMap::new(), edges: self.edges.iter().cloned().map(Line).collect() };
         let mut files = Vec::new();
         let stacked: std::collections::HashSet<&String> = self.entry.stack.iter()
             .chain(self.roles.values().flat_map(|r| &r.stack))
@@ -279,7 +275,7 @@ impl Preset {
                 ..NodeFile::of(node.kind)
             },
             Of::Plugins(list) => NodeFile { plugins: Some(list.plugins.clone()), ..NodeFile::of(node.kind) },
-            Of::Models(keys) => NodeFile { model_preferences: Some(keys.to_vec()), ..NodeFile::of(node.kind) },
+            Of::Models(keys) => NodeFile { model_pref: Some(keys.to_vec()), ..NodeFile::of(node.kind) },
             Of::Entry(e) => NodeFile::words(node.kind, node.description(), set(&e.settings), node.blocks()),
             Of::Role(r) => NodeFile::words(node.kind, node.description(), set(&r.settings), node.blocks()),
             Of::Doc(d) => NodeFile { path: d.path.clone(), ..NodeFile::words(node.kind, node.description(), set(&d.settings), node.blocks()) },

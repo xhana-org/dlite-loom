@@ -3,6 +3,7 @@ import { checkId, commitId, ID_RULE } from "../state/idInput";
 import { MatrixToggle } from "../../../shared/components/MatrixToggle";
 import { NumberStepper } from "../../../shared/components/NumberStepper";
 import { deletable, idOf, kindLabel, sectionOf } from "../state/graph";
+import { NODE_KINDS } from "../../../shared/nodeKinds";
 import { MessageSettings } from "./MessageSettings";
 import { PropertyField } from "./PropertyField";
 import { MAX_ROUND_TRIPS, ROUND_TRIPS } from "../state/blocks";
@@ -10,9 +11,12 @@ import { CommandDocs } from "./CommandDocs";
 import { PluginDocs } from "./PluginDocs";
 import { ExecutionField } from "./ExecutionField";
 import { Show } from "solid-js";
+import { presets } from "../../../shared/state/presets";
 import { work as w } from "../state/workspaceStore";
 import { Routing } from "./Routing";
 import * as css from "./Inspector.css";
+
+const MAX_PRESET_NAME = 48;
 
 export function Inspector() {
   const count = () => w.state.session.selected.length;
@@ -26,12 +30,26 @@ export function Inspector() {
     return typeof raw === "number" ? raw : ROUND_TRIPS;
   };
   const removeLabel = () => (w.edge ? "연결 삭제" : count() > 1 ? "선택 삭제" : "노드 삭제");
+  const presetName = () => w.state.preset.name || w.presetKey();
+  function checkPresetName(input: HTMLInputElement) {
+    const taken = presets().presets.some(l => l.key !== w.presetKey() && l.name === input.value.trim());
+    input.setCustomValidity(taken ? "이미 쓰는 이름입니다." : "");
+    return !taken;
+  }
+  function commitPresetName(input: HTMLInputElement) {
+    if (checkPresetName(input)) w.rename(input.value);
+    else input.value = presetName();
+  }
   return (
     <>
       <div class={[css.bar, css.heading]}>
-        <Show when={w.edge}><span class={css.kindChip}>연결</span><strong class={css.edgeTitle}>방향 연결</strong></Show>
+        <Show when={w.edge}><span class={css.kindChip()}>연결</span><strong class={css.edgeTitle}>방향 연결</strong></Show>
+        <Show when={!w.edge && count() === 0}>
+          <span class={css.kindChip()}>프리셋</span>
+          <strong class={css.edgeTitle}>{presetName()}</strong>
+        </Show>
         <Show when={single() && w.node} fallback={<span class={css.grow} />}>
-          <span class={css.kindChip}>{kindLabel(w.node?.kind ?? "Role")}</span>
+          <span class={css.kindChip({ tone: NODE_KINDS[w.node?.kind ?? "Role"].tone })}>{kindLabel(w.node?.kind ?? "Role")}</span>
           <Show when={named()}>
             <div class={css.nodeHeading}>
               <input class={css.title} aria-label="노드 이름" data-tip={"클릭해서 이름 수정 · " + ID_RULE}
@@ -52,6 +70,30 @@ export function Inspector() {
           <Trash aria-hidden="true"/>
         </button>
       </div>
+      <Show when={!w.edge && count() === 0}>
+        <div class={css.section}>
+          <label class={css.presetField}>
+            <span class={css.presetLabel}>이름</span>
+            <input class={css.presetInput} aria-label="프리셋 이름" maxlength={MAX_PRESET_NAME}
+              value={presetName()}
+              onInput={e => { checkPresetName(e.currentTarget); e.currentTarget.reportValidity(); }}
+              onChange={e => commitPresetName(e.currentTarget)}
+              onKeyDown={e => {
+                if (e.isComposing) return;
+                if (e.key === "Enter" && e.currentTarget.reportValidity()) e.currentTarget.blur();
+                if (e.key === "Escape") { e.currentTarget.value = presetName(); e.currentTarget.setCustomValidity(""); e.currentTarget.blur(); }
+              }} />
+          </label>
+          <label class={css.presetField}>
+            <span class={css.presetLabel}>설명</span>
+            <input class={css.presetInput} aria-label="프리셋 설명"
+              placeholder="이 프리셋의 용도나 특징을 적어주세요"
+              value={w.state.preset.description ?? ""}
+              onInput={e => w.describePreset(e.currentTarget.value)}
+              onKeyDown={e => { if (!e.isComposing && e.key === "Enter") e.currentTarget.blur(); }} />
+          </label>
+        </div>
+      </Show>
       <Show when={w.edge || single()}>
         <Show when={w.edge} fallback={
           <>

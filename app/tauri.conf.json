@@ -2,7 +2,7 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "DliteLoom",
   "mainBinaryName": "DliteLoom",
-  "version": "0.9.5-alpha",
+  "version": "0.9.6-alpha",
   "identifier": "xhana.dlightloom",
   "build": {
     "beforeDevCommand": "pnpm icons && pnpm build:dev && pnpm dev",

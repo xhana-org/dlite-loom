@@ -12,7 +12,8 @@ import {
   buildHostMenu,
   buildLauncherEmptyMenu,
   buildLauncherItemMenu,
-  buildPresetListMenu, buildPresetUseMenu, buildPresetMenu,
+  buildPresetCardMenu,
+  buildPresetMenu,
   buildSidebarMenu,
   buildTabMenu,
   buildTerminalMenu,
@@ -195,16 +196,59 @@ test("chord labels", () => {
   assert.equal(chordLabel("Delete"), "Del");
 });
 
-test("preset menu opens new pipelines and offers files on the desktop", () => {
+test("preset menu applies to the current workspace, duplicates, and opens a new preset", () => {
   const calls = [];
-  const handlers = Object.fromEntries(["newPipeline", "importPreset", "exportPreset", "importNode"].map((k) => [k, () => calls.push(k)]));
-  const desktop = buildPresetMenu({ canManage: true, native: true, handlers });
-  assert.deepEqual(ids(desktop), ["new-pipeline", "|import-preset", "export-preset", "|import-node"]);
-  desktop.forEach((e) => e.run());
-  assert.deepEqual(calls, ["newPipeline", "importPreset", "exportPreset", "importNode"]);
-  const web = buildPresetMenu({ canManage: false, native: false, handlers });
-  assert.deepEqual(ids(web), ["new-pipeline"]);
-  assert.ok(web[0].disabled);
+  const handlers = {
+    applyWorkspace: () => calls.push("applyWorkspace"),
+    duplicate: () => calls.push("duplicate"),
+    newPipeline: () => calls.push("newPipeline"),
+  };
+  const full = buildPresetMenu({ canManage: true, hasWorkspace: true, applied: false, handlers });
+  assert.deepEqual(ids(full), ["apply-workspace", "|duplicate-preset", "new-preset"]);
+  assert.equal(full[0].checked, false);
+  full.forEach((e) => e.run());
+  assert.deepEqual(calls, ["applyWorkspace", "duplicate", "newPipeline"]);
+
+  const applied = buildPresetMenu({ canManage: true, hasWorkspace: true, applied: true, handlers });
+  assert.equal(applied[0].checked, true);
+
+  const noWs = buildPresetMenu({ canManage: false, hasWorkspace: false, applied: false, handlers });
+  assert.deepEqual(ids(noWs), ["duplicate-preset", "new-preset"]);
+  assert.ok(noWs[0].disabled);
+  assert.ok(noWs[1].disabled);
+
+  const cardCalls = [];
+  const card = buildPresetCardMenu({
+    key: "p-1",
+    opened: false,
+    readable: true,
+    hasWorkspace: true,
+    applied: false,
+    fixed: false,
+    canManage: true,
+    handlers: {
+      open: (k) => cardCalls.push(["open", k]),
+      apply: (k) => cardCalls.push(["apply", k]),
+      remove: (k) => cardCalls.push(["remove", k]),
+    },
+  });
+  assert.deepEqual(ids(card), ["open-preset", "apply-preset", "|delete-preset"]);
+  card.forEach((e) => e.run());
+  assert.deepEqual(cardCalls, [["open", "p-1"], ["apply", "p-1"], ["remove", "p-1"]]);
+  const fixedCard = buildPresetCardMenu({
+    key: "default",
+    opened: true,
+    readable: true,
+    hasWorkspace: false,
+    applied: false,
+    fixed: true,
+    canManage: true,
+    handlers: { open() {}, apply() {}, remove() {} },
+  });
+  assert.deepEqual(ids(fixedCard), ["open-preset", "|delete-preset"]);
+  assert.equal(fixedCard[0].checked, true);
+  assert.equal(fixedCard[1].disabled, true);
+  assert.equal(fixedCard[1].run, undefined);
 });
 
 test("chat fold menu shows only target fold settings and toggles them", () => {
@@ -286,19 +330,6 @@ test("the pin button offers 2-level scope/role submenus for sessions and dedicat
   terminalMenu[0].run();
   terminalMenu[1].run();
   assert.deepEqual(terminalPicked, [["all", "terminal"], ["workspace", "terminal"]]);
-});
-
-test("opening a preset and applying it are two menus", () => {
-  const calls = [];
-  const presets = [{ key: "a", label: "기본", readable: true }, { key: "b", label: "기본 2", readable: true }, { key: "c", label: "c", readable: false }];
-  const list = buildPresetListMenu({ presets, open: "b", canManage: false, handlers: { open: (k) => calls.push(k), rename() {}, duplicate() {} } });
-  assert.deepEqual(ids(list), ["preset-a", "preset-b", "preset-c", "|rename-preset", "duplicate-preset"]);
-  assert.deepEqual(list.map((e) => [!!e.checked, !!e.disabled]), [[false, false], [true, false], [false, true], [false, true], [false, true]]);
-  list[0].run();
-  assert.deepEqual(calls, ["a"]);
-  const use = (ctx) => buildPresetUseMenu({ workspace: "demo", chosen: false, own: false, isDefault: true, canManage: true, handlers: {}, ...ctx });
-  assert.deepEqual(use({}).map((e) => e.checked), [false, true, true]);
-  assert.deepEqual(ids(use({ workspace: null })), ["make-default"]);
 });
 
 test("git commit menu exposes copy actions always and mutating actions only when manageable", () => {

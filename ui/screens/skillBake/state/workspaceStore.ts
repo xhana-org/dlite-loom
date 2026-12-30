@@ -27,8 +27,8 @@ import {
 import { transition, type Event, type Point } from "./session.ts";
 import type { Doc, Edge, Entry, Kind, Preset, Role, TextBlock, Words } from "../../../services/bake";
 import { graphRules, templates, type GraphRules } from "../../../services/bake";
-import { createPreset, defaultPreset, loadPreset, savePreset, shippedCommands, type LooseNode } from "../../../services/files";
-import { listPresets } from "../../../services/presets";
+import { createPreset, defaultPreset, loadPreset, savePreset, shippedCommands } from "../../../services/files";
+import { deletePreset as removePreset, listPresets } from "../../../services/presets";
 import { originalOf, sameSaid, type Said } from "./originals.ts";
 import { rewrite, translate } from "./words";
 const OPEN_PRESET = "skillBake.preset." + activeHost.id;
@@ -92,19 +92,25 @@ function blocksOf(n: Page, kind: Kind): TextBlock[] {
   return n.blocks;
 }
 /** The document the editor shows: the open one of those the list at the node names, else the node. */
-function pageOf(s: { preset: Preset; session: import("./session").Session }): (At & { path: string }) | undefined {
+function pageOf(s: { preset: Preset; session: import("./session").Session }): (At & { path: string; inactive?: boolean }) | undefined {
   const { document, page: opened } = s.session;
   const n = at(s.preset, document);
   const under = n?.kind === "Command" ? document : n?.kind === "Plugin" ? PLUGINS : undefined;
   const open = under && opened?.startsWith(under + ".") ? at(s.preset, opened) : undefined;
-  const page = open ?? n;
-  return page && { ...page, path: open ? opened! : document };
+  if (open) return { ...open, path: opened! };
+  if (n?.kind === "Command" && opened?.startsWith(document + ".")) {
+    void readCommands();
+    const id = opened.slice(document.length + 1);
+    const inactiveDoc = taken.get(takenFrom(document) + id) ?? appCommands()[id];
+    if (inactiveDoc) return { kind: "CommandDoc", node: inactiveDoc, id, path: opened, inactive: true };
+  }
+  return n && { ...n, path: document };
 }
 /** Edits the document the editor shows. */
 function write(fn: (n: Page, kind: Kind) => void) {
   set((s) => {
     const page = pageOf(s);
-    if (page && "node" in page) fn(page.node, page.kind);
+    if (page && "node" in page && !page.inactive) fn(page.node, page.kind);
   });
 }
 /** Edits node `path`'s settings, leaving out what is unset. */
@@ -169,10 +175,6 @@ export const work = {
     if (kind === "Command") await readCommands();
     set((s) => { addNode(s, kind, kind === "Command" ? { id: "", node: { commands: plain(appCommands()) } } : undefined, place); });
   },
-  /** Adds a node made elsewhere. */
-  addMade({ kind, id, node }: LooseNode) {
-    set((s) => { addNode(s, kind, { id, node: node as object }); });
-  },
   pick(id: string, point?: Point, additive = false) {
     update((s) => {
       const edges = s.preset.edges?.length;
@@ -232,18 +234,35 @@ export const work = {
   remove() {
     set((s) => { removeSelected(s); });
   },
-  async importDocuments(files: [string, string][]) {
-    if (!files.length || state.opening) return;
-    set((s) => {
-      for (const [name, text] of files) {
-        // A file named as an id names its skill; any other name leaves the kind's.
-        const file = toNodeId((name.split(/[\\/]/).pop() ?? name).replace(/\.[^.]+$/, ""));
-        const id = free(s.preset.skills, isNodeId(file) ? file : "skill");
-        const blocks = defaultBlocksFor("Skill");
-        if (blocks[0]) blocks[0].body = { text };
-        s.preset.skills[id] = { position: [28, 20], blocks };
-        transition(s.session, { type: "select", id: `skills.${id}` });
+  /** Adds dropped external document files as `Docs` nodes storing only their project-relative or absolute paths. */
+  addDocs(paths: string[], root?: string | null) {
+    if (!paths.length || state.opening) return;
+    const norm = (p: string) => p.replace(/\\/g, "/");
+    const base = root ? norm(root).replace(/\/+$/, "") : "";
+    const toStored = (raw: string) => {
+      const p = norm(raw);
+      if (base && p.length > base.length && p.slice(0, base.length).toLowerCase() === base.toLowerCase() && p[base.length] === "/") {
+        return p.slice(base.length + 1);
       }
+      return raw;
+    };
+    set((s) => {
+      for (const raw of paths) {
+        const stored = toStored(raw);
+        const file = toNodeId((stored.split(/[\\/]/).pop() ?? stored).replace(/\.[^.]+$/, ""));
+        const id = free(s.preset.docs, isNodeId(file) ? file : "docs");
+        s.preset.docs[id] = { position: [28, 20], path: stored };
+        transition(s.session, { type: "select", id: `docs.${id}` });
+      }
+    });
+  },
+  /** Sets the external file path of the open `Docs` node. */
+  setDocPath(path: string) {
+    write((n, kind) => {
+      if (kind !== "Docs") return;
+      const trimmed = path.trim();
+      if (trimmed) (n as Doc).path = trimmed;
+      else delete (n as Doc).path;
     });
   },
   useRules(rules: GraphRules) {
@@ -296,16 +315,17 @@ export const work = {
     });
   },
   async loadUserPreset(accept:()=>boolean, version?:number) {
-    if (publishing || (version !== undefined && version === presetRevision)) return false;
+    if (publishing || state.opening || (version !== undefined && version === presetRevision)) return false;
     const ticket = ++presetRead;
+    const generation = state.generation;
     // The preset this device had open may be gone since: the one every workspace falls back to opens then.
     if (presetRevision === undefined) {
       const all = await listPresets();
-      if (ticket !== presetRead || publishing) return false;
+      if (ticket !== presetRead || publishing || state.opening || generation !== state.generation) return false;
       if (!all.presets.some((l) => l.key === presetKey)) remember(all.default);
     }
     const [revision, data] = await loadPreset(presetKey);
-    if (ticket !== presetRead || publishing || revision === presetRevision) return false;
+    if (ticket !== presetRead || publishing || state.opening || generation !== state.generation || revision === presetRevision) return false;
     if (!accept()) throw "STALE";
     presetRevision = revision;
     work.load(data);
@@ -320,8 +340,24 @@ export const work = {
   /** Keeps `data` as a new preset under a key of its own, and answers that. */
   async createPreset(data: Preset) {
     const key = newKey();
-    await createPreset(key, data);
-    return key;
+    publishing = true;
+    presetRead++;
+    try {
+      presetRevision = await createPreset(key, data);
+      return key;
+    } finally {
+      publishing = false;
+    }
+  },
+  /** Deletes a user-created preset on the host and tracks the resulting revision. */
+  async deletePreset(key: string) {
+    publishing = true;
+    presetRead++;
+    try {
+      presetRevision = await removePreset(key);
+    } finally {
+      publishing = false;
+    }
   },
   /** Opens preset `key`, stored on the host, to look at or edit; no workspace follows it for that. The one open stays when
    * it cannot be read. */
@@ -336,6 +372,15 @@ export const work = {
   rename(name: string) {
     const next = name.trim();
     if (next && next !== state.preset.name) set((s) => { s.preset.name = next; });
+  },
+  /** Sets the short description of the open preset, stored in `.loom`. */
+  describePreset(description: string) {
+    const next = description;
+    if (next === (state.preset.description ?? "")) return;
+    set((s) => {
+      if (next.trim()) s.preset.description = next;
+      else delete s.preset.description;
+    });
   },
   /** Stores the preset; resolves the nodes that reach agents untranslated. */
   async saveUserPreset() {
@@ -441,11 +486,20 @@ export const work = {
   /** Checks a model by its key, after those checked before it, or unchecks it. */
   toggleModel(key: string) {
     set((s) => {
-      const prefs = listOf(s, "Model")?.modelPreferences;
+      const prefs = listOf(s, "Model")?.modelPref;
       if (!prefs) return;
-      const at = prefs.indexOf(key);
-      if (at < 0) prefs.push(key);
+      const at = prefs.findIndex((item) => item.key === key);
+      if (at < 0) prefs.push({ key });
       else prefs.splice(at, 1);
+    });
+  },
+  /** Sets the usage note for model `key` on the open model node. */
+  noteModel(key: string, note: string) {
+    set((s) => {
+      const item = listOf(s, "Model")?.modelPref.find((pref) => pref.key === key);
+      if (!item) return;
+      if (note.trim()) item.note = note;
+      else delete item.note;
     });
   },
   dock(path: string, from: string | undefined, to: string | undefined, copy: boolean, point: Point, before?: string) {

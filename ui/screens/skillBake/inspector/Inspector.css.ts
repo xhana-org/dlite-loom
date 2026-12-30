@@ -1,26 +1,38 @@
 export { bar, grow, muted } from "../workspaceParts.css";
 export { property, propertyName, titleLine, inlineStatus } from "./PropertyField.css";
 import { globalStyle, style } from "@vanilla-extract/css";
+import { recipe } from "@vanilla-extract/recipes";
 import { tint } from "../../../shared/tokens/color";
 import { neutral, vars } from "../../../shared/tokens/theme.css";
 import { bar } from "../workspaceParts.css";
 
-const { color, font, icon, motion, radius, space, size, stroke, zIndex } = vars;
+const { color, font, icon, motion, palette, radius, space, size, stroke, zIndex } = vars;
 const ease = `${motion.duration.fast} ${motion.ease.standard}`;
 export { section, row } from "./sections.css";
 
-export const kindChip = style({
-  display: "inline-flex",
-  alignItems: "center",
-  height: size[5.5],
-  paddingInline: space[2],
-  borderRadius: radius.xs,
-  background: tint(color.accent, 14),
-  color: color.accent,
-  fontSize: font.size.xs,
-  fontWeight: font.weight.semibold,
-  letterSpacing: "0.02em",
-  flex: "0 0 auto",
+export const kindChip = recipe({
+  base: {
+    display: "inline-flex",
+    alignItems: "center",
+    height: size[5.5],
+    paddingInline: space[2],
+    borderRadius: radius.xs,
+    background: tint("currentColor", 14),
+    fontSize: font.size.xs,
+    fontWeight: font.weight.semibold,
+    letterSpacing: "0.02em",
+    flex: "0 0 auto",
+  },
+  variants: {
+    tone: {
+      accent: { color: color.accent },
+      gold: { color: palette.gold },
+      violet: { color: palette.violet },
+      mint: { color: palette.mint },
+      sky: { color: palette.sky },
+    },
+  },
+  defaultVariants: { tone: "accent" },
 });
 
 export const edgeTitle = style({
@@ -78,5 +90,45 @@ export const heading = style({
   gap: space[2],
   background: color.surface,
   borderBottom: `${stroke[1]} solid ${tint(color.border, 65)}`,
+});
+
+export const presetField = style({
+  display: "grid",
+  gridTemplateColumns: "3rem minmax(0, 1fr)",
+  alignItems: "center",
+  gap: space[2.5],
+  minHeight: size[9],
+  paddingBlock: space[1],
+  minWidth: 0,
+});
+
+export const presetLabel = style({
+  fontSize: font.size.sm,
+  fontWeight: font.weight.semibold,
+  color: color.text,
+  whiteSpace: "nowrap",
+});
+
+export const presetInput = style({
+  selectors: {
+    "input&&": {
+      width: "100%",
+      minWidth: 0,
+      minHeight: size[8],
+      padding: `${space[1.5]} ${space[2.5]}`,
+      borderRadius: radius.sm,
+      border: "none",
+      background: tint(color.text, 5),
+      color: color.text,
+      fontSize: font.size.xs,
+      fontFamily: "inherit",
+      lineHeight: 1.4,
+      outline: "none",
+      transition: `background ${ease}`,
+    },
+    "input&&:hover": { background: tint(color.text, 7) },
+    "input&&:focus": { background: color.bg },
+    "input&&::placeholder": { color: neutral.muted, opacity: 0.7 },
+  },
 });
 

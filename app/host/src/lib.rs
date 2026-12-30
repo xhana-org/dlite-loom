@@ -299,7 +299,7 @@ pub fn access(name: &str) -> Option<Access> {
         | "code_definition" | "code_references" | "code_implementations"
         | "plugin_list" | "plugin_view" | "plugin_follow" | "plugin_unfollow" | "plugin_data" | "plugin_save" | "plugin_state"
         | "plugin_open" | "plugin_run" | "plugin_stop" | "plugin_close" | "plugin_review"
-        | "save_settings" | "save_workspace_layout" | "save_bookmarks" | "save_preset" | "create_preset" | "apply_preset" | "save_pins"
+        | "save_settings" | "save_workspace_layout" | "save_bookmarks" | "save_preset" | "create_preset" | "delete_preset" | "apply_preset" | "save_pins"
         | "quota_refresh" | "quota_refresh_all" | "git_open" | "git_set_base" | "git_switch" | "git_checkout" | "git_create_branch"
         | "git_stage" | "git_unstage" | "git_ignore" | "git_commit" | "git_fetch" | "git_remove_worktree"
         | "agent_start" | "agent_open_history" | "agent_prepare" | "agent_resume" | "agent_prompt" | "agent_cancel" | "agent_permission" | "agent_answer" | "agent_set_config"
@@ -484,6 +484,7 @@ fn wire_settings(core: &Arc<Core>) {
 pub(crate) fn preset_files(data: AppData) -> skill_bake::PresetFiles {
     let source = std::sync::Arc::new(data);
     let target = source.clone();
+    let deleter = source.clone();
     let english = source.clone();
     let kept = source.clone();
     let installed = source.clone();
@@ -491,12 +492,24 @@ pub(crate) fn preset_files(data: AppData) -> skill_bake::PresetFiles {
     let places = source.clone();
     let copies = source.clone();
     let docs = source.clone();
+    let doc_reader = source.clone();
     skill_bake::PresetFiles {
         read: Box::new(move |key: &str| local_files::read_bundle(&source.preset_source(key), skill_bake::Preset::open_files)),
         write: Box::new(move |key: &str, preset: &skill_bake::Preset| local_files::write_bundle(&target.preset_source(key), &preset.files())),
+        delete: Box::new(move |key: &str| {
+            let dir = deleter.preset_source(key);
+            if dir.exists() {
+                std::fs::remove_dir_all(&dir).map_err(|_| "WRITE")?;
+            }
+            let eng = deleter.preset_english(key);
+            if eng.exists() {
+                let _ = std::fs::remove_file(&eng);
+            }
+            Ok(())
+        }),
         decode: Box::new(|files| local_files::decode_bundle(files, skill_bake::Preset::open_files)),
-        // It ships with the app, whose tests open it.
-        system: local_files::decode_bundle(skill_bake::SYSTEM_PRESET, skill_bake::Preset::open_system).expect("system_preset"),
+        commands: local_files::decode_project(skill_bake::SHIPPED_COMMANDS, Ok).expect("embedded/commands.toml"),
+        security_review: local_files::decode_project(skill_bake::SECURITY_REVIEW, Ok).expect("embedded/security-review.toml"),
         read_matched: Box::new(move |key: &str| local_files::read_app_json(&english.preset_english(key))),
         write_matched: Box::new(move |key: &str, matched: &skill_bake::Matched| local_files::write_app_json(&kept.preset_english(key), matched)),
         keys: Box::new(move || local_files::bundle_keys(&kept_keys.presets())),
@@ -508,6 +521,20 @@ pub(crate) fn preset_files(data: AppData) -> skill_bake::PresetFiles {
         document: Box::new(move |id: &str| docs.doc_file(id).display().to_string()),
         plugins: Box::new(move || plugins::offers(&installed)),
         copies: Box::new(move |tab: &str, plugin: &str| plugins::copies(&copies, tab, plugin)),
+        read_doc: Box::new(move |tab: &str, doc_path: &str| {
+            let raw = PathBuf::from(doc_path);
+            let full = if raw.is_absolute() {
+                raw
+            } else {
+                let layout: loom_workspace::Layout = doc_reader.access(Record::Workspaces, local_files::read_app_json).ok()?;
+                let ws_id = layout.here(tab)?.workspace;
+                let folder = layout.workspaces.iter().find(|w| w.id == ws_id)?.folder.as_ref()?;
+                folder.join(raw)
+            };
+            let meta = std::fs::metadata(&full).ok()?;
+            if meta.len() > 262_144 { return None; }
+            std::fs::read_to_string(&full).ok()
+        }),
     }
 }
 

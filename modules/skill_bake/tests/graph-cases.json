@@ -23,7 +23,7 @@
         ],
         "stack": [
           "roles.worker.commands",
-          "roles.worker.modelPreferences"
+          "roles.worker.modelPref"
         ]
       },
       "bare": {
@@ -88,8 +88,8 @@
       }
     },
     "models": {
-      "roles.worker.modelPreferences": {
-        "modelPreferences": [
+      "roles.worker.modelPref": {
+        "modelPref": [
           "claude/opus"
         ]
       }
@@ -98,7 +98,7 @@
   "dock": [
     { "kind": "Model", "host": "roles.lead", "expect": true },
     { "kind": "Model", "host": "roles.worker", "expect": false },
-    { "kind": "Model", "host": "roles.worker", "moving": "roles.worker.modelPreferences", "expect": true },
+    { "kind": "Model", "host": "roles.worker", "moving": "roles.worker.modelPref", "expect": true },
     { "kind": "Command", "host": "roles.worker", "expect": false },
     { "kind": "Command", "host": "roles.bare", "expect": true },
     { "kind": "Skill", "host": "roles.lead", "expect": true },
@@ -124,7 +124,7 @@
     { "from": "skills.free", "to": "roles.bare", "expect": true },
     { "from": "roles.lead", "to": "entry", "expect": false },
     { "from": "entry", "to": "roles.worker.commands", "expect": false },
-    { "from": "roles.lead", "to": "roles.worker.modelPreferences", "expect": false },
+    { "from": "roles.lead", "to": "roles.worker.modelPref", "expect": false },
     { "from": "entry", "to": "roles.worker.commands.open", "expect": false },
     { "from": "entry", "to": "plugins", "expect": false }
   ],

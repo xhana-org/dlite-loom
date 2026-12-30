@@ -175,8 +175,8 @@ export const subIcon = style({
   color: mix(color.accent, 60, color.textMuted),
 });
 globalStyle(`${subIcon} > svg.lucide`, {
-  width: vars.icon.sm,
-  height: vars.icon.sm,
+  width: font.size.xs,
+  height: font.size.xs,
 });
 
 export const subText = style({

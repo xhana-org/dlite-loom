@@ -655,72 +655,78 @@ export const FOLDER_EMPTY_SPECS: Record<
 
 // ── 스킬 베이크 프리셋(그래프 툴바 ⋯ 메뉴) ────────────────────────────────────────
 
-/** 프리셋 ⋯ 메뉴가 부리는 기능 — PresetTools.tsx가 fileSession으로 구현해 넘긴다. 새 파이프라인과 가져오기는
- * 지금 프리셋을 저장한 뒤 새 프리셋으로 연다. */
+/** 프리셋 ⋯ 메뉴가 부리는 기능 — PresetTools.tsx가 fileSession으로 구현해 넘긴다. */
 export interface PresetMenuHandlers {
+  applyWorkspace: () => void;
+  duplicate: () => void;
   newPipeline: () => void;
-  importPreset: () => void;
-  exportPreset: () => void;
-  /** 노드 하나의 `.toml`을 열린 프리셋에 더한다. */
-  importNode: () => void;
 }
 
-export type PresetMenuItemId = "new-pipeline" | "import-preset" | "export-preset" | "import-node";
+export type PresetMenuItemId = "apply-workspace" | "duplicate-preset" | "new-preset";
 
 export interface PresetMenuContext {
   /** 프리셋을 바꿀 권한이 있는지. */
   canManage: boolean;
-  /** 데스크톱 파일 대화상자를 쓸 수 있는지(가져오기·내보내기). */
-  native: boolean;
+  /** 지금 보고 있는 워크스페이스가 있는지. */
+  hasWorkspace: boolean;
+  /** 지금 보고 있는 워크스페이스가 이미 이 프리셋을 쓰고 있는지. */
+  applied: boolean;
   handlers: PresetMenuHandlers;
 }
 
 export const PRESET_ITEM_SPECS: Record<PresetMenuItemId, (ctx: PresetMenuContext) => ContextMenuEntry | null> = {
-  "new-pipeline": ({ canManage, handlers }) => ({
-    id: "new-pipeline", label: "새 파이프라인", disabled: !canManage, run: handlers.newPipeline,
+  "apply-workspace": ({ canManage, hasWorkspace, applied, handlers }) =>
+    !hasWorkspace ? null : { id: "apply-workspace", label: "현재 워크스페이스에 적용", checked: applied, disabled: !canManage, run: handlers.applyWorkspace },
+  "duplicate-preset": ({ canManage, handlers }) => ({
+    id: "duplicate-preset", label: "프리셋 복제", icon: "copy", disabled: !canManage, run: handlers.duplicate,
   }),
-  "import-preset": ({ native, canManage, handlers }) =>
-    !native ? null : { id: "import-preset", label: "구성 가져오기(.loom)…", disabled: !canManage, run: handlers.importPreset },
-  "export-preset": ({ native, handlers }) =>
-    !native ? null : { id: "export-preset", label: "구성 폴더로 내보내기…", run: handlers.exportPreset },
-  "import-node": ({ native, canManage, handlers }) =>
-    !native ? null : { id: "import-node", label: "노드 가져오기(.toml)…", disabled: !canManage, run: handlers.importNode },
+  "new-preset": ({ canManage, handlers }) => ({
+    id: "new-preset", label: "새 프리셋", disabled: !canManage, run: handlers.newPipeline,
+  }),
 };
 
-/** 스킬 화면이 여는 preset 고르기 메뉴. 여기서는 열어 보기만 하고, 워크스페이스에 적용하는 것은 `PresetUseContext`의 메뉴다. */
-export interface PresetListContext {
-  presets: readonly { key: string; label: string; readable: boolean }[];
-  /** 편집기에 열려 있는 것. */
-  open: string;
-  canManage: boolean;
-  handlers: { open: (key: string) => void; rename: () => void; duplicate: () => void };
-}
-export type PresetListItemId = "rename-preset" | "duplicate-preset";
-export const PRESET_LIST_ITEM_SPECS: Record<PresetListItemId, (ctx: PresetListContext) => ContextMenuEntry | null> = {
-  "rename-preset": ({ canManage, handlers }) => ({ id: "rename-preset", label: "이름 바꾸기", icon: "pencil", disabled: !canManage, run: handlers.rename }),
-  "duplicate-preset": ({ canManage, handlers }) => ({ id: "duplicate-preset", label: "복제", icon: "copy", disabled: !canManage, run: handlers.duplicate }),
-};
+/** 사이드바 프리셋 카드 우클릭·롱프레스 메뉴. 기본 프리셋은 제거할 수 없다. */
+export type PresetCardMenuItemId = "open-preset" | "apply-preset" | "delete-preset";
 
-/** 열려 있는 preset을 어디에 쓸지 정하는 메뉴. */
-export interface PresetUseContext {
-  /** 보고 있는 워크스페이스. 없으면 전체 기본만 정한다. */
-  workspace: string | null;
-  /** 그 워크스페이스가 열려 있는 preset을 스스로 골랐는지, 다른 것이라도 골랐는지. */
-  chosen: boolean;
-  own: boolean;
-  /** 열려 있는 preset이 전체 기본인지. */
-  isDefault: boolean;
+export interface PresetCardMenuContext {
+  key: string;
+  /** 이미 편집기에 열려 있는지. */
+  opened: boolean;
+  /** 읽을 수 있는 프리셋인지. */
+  readable: boolean;
+  /** 지금 보고 있는 워크스페이스가 있는지. */
+  hasWorkspace: boolean;
+  /** 지금 보고 있는 워크스페이스가 이미 이 프리셋을 쓰고 있는지. */
+  applied: boolean;
+  /** 기본(shipped) 프리셋은 제거 불가. */
+  fixed: boolean;
   canManage: boolean;
-  handlers: { workspace: () => void; inherit: () => void; all: () => void };
+  handlers: { open: (key: string) => void; apply: (key: string) => void; remove: (key: string) => void };
 }
-export type PresetUseItemId = "use-here" | "use-default" | "make-default";
-export const PRESET_USE_ITEM_SPECS: Record<PresetUseItemId, (ctx: PresetUseContext) => ContextMenuEntry | null> = {
-  "use-here": ({ workspace, chosen, canManage, handlers }) => workspace === null ? null
-    : { id: "use-here", label: `${workspace}에 적용`, checked: chosen, disabled: !canManage, run: handlers.workspace },
-  "use-default": ({ workspace, own, canManage, handlers }) => workspace === null ? null
-    : { id: "use-default", label: `${workspace}에서 전체 기본 따르기`, checked: !own, disabled: !canManage, run: handlers.inherit },
-  "make-default": ({ isDefault, canManage, handlers }) =>
-    ({ id: "make-default", label: "전체 기본으로 지정", checked: isDefault, disabled: !canManage, run: handlers.all }),
+
+export const PRESET_CARD_ITEM_SPECS: Record<PresetCardMenuItemId, (ctx: PresetCardMenuContext) => ContextMenuEntry | null> = {
+  "open-preset": ({ key, opened, readable, handlers }) => ({
+    id: "open-preset",
+    label: "편집기에서 열기",
+    checked: opened,
+    disabled: !readable,
+    run: !readable ? undefined : () => handlers.open(key),
+  }),
+  "apply-preset": ({ key, hasWorkspace, applied, canManage, handlers }) =>
+    !hasWorkspace ? null : {
+      id: "apply-preset",
+      label: "현재 워크스페이스에 적용",
+      checked: applied,
+      disabled: !canManage,
+      run: !canManage ? undefined : () => handlers.apply(key),
+    },
+  "delete-preset": ({ key, fixed, canManage, handlers }) => ({
+    id: "delete-preset",
+    label: "프리셋 제거",
+    icon: "trash",
+    disabled: fixed || !canManage,
+    run: fixed || !canManage ? undefined : () => handlers.remove(key),
+  }),
 };
 
 export type GitCommitMenuItemId =

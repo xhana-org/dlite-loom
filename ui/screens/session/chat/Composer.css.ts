@@ -142,20 +142,21 @@ globalStyle(`${footer} ${tools} select[data-dropdown]:open`, {
 });
 
 /** Small previews of attached files, a row of their own above the text; they scroll sideways. */
+const textInset = space[4];
 export const previews = style({
   gridColumn: "1 / -1",
   minWidth: 0,
   display: "flex",
-  gap: space[1],
+  gap: space[1.5],
   overflowX: "auto",
   overflowY: "hidden",
   scrollbarWidth: "none",
   margin: 0,
-  padding: 0,
+  padding: `${space[1]} ${textInset} 0`,
   listStyle: "none",
 });
 
-const thumb = size[10];
+const thumb = size[12];
 globalStyle(`${previews} > li`, {
   position: "relative",
   flex: "0 0 auto",
@@ -167,7 +168,7 @@ globalStyle(`${previews} img, ${previews} > li > span`, {
   width: "100%",
   height: "100%",
   objectFit: "cover",
-  borderRadius: radius.lg,
+  borderRadius: radius.sm,
   border: `${stroke[1]} solid ${color.border}`,
 });
 
@@ -207,7 +208,7 @@ globalStyle(`${footer} ${compose} textarea`, {
   lineHeight: 1.6,
   background: "transparent",
   border: 0,
-  paddingInline: `${space[5]} ${space[2]}`,
+  paddingInline: textInset,
   paddingBlock: `calc((${inner} - 1lh) / 2)`,
 });
 

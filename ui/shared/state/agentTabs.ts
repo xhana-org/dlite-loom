@@ -60,11 +60,11 @@ export function createAgentTabs(presetOf: (tab: string) => string, activity: (ta
     const key = drafts().get(id)?.role ?? registry()?.last_used.role ?? undefined;
     return key === STANDALONE || !catalog().has(presetOf(id)) || roles(id).some(row => row.key === key) ? key : undefined;
   }
-  function label(id: string, { showEmoji = true } = {}) {
+  function label(id: string, { showEmoji = true, addressFirst = false } = {}) {
     const identity = identities().get(id);
     if (!identity) return agentLabel(role(id));
     const member = identity.membership ?? identity.seat;
-    return located(id, agentLabel(member?.role ?? STANDALONE, member?.address, showEmoji));
+    return located(id, agentLabel(member?.role ?? STANDALONE, member?.address, { showEmoji, addressFirst }));
   }
   function located(id: string, text: string) {
     const identity = identities().get(id);

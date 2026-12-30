@@ -1,4 +1,180 @@
 kind = "Command"
 
 [[commands]]
+id = "create"
+inline = true
+description = { text = "역할의 새 워커를 열고 그 주소를 받는다." }
+blocks = [
+    { title = { text = "사용법" }, body = { text = """
+xhana create <role id>
+  --model: 모델 키 `에이전트/모델/강도`, 강도가 없는 모델은 `에이전트/모델` (필수)
+  --branch: 저장소 옆에 둔 이 브랜치의 워크트리에서 작업한다. 없으면 만들고, 새 브랜치는 HEAD에서 시작한다
+모델 키는 대상 역할의 `models`에 1개만 지정된 모델이거나, 사용자가 `askuser --model`에서 고른 모델만 쓴다.
+""" } },
+]
+
+[[commands]]
+id = "talk"
+inline = true
+description = { text = "다른 좌석에 작업이나 질문을 보내고(request), 받은 요청에 답하거나 결과를 보고한다(respond)." }
+blocks = [
+    { title = { text = "request" }, body = { text = """
+xhana request <address> [message | -]
+  --file: 작업 명세처럼 함께 보낼 파일 (여러 번 지정 가능)
+  --wait: 답을 기다릴 초. 그 안에 오면 바로 출력되고, 없으면 답은 새 메시지로 온다
+1~3줄짜리 명세는 메시지 자체로 보낸다.
+""" } },
+    { title = { text = "respond" }, body = { text = """
+xhana respond <address> [message | -]
+  --file: 보고서처럼 함께 보낼 파일 (여러 번 지정 가능)
+<address>는 답하려는 메시지 머리말의 `Reply to`다.
+""" } },
+]
+
+[[commands]]
+id = "manage"
+inline = true
+description = { text = "워커 목록과 상태(peers), 최근에 한 일(peek), 컨텍스트 압축(compact), 다 쓴 워커 정리(close)와 세션 삭제(delete)." }
+blocks = [
+    { title = { text = "peers" }, body = { text = """
+xhana peers
+`idle N min`은 마지막 답 이후 지난 시간이다.
+`dormant`는 쉬는 동안 프로세스만 내려둔 상태다. 대화는 그대로이며 메시지를 보내면 깨어난다.
+""" } },
+    { title = { text = "peek" }, body = { text = """
+xhana peek <address>
+  -n: 보여줄 줄 수
+""" } },
+    { title = { text = "compact" }, body = { text = """
+xhana compact <address>
+원격압축: 작업 에이전트가 진행을 마치면 자신의 컨텍스트를 압축한다.
+""" } },
+    { title = { text = "close" }, body = { text = """
+xhana close <address>
+""" } },
+    { title = { text = "delete" }, body = { text = """
+xhana delete <address>
+close와 같고, 그 워커의 에이전트 쪽 세션 기록까지 지운다.
+""" } },
+]
+
+[[commands]]
+id = "askuser"
+inline = true
+description = { text = "사용자만 정할 수 있는 결정을 묻는다." }
+blocks = [
+    { title = { text = "사용법" }, body = { text = """
+xhana askuser
+  --question "<질문>"
+    --suggest "<추천 답>" "<다른 답>" ...
+    --why "<이유>"
+  --model <role id>
+    [--suggest "<추천 모델 키>"]
+    [--why "<이유>"]
+`--question`마다 질문 하나이고, 그 아래 `--suggest`와 `--why`는 그 질문의 것이다.
+`--model`은 그 역할로 열 모델을 묻는다. 앱이 역할의 `modelPref` 후보와 선택창을 띄우고, 답은 모델 키 하나다. 작업 성격에 맞는 모델을 추천할 때는 `--suggest`와 `--why`를 함께 붙인다. 예: `xhana askuser --model roles.worker --suggest claude/opus/high --why "넓은 범위 리팩터링"`
+질문, 후보, 이유는 큰따옴표로 감싼다. 질문과 후보는 각 8개까지이고 `--why`는 생략할 수 있다.
+**실제 호출은 한 줄로 쓴다.**
+답을 기다리지 않는다. 사용자의 답은 나중에 새 메시지로 도착한다.
+""" } },
+    { title = { text = "규칙" }, body = { text = """
+- 사용자가 결정해야 할 것만 묻고, 추천하는 후보를 맨 앞에 두고 그 이유를 `--why`에 적는다.
+""" } },
+]
+
+[[commands]]
+id = "resume"
+description = { text = "워커 중단 알림([xhana notice])을 받으면 상태를 확인하고 재개를 예약합니다." }
+blocks = [
+    { title = { text = "사용법" }, body = { text = """
+xhana resume <address>
+  --in: 지금부터 몇 분 뒤. 없으면 사용량 한도가 풀리는 시각
+""" } },
+    { title = { text = "규칙" }, body = { text = """
+- 먼저 `xhana peek`로 상태를 확인한다.
+- 사용량 한도로 멈췄다면 재개를 예약하고, 언제 재개되는지 사용자에게 알린다.
+- 다른 이유로 멈췄다면 예약하지 말고 알림 내용과 확인한 상태를 사용자에게 보고한다.
+""" } },
+]
+
+[[commands]]
+id = "quota"
+description = { text = "에이전트별 사용량과 리셋까지 남은 시간을 본다." }
+blocks = [
+    { title = { text = "quota" }, body = { text = """
+xhana quota
+""" } },
+]
+
+[[commands]]
+id = "plugin"
+inline = true
+description = { text = "플러그인으로 할 수 있는 일을 알고, 자리에 놓거나(place-plugin) 끈다(unplace-plugin)." }
+blocks = [
+    { title = { text = "플러그인" }, body = { text = """
+앱에 화면과 기능을 더한다.
+- 화면: 진행 상황, 목록, 그래프를 보여 주고 사용자의 입력을 받는다.
+- 데이터: 화면, 에이전트, 스크립트가 함께 읽고 쓴다.
+- 스크립트: MCP, 외부 서비스, DB, 테스트 하네스와 잇는다. `xhana request plugins.<이름> --wait <초>`로 부른다.
+""" } },
+    { title = { text = "place-plugin" }, body = { text = """
+xhana place-plugin <plugin> <place> [--scope <scope>] [--role <role>]
+배치하면 그 세션의 에이전트가 `xhana read plugins.<plugin>`으로 사용법을 읽을 수 있다.
+
+| <place> | 자리 | 개수 |
+|---|---|---|
+| `header` | 채팅 위 | 하나 |
+| `composer` | 입력창 위 한 줄 | 하나 |
+| `sidebar_right` | 오른쪽 열 | 세로로 여러 개 |
+| `footer` | 앱 하단바, 한 줄 | 가로로 여러 개. 좌우와 순서는 사용자가 끌어서 정한다 |
+| `background` | 화면 없음 | 여러 개 |
+
+- --scope: `workspace`(생략하면 이것), `all`, `session`(사용자와 대화 중인 세션 하나)
+- --role: 역할 경로 하나 또는 `all`. 에이전트가 쓰는 플러그인에 필요하고 `session`에는 필요 없다.
+- 이미 놓인 것이면 옮긴다. 생략한 값은 그대로 둔다.
+- 같은 플러그인을 특정 세션이나 워크스페이스에만 다르게 배치하려면, 넓은 범위(`all`, `workspace`)를 먼저 배치하고 좁은 범위를 나중에 배치한다. 순서가 반대면 넓은 범위의 배치가 앞서 한 좁은 범위의 배치를 덮어쓴다.
+- 플러그인의 스크립트가 에이전트에게 먼저 메시지를 보내야 하면 `--scope session`으로 배치한다. 메시지는 그 세션으로 간다. 여러 세션에 배치했으면 가장 나중에 배치한 세션만 받는다.
+""" } },
+    { title = { text = "unplace-plugin" }, body = { text = """
+xhana unplace-plugin <plugin> [--scope <scope>] [--role <role>]
+--scope와 --role을 생략하면 놓인 범위 전체에서, 적으면 그곳에서만 끈다. 꺼진 세션의 에이전트에게는 사용법 문서도 보이지 않는다. 이전 자리는 기억해 두었다가 다시 켤 때 쓴다.
+""" } },
+    { title = { text = "규칙" }, body = { text = """
+- 자리, 범위, 역할 중 듣지 못한 것은 묻는다.
+- 이미 놓인 것을 옮기거나 끄는 것은 사용자가 요청했을 때만 한다.
+- 답에 `Next:`가 있으면 그대로 사용자에게 알린다.
+""" } },
+]
+
+[[commands]]
 id = "relay"
+description = { text = "좌석이 사용량 한도에 걸리면 다른 계정의 새 세션으로 넘겨 이어 가게 한다." }
+blocks = [
+    { title = { text = "relay" }, body = { text = """
+xhana relay <address> <account>[/<model>[/<effort>]] [--turn N]
+  <account>: `xhana quota` 줄 맨 앞의 계정 키. 다른 프로바이더 계정도 된다. off는 끔
+  /<model>: 그 계정에서 돌릴 모델, 없으면 같은 프로바이더는 지금 모델, 다른 프로바이더는 역할 모델 노드의 그 프로바이더 첫 모델
+  --turn: 넘겨줄 마지막 턴 수, 없으면 설정값
+""" } },
+]
+
+[[commands]]
+id = "code"
+inline = true
+description = { text = "작업 폴더의 코드에서 심볼의 정의, 참조, 구현 위치를 앞뒤 줄과 함께 찾고, 파일의 구조를 줄 범위로 본다." }
+blocks = [
+    { title = { text = "사용법" }, body = { text = """
+xhana code def|ref|impl <name | path:line[:column]> [context file] [-n N] [--all]
+xhana code outline <file> [-n N]
+  def: 정의. 그 자리의 지역 정의나 같은 파일에 있으면 그것만, 아니면 그 파일이 import한 파일이 먼저, 같은 언어 계열의 나머지 순
+  ref: 참조. 정의 파일을 import하는 파일의 참조가 먼저, 같은 파일, 나머지 순. 같은 순위 안에서 import 문 안의 이름(종류 `import`)은 실제 사용 뒤에
+  impl: 구현 (`impl Trait for` 처럼 언어가 구현으로 표시하는 것)
+  <name>만 주면 이름으로 찾고, [context file]을 주면 그 파일 기준으로 순위를 매기고 다른 언어 계열은 뺀다
+  path:line만 주면 그 줄의 정의, 구현, 참조 순으로 첫 이름을, :column까지 주면 그 열의 이름만 찾는다. 없으면 그 줄의 이름들을 알려준다
+  -n: 보여줄 개수, 없으면 20. 넘치면 마지막 줄에 남은 수가 나온다
+  outline: 파일이 정의·구현하는 것을 순서대로, 감싸는 것 안에 들여 써서 `시작-끝 종류 첫 줄`로 보여준다. 300줄쯤 넘는 파일은 읽기 전에 이것으로 구조와 줄 범위를 보고 필요한 범위만 연다. -n 없으면 100. 항목이 -n보다 많으면 최상위만 품은 수 `(+K)`와 함께 보이고, -n을 전체 수 이상 주면 다 펼친다
+  --all: ref에서 정의와 이어지지 않거나 다른 언어 계열의 참조도 보여준다. 없으면 마지막 줄에 뺀 수가 나온다
+결과 한 줄은 `파일:줄:열 종류 순위`이고, 여러 줄인 정의·구현은 `파일:시작-끝`이다. 그 아래 줄들 중 `>`가 이름의 자리다.
+정의·구현은 6줄 이하면 선언 전체가, 더 길면 첫 4줄만 나온다. 나머지는 그 범위만 열어 본다.
+""" } },
+]

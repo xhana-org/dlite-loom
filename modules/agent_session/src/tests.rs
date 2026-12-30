@@ -1483,7 +1483,7 @@ async fn a_group_sees_and_answers_its_assigned_workers_without_following_their_c
     let physical = &seat.execution.tab;
     until("started", || execution.status(physical).is_some_and(|s| s.state == State::Idle)).await;
     let workers = || owner.status("g").unwrap().workers.clone();
-    let ask = |role: &str| execution.ask_user(physical, seat.binding, vec![AskStep::Model(AskModel { model: role.into() })]);
+    let ask = |role: &str| execution.ask_user(physical, seat.binding, vec![AskStep::Model(AskModel { model: role.into(), ..Default::default() })]);
     assert_eq!(ask("stray"), Err(refused("UNWIRED")));
     assert_eq!(execution.ask_user(physical, seat.binding + 1, vec![step("Go?")]), Err(refused("NO_SEAT")));
     let first = ask("worker").unwrap();
@@ -2422,14 +2422,14 @@ async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
 async fn a_model_question_offers_the_models_of_the_role_it_names() {
     let data = folder("ask-model");
     let (script, s) = team(&data).await;
-    let ask = |role: &str| AskStep::Model(AskModel { model: role.into() });
+    let ask = |role: &str| AskStep::Model(AskModel { model: role.into(), ..Default::default() });
     assert_eq!(s.ask_user("g", binding(&s, "g"), vec![ask("stray")]), Err(refused("UNWIRED")), "only a role it can open");
     // A role with no model node is asked about all the same.
     assert_eq!(s.ask_user("g", binding(&s, "g"), vec![ask(" worker "), ask("orchestrator")]), Ok("q1".to_owned()));
     until("shown", || s.status("g").is_some_and(|st| st.questions.len() == 1)).await;
     assert_eq!(s.status("g").unwrap().questions[0].steps, [
-        Step::Model { role: "worker".into(), models: words(&["claude/smart/high", "claude/quick", "codex/fast/low"]) },
-        Step::Model { role: "orchestrator".into(), models: vec![] },
+        Step::Model { role: "worker".into(), models: words(&["claude/smart/high", "claude/quick", "codex/fast/low"]), recommend: None, why: None },
+        Step::Model { role: "orchestrator".into(), models: vec![], recommend: None, why: None },
     ]);
     s.answer_questions("g", "q1", Some(words(&["claude/quick", "codex/fast/low"]))).unwrap();
     let letter = "[xhana answer] Question: q1\n1. model for worker → claude/quick\n2. model for orchestrator → codex/fast/low";

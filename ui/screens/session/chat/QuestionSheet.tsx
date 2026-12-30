@@ -53,7 +53,7 @@ const kindOf = (s: QuestionStep) => KINDS[s.kind] as { asks: (s: QuestionStep) =
 const [hiddenKey, setHiddenKey] = createSignal<string | null>(null);
 const askKey = (q: Extract<Ask, { question: unknown }> | undefined) =>
   q && JSON.stringify([q.tab, q.question.id, q.question.steps.map(s =>
-    s.kind === "model" ? [s.kind, s.role, s.models] : s.kind)]);
+    s.kind === "model" ? [s.kind, s.role, s.models, s.recommend, s.why] : s.kind)]);
 
 /** Questions the agent put to the user, centered over the chat view on desktop and as a swipeable
  * bottom sheet on mobile. Picking an option advances to the next step; closing hides the sheet
@@ -144,7 +144,12 @@ function QuestionForm(props: { key: string; waiting: () => Extract<Ask, { questi
   onSettled(() => {
     if (steps().some(s => s.kind === "model")) void ensureRegistry().catch(console.error);
     steps().forEach((s, i) => {
-      if (s.kind === "model") void modelPick(s.models ?? []).then(k => { if (k) setModels(all => ({ ...all, [i]: k.key })); }, console.error);
+      if (s.kind !== "model") return;
+      if (s.recommend) {
+        setModels(all => ({ ...all, [i]: s.recommend! }));
+        return;
+      }
+      void modelPick(s.models ?? []).then(k => { if (k) setModels(all => ({ ...all, [i]: k.key })); }, console.error);
     });
     viewport.addEventListener("click", onClickCapture, true);
     window.addEventListener("resize", place);
@@ -397,7 +402,7 @@ function QuestionForm(props: { key: string; waiting: () => Extract<Ask, { questi
           <For each={steps()}>{(s, i) => {
             const Answer = dynamic(() => kindOf(s).Answer);
             const asks = () => kindOf(s).asks(s);
-            const why = () => s.kind === "choice" ? s.why : undefined;
+            const why = () => s.why;
             return <div ref={el => { slides[i()] = el; }} class={css.slide} role="radiogroup" aria-label={asks()}
               aria-hidden={step() === i() ? undefined : "true"}>
               <div class={css.questionBlock}>
@@ -485,8 +490,19 @@ function ChoiceAnswer(p: Answering<Of<"choice">>) {
         <PenLine aria-hidden="true"/>
       </button>}>
       <div class={css.ownBox}>
-        <textarea class={css.own} role="radio" aria-checked="true" aria-label="직접 쓰기" placeholder="원하는 답변을 입력해 주세요" rows={3}
-          value={p.answer} onInput={e => p.set(e.currentTarget.value)}
+        <textarea
+          ref={el => {
+            el.style.height = "auto";
+            if (el.scrollHeight > 0) el.style.height = `${el.scrollHeight}px`;
+          }}
+          class={css.own} role="radio" aria-checked="true" aria-label="직접 쓰기" placeholder="원하는 답변을 입력해 주세요" rows={3}
+          value={p.answer}
+          onInput={e => {
+            const el = e.currentTarget;
+            el.style.height = "auto";
+            if (el.scrollHeight > 0) el.style.height = `${el.scrollHeight}px`;
+            p.set(el.value);
+          }}
           onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing && p.answer.trim() !== "") { e.preventDefault(); p.next(); } }}/>
         <button type="button" class={css.ownDone} disabled={p.answer.trim() === ""} data-tip="Ctrl+Enter" onClick={() => p.next()}>
           <Check aria-hidden="true"/>
@@ -497,14 +513,16 @@ function ChoiceAnswer(p: Answering<Of<"choice">>) {
   </>;
 }
 
-/** The role's models, pointed out, then up to 3 total including recent models, plus a card that opens the model dialog for any other. */
+/** The agent's recommended model (if any), the role's models, then recent models up to 3 total, plus a card for any other. */
 function ModelAnswer(p: Answering<Of<"model">>) {
   let line: HTMLButtonElement | undefined;
   let open = () => {};
   const read = readModelKeys(() => p.answer ? [p.answer] : []);
   const own = () => p.step.models ?? [];
+  const recommended = () => p.step.recommend;
   const values = createMemo(() => {
-    const preferred = own();
+    const rec = recommended();
+    const preferred = rec ? [rec, ...own().filter(key => key !== rec)] : own();
     const recent = (registry()?.last_used.models ?? [])
       .map(k => k.key)
       .filter(key => !preferred.includes(key))
@@ -513,7 +531,13 @@ function ModelAnswer(p: Answering<Of<"model">>) {
   }, { name: "ModelAnswer.values" });
   const other = () => !!p.answer && !values().includes(p.answer);
   return <>
-    <Candidates {...p} values={values()} marked={key => own().includes(key)} note={at => at < own().length ? "역할 모델" : undefined}/>
+    <Candidates {...p} values={values()} marked={key => key === recommended() || own().includes(key)}
+      note={at => {
+        const key = values()[at];
+        if (key && key === recommended()) return "추천";
+        if (key && own().includes(key)) return "역할 모델";
+        return undefined;
+      }}/>
     <button ref={line} type="button" role="radio" class={`${css.choice} ${css.ownLine}`}
       aria-checked={other() ? "true" : "false"} onClick={() => open()}>
       <span class={css.choiceBody}>

@@ -7,7 +7,7 @@
   "pluginUse": "Read and write these as this document says. The user's view follows every change.",
   "pluginFile": "- `{file}`: `{path}`",
   "document": "Document",
-  "documentFile": "The document is at `{path}`. Open it there when you need it.",
+  "documentFile": "The document is at `{path}`.",
   "formats": {
     "md": "md",
     "markdown": "md",

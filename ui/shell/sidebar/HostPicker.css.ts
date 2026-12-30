@@ -1,5 +1,6 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { tint } from "../../shared/tokens/color";
+import { responsive } from "../../shared/tokens/responsive";
 import { vars } from "../../shared/tokens/theme.css";
 
 const { space, radius, color, font, icon, size, motion } = vars;
@@ -26,6 +27,11 @@ globalStyle(`button.${trigger}${trigger}`, {
 globalStyle(`button.${trigger}${trigger}:hover:enabled`, {
   background: tint(color.text, 5),
   color: color.text,
+});
+
+export const led = style({
+  display: "none",
+  "@media": { [responsive.compact]: { display: "contents" } },
 });
 
 export const name = style({

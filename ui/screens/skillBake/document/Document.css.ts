@@ -27,6 +27,43 @@ export const barControls = style({
   flex: "0 0 auto",
 });
 
+export const barAction = style({
+  selectors: {
+    [`${docBar} button&`]: {
+      display: "inline-flex",
+      alignItems: "center",
+      gap: space[1],
+      minHeight: size[6.5],
+      padding: `${space[0.5]} ${space[2.5]}`,
+      border: `${stroke[1]} solid ${tint(color.accent, 30)}`,
+      borderRadius: radius.xs,
+      background: tint(color.accent, 12),
+      color: color.accent,
+      fontSize: font.size.xs,
+      fontWeight: font.weight.semibold,
+      whiteSpace: "nowrap",
+      transition: `background ${motion.duration.fast} ${motion.ease.standard}`,
+    },
+    [`${docBar} button&:hover:enabled`]: {
+      background: tint(color.accent, 20),
+    },
+  },
+});
+globalStyle(`${docBar} button.${barAction} > svg.lucide`, { width: iconSize.sm, height: iconSize.sm });
+
+export const statusBadge = style({
+  display: "inline-flex",
+  alignItems: "center",
+  minHeight: size[5.5],
+  paddingInline: space[2],
+  borderRadius: radius.xs,
+  background: tint(color.text, 6),
+  color: color.textMuted,
+  fontSize: font.size.xs,
+  fontWeight: font.weight.medium,
+  whiteSpace: "nowrap",
+});
+
 export const bodyWrap = style({
   position: "relative",
   flex: 1,
@@ -304,6 +341,75 @@ export const titleInput = field({
   padding: `${space[0.5]} ${space[2]}`,
 });
 
+export const titleText = style({
+  display: "block",
+  minWidth: 0,
+  fontSize: "1.75em",
+  fontWeight: font.weight.bold,
+  lineHeight: 1.25,
+  padding: `${space[0.5]} ${space[2]}`,
+  color: neutral.text,
+  overflowWrap: "anywhere",
+});
+
+export const summaryBox = style({
+  width: "100%",
+  color: neutral.text,
+  background: tint(color.text, 3),
+  borderLeft: `${stroke[2]} solid ${tint(color.border, 85)}`,
+  borderRadius: `0 ${radius.xs} ${radius.xs} 0`,
+  padding: `${space[1.5]} ${space[2.5]}`,
+  fontSize: font.size.sm,
+  lineHeight: 1.5,
+  margin: 0,
+});
+
+export const commandGrid = style({
+  display: "grid",
+  gap: space[1.5],
+  margin: 0,
+  padding: 0,
+  listStyle: "none",
+});
+
+export const commandItem = style({
+  selectors: {
+    [`${paper} button&`]: {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: space[2],
+      width: "100%",
+      padding: `${space[2]} ${space[2.5]}`,
+      borderRadius: radius.sm,
+      border: `${stroke[1]} solid ${tint(color.border, 55)}`,
+      background: tint(color.text, 2),
+      color: neutral.text,
+      fontSize: font.size.sm,
+      fontWeight: font.weight.medium,
+      textAlign: "left",
+      transition: `background ${motion.duration.fast} ${motion.ease.standard}, border-color ${motion.duration.fast} ${motion.ease.standard}`,
+    },
+    [`${paper} button&:hover`]: {
+      background: tint(color.text, 6),
+      borderColor: color.accent,
+    },
+    [`${paper} button&[data-active=false]`]: {
+      color: neutral.muted,
+    },
+  },
+});
+
+export const commandState = style({
+  fontSize: font.size.xs,
+  fontWeight: font.weight.medium,
+  color: color.accent,
+  flexShrink: 0,
+  selectors: {
+    "&[data-active=false]": { color: neutral.muted },
+  },
+});
+
 export const descriptionInput = style([
   field({
     width: "100%",
@@ -334,6 +440,7 @@ export const headingInput = field({
 export const textarea = field({
   width: "100%",
   resize: "none",
+  overflow: "hidden",
   fieldSizing: "content",
   minHeight: "3.8em",
   padding: `${space[2]} ${space[3]}`,

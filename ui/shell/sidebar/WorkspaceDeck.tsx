@@ -9,7 +9,7 @@ import type { JSX } from "@solidjs/web";
 import type { WorkspaceEntry } from "../../services/workspaces";
 import { activeHost } from "../../services/host";
 import { WheelPicker, type WheelColumn } from "../../shared/components/WheelPicker";
-import { dragSource, dropZone } from "../../shared/interactions/drag";
+import { dragSource, dropArea, dropZone } from "../../shared/interactions/drag";
 import { PRESS } from "../../shared/interactions/press";
 import * as ops from "./workspaces";
 import * as css from "./WorkspaceDeck.css";
@@ -35,6 +35,7 @@ export function WorkspaceDeck(props: {
   subtitleIcon?: () => JSX.Element;
   onSelect: (workspaceId: string) => void;
   onMove?: (workspaceId: string, toIndex: number) => void;
+  onDropPreset?: (presetKey: string, workspaceId: string) => void;
   onHold?: (x: number, y: number, workspaceId: string) => void;
   onContextMenu?: (e: MouseEvent, workspaceId: string) => void;
 }) {
@@ -287,6 +288,12 @@ export function WorkspaceDeck(props: {
         const active = () => w().id === props.activeId;
         return (
           <li
+            ref={el => {
+              dropArea(el, "workspaceTarget", {
+                over: () => props.onDropPreset && activeHost.canNow("manage") ? el.getBoundingClientRect() : null,
+                drop: item => props.onDropPreset?.(item.id, w().id),
+              });
+            }}
             class={css.item}
             data-ws-id={w().id}
             data-drag-id={w().id}
@@ -389,6 +396,15 @@ export function WorkspaceDeck(props: {
                           </div>
                         )}</Show>
                         <button
+                          ref={el => {
+                            dropArea(el, "workspaceTarget", {
+                              over: () => props.onDropPreset && activeHost.canNow("manage") ? el.getBoundingClientRect() : null,
+                              drop: item => {
+                                const id = activeWorkspace()?.id;
+                                if (id) props.onDropPreset?.(item.id, id);
+                              },
+                            });
+                          }}
                           type="button"
                           class={css.mobileCard}
                           data-gesture=""

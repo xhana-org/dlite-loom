@@ -14,7 +14,7 @@ import { PinHandle } from "../screens/session/preview/PinHandle";
 import { SessionStage } from "../screens/session/SessionStage";
 import { headerInset } from "../screens/session/state/stageInsets";
 import { keepPinsFor, moveFolders } from "../screens/session/state/views";
-import { importDocuments, watchDropZone } from "../services/external";
+import { watchDropZone } from "../services/external";
 import { activeHost, can, currentStatus, hostStatus, watchRecord } from "../services/host";
 import { desktop, watchQuit } from "../services/native";
 import { subscribe } from "../services/window";
@@ -365,7 +365,7 @@ export function MainShell(props: { splash: JSX.Element }) {
   const editing = () => screen() === "bake";
   bindShownWorkspace(createMemo(() => {
     const ws = picked()?.workspace;
-    return ws ? { id: ws.id, name: tabs.workspaceName(ws) } : null;
+    return ws ? { id: ws.id, name: tabs.workspaceName(ws), folder: ws.folder } : null;
   }, { name: "MainShell.shownWorkspace" }));
   startFileSession();
   onSettled(() => subscribe(() => watchQuit(() => void fileSession.exitWindow()), () => fileSession.fail("IPC")));
@@ -381,44 +381,29 @@ export function MainShell(props: { splash: JSX.Element }) {
     postNotice(shellNotices.importFailed());
   }
 
-  function receive(files: [string, string][]) {
-    if (w.state.opening) return;
-    if (!files.length) return;
-    w.importDocuments(files);
+  function receiveDocs(paths: string[]) {
+    if (w.state.opening || !paths.length) return;
+    w.addDocs(paths, picked()?.workspace?.folder);
     setScreen(() => "bake");
-    postNotice(shellNotices.importSuccess(files.length));
+    postNotice(shellNotices.importSuccess(paths.length));
   }
 
   let terminalBox!: HTMLDivElement;
   let panes!: HTMLDivElement;
   // The drawer button sits on the chat, below a pane pinned above it.
   createEffect(() => screen() === "session" ? headerInset() : "0px", inset => { panes.style.setProperty(css.triggerInset, inset); });
-  // Drops on the visible terminal type paths there (Terminal handles them); elsewhere they import documents.
+  // Drops on the visible terminal type paths there (Terminal handles them); elsewhere document files add Docs nodes.
   onSettled(() => watchDropZone({
     over() {},
     leave() {},
-    async drop(paths, point) {
-      if (!paths.some(path => /\.(md|ya?ml)$/i.test(path))) return;
+    drop(paths, point) {
+      const docs = paths.filter(path => /\.(md|markdown|txt|ya?ml|toml|jsonc?|csv|xml|ini|conf|rst|adoc|org)$/i.test(path));
+      if (!docs.length) return;
       const hit = document.elementFromPoint(point.x, point.y);
       if (screen() === "session" && hit && terminalBox.contains(hit)) return;
-      const generation = w.state.generation;
-      try {
-        const files = await importDocuments(paths);
-        if (generation === w.state.generation) receive(files);
-      } catch { failed(); }
+      if (activeHost.canNow("manage")) receiveDocs(docs);
     },
   }, failed));
-
-  async function importFiles(files: File[]) {
-    const docs = files.filter(f => /\.(md|ya?ml)$/i.test(f.name));
-    if (files.length > 32 || docs.reduce((sum, f) => sum + f.size, 0) > 2097152) return failed();
-    const generation = w.state.generation;
-    try {
-      const data = await Promise.all(docs.map(async (f): Promise<[string, string]> =>
-        [f.name, new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await f.arrayBuffer())]));
-      if (generation === w.state.generation) receive(data);
-    } catch { failed(); }
-  }
 
   // The text-size step and color theme sit on the root, so dialogs and portals outside this tree follow them too.
   createEffect(() => setting("appearance.textSize"), level => {
@@ -434,10 +419,7 @@ export function MainShell(props: { splash: JSX.Element }) {
     data-contrast={setting("appearance.highContrast") ? "yes" : undefined}
     data-reduce={setting("appearance.reduceMotion") ? "yes" : undefined}
     onDragOver={e => e.preventDefault()}
-    onDrop={e => {
-      e.preventDefault();
-      if (activeHost.canNow("manage") && e.dataTransfer) void importFiles(Array.from(e.dataTransfer.files));
-    }}>
+    onDrop={e => { e.preventDefault(); }}>
     <div ref={panes} class={css.panes} data-drawer={drawer.open() ? "open" : undefined} data-pull={drawer.pulling() ? "" : undefined}
       onTouchStart={drawer.begin} onTouchMove={drawer.move} onTouchEnd={drawer.end} onTouchCancel={drawer.end}>
       <div ref={drawer.shadeRef} class={css.shade} onClick={dismiss} />

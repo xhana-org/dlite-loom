@@ -1,6 +1,6 @@
 import { beforePageExit } from "../../../shared/state/pageExit";
 import { createEffect, createSignal, onSettled } from "solid-js";
-import { exportNode, exportProject, importNode, importProject } from "../../../services/files";
+import { exportNode } from "../../../services/files";
 import type { Preset } from "../../../services/bake";
 import { activeHost, watchRecord } from "../../../services/host";
 import { quitApp, quitCancelled } from "../../../services/native";
@@ -63,6 +63,7 @@ function commit() {
 
 /** Loads the stored preset when another device saved it; `discard` drops unsaved edits here. */
 async function refreshPreset(version?: number, discard = false) {
+  if (w.state.opening) return;
   const generation = w.state.generation;
   const revision = w.state.revision;
   try {
@@ -120,6 +121,16 @@ async function apply(key: string | null, workspace: string | null) {
   try { await applyPreset(key, workspace); } catch (failure) { setError(() => problem(failure)); }
 }
 
+/** Deletes a user-created preset; if it was open in the editor, falls back to the shipped preset. */
+async function deletePreset(key: string) {
+  try {
+    await w.deletePreset(key);
+    if (w.presetKey() === key) await openPreset("default");
+  } catch (failure) {
+    setError(() => problem(failure));
+  }
+}
+
 const copyName = (preset: Preset) => `${preset.name || "이름 없음"} 사본`;
 
 /** Runs what a file dialog asks for; a failure shows over the canvas. */
@@ -129,15 +140,8 @@ async function withFile(run: () => Promise<unknown>) {
   catch (failure) { setError(() => problem(failure)); }
 }
 
-/** Writes a copy of the pipeline as a folder. */
-const exportPreset = () => withFile(() => exportProject(w.state.preset.name ?? "", w.capture()));
 /** Writes one node to a file of its own. */
 const exportOne = (path: string) => withFile(() => exportNode(w.capture(), path));
-/** Adds the node of a file to the open preset. */
-const importOne = () => withFile(async () => {
-  const made = await importNode();
-  if (made) w.addMade(made);
-});
 
 async function flushEdits() {
   await commit();
@@ -181,12 +185,10 @@ export const fileSession = {
   exitWindow,
   openPreset,
   apply,
+  deletePreset,
   duplicate: () => openNew(async () => w.capture(), copyName),
-  importPreset: () => openNew(importProject, preset => preset.name || "가져온 구성"),
-  exportPreset,
   exportNode: exportOne,
-  importNode: importOne,
-  newPipeline: () => openNew(w.shippedPreset, () => "새 구성"),
+  newPipeline: () => openNew(w.shippedPreset, () => "새 프리셋"),
   fail(failure: unknown) { setError(() => problem(failure)); },
   clearError() { setError(() => undefined); },
 };

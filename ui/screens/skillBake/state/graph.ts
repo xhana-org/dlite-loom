@@ -13,7 +13,7 @@ type DocSection = Exclude<Section, "roles">;
 export const LISTS = {
   Command: { section: "commands", word: "commands" },
   Plugin: { section: "plugins", word: "plugins" },
-  Model: { section: "models", word: "modelPreferences" },
+  Model: { section: "models", word: "modelPref" },
 } as const;
 export type ListKind = keyof typeof LISTS;
 const LIST_KINDS = Object.keys(LISTS) as ListKind[];
@@ -35,7 +35,7 @@ export type At =
 const listsOf = (preset: Preset, kind: ListKind) => preset[LISTS[kind].section] as Record<string, CommandList | PluginList | ModelList>;
 /** How many things a list holds. */
 export const held = (found: Extract<At, { kind: ListKind }>) =>
-  found.kind === "Command" ? Object.keys(found.list.commands).length : found.kind === "Plugin" ? found.list.plugins.length : found.list.modelPreferences.length;
+  found.kind === "Command" ? Object.keys(found.list.commands).length : found.kind === "Plugin" ? found.list.plugins.length : found.list.modelPref.length;
 
 export function at(preset: Preset, path: string): At | undefined {
   if (path === "entry") return { kind: "Entry", node: preset.entry };
@@ -216,7 +216,7 @@ export function addNode(
   let path: string;
   if (isList(kind)) {
     const { word } = LISTS[kind];
-    const first: ListNode = { Command: { commands: {} }, Plugin: { plugins: [] }, Model: { modelPreferences: [] } };
+    const first: ListNode = { Command: { commands: {} }, Plugin: { plugins: [] }, Model: { modelPref: [] } };
     path = free(listsOf(preset, kind), word);
     listsOf(preset, kind)[path] = { ...(made?.node as ListNode[ListKind] | undefined ?? first[kind]), position };
   } else {

@@ -40,7 +40,7 @@ fn list(at: &str, of: Of) -> Result<(), Invalid> {
             Ok(())
         }
         Of::Plugins(held) => held.plugins.iter().find(|name| name.trim().is_empty() || !seen.insert(*name)).map_or(Ok(()), |name| broken("FORMAT", name)),
-        Of::Models(keys) => keys.iter().find(|key| !model_key(key) || !seen.insert(*key)).map_or(Ok(()), |key| broken("FORMAT", key)),
+        Of::Models(prefs) => prefs.iter().find(|pref| !model_key(&pref.key) || !seen.insert(&pref.key)).map_or(Ok(()), |pref| broken("FORMAT", &pref.key)),
         _ => Ok(()),
     }
 }

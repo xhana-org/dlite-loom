@@ -1,10 +1,12 @@
 import Ellipsis from "@lucide/solid/icons/ellipsis";
+import X from "@lucide/solid/icons/x";
 import { Show } from "solid-js";
 import { activeHost } from "../../../services/host";
-import { localDesktop } from "../../../services/host";
 import { openMenu } from "../../../shared/interactions/contextMenu";
 import { buildPresetMenu } from "../../../shared/interactions/menus";
+import { presetOf, shownWorkspace } from "../../../shared/state/presets";
 import { fileSession, type Problem } from "../state/fileSession";
+import { work } from "../state/workspaceStore";
 import * as css from "./PresetTools.css";
 
 function message(code: string) {
@@ -36,14 +38,16 @@ function failure(p: Problem) {
 
 function menu(anchor: HTMLElement) {
   const box = anchor.getBoundingClientRect();
+  const here = shownWorkspace();
+  const open = work.presetKey();
   openMenu(box.left, box.bottom, buildPresetMenu({
     canManage: activeHost.canNow("manage"),
-    native: localDesktop,
+    hasWorkspace: !!here,
+    applied: !!here && presetOf(here.id) === open,
     handlers: {
+      applyWorkspace: () => { if (here) void fileSession.apply(open, here.id); },
+      duplicate: () => void fileSession.duplicate(),
       newPipeline: () => void fileSession.newPipeline(),
-      importPreset: () => void fileSession.importPreset(),
-      exportPreset: () => void fileSession.exportPreset(),
-      importNode: () => void fileSession.importNode(),
     },
   }));
 }
@@ -68,13 +72,13 @@ export function SaveState() {
   return <div class={css.corner}>
     <span role="status" class={css.light} data-state={light().state} aria-label={light().text} data-tip={light().text} />
     <Show when={fileSession.error()}>
-      <span role="alert" class={css.error}>
-        {failure(fileSession.error()!)}
+      <div role="alert" class={css.error}>
+        <span class={css.errorText}>{failure(fileSession.error()!)}</span>
         <Show when={fileSession.error()?.code === "STALE"}>
-          {" "}<button onClick={() => void fileSession.refreshPreset(undefined, true)}>편집 버리고 불러오기</button>
+          <button type="button" class={css.errorAction} onClick={() => void fileSession.refreshPreset(undefined, true)}>최신 불러오기</button>
         </Show>
-        <button aria-label="닫기" onClick={() => fileSession.clearError()}>×</button>
-      </span>
+        <button type="button" class={css.errorClose} aria-label="닫기" onClick={() => fileSession.clearError()}><X aria-hidden="true" /></button>
+      </div>
     </Show>
   </div>;
 }

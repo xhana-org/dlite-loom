@@ -10,9 +10,31 @@ use std::path::PathBuf;
 /// A place on the canvas. A node only stacked on others has none: it sits under its host.
 pub type Point = [i64; 2];
 
-/// The model keys (`agent/model/effort`, or `agent/model`) a role opens on, in the user's order. The
-/// model dialog picks by them; no document holds them.
-pub type Preferences = Vec<String>;
+/// One preferred model on a role's model node: its model key and an optional note describing when to use it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ModelPref {
+    pub key: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+}
+
+impl<'de> Deserialize<'de> for ModelPref {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Raw {
+            Key(String),
+            Full { key: String, #[serde(default)] note: String },
+        }
+        Ok(match Raw::deserialize(deserializer)? {
+            Raw::Key(key) => Self { key, note: String::new() },
+            Raw::Full { key, note } => Self { key, note },
+        })
+    }
+}
+
+/// Model preferences (`agent/model/effort`, or `agent/model`) with optional usage notes, in the user's order.
+pub type Preferences = Vec<ModelPref>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize, Serialize)]
 pub enum Kind {
@@ -39,7 +61,7 @@ const PLUGIN: &str = "plugins";
 const COMMAND: &str = "commands";
 
 /// The word each kind of list is named by.
-pub(crate) const LISTS: [(&str, Kind); 3] = [("commands", Kind::Command), ("plugins", Kind::Plugin), ("modelPreferences", Kind::Model)];
+pub(crate) const LISTS: [(&str, Kind); 3] = [("commands", Kind::Command), ("plugins", Kind::Plugin), ("modelPref", Kind::Model)];
 
 /// The kind of list `path` may name: its word, numbered when there are more, alone or after a role.
 pub(crate) fn list_kind(path: &str) -> Option<Kind> {
@@ -128,6 +150,9 @@ pub struct Preset {
     /// What the user calls it, a name no other preset has. Others point at a preset by its key, so it may change.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) name: String,
+    /// Optional short description of this preset, stored in `.loom`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) description: String,
     pub(crate) entry: Entry,
     #[serde(default)]
     pub(crate) roles: IndexMap<String, Role>,
@@ -178,7 +203,7 @@ pub(crate) struct ModelList {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) position: Option<Point>,
     #[serde(default)]
-    pub(crate) model_preferences: Preferences,
+    pub(crate) model_pref: Preferences,
 }
 
 /// Where the pipeline starts.
@@ -300,7 +325,7 @@ pub(crate) enum Of<'a> {
     Doc(&'a Doc),
     Commands(&'a CommandList),
     Plugins(&'a PluginList),
-    Models(&'a [String]),
+    Models(&'a [ModelPref]),
 }
 
 /// One node, by its path.
@@ -381,7 +406,7 @@ impl Preset {
             return node(Kind::Plugin, Of::Plugins(list));
         }
         if let Some(list) = self.models.get(path) {
-            return node(Kind::Model, Of::Models(&list.model_preferences));
+            return node(Kind::Model, Of::Models(&list.model_pref));
         }
         let (host, id) = path.rsplit_once('.')?;
         if let Some(list) = self.commands.get(host) {

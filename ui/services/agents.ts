@@ -55,7 +55,7 @@ export type Questionnaire = { id:string; steps:QuestionStep[] };
  * `model`: the model a seat of `role` opens on, `models` being those its model node holds; the answer is one key, of any model. */
 export type QuestionStep =
   | { kind:"choice"; question:string; why?:string; options?:string[] }
-  | { kind:"model"; role:string; models?:string[] };
+  | { kind:"model"; role:string; models?:string[]; recommend?:string; why?:string };
 /** Why the session failed. `missing`: its adapter is not installed. */
 export type AgentProblem =
   | "missing"

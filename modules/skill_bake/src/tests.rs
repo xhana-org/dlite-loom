@@ -74,6 +74,7 @@ fn memory_files(
     PresetFiles {
         read: { let written = written.clone(); Box::new(move |_: &str| Ok(written.lock().unwrap().clone().or_else(&saved))) },
         write: Box::new(move |_: &str, p: &Preset| { *written.lock().unwrap() = Some(p.clone()); Ok(()) }),
+        delete: Box::new(|_: &str| Ok(())),
         decode: Box::new(move |_| shipped().ok_or("DECODE")),
         read_matched: Box::new(move |_: &str| Ok(matched.lock().unwrap().clone())),
         write_matched: Box::new(move |_: &str, m: &crate::Matched| { *kept.lock().unwrap() = Some(m.clone()); Ok(()) }),
@@ -81,7 +82,9 @@ fn memory_files(
         placed: Box::new(|_, _| Placed::default()),
         document: Box::new(|id| format!("app/{id}.md")),
         copies: Box::new(|_, _| Vec::new()),
-        system: system(),
+        read_doc: Box::new(|_, _| None),
+        commands: embedded_commands(),
+        security_review: embedded_review(),
         keys: Box::new(|| vec!["p".into()]),
         stand_in: Box::new(|| "p".into()),
     }
@@ -157,11 +160,11 @@ fn saved_presets_follow_the_same_rules_and_name_where_they_break() {
     assert_eq!(broken(&|v| v["roles"]["worker"]["stack"] = json!(["skills.s"])), Ok(()), "a list on no role is on its own");
     assert_eq!(broken(&|v| v["docs"]["d"]["stack"] = json!(["skills.s"])), err("REFERENCE", "docs.d · skills.s"), "a docs node holds no stack");
     assert_eq!(broken(&|v| v["skills"]["s"]["stack"] = json!(["roles.worker.commands"])), err("REFERENCE", "skills.s · roles.worker.commands"));
-    let models = |keys: Value| broken(&move |v| v["models"]["roles.worker.modelPreferences"]["modelPreferences"] = keys.clone());
-    assert_eq!(models(json!(["codex sol"])), err("FORMAT", "roles.worker.modelPreferences · codex sol"));
-    assert_eq!(models(json!(["codex/ "])), err("FORMAT", "roles.worker.modelPreferences · codex/ "));
+    let models = |keys: Value| broken(&move |v| v["models"]["roles.worker.modelPref"]["modelPref"] = keys.clone());
+    assert_eq!(models(json!(["codex sol"])), err("FORMAT", "roles.worker.modelPref · codex sol"));
+    assert_eq!(models(json!(["codex/ "])), err("FORMAT", "roles.worker.modelPref · codex/ "));
     assert_eq!(models(json!(["codex/My Model"])), Ok(()), "a model goes by whatever ID its agent takes");
-    assert_eq!(models(json!(["codex/a", "codex/a"])), err("FORMAT", "roles.worker.modelPreferences · codex/a"), "each model once");
+    assert_eq!(models(json!(["codex/a", "codex/a"])), err("FORMAT", "roles.worker.modelPref · codex/a"), "each model once");
     assert_eq!(broken(&|v| v["plugins"]["plugins"]["plugins"] = json!(["a", "a"])), err("FORMAT", "plugins · a"));
     assert_eq!(broken(&|v| v["commands"]["commands"]["commands"]["Open"] = json!({})), err("ID", "commands · Open"));
     assert_eq!(broken(&|v| v["skills"]["s"]["inline"] = json!(true)), err("FORMAT", "skills.s"), "only a command comes with its role");
@@ -188,7 +191,7 @@ fn every_kind_with_a_section_is_read_by_its_path() {
     let p = preset(json!({
         "roles": {"r": {"stack": ["roles.r.commands"]}}, "skills": {"s": {}}, "docs": {"d": {}},
         "commands": {"commands": {"commands": {"c": {}}}, "roles.r.commands": {"commands": {"c": {}}}},
-        "plugins": {"plugins": {"plugins": []}}, "models": {"modelPreferences-2": {"modelPreferences": []}}
+        "plugins": {"plugins": {"plugins": []}}, "models": {"modelPref-2": {"modelPref": []}}
     }));
     p.validate().unwrap();
     let kinds: Vec<(String, String, Kind)> = p.nodes().map(|n| (n.path, n.name, n.kind)).collect();
@@ -197,7 +200,7 @@ fn every_kind_with_a_section_is_read_by_its_path() {
         same("entry", Kind::Entry), same("roles.r", Kind::Role), same("skills.s", Kind::Skill), same("docs.d", Kind::Docs),
         same("commands", Kind::Command), same("commands.c", Kind::CommandDoc),
         same("roles.r.commands", Kind::Command), ("roles.r.commands.c".into(), "commands.c".into(), Kind::CommandDoc),
-        same("plugins", Kind::Plugin), same("modelPreferences-2", Kind::Model),
+        same("plugins", Kind::Plugin), same("modelPref-2", Kind::Model),
     ]);
     assert!(p.node("roles.r.other").is_none() && p.node("roles.r.commands.x").is_none() && p.node("skills").is_none());
 }
@@ -407,10 +410,10 @@ fn the_wiring_lists_each_roles_peers_and_their_turnarounds() {
     let data = |edges: Value, settings: Value| preset(json!({
         "roles": {
             "orchestrator": {},
-            "modeling": {"settings": settings, "stack": ["modelPreferences"]},
+            "modeling": {"settings": settings, "stack": ["modelPref"]},
             "editing": {}
         },
-        "models": {"modelPreferences": {"modelPreferences": ["claude/opus/high", "codex/sol"]}},
+        "models": {"modelPref": {"modelPref": ["claude/opus/high", "codex/sol"]}},
         "edges": edges
     }));
     let edges = json!([
@@ -465,8 +468,8 @@ fn the_text_is_the_truth_and_english_is_what_bakes() {
 fn the_models_picked_for_a_role_are_told_to_the_roles_it_is_joined_to() {
     use loom_contract::SeatPresets;
     let p = preset(json!({
-        "roles": {"a": {"stack": ["roles.a.modelPreferences"]}, "b": {"stack": ["roles.b.modelPreferences"]}, "far": {}},
-        "models": {"roles.a.modelPreferences": {"modelPreferences": ["claude/opus"]}, "roles.b.modelPreferences": {"modelPreferences": ["codex/sol/high", "codex/sol"]}},
+        "roles": {"a": {"stack": ["roles.a.modelPref"]}, "b": {"stack": ["roles.b.modelPref"]}, "far": {}},
+        "models": {"roles.a.modelPref": {"modelPref": ["claude/opus"]}, "roles.b.modelPref": {"modelPref": ["codex/sol/high", "codex/sol"]}},
         "edges": [{"from": "entry", "to": "roles.a"}, {"from": "roles.a", "to": "roles.b"}, {"from": "roles.b", "to": "roles.far"}]
     }));
     p.validate().unwrap();
@@ -477,7 +480,7 @@ fn the_models_picked_for_a_role_are_told_to_the_roles_it_is_joined_to() {
     assert!(text("roles.a").contains("- roles.b\n  - models: codex/sol/high, codex/sol\n") && !text("roles.a").contains("claude/opus"), "its own are the user's to pick by");
     assert!(text("roles.b").contains("- roles.a\n  - models: claude/opus\n"), "either of the two may open the other");
     assert!(!text("roles.far").contains("claude/opus") && !text("roles.b").contains("roles.far\n  - models"));
-    assert_eq!(presets.read("p", "roles.a", "tab", "roles.b.modelPreferences"), Err("UNKNOWN_ID"));
+    assert_eq!(presets.read("p", "roles.a", "tab", "roles.b.modelPref"), Err("UNKNOWN_ID"));
 }
 
 #[test]
@@ -633,9 +636,9 @@ fn a_preset_and_its_files_hold_the_same_and_a_file_the_loom_does_not_name_is_a_n
     v["commands"]["roles.worker.commands"]["commands"]["open"] = json!({"inline": true, "description": {"text": "연다"}, "blocks": [{"body": {"text": "글"}}]});
     let p: Preset = serde_json::from_value(v).unwrap();
     let (loom, files) = p.files();
-    assert_eq!(json!(loom)["nodes"]["roles.worker"], json!({"position": [0, 0], "stack": ["roles.worker.commands", "roles.worker.modelPreferences"]}));
+    assert_eq!(json!(loom)["nodes"]["roles.worker"], json!({"position": [0, 0], "stack": ["roles.worker.commands", "roles.worker.modelPref"]}));
     let names: std::collections::BTreeSet<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
-    assert_eq!(names, ["entry", "roles/lead", "roles/worker", "roles/bare", "skills/s", "skills/free", "docs/d", "roles/worker.commands", "commands", "plugins", "roles/worker.modelPreferences"].into());
+    assert_eq!(names, ["entry", "roles/lead", "roles/worker", "roles/bare", "skills/s", "skills/free", "docs/d", "roles/worker.commands", "commands", "plugins", "roles/worker.modelPref"].into());
     let worker = json!(files.iter().find(|(name, _)| name == "roles/worker").unwrap().1);
     assert_eq!(worker["settings"]["messageLang"], json!("English"), "how a node is set is its own file's");
     let same = |a: &Preset, b: &Preset| serde_json::to_value(a).unwrap() == serde_json::to_value(b).unwrap();
@@ -683,10 +686,10 @@ fn the_preset_passes_between_the_editor_and_the_host_as_it_is_written() {
     let written = json!({
         "entry": {},
         "roles": {
-            "zeta": {"stack": ["modelPreferences"]},
+            "zeta": {"stack": ["modelPref"]},
             "alpha": {}
         },
-        "skills": {}, "docs": {}, "commands": {}, "plugins": {}, "models": {"modelPreferences": {"modelPreferences": ["z/a", "a/z"]}}
+        "skills": {}, "docs": {}, "commands": {}, "plugins": {}, "models": {"modelPref": {"modelPref": ["z/a", "a/z"]}}
     });
     let sent = serde_json::to_value(serde_json::from_value::<Preset>(written.clone()).unwrap()).unwrap();
     assert_eq!(sent, written, "the same keys, nesting and order: no conversion stands between them");
@@ -720,15 +723,16 @@ fn a_preset_never_saved_opens_as_the_shipped_one_and_a_saved_one_as_saved() {
 #[test]
 fn a_list_names_the_apps_commands_and_its_file_holds_only_what_it_says_otherwise() {
     use loom_contract::SeatPresets;
-    let told = json!({"talk": {"description": {"text": "보낸다"}, "blocks": [{"body": {"text": "xhana request"}}]}, "quota": {"description": {"text": "본다"}, "blocks": [{"body": {"text": "xhana quota"}}]}});
-    let mut own = serde_json::to_value(system()).unwrap();
-    own["commands"] = json!({"commands": {"commands": told}});
+    let told = json!({"kind": "Command", "commands": [
+        {"id": "talk", "description": {"text": "보낸다"}, "blocks": [{"body": {"text": "xhana request"}}]},
+        {"id": "quota", "description": {"text": "본다"}, "blocks": [{"body": {"text": "xhana quota"}}]}
+    ]});
     let list = json!({"talk": {"inline": true}, "quota": {"description": {"text": "내 말"}}, "mine": {"description": {"text": "내 것"}, "blocks": [{"body": {"text": "deploy"}}]}});
     let saved = preset(json!({"roles": {"r": {"stack": ["roles.r.commands"]}}, "commands": {"roles.r.commands": {"commands": list}}, "edges": [{"from": "entry", "to": "roles.r"}]}));
     let written: Arc<Mutex<Option<Preset>>> = Arc::default();
     let wrote = written.clone();
     let mut files = memory_files(move || Some(saved.clone()), || None, Vec::new);
-    files.system = serde_json::from_value(own).unwrap();
+    files.commands = serde_json::from_value(told).unwrap();
     files.write = Box::new(move |_, p| { *wrote.lock().unwrap() = Some(p.clone()); Ok(()) });
     let presets = ServedPresets::new(files, |_, _| {});
     let read = |id: &str| presets.read("p", "roles.r", "t", id).unwrap();
@@ -751,8 +755,8 @@ fn a_list_names_the_apps_commands_and_its_file_holds_only_what_it_says_otherwise
 #[test]
 fn bake_names_the_command_seats_read_a_node_by_only_when_a_role_reads_it() {
     let p = preset(json!({
-        "roles": {"lead": {"stack": ["roles.lead.commands", "modelPreferences"]}},
-        "models": {"modelPreferences": {"modelPreferences": ["claude/opus"]}},
+        "roles": {"lead": {"stack": ["roles.lead.commands", "modelPref"]}},
+        "models": {"modelPref": {"modelPref": ["claude/opus"]}},
         "skills": {"guide": {"position": [0, 0]}},
         "docs": {"loose": {"position": [0, 0]}},
         "commands": {"roles.lead.commands": {"commands": {"open": {}}}, "commands": {"commands": {"unused": {}}}},
@@ -763,7 +767,7 @@ fn bake_names_the_command_seats_read_a_node_by_only_when_a_role_reads_it() {
     assert_eq!(read("roles.lead").as_deref(), Some("xhana read roles.lead"));
     assert_eq!(read("skills.guide").as_deref(), Some("xhana read skills.guide"), "what the entry reads, read by the roles it enters");
     assert_eq!(read("roles.lead.commands.open").as_deref(), Some("xhana read commands.open"));
-    assert_eq!(read("modelPreferences"), None, "the models are the user's to pick by");
+    assert_eq!(read("modelPref"), None, "the models are the user's to pick by");
     assert_eq!(read("commands.unused"), None, "a command on no role");
     assert_eq!(read("docs.loose"), None, "a docs node nothing holds keeps its place and is read by no one");
 }
@@ -821,13 +825,12 @@ fn a_seat_comes_in_by_the_entry_only_when_it_enters_the_seats_role() {
 }
 
 /// A system preset for tests: a role reading a skill, entered from its own entry.
-fn system() -> Preset {
-    preset(json!({
-        "entry": {"blocks": [{"body": {"text": "앱의 규칙"}}]},
-        "roles": {"system_b": {"description": {"text": "만든다"}, "stack": ["skills.system_g"]}},
-        "skills": {"system_g": {"description": {"text": "읽는다"}, "blocks": [{"body": {"text": "규격"}}]}},
-        "edges": [{"from": "entry", "to": "roles.system_b"}, {"from": "roles.first", "to": "roles.system_b"}]
-    }))
+fn embedded_commands() -> NodeFile {
+    serde_json::from_value(json!({"kind": "Command", "commands": []})).unwrap()
+}
+
+fn embedded_review() -> NodeFile {
+    serde_json::from_value(json!({"kind": "Role", "blocks": [{"title": {"text": "판정"}, "body": {"text": "검토"}}]})).unwrap()
 }
 
 #[test]
@@ -843,15 +846,12 @@ fn entry_attachments_are_shared_with_every_role_and_system_roles_stay_isolated()
     // Even roles not directly entered by entry can read skills stacked on entry and see them in their Skills slot.
     assert!(presets.read("p", "roles.w", "t", "skills.shared").is_ok());
     assert!(presets.read("p", "roles.w", "t", "roles.w").unwrap().contains("skills.shared"));
-    // System roles remain completely isolated from user presets.
-    let own = "roles.system_b";
-    assert_eq!(presets.list("p", own, "tab").unwrap(), [own, "skills.system_g"]);
+    // Builtin security review role remains completely isolated from user presets.
+    let own = SECURITY_REVIEW_ROLE;
+    assert_eq!(presets.list("p", own, "tab").unwrap(), [own]);
     assert_eq!(presets.documents("p", own, "t").unwrap().entry.unwrap(), presets.read("p", own, "t", own).unwrap());
-    for id in presets.list("p", own, "tab").unwrap() {
-        assert!(!presets.read("p", own, "t", &id).unwrap().contains("푸시"), "{id}");
-    }
+    assert!(!presets.read("p", own, "t", own).unwrap().contains("푸시"));
     assert_eq!(presets.read("p", own, "t", "skills.shared"), Err("UNKNOWN_ID"));
-    assert_eq!(presets.read("p", "roles.r", "t", "skills.system_g"), Err("UNKNOWN_ID"));
     for (forged, code) in [
         (json!({"roles": {"system_b": {}}}), "ID"),
         (json!({"skills": {"system_g": {}}}), "ID"),

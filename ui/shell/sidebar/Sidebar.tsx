@@ -5,6 +5,7 @@ import { NodeCarousel } from "./NodeCarousel";
 import type { Screen } from "../nav/ScreenNav";
 import { gitOverviews, prefetchGitOverview } from "../../screens/git/gitState";
 import { presetEntry, presetName, presetOf } from "../../shared/state/presets";
+import { applyPreset } from "../../services/presets";
 import { useAgentTabs } from "../../shared/state/agentTabs";
 import { useTerminalTabs } from "../../shared/state/terminalTabs";
 import { registry } from "../../shared/state/agentRegistry";
@@ -504,7 +505,7 @@ export function Sidebar(props:{
                 const shown = () => w().id === props.layout.active && w().active === t().id;
                 const terminal = () => ops.kindOf(t()) === "terminal";
                 const provider = createMemo(() => agents.provider(t().id));
-                const identity = () => agents.label(t().id, { showEmoji: false });
+                const identity = () => agents.label(t().id, { addressFirst: true });
                 const title = () => terminal() ? terminals.title(t().id) : agents.title(t().id);
                 const peekText = () => terminal() ? terminals.shell(t().id) : title() ? identity() : undefined;
                 const tabLabel = () => terminal() ? title() || ops.terminalName(t()) : title() || identity();
@@ -648,10 +649,11 @@ export function Sidebar(props:{
         subtitleIcon={() => <Layers />}
         onSelect={selectWorkspaceOnly}
         onMove={moveWorkspaceOnly}
+        onDropPreset={(presetKey, workspaceId) => void applyPreset(presetKey, workspaceId)}
         onHold={(x, y, id) => rowMenu(x, y, "workspace", id)}
         onContextMenu={(e, id) => contextMenu(e, "workspace", id)}
       />
-      <NodeCarousel />
+      <NodeCarousel mobile={props.mobile} />
     </Show>
     <Show when={footer()}>
       {content => <footer class={css.footer} data-plain={props.screen === "bake" ? "" : undefined}>{content()}</footer>}

@@ -15,8 +15,8 @@ expected: <기대 결과 및 완료 조건>
 title = { text = "규칙" }
 body = { text = """
 - `xhana create`로 워커를 연 뒤 `xhana request`로 명세를 보낸다.
-- 모델은 `docs.model-pref`를 따른다. 맞는 기록이 있으면 묻지 않고 그 모델로 열고, 없으면 `xhana askuser --model <role id>`로 묻는다.
-- 기록을 근거로 다른 모델을 추천하고 싶으면 이유와 함께 일반 질문(`--question`)으로 묻는다.
-- 사용자가 모델을 고르면 그 선택을 `docs.model-pref`의 기록 파일에 남긴다.
+- 대상 역할의 `models`가 1개면 묻지 않고 그 모델로 바로 연다.
+- 대상 역할의 `models`가 2개 이상이면 각 모델의 사용 기준과 작업 성격을 비교해 적합한 모델을 골라 `xhana askuser --model <role id> --suggest <추천 모델 키> --why "<이유>"`로 묻는다.
+- 대상 역할의 `models`가 비어 있으면 `xhana askuser --model <role id>`로 묻는다.
 - 보낸 뒤에는 답을 기다리지 말고 턴을 종료한다. 보고는 새 메시지로 도착한다.
 """ }

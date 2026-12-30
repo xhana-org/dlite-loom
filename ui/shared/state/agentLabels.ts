@@ -16,10 +16,19 @@ const builtinLabels: Readonly<Record<string, string>> = { "roles.system_security
 export const roleLabel = (key: string) =>
   key === STANDALONE ? standaloneLabel : builtinLabels[key] ?? key.slice(key.indexOf(".") + 1);
 
+export type AgentLabelOptions = { showEmoji?: boolean; addressFirst?: boolean };
+
 /** `key`: none while no role is picked. */
-export function agentLabel(key: string | undefined, address?: string | null, showEmoji = true) {
+export function agentLabel(
+  key: string | undefined,
+  address?: string | null,
+  options: boolean | AgentLabelOptions = true,
+) {
   const role = key === undefined ? "새 세션" : key === STANDALONE ? standaloneLabel : roleLabel(key);
   if (!address) return role;
+  const showEmoji = typeof options === "boolean" ? options : (options.showEmoji ?? true);
+  const addressFirst = typeof options === "boolean" ? false : (options.addressFirst ?? false);
   const emoji = showEmoji && addressEmoji.get(address);
-  return role + " · " + (emoji ? emoji + " " : "") + address;
+  const name = (emoji ? emoji + " " : "") + address;
+  return addressFirst ? name + " · " + role : role + " · " + name;
 }

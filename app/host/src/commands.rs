@@ -557,6 +557,7 @@ pub(crate) struct PresetEntry {
     pub key: String,
     /// `None` when its file cannot be read.
     pub name: Option<String>,
+    pub description: Option<String>,
     /// The workspaces whose new sessions follow it, by their own choice or the layout's.
     pub workspaces: Vec<String>,
 }
@@ -573,7 +574,7 @@ pub(crate) struct Presets {
 /// Every preset and who follows it. Only here is it settled which preset a workspace follows.
 pub(crate) fn presets(core: &Core) -> Result<Presets, &'static str> {
     let layout = core.data().access(Record::Workspaces, local_files::read_app_json::<loom_workspace::Layout>)?.normalized();
-    let mut presets: Vec<_> = core.presets.names().into_iter().map(|(key, name)| PresetEntry { key, name, workspaces: Vec::new() }).collect();
+    let mut presets: Vec<_> = core.presets.summaries().into_iter().map(|(key, name, description)| PresetEntry { key, name, description, workspaces: Vec::new() }).collect();
     let keys: Vec<String> = presets.iter().map(|l| l.key.clone()).collect();
     let there = |key: &str| keys.iter().any(|k| k == key);
     for w in &layout.workspaces {
@@ -790,6 +791,26 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         "create_preset" => {
             let a: CreatePreset = args(a)?;
             let revision = core.presets.create(&a.key, &a.preset).map_err(|e| json!(e))?;
+            core.publish("presets-changed", Access::Device(Scope::View), json!(revision));
+            ok(revision)
+        }
+        "delete_preset" => {
+            let key = args::<PresetKey>(a)?.key;
+            let revision = core.presets.delete(&key).map_err(|e| json!(e))?;
+            let _ = core.change_workspaces(&mut |layout| {
+                let mut changed = false;
+                if layout.preset.as_deref() == Some(key.as_str()) {
+                    layout.preset = None;
+                    changed = true;
+                }
+                for ws in &mut layout.workspaces {
+                    if ws.preset.as_deref() == Some(key.as_str()) {
+                        ws.preset = None;
+                        changed = true;
+                    }
+                }
+                changed
+            });
             core.publish("presets-changed", Access::Device(Scope::View), json!(revision));
             ok(revision)
         }
@@ -1341,22 +1362,9 @@ mod tests {
     }
 
     #[test]
-    fn the_system_preset_is_files_like_any_and_the_app_alone_opens_what_its_entry_does_not_enter() {
+    fn embedded_documents_stand_alone_without_a_system_preset_graph() {
         use loom_contract::{BUILTIN, SeatPresets};
-        let shipped = skill_bake::SYSTEM_PRESET;
-        let preset = local_files::decode_bundle(shipped, skill_bake::Preset::open_system).unwrap();
-        // Written as the app writes a preset, with every file in the folder compiled in.
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules/skill_bake/embedded/system_preset");
-        let kept = local_files::read_bundle(&folder, skill_bake::Preset::open_system).unwrap().unwrap();
-        for files in [preset.files(), kept.files()] {
-            let files = local_files::encode_bundle(&files).unwrap();
-            assert_eq!(files.len(), shipped.len());
-            for (name, text) in &files {
-                assert_eq!(shipped.iter().find(|(own, _)| own == name).unwrap_or_else(|| panic!("{name} is not compiled in")).1, text, "{name}");
-            }
-        }
-        assert!(local_files::decode_bundle(shipped, skill_bake::Preset::open_files).is_err(), "no user's preset holds a system node");
-        let review = "roles.system_security-review";
+        let review = skill_bake::SECURITY_REVIEW_ROLE;
         let dir = tempfile::tempdir().unwrap();
         let presets = skill_bake::ServedPresets::new(crate::preset_files(loom_storage_io::AppData(dir.path().to_path_buf())), |_, _| {});
         assert_eq!(presets.list(BUILTIN, review, "tab").unwrap(), [review]);
@@ -1486,7 +1494,7 @@ mod tests {
         assert_eq!(crate::access("remote_leave"), Some(Access::Device(Scope::View)));
         // Native features never go over the network.
         for native in ["import_project", "export_project", "import_node", "export_node",
-            "import_documents", "workspace_pick_folder", "save_window"] {
+            "workspace_pick_folder", "save_window"] {
             assert_eq!(crate::access(native), None, "{native}");
         }
     }

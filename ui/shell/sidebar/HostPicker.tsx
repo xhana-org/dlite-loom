@@ -1,10 +1,11 @@
 import { createSignal, Show } from "solid-js";
 import ChevronDown from "@lucide/solid/icons/chevron-down";
 import { activeHost } from "../../services/host";
+import { Led } from "../../shared/components/Led";
 import { hostFallbackName, hostLabel, readHostAlias, writeHostAlias } from "../../shared/state/hostAlias";
 import { openMenu } from "../../shared/interactions/contextMenu";
 import { buildHostMenu } from "../../shared/interactions/menus";
-import { openHosts } from "./openHosts";
+import { activeHostLed, openHosts } from "./openHosts";
 import * as css from "./HostPicker.css";
 
 export function HostPicker() {
@@ -42,6 +43,7 @@ export function HostPicker() {
 
   return <Show when={editing()} fallback={
     <button type="button" class={css.trigger} onClick={openHosts} onContextMenu={contextMenu} title={hostLabel(activeHost)}>
+      <span class={css.led}><Led state={activeHostLed().state} label={activeHostLed().label} /></span>
       <span class={css.name}>{hostLabel(activeHost)}</span>
       <ChevronDown class={css.chevron} aria-hidden="true" />
     </button>
