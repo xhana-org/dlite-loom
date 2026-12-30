@@ -118,3 +118,25 @@ fn a_name_a_module_destructures_is_found_in_its_own_file() {
     let places: Vec<_> = found.hits.iter().map(|h| (h.file.as_str(), h.line + 1, h.tier)).collect();
     assert_eq!((found.name.as_str(), places), ("color", vec![("ui/theme.ts", 1, Tier::File)]), "not ui/other.ts's");
 }
+
+#[test]
+fn a_file_s_use_of_a_name_comes_before_the_line_that_imports_it() {
+    let dir = written(&RUST);
+    let nav = shipped();
+    let refs = nav.references(dir.path(), Ask::Name { name: "Files".into(), from: Some("src/files.rs".into()) }, 20, false).unwrap();
+    let main: Vec<_> = refs.hits.iter().filter(|h| h.file == "src/main.rs").map(|h| (h.line + 1, h.kind.as_str())).collect();
+    assert_eq!(main, [(2, "name"), (1, "import")]);
+}
+
+#[test]
+fn a_large_outline_collapses_to_its_top_level_with_what_each_holds() {
+    let dir = written(&RUST);
+    let nav = shipped();
+    assert_eq!(nav.outline(dir.path(), "src/files.rs", 4).unwrap().for_agents(), "outline src/files.rs (3 top-level of 5)
+1-3 interface pub trait Files { (+1)
+5 class pub struct Disk;
+7-11 implementation impl Files for Disk { (+1)
+... (nested items collapsed; pass -n 5 for full)");
+    assert_eq!(nav.outline(dir.path(), "src/files.rs", 5).unwrap().total, 5);
+    assert!(!nav.outline(dir.path(), "src/files.rs", 5).unwrap().collapsed);
+}

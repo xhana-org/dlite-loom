@@ -267,6 +267,33 @@ test("appearance choices save each display preference separately", () => {
   assert.deepEqual(saved, [["appearance.textSize", 3], ...toggles.map(key => [key, false])]);
 });
 
+test("settings dialog header puts an icon+label theme toggle before close", () => {
+  const saved = [];
+  const rules = [{ key: "appearance.theme", kind: "choice", choices: ["dark", "light"], default: "dark" }];
+  const darkView = buildSettingsDialog(settings({
+    rules,
+    values: { "appearance.theme": "dark" },
+    save: (key, value) => saved.push([key, value]),
+  }));
+  assert.deepEqual(darkView.header.map((i) => i.id), ["theme", "close"]);
+  assert.equal(darkView.header[0].icon, "sun");
+  assert.equal(darkView.header[0].showLabel, true);
+  assert.equal(darkView.header[0].label, "라이트");
+  darkView.header[0].run();
+
+  const lightView = buildSettingsDialog(settings({
+    rules,
+    values: { "appearance.theme": "light" },
+    save: (key, value) => saved.push([key, value]),
+  }));
+  assert.equal(lightView.header[0].icon, "moon");
+  assert.equal(lightView.header[0].showLabel, true);
+  assert.equal(lightView.header[0].label, "다크");
+  lightView.header[0].run();
+
+  assert.deepEqual(saved, [["appearance.theme", "light"], ["appearance.theme", "dark"]]);
+});
+
 test("the language is picked from the backend's choices by their names", () => {
   const saved = [];
   const view = buildSettingsDialog(settings({

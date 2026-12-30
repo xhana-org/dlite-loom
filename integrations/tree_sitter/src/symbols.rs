@@ -1,11 +1,12 @@
 //! Definitions and implementations by the adapter's `tags.scm`, imports by its `imports.scm`, local scopes by its
 //! `locals.scm`, and references by the syntax tree itself: every name in it outside comments, strings and literals
-//! (but inside what a string interpolates), where nothing is defined. Nothing here knows a language.
+//! (but inside what a string interpolates), where nothing is defined; one inside the statement an import stands in
+//! (`use a::Foo;`, `import { Foo } from "./foo"`) is of kind `import`. Nothing here knows a language.
 
 use super::{Adapter, Grammar, Languages, LIMIT};
 use loom_contract::{CodeSyntax, FileSymbols, Point, Tag, TagRole};
 use std::{collections::{HashMap, HashSet}, ops::Range, path::Path};
-use tree_sitter::{Query, QueryCursor, StreamingIterator, Tree};
+use tree_sitter::{Node, Query, QueryCursor, StreamingIterator, Tree};
 
 /// A compiled `tags.scm`, with what each of its captures means.
 pub(crate) struct Tags {
@@ -108,6 +109,22 @@ fn names(tree: &Tree, bytes: &[u8], mut each: impl FnMut(&str, usize)) {
     }
 }
 
+/// Whether a node is a statement that takes from elsewhere, by the words tree-sitter grammars name them with
+/// (`use_declaration`, `import_from_statement`, `preproc_include`, `using_directive`, `require_once_expression`).
+fn importing(kind: &str) -> bool {
+    kind.split('_').any(|w| ["import", "export", "use", "using", "include", "require"].contains(&w))
+}
+
+/// The bytes of the statement an import stands in: from the import up to its nearest importing ancestor, then on
+/// while the ancestors are importing too. An import with none (a `require()` call in an expression) has none.
+fn statement(node: Node) -> Option<Range<usize>> {
+    let mut up = node.parent();
+    while let Some(n) = up.filter(|n| !importing(n.kind())) { up = n.parent(); }
+    let mut top = up?;
+    while let Some(parent) = top.parent().filter(|p| importing(p.kind())) { top = parent; }
+    Some(top.byte_range())
+}
+
 /// What an import is, as written: the text without the quotes or brackets around it.
 fn written(text: &str) -> &str {
     text.trim().trim_matches(|c| matches!(c, '"' | '\'' | '`' | '<' | '>')).trim()
@@ -162,18 +179,8 @@ impl CodeSyntax<Path> for Languages {
                 found.push(Tag { role, kind, name: text.to_owned(), at, end: (end as u32).max(at.line) });
             }
         }
-        // References come from the tree; a place the tags also mark (a call) keeps their word for it.
-        let labels: HashMap<Point, String> = found.iter().filter(|t| t.role == TagRole::Reference).map(|t| (t.at, t.kind.clone())).collect();
-        found.retain(|t| t.role != TagRole::Reference);
-        let defined: HashSet<Point> = found.iter().filter(|t| t.role == TagRole::Definition).map(|t| t.at).collect();
-        names(&tree, bytes, |name, byte| {
-            let at = lines.point(byte);
-            if !defined.contains(&at) {
-                let kind = labels.get(&at).cloned().unwrap_or_else(|| "name".to_owned());
-                found.push(Tag { role: TagRole::Reference, kind, name: name.to_owned(), at, end: at.line });
-            }
-        });
         let mut imports = Vec::new();
+        let mut statements: Vec<Range<usize>> = Vec::new();
         if let Some(query) = &grammar.imports {
             let import = query.capture_names().iter().position(|n| *n == "import").map(|i| i as u32);
             let mut cursor = QueryCursor::new();
@@ -181,11 +188,24 @@ impl CodeSyntax<Path> for Languages {
             while let Some((m, i)) = captures.next() {
                 let c = m.captures()[*i];
                 if Some(c.index) != import { continue; }
+                if let Some(range) = statement(c.node).filter(|r| !statements.contains(r)) { statements.push(range); }
                 let Ok(text) = c.node.utf8_text(bytes) else { continue };
                 let text = written(text);
                 if !text.is_empty() && !imports.iter().any(|known| known == text) { imports.push(text.to_owned()); }
             }
         }
+        // References come from the tree; a place the tags also mark (a call) keeps their word for it.
+        let labels: HashMap<Point, String> = found.iter().filter(|t| t.role == TagRole::Reference).map(|t| (t.at, t.kind.clone())).collect();
+        found.retain(|t| t.role != TagRole::Reference);
+        let defined: HashSet<Point> = found.iter().filter(|t| t.role == TagRole::Definition).map(|t| t.at).collect();
+        names(&tree, bytes, |name, byte| {
+            let at = lines.point(byte);
+            if !defined.contains(&at) {
+                let kind = labels.get(&at).cloned()
+                    .unwrap_or_else(|| if statements.iter().any(|s| s.contains(&byte)) { "import" } else { "name" }.to_owned());
+                found.push(Tag { role: TagRole::Reference, kind, name: name.to_owned(), at, end: at.line });
+            }
+        });
         Some(FileSymbols { tags: found, imports })
     }
 

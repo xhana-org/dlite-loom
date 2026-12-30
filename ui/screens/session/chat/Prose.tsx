@@ -69,7 +69,7 @@ export function Prose(props: { html: string | readonly string[]; plain?: boolean
   });
 
   let mounted = false;
-  createEffect(() => [setting("appearance.highContrast"), setting("appearance.textSize")] as const, () => {
+  createEffect(() => [setting("appearance.theme"), setting("appearance.highContrast"), setting("appearance.textSize")] as const, () => {
     if (!mounted) { mounted = true; return; }
     if (props.plain) return;
     let cancelled = false;

@@ -1,4 +1,5 @@
-//! Against a toy language whose lines say `def X`, `ref X`, `impl X`, `import spec` or `local X`, through the
+//! Against a toy language whose lines say `def X`, `ref X`, `impl X`, `import spec`, `take X` (a reference in an
+//! import statement) or `local X`, through the
 //! contracts alone: what is checked is the ranking and the index, not any real language. Its files are `.t` and
 //! `.tt`, of one family, and `.u`, of another.
 use super::*;
@@ -28,12 +29,13 @@ impl CodeSyntax<Path> for Toy {
                 .filter(|(_, w)| !w.is_empty()).collect();
             for pair in words.windows(2) {
                 let [(_, word), (column, name)] = [pair[0], pair[1]];
-                let role = match word { "def" => TagRole::Definition, "ref" => TagRole::Reference, "impl" => TagRole::Implementation,
+                let role = match word { "def" => TagRole::Definition, "ref" | "take" => TagRole::Reference, "impl" => TagRole::Implementation,
                     "import" => { imports.push(name.to_owned()); continue } _ => continue };
                 // `def X ... end` spans to the line `end`.
                 let end = text.lines().enumerate().skip(line).find(|(_, r)| r.trim() == "end").map_or(line, |(n, _)| n) as u32;
                 let end = if role == TagRole::Reference { line as u32 } else { end };
-                tags.push(Tag { role, kind: word.to_owned(), name: name.to_owned(), at: Point { line: line as u32, column: column as u32 }, end });
+                let kind = if word == "take" { "import" } else { word };
+                tags.push(Tag { role, kind: kind.to_owned(), name: name.to_owned(), at: Point { line: line as u32, column: column as u32 }, end });
             }
         }
         Some(FileSymbols { tags, imports })
@@ -164,6 +166,17 @@ fn uses_in_files_importing_the_definition_come_first_then_its_own_file_then_the_
     assert_eq!((cut.hits.len(), cut.total), (2, 4));
     let text = cut.for_agents("ref");
     assert!(text.starts_with("ref Store (2 of 4)\n") && text.ends_with("\n... (+2 more, pass -n)"), "{text}");
+}
+
+#[test]
+fn in_a_tier_uses_come_before_the_imports_that_bring_the_name_in() {
+    let dir = tree(&[("lib/store.t", "def Store\n"), ("app/main.t", "import ../lib/store\ntake Store\nref Store\nref Store\n")]);
+    let (nav, ..) = nav();
+    let refs = nav.references(dir.path(), name("Store", Some("app/main.t")), 20, true).unwrap();
+    let kinds: Vec<(u32, &str)> = refs.hits.iter().map(|h| (h.line + 1, h.kind.as_str())).collect();
+    assert_eq!(kinds, [(3, "ref"), (4, "ref"), (2, "import")], "kept, but last");
+    let cut = nav.references(dir.path(), name("Store", Some("app/main.t")), 2, true).unwrap();
+    assert!(cut.hits.iter().all(|h| h.kind != "import") && cut.total == 3);
 }
 
 #[test]
@@ -336,11 +349,14 @@ fn a_place_is_the_name_the_index_has_there_and_never_a_nearby_one() {
 
 #[test]
 fn an_outline_lists_what_a_file_defines_in_order_held_by_what_holds_it() {
-    let dir = tree(&[("a.t", "def Store\n  def get\n  end\nimpl Rows\nend\ndef Free\n"), ("refs.t", "ref Store\n"), ("notes.md", "def Store\n")]);
+    let dir = tree(&[("a.t", "def Store\n  def get\n  end\nimpl Rows\nend\ndef Free\n"), ("refs.t", "ref Store\n"), ("notes.md", "def Store\n"), ("flat.t", "def A\ndef B\n")]);
     let (nav, ..) = nav();
     let outline = |file: &str, limit| nav.outline(dir.path(), file, limit).map(|o| o.for_agents());
     assert_eq!(outline("a.t", 100).unwrap(), "outline a.t (4)\n1-3 def def Store\n  2-3 def def get\n4-5 impl impl Rows\n6 def def Free");
-    assert_eq!(outline("a.t", 2).unwrap(), "outline a.t (2 of 4)\n1-3 def def Store\n  2-3 def def get\n... (+2 more, pass -n)");
+    assert_eq!(outline("a.t", 4).unwrap(), outline("a.t", 100).unwrap(), "as many as the limit: all, nested");
+    assert_eq!(outline("a.t", 3).unwrap(), "outline a.t (3 top-level of 4)\n1-3 def def Store (+1)\n4-5 impl impl Rows\n6 def def Free\n... (nested items collapsed; pass -n 4 for full)");
+    assert_eq!(outline("a.t", 2).unwrap(), "outline a.t (2 of 3 top-level, 4 in all)\n1-3 def def Store (+1)\n4-5 impl impl Rows\n... (+1 more top-level; nested items collapsed; pass -n 4 for full)");
+    assert_eq!(outline("flat.t", 1).unwrap(), "outline flat.t (1 of 2)\n1 def def A\n... (+1 more, pass -n)", "nothing nested to collapse");
     assert_eq!(outline("refs.t", 100).unwrap(), "outline refs.t: none");
     assert_eq!(outline("missing.t", 100), Err("NO_FILE"));
     assert_eq!(outline("notes.md", 100), Err("UNSUPPORTED"));

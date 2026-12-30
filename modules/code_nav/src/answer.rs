@@ -85,8 +85,8 @@ pub(crate) fn found<F: SourceFiles<Path, Text = String>>(files: &F, root: &Path,
     Found { name: ranked.name, total, hits, other: ranked.other }
 }
 
-/// One thing a file defines or implements: how many of the others before it hold it, its lines (from 0), its kind
-/// and the line it starts on.
+/// One thing a file defines or implements: how many of the others before it hold it, its lines (from 0), its kind,
+/// the line it starts on, and how many it holds that are left out of a collapsed outline.
 #[derive(Serialize, Debug)]
 pub struct Part {
     pub depth: usize,
@@ -94,18 +94,24 @@ pub struct Part {
     pub end: u32,
     pub kind: String,
     pub text: String,
+    pub held: usize,
 }
 
-/// A file's definitions and implementations, in its order.
+/// A file's definitions and implementations, in its order. When there are more than the limit, only the top-level
+/// ones (`collapsed`), each with the count of what it holds.
 #[derive(Serialize, Debug)]
 pub struct Outline {
     pub file: String,
     /// Parts there are; `parts` holds the first of them.
     pub total: usize,
+    pub collapsed: bool,
+    /// Top-level parts there are.
+    pub top: usize,
     pub parts: Vec<Part>,
 }
 
-/// The parts of `file` in order, each held by those before it whose lines hold its own and more.
+/// The parts of `file` in order, each held by those before it whose lines hold its own and more; all of them when
+/// they are `limit` or fewer, else the first `limit` top-level ones.
 pub(crate) fn outline<F: SourceFiles<Path, Text = String>>(files: &F, root: &Path, file: String, mut declared: Vec<(String, Point, u32)>, limit: usize) -> Outline {
     declared.sort_by_key(|&(_, at, end)| (at.line, at.column, std::cmp::Reverse(end)));
     declared.dedup_by(|a, b| (a.1, a.2) == (b.1, b.2));
@@ -114,29 +120,56 @@ pub(crate) fn outline<F: SourceFiles<Path, Text = String>>(files: &F, root: &Pat
     let rows: Vec<&str> = text.lines().collect();
     let holds = |outer: (u32, u32), inner: (u32, u32)| outer.0 <= inner.0 && inner.1 <= outer.1 && outer != inner;
     let mut open: Vec<(u32, u32)> = Vec::new();
-    let parts = declared.into_iter().map(|(kind, at, end)| {
+    let mut parts: Vec<Part> = declared.into_iter().map(|(kind, at, end)| {
         let lines = (at.line, end);
         while open.last().is_some_and(|&outer| !holds(outer, lines)) { open.pop(); }
         let depth = open.len();
         open.push(lines);
         let text = rows.get(at.line as usize).map(|r| r.trim().chars().take(WIDE).collect()).unwrap_or_default();
-        Part { depth, line: at.line, end, kind, text }
-    }).take(limit).collect();
-    Outline { file, total, parts }
+        Part { depth, line: at.line, end, kind, text, held: 0 }
+    }).collect();
+    let top = parts.iter().filter(|p| p.depth == 0).count();
+    // A file with nothing nested has nothing to collapse: it is cut like a list.
+    let collapsed = total > limit && top < total;
+    if collapsed {
+        let mut tops: Vec<Part> = Vec::new();
+        for part in parts {
+            match tops.last_mut() {
+                Some(last) if part.depth > 0 => last.held += 1,
+                _ => tops.push(part),
+            }
+        }
+        parts = tops;
+    }
+    parts.truncate(limit);
+    Outline { file, total, collapsed, top, parts }
 }
 
 impl Outline {
     /// The outline as an agent reads it: a head line, then per part, indented by what holds it, `start-end` (or the
-    /// line alone, from 1), its kind and its first line; a last line counts the parts left out.
+    /// line alone, from 1), its kind and its first line, and in a collapsed outline `(+K)` for the K it holds; a last
+    /// line counts what is left out and how to see it all.
     pub fn for_agents(&self) -> String {
         if self.parts.is_empty() { return format!("outline {}: none", self.file); }
-        let count = if self.total > self.parts.len() { format!("{} of {}", self.parts.len(), self.total) } else { self.total.to_string() };
+        let shown = self.parts.len();
+        let count = match (self.collapsed, self.top > shown) {
+            (false, _) if self.total > shown => format!("{shown} of {}", self.total),
+            (false, _) => self.total.to_string(),
+            (true, false) => format!("{shown} top-level of {}", self.total),
+            (true, true) => format!("{shown} of {} top-level, {} in all", self.top, self.total),
+        };
         let mut out = format!("outline {} ({count})", self.file);
         for part in &self.parts {
             let lines = if part.end > part.line { format!("{}-{}", part.line + 1, part.end + 1) } else { (part.line + 1).to_string() };
-            out += &format!("\n{}{lines} {} {}", "  ".repeat(part.depth), part.kind, part.text);
+            let held = if part.held > 0 { format!(" (+{})", part.held) } else { String::new() };
+            out += &format!("\n{}{lines} {} {}{held}", "  ".repeat(part.depth), part.kind, part.text);
         }
-        if self.total > self.parts.len() { out += &format!("\n... (+{} more, pass -n)", self.total - self.parts.len()); }
+        if self.collapsed {
+            let more = if self.top > shown { format!("+{} more top-level; ", self.top - shown) } else { String::new() };
+            out += &format!("\n... ({more}nested items collapsed; pass -n {} for full)", self.total);
+        } else if self.total > shown {
+            out += &format!("\n... (+{} more, pass -n)", self.total - shown);
+        }
         out
     }
 }

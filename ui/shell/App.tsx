@@ -2,7 +2,7 @@ import { createEffect, createSignal, lazy, Loading, Match, Show, Switch } from "
 import { PrismLoader } from "../shared/components/PrismLoader";
 import { PullRefresh } from "../shared/components/PullRefresh";
 import { peekPullRefresh, registerPullRefresh } from "../shared/interactions/pullRefresh";
-import { splashBackground, startupBackground } from "../shared/tokens/startup";
+import { lightStartupBackground, splashBackground, startupBackground } from "../shared/tokens/startup";
 import { themeClass } from "../shared/tokens/theme.css";
 import { activeHost, hostStatus, retryNow, startHost, viaEasy, watchStatus } from "../services/host";
 import { addingHost, followPageVersion, setAddingHost } from "../shared/state/hostNavigation";
@@ -15,7 +15,7 @@ import { Firewall } from "../shared/components/Firewall";
 import { HostPicker } from "./sidebar/HostPicker";
 import { openHosts } from "./sidebar/openHosts";
 import { NeedLink, Pairing } from "../screens/devicePairing/Pairing";
-import { startSettings } from "../shared/state/settings";
+import { setting, startSettings } from "../shared/state/settings";
 import { Elsewhere } from "./Elsewhere";
 import * as css from "./App.css";
 import { createDesktopAway } from "./desktopAway";
@@ -75,10 +75,13 @@ export function App() {
   const Start = () => <Splash caption={link() === "offline" ? "연결에 실패했어요" : undefined} onRetry={retryIfEasy} />;
 
   // Keep the browser status bar color aligned: full black on splash, app surface once MainShell enters.
-  createEffect(() => entered() && shellReady() && !addingHost(), (inShell) => {
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (meta) meta.content = inShell ? startupBackground : splashBackground;
-  });
+  createEffect(
+    () => [entered() && shellReady() && !addingHost(), setting("appearance.theme")] as const,
+    ([inShell, theme]) => {
+      const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+      if (meta) meta.content = inShell ? (theme === "light" ? lightStartupBackground : startupBackground) : splashBackground;
+    },
+  );
 
   // When offline (before or after entering), pulling down from the top retries the host connection first.
   createEffect(offlineRetryable, (active) => {
@@ -114,7 +117,7 @@ export function App() {
           <PrismLoader size="lg" label="연결하는 중" />
         </div>
       </Show>
-      <Show when={lost()}><div class={css.over}><Start /></div></Show>
+      <Show when={lost()}><div class={`${themeClass} ${css.over}`}><Start /></div></Show>
       <Show when={entered() && link() === "outdated"}>
         <div class={css.banner} role="status">
           {OUTDATED}
@@ -125,7 +128,7 @@ export function App() {
         <div class={css.switchHost}><HostPicker /></div>
       </Show>
       <Show when={addingHost()}>
-        <div class={css.over}><NeedLink message={ADD_HOST} back={() => setAddingHost(() => false)}/></div>
+        <div class={`${themeClass} ${css.over}`}><NeedLink message={ADD_HOST} back={() => setAddingHost(() => false)}/></div>
       </Show>
       <Firewall label="다이얼로그"><Dialog /></Firewall>
       <PullRefresh surface={() => rootEl} />

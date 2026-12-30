@@ -144,6 +144,8 @@ pub struct Key {
     pub kind: Kind,
 }
 
+/// Color theme: `"dark"` (default) or `"light"`.
+pub const THEME: &str = "appearance.theme";
 /// Step on the text-size ladder: 0 small, 1 default, 2 large, 3 largest (the screen names them).
 pub const TEXT_SIZE: &str = "appearance.textSize";
 pub const HIGH_CONTRAST: &str = "appearance.highContrast";
@@ -175,6 +177,7 @@ const CHAT_FOLD_KEYS: &[&str] = &[
 pub const KEYS: &[Key] = &[
     Key { key: LANGUAGE, kind: Kind::Choice { choices: &["ko", "en"], default: "ko" } },
     Key { key: APP_AUTOSTART, kind: Kind::Toggle { default: true } },
+    Key { key: THEME, kind: Kind::Choice { choices: &["dark", "light"], default: "dark" } },
     Key { key: TEXT_SIZE, kind: Kind::Count { min: 0, max: 3, default: 1 } },
     Key { key: HIGH_CONTRAST, kind: Kind::Toggle { default: false } },
     Key { key: REDUCE_MOTION, kind: Kind::Toggle { default: false } },
@@ -343,6 +346,7 @@ fn typed(values: &Map<String, Value>) -> Settings {
         language: choice(values, LANGUAGE),
         app: AppSettings { autostart: toggle(values, APP_AUTOSTART) },
         appearance: AppearanceSettings {
+            theme: choice(values, THEME),
             text_size: count(values, TEXT_SIZE),
             high_contrast: toggle(values, HIGH_CONTRAST),
             reduce_motion: toggle(values, REDUCE_MOTION),
@@ -606,9 +610,12 @@ mod tests {
 
     #[test]
     fn appearance_settings_are_independent() {
-        let settings = read(&json!({"appearance":{"textSize":2,"highContrast":true}}));
+        let settings = read(&json!({"appearance":{"theme":"light","textSize":2,"highContrast":true}}));
+        assert_eq!(settings.appearance.theme, "light");
         assert_eq!(settings.appearance.text_size, 2);
         assert!(settings.appearance.high_contrast && !settings.appearance.reduce_motion);
+        assert_eq!(defaults().appearance.theme, "dark");
+        assert_eq!(read(&json!({"appearance":{"theme":"neon"}})).appearance.theme, "dark");
         assert_eq!(defaults().appearance.text_size, 1);
         assert_eq!(read(&json!({"appearance":{"textSize":9}})).appearance.text_size, 3);
     }

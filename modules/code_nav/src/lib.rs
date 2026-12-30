@@ -525,8 +525,9 @@ where
         drop(index);
         let near = from.as_deref().or_else(|| hits.first().map(|(_, s)| s.file.as_str())).unwrap_or("").to_owned();
         let mut ranked = Ranked { name, hits, other: 0 };
-        ranked.hits.sort_by(|(ta, a), (tb, b)| (ta, std::cmp::Reverse(nearness(&near, &a.file)), &a.file, a.at)
-            .cmp(&(tb, std::cmp::Reverse(nearness(&near, &b.file)), &b.file, b.at)));
+        // In a tier, uses before the imports that bring the name in.
+        ranked.hits.sort_by(|(ta, a), (tb, b)| (ta, a.kind == "import", std::cmp::Reverse(nearness(&near, &a.file)), &a.file, a.at)
+            .cmp(&(tb, b.kind == "import", std::cmp::Reverse(nearness(&near, &b.file)), &b.file, b.at)));
         ranked.hits.dedup_by(|a, b| a.1.file == b.1.file && a.1.at == b.1.at);
         if role == TagRole::Reference && !all { ranked.other = self.screen(&mut ranked.hits, from.as_deref()); }
         Ok(answer::found(&self.files, root, ranked, limit, role != TagRole::Reference))

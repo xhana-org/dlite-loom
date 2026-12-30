@@ -108,14 +108,23 @@ globalStyle(`${header} > strong`, {
 globalStyle(`${header}:has(> :is([role=group], [role=spinbutton])) > strong`, { flex: "0 1 auto" });
 globalStyle(`${header} > :is([role=group], [role=spinbutton])`, { marginRight: "auto" });
 globalStyle(`${root} ${header} > [role=spinbutton]:is(:hover, :focus-within)`, { background: "transparent" });
-// 머리줄 버튼(닫기 등)은 사이드바 머리의 옅은 칩처럼.
+// 머리줄 버튼(테마 전환 등)은 사이드바 머리의 옅은 칩처럼.
 globalStyle(`${root} ${header} > button`, {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: space[1.5],
+  flex: "0 0 auto",
   background: color.raised,
   color: color.text,
+  border: `${stroke[1]} solid ${color.border}`,
   padding: `${space[1.5]} ${space[3]}`,
   borderRadius: radius.full,
+  fontSize: font.size.xs,
+  fontWeight: font.weight.medium,
+  cursor: "pointer",
+  transition: `background ${ease}, border-color ${ease}, color ${ease}`,
 });
-globalStyle(`${root} ${header} > button:hover:enabled`, { background: color.hover });
+globalStyle(`${root} ${header} > button:hover:enabled`, { background: color.hover, borderColor: color.textMuted });
 /** 제목 왼쪽 그림 — 타이틀바 톱니와 같은 그림, 바탕 없이 글자색. */
 export const titleIcon = style({
   display: "grid",
@@ -153,7 +162,13 @@ globalStyle(`${root} button${iconButton}[data-danger]:hover:enabled`, {
   color: color.danger,
 });
 globalStyle(`${root} button${iconButton}${iconButton} > svg`, { width: icon.lg, height: icon.lg });
+globalStyle(`${root} ${header} > button:not(${iconButton}):not(${back}) > svg`, {
+  width: icon.sm,
+  height: icon.sm,
+  flexShrink: 0,
+});
 globalStyle(`${root} ${header} > button${iconButton}`, {
+  border: "none",
   background: "transparent",
   padding: 0,
 });

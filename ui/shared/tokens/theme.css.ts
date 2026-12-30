@@ -1,4 +1,4 @@
-import { startupBackground } from "./startup";
+import { lightStartupBackground, startupBackground } from "./startup";
 import { assignVars, createGlobalVar, createTheme, globalStyle } from "@vanilla-extract/css";
 import { vars } from "./contract.css";
 import { breakpoint } from "./responsive";
@@ -153,6 +153,65 @@ export const neutral = {
   muted: gray(vars.color.textMuted),
   text: gray(vars.color.text),
 };
+
+/** Light mode override on `:root` (`data-theme="light"`, set from appearance.theme).
+ *  Elements that carry `themeClass` directly (such as webgate and `#000000` splash overlays) keep the dark tokens. */
+globalStyle(':root[data-theme="light"]', {
+  vars: {
+    [vars.scheme]: "light",
+    ...assignVars(vars.contrast, { text: "#000000", textMuted: "#33312E" }),
+    ...assignVars(vars.color, {
+      bg: lightStartupBackground,
+      surface: "#FFFFFF",
+      surfaceLight: "#F2F0EC",
+      raised: "#EAE7E1",
+      hover: "#E1DDD5",
+      selected: "#D7D2C8",
+      border: "#DAD5CC",
+      text: "#1F1D1B",
+      textMuted: "#6B6760",
+      onAccent: "#FFFFFF",
+      white: "#ffffff",
+      accent: "#5E7812",
+      success: "#168A4A",
+      warning: "#B37414",
+      danger: "#D13B47",
+    }),
+    ...assignVars(vars.palette, {
+      mint: "#0F8A6B",
+      gold: "#A96D12",
+      violet: "#7C4DD9",
+      sky: "#1F78B4",
+    }),
+    ...assignVars(vars.git, {
+      added: "#2E7D32",
+      removed: "#C63643",
+      addedBg: "#2E7D3218",
+      removedBg: "#C6364318",
+    }),
+    ...assignVars(vars.markdown, {
+      heading: "#A65726",
+      strong: "#141312",
+      marker: "#756865",
+      code: "#556E15",
+      del: "#C93242",
+      quote: "#627D16",
+      link: "#246D94",
+    }),
+    ...assignVars(vars.mermaid, {
+      node: "#627D16",
+      line: "#57534E",
+      label: "#57534E",
+      cluster: "#7C4DD9",
+      actor: "#0F8A6B",
+      note: "#B37414",
+    }),
+    ...assignVars(vars.shadow, {
+      float: "0 1px 2px rgb(0 0 0 / .08), 0 4px 12px rgb(0 0 0 / .08), 0 10px 24px rgb(0 0 0 / .06)",
+    }),
+    [vars.glass.scrim]: "rgb(0 0 0 / 0.36)",
+  },
+});
 
 /** The whole app follows the step on the root (`data-text-size`, set from appearance.textSize). */
 textSizes.forEach((step, level) =>

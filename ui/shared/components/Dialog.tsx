@@ -17,6 +17,8 @@ import Smartphone from "@lucide/solid/icons/smartphone";
 import SquareTerminal from "@lucide/solid/icons/square-terminal";
 import Type from "@lucide/solid/icons/type";
 import Network from "@lucide/solid/icons/network";
+import Moon from "@lucide/solid/icons/moon";
+import Sun from "@lucide/solid/icons/sun";
 import Unplug from "@lucide/solid/icons/unplug";
 import Zap from "@lucide/solid/icons/zap";
 import { responsive } from "../tokens/responsive";
@@ -44,7 +46,7 @@ export function Dialog() {
 
 const ICONS: Record<DialogIcon, Component<{"aria-hidden"?:"true"}>> = {
   settings: Settings, close: X, refresh: RotateCw, chart: ChartColumn, "text-size": Type, chat: MessagesSquare, usage: Gauge, terminal: SquareTerminal, mobile: Smartphone, notify: Bell, agent: Bot,
-  tailnet: Network, direct: Zap, unlink: Unplug, license: Scale,
+  tailnet: Network, direct: Zap, unlink: Unplug, license: Scale, sun: Sun, moon: Moon,
 };
 /** 섹션 그림(없으면 아무것도). */
 function SectionIcon(props:{icon?:DialogIcon}) {
@@ -279,14 +281,18 @@ function Button(props:{item:Accessor<DialogButton>}) {
       onClick={()=>props.item().run()}>{props.item().label}</button>
   }>{icon=>{
     const Icon = ICONS[icon];
-    return (
+    return <Show when={props.item().showLabel} fallback={
       <button class={css.iconButton} disabled={props.item().disabled} aria-label={props.item().label}
         aria-pressed={props.item().pressed===undefined?undefined:props.item().pressed?"true":"false"}
         data-tone={props.item().tone}
         data-danger={props.item().danger?"":undefined}
         data-spinning={props.item().spinning?"":undefined}
         data-tip={props.item().title ?? props.item().label} onClick={()=>props.item().run()}><Icon aria-hidden="true"/></button>
-    );
+    }>
+      <button class={cls()} disabled={props.item().disabled} data-tip={props.item().title}
+        aria-pressed={props.item().pressed===undefined?undefined:props.item().pressed?"true":"false"}
+        onClick={()=>props.item().run()}><Icon aria-hidden="true"/><span>{props.item().label}</span></button>
+    </Show>;
   }}</Show>;
 }
 

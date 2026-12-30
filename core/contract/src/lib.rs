@@ -1380,6 +1380,8 @@ pub struct NotificationSettings {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct AppearanceSettings {
+    /// `appearance.theme`: `"dark"` (default) or `"light"`.
+    pub theme: &'static str,
     /// `appearance.textSize`: the step on the screen's text-size ladder, 0 (small) to 3 (largest); 1 is the default.
     pub text_size: u32,
     pub high_contrast: bool,

@@ -420,9 +420,14 @@ export function MainShell(props: { splash: JSX.Element }) {
     } catch { failed(); }
   }
 
-  // The text-size step sits on the root with the theme, so dialogs and portals outside this tree follow it too.
+  // The text-size step and color theme sit on the root, so dialogs and portals outside this tree follow them too.
   createEffect(() => setting("appearance.textSize"), level => {
     document.documentElement.dataset.textSize = String(level);
+  });
+  createEffect(() => setting("appearance.theme"), theme => {
+    if (theme === "light") document.documentElement.dataset.theme = "light";
+    else delete document.documentElement.dataset.theme;
+    return () => { delete document.documentElement.dataset.theme; };
   });
 
   return <AgentTabs value={agents}><TerminalTabs value={terminals}><div class={css.layout} onKeyDown={drawer.keyDown}

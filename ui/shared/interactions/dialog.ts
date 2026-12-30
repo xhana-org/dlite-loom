@@ -16,8 +16,10 @@ export interface DialogButton {
   primary?: boolean;
   /** 삭제·해제 등 주의가 필요한 동작. */
   danger?: boolean;
-  /** 있으면 글 대신 그림만 그린 둥근 버튼 — label은 읽어 주는 이름이 된다. */
+  /** 있으면 그림을 그린다 — showLabel이 없으면 둥근 아이콘 버튼(label은 읽어 주는 이름), 있으면 아이콘+글 버튼. */
   icon?: DialogIcon;
+  /** icon과 함께 글(label)도 버튼 안에 표시한다. */
+  showLabel?: boolean;
   /** 아이콘 버튼의 강조 색조(예: 한도 15% 미만 알림 아이콘). */
   tone?: "emphasis";
   /** 아이콘 버튼이 작업 중일 때 회전 표시. */
@@ -177,7 +179,7 @@ export interface RowField {
 export type DialogItem = DialogButton | RowField | ActionRowField | ChoiceField | SelectField | CycleField | SwitchField | CountField | TimeField | TextField | NoteField | MeterField | PictureField;
 
 /** 섹션 머리·목차에 서는 그림 이름 — 그림 자체는 껍데기(dialog/Dialog.tsx)가 고른다. */
-export type DialogIcon = "settings" | "close" | "refresh" | "chart" | "text-size" | "chat" | "usage" | "terminal" | "mobile" | "notify" | "agent" | "tailnet" | "direct" | "unlink" | "license";
+export type DialogIcon = "settings" | "close" | "refresh" | "chart" | "text-size" | "chat" | "usage" | "terminal" | "mobile" | "notify" | "agent" | "tailnet" | "direct" | "unlink" | "license" | "sun" | "moon";
 
 /** 섹션 안의 하위 카드 묶음 — 소제목과 독립 카드로 나뉜다. */
 export interface DialogGroup {

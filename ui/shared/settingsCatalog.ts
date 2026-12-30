@@ -34,6 +34,7 @@ const FOLD = ["펼치기", "접기", "숨기기"] as const;
 export const SPECS = {
   "language": { kind: "choice", dropdown: true, label: "언어", choices: ["한국어", "English"], hint: "사용 언어" },
   "app.autostart": { kind: "toggle", label: "컴퓨터 시작 시 실행", choices: OFF_ON, hint: "백그라운드에서 최소 리소스로\n 다른기기 연결을 대기합니다." },
+  "appearance.theme": { kind: "choice", hidden: true, label: "테마", choices: ["다크", "라이트"], hint: "화면 테마" },
   "appearance.textSize": { kind: "count", cycle: true, label: "글자 크기", steps: ["작게", "보통", "크게", "매우 크게"], hint: "글자와 아이콘 크기 변경" },
   "appearance.highContrast": { kind: "toggle", cycle: true, label: "대비", choices: ["기본", "높게"], hint: "글자를 선명하게 표시" },
   "appearance.reduceMotion": { kind: "toggle", label: "애니메이션 감소", choices: OFF_ON, hint: "화면 전환과 버튼 효과 감소" },

@@ -53,7 +53,7 @@ export interface DialogBlueprint<Item extends string, Section extends string> {
 // prettier-ignore
 const SETTINGS_DIALOG: DialogBlueprint<SettingsDialogItemId, SettingsDialogSectionId> = {
   title: "설정", icon: "settings", size: "wide", nav: true,
-  header: ["close"], banner: ["problem"],
+  header: ["theme", "close"], banner: ["problem"],
   sections: ["general", "chat", "workspace", "agents", "accounts", "notify", "devices", "licenses"], footer: [],
 };
 

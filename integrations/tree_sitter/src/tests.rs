@@ -138,6 +138,28 @@ mod symbols {
     }
 
     #[test]
+    fn a_name_in_an_import_statement_is_of_kind_import_and_one_used_elsewhere_is_not() {
+        let languages = languages();
+        let kinds = |path: &str, text: &str, name: &str| -> Vec<(u32, String)> {
+            let found = languages.symbols(Path::new(path), text).unwrap();
+            found.tags.into_iter().filter(|t| t.role == TagRole::Reference && t.name == name).map(|t| (t.at.line, t.kind)).collect()
+        };
+        let ts = "import { Foo } from \"./foo\";\nfunction f() {\n  Foo();\n  const x = require(\"./foo\");\n  x.bar();\n}\n";
+        let foo = kinds("a.ts", ts, "Foo");
+        assert_eq!(foo[0], (0, "import".into()), "{foo:?}");
+        assert!(foo[1..].iter().all(|(line, kind)| *line == 2 && kind != "import"), "{foo:?}");
+        for name in ["require", "bar", "x"] {
+            assert!(kinds("a.ts", ts, name).iter().all(|(_, kind)| kind != "import"), "{name} in an expression");
+        }
+        let rs = "use a::Foo;\nuse b::{c::Bar, Baz as Q};\nfn f() { Foo::new(); }\n";
+        assert_eq!(kinds("a.rs", rs, "Foo").first(), Some(&(0, "import".into())));
+        assert!(kinds("a.rs", rs, "Foo")[1..].iter().all(|(_, kind)| kind != "import"));
+        for name in ["a", "Bar", "Baz", "c"] { assert!(kinds("a.rs", rs, name).iter().all(|(_, kind)| kind == "import"), "{name}"); }
+        let py = "from a.b import Store\nStore()\n";
+        assert_eq!(kinds("a.py", py, "Store").iter().map(|(_, k)| k.as_str()).collect::<Vec<_>>()[0], "import");
+    }
+
+    #[test]
     fn a_local_is_found_in_the_narrowest_scope_that_reaches_it() {
         let text = "let x = 1;\nfunction f(x) {\n  return x;\n}\nx;\n";
         let languages = languages();
