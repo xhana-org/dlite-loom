@@ -114,8 +114,9 @@ mod symbols {
         let text = "struct Point;\ntrait Area { fn area(&self); }\nimpl Area for Point {\n    fn area(&self) {}\n}\nfn main() { Point.area(); }\n";
         let found = languages().symbols(Path::new("a.rs"), text).unwrap();
         let area: Vec<_> = found.tags.iter().filter(|t| t.name == "area" && t.role == TagRole::Definition).collect();
-        assert_eq!(area.len(), 1, "{area:?}");
-        assert_eq!(area[0].at, Point { line: 3, column: 7 });
+        // The trait's signature is one, the impl's method (a function too) another.
+        let at: Vec<Point> = area.iter().map(|t| t.at).collect();
+        assert_eq!(at, [Point { line: 1, column: 16 }, Point { line: 3, column: 7 }], "{area:?}");
         let implemented: Vec<_> = found.tags.iter().filter(|t| t.role == TagRole::Implementation).map(|t| t.name.as_str()).collect();
         assert_eq!(implemented, ["Area"]);
         assert!(found.tags.iter().any(|t| t.role == TagRole::Reference && t.name == "area" && t.at.line == 5));
@@ -239,6 +240,20 @@ mod beyond_typescript {
         check("a.swift", "func f(total: Int) -> String { return \"\\(total) plain\" }\n", &[], &[], &["total"], &["plain"]);
         check("a.cs", "class A { string F(int total) => $\"{total} plain\" + \"quoted\"; }\n", &[], &[], &["total"], &["plain", "quoted"]);
         check("a.php", "<?php\nfunction f($total) { return \"{$total->count} plain\" . 'quoted'; } // noted\n", &[], &[], &["total", "count"], &["plain", "quoted", "noted"]);
+    }
+
+    #[test]
+    fn a_trait_s_bodyless_methods_and_types_are_definitions() {
+        check("a.rs", "trait Files {\n    type Paths;\n    fn list(&self) -> Self::Paths;\n    fn read(&self) {}\n}\nfn f(x: impl Files) { x.list(); }\n",
+            &["Files", "Paths", "list", "read"], &[], &["list"], &[]);
+    }
+
+    #[test]
+    fn a_module_s_destructured_names_are_definitions_and_a_function_s_are_not() {
+        let text = "const { color, font: face } = vars;\nexport const [first, second] = arr;\nlet { size } = s;\nfunction f() { const { inner } = o; const [x] = l; return inner + x; }\n";
+        for path in ["a.js", "a.ts", "a.tsx"] {
+            check(path, text, &["color", "face", "first", "second", "size", "f"], &["font", "inner", "x", "vars"], &["vars", "arr", "inner"], &["color", "face"]);
+        }
     }
 
     #[test]

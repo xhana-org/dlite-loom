@@ -14,6 +14,8 @@ const PAUSE_MS = 1000;
 const COLOR_MS = 120;
 /** A longer text stays plain. */
 const COLOR_LIMIT = 256 * 1024;
+/** Definition tiers near enough to the place asked from that the only one of them is the answer. */
+const NEAR = new Set(["local", "file", "imported"]);
 
 const WHY: Record<string, string> = {
   CHANGED: "파일이 그사이 다른 내용으로 바뀌었어요.",
@@ -132,13 +134,15 @@ export function TextEditor(props: {
     const box = range.getBoundingClientRect();
     return { x: box.left, y: box.bottom };
   }
-  /** One definition opens at once; anything else is listed. What is typed is in the file before another opens. */
+  /** One definition opens at once, and so does the first when it is the only one of a near tier (`local`, `file`,
+   * `imported`); anything else is listed. What is typed is in the file before another opens. */
   async function lookUp(query: CodeQuery, at: { x: number; y: number } = caretBox()) {
     const { line, column } = caret();
     const ask = { path: props.path, line, column, ...at };
     const found = query === "definition" ? await findCode(query, props.path, line, column).catch(() => null) : null;
     if (gone) return;
-    const only = found?.hits.length === 1 ? found.hits[0]! : null;
+    const [first, second] = found?.hits ?? [];
+    const only = first && (!second || (NEAR.has(first.tier) && second.tier !== first.tier)) ? first : null;
     if (found && only) jump(placeOf(found, only), only.line);
     else setList(() => ({ ask, query, found }));
   }

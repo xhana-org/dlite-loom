@@ -7,3 +7,7 @@
 (source_file (static_item name: (identifier) @name) @definition.constant)
 (declaration_list (const_item name: (identifier) @name) @definition.constant)
 (declaration_list (static_item name: (identifier) @name) @definition.constant)
+
+; Methods and types a trait declares without a body.
+(declaration_list (function_signature_item name: (identifier) @name) @definition.method)
+(declaration_list (associated_type name: (type_identifier) @name) @definition.type)

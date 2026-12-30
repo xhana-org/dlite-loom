@@ -47,7 +47,8 @@ impl Send {
     }
 }
 
-/// `xhana code`: what to find (`def`, `ref`, `impl`), a name or `path:line[:column]`, the file a name is asked
+/// `xhana code`: what to find (`def`, `ref`, `impl`; `outline`: a file's definitions, `target` being the file), a
+/// name or `path:line[:column]`, the file a name is asked
 /// from, how many, whether references unlinked to the definitions are shown too, and the folder the agent works in.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -63,6 +64,8 @@ struct Code {
 
 /// Places `xhana code` shows when not told: few, for an agent's reading; the rest are counted on a last line.
 const CODE_PLACES: usize = 20;
+/// Parts `xhana code outline` shows when not told: a whole file's map, most files'.
+const OUTLINE_PARTS: usize = 100;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -269,12 +272,23 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             // One index for the whole repository, wherever in it the agent is; what it writes is read from where it is.
             let root = loom_code_nav::tree_root(&here);
             let from_here = |file: &str| here.join(file).to_string_lossy().into_owned();
+            let nav = &core.code_nav;
+            // What cannot be found is an answer too, said in the words an agent reads.
+            let missed = |why: &str| match why {
+                // Not the same as `none`: nothing can be read from such a file at all.
+                "UNSUPPORTED" => format!("{query} {target}: unsupported (no language adapter reads this file)"),
+                "NO_FILE" => format!("{query} {target}: no such file"),
+                _ => format!("{query} {target}: the folder cannot be read"),
+            };
+            if query == "outline" {
+                let limit = limit.unwrap_or(OUTLINE_PARTS).clamp(1, 500);
+                return Ok(Value::String(nav.outline(&root, &from_here(&target), limit).map_or_else(missed, |o| o.for_agents())));
+            }
             let ask = match loom_code_nav::Ask::read(&here, &target, None) {
                 loom_code_nav::Ask::At { file, line, column } => loom_code_nav::Ask::At { file: from_here(&file), line, column },
                 loom_code_nav::Ask::Name { name, .. } => loom_code_nav::Ask::Name { name, from: context.as_deref().map(from_here) },
             };
             let limit = limit.unwrap_or(CODE_PLACES).clamp(1, 100);
-            let nav = &core.code_nav;
             let place = match &ask { loom_code_nav::Ask::At { file, line, .. } => Some((file.clone(), *line)), _ => None };
             let found = match query.as_str() {
                 "def" => nav.definition(&root, ask, limit),
@@ -282,17 +296,13 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
                 "impl" => nav.implementations(&root, ask, limit),
                 _ => return Err(code("ARGS")),
             };
-            // What cannot be found is an answer too, said in the words an agent reads.
             Ok(Value::String(match found {
                 Ok(found) => found.for_agents(&query),
                 Err("NO_SYMBOL") => {
                     let hint = place.and_then(|(file, line)| nav.hint(&root, &file, line));
                     format!("{query} {target}: no name there{}", hint.map(|h| format!("\n{h}")).unwrap_or_default())
                 }
-                // Not the same as `none`: nothing can be read from such a file at all.
-                Err("UNSUPPORTED") => format!("{query} {target}: unsupported (no language adapter reads this file)"),
-                Err("NO_FILE") => format!("{query} {target}: no such file"),
-                Err(_) => format!("{query} {target}: the folder cannot be read"),
+                Err(why) => missed(why),
             }))
         }
         _ => Err(code("ARGS")),

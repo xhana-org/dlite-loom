@@ -1,7 +1,7 @@
 //! What a question found, with the lines around each place, for the screen (JSON) and for agents (text).
 
 use super::{Ranked, Site};
-use loom_contract::SourceFiles;
+use loom_contract::{Point, SourceFiles};
 use serde::Serialize;
 use std::{collections::HashMap, path::Path};
 
@@ -83,6 +83,62 @@ pub(crate) fn found<F: SourceFiles<Path, Text = String>>(files: &F, root: &Path,
         Hit { file, line: at.line, column: at.column, end, kind, tier, first, lines }
     }).collect();
     Found { name: ranked.name, total, hits, other: ranked.other }
+}
+
+/// One thing a file defines or implements: how many of the others before it hold it, its lines (from 0), its kind
+/// and the line it starts on.
+#[derive(Serialize, Debug)]
+pub struct Part {
+    pub depth: usize,
+    pub line: u32,
+    pub end: u32,
+    pub kind: String,
+    pub text: String,
+}
+
+/// A file's definitions and implementations, in its order.
+#[derive(Serialize, Debug)]
+pub struct Outline {
+    pub file: String,
+    /// Parts there are; `parts` holds the first of them.
+    pub total: usize,
+    pub parts: Vec<Part>,
+}
+
+/// The parts of `file` in order, each held by those before it whose lines hold its own and more.
+pub(crate) fn outline<F: SourceFiles<Path, Text = String>>(files: &F, root: &Path, file: String, mut declared: Vec<(String, Point, u32)>, limit: usize) -> Outline {
+    declared.sort_by_key(|&(_, at, end)| (at.line, at.column, std::cmp::Reverse(end)));
+    declared.dedup_by(|a, b| (a.1, a.2) == (b.1, b.2));
+    let total = declared.len();
+    let text = files.read(&root.join(&file)).unwrap_or_default();
+    let rows: Vec<&str> = text.lines().collect();
+    let holds = |outer: (u32, u32), inner: (u32, u32)| outer.0 <= inner.0 && inner.1 <= outer.1 && outer != inner;
+    let mut open: Vec<(u32, u32)> = Vec::new();
+    let parts = declared.into_iter().map(|(kind, at, end)| {
+        let lines = (at.line, end);
+        while open.last().is_some_and(|&outer| !holds(outer, lines)) { open.pop(); }
+        let depth = open.len();
+        open.push(lines);
+        let text = rows.get(at.line as usize).map(|r| r.trim().chars().take(WIDE).collect()).unwrap_or_default();
+        Part { depth, line: at.line, end, kind, text }
+    }).take(limit).collect();
+    Outline { file, total, parts }
+}
+
+impl Outline {
+    /// The outline as an agent reads it: a head line, then per part, indented by what holds it, `start-end` (or the
+    /// line alone, from 1), its kind and its first line; a last line counts the parts left out.
+    pub fn for_agents(&self) -> String {
+        if self.parts.is_empty() { return format!("outline {}: none", self.file); }
+        let count = if self.total > self.parts.len() { format!("{} of {}", self.parts.len(), self.total) } else { self.total.to_string() };
+        let mut out = format!("outline {} ({count})", self.file);
+        for part in &self.parts {
+            let lines = if part.end > part.line { format!("{}-{}", part.line + 1, part.end + 1) } else { (part.line + 1).to_string() };
+            out += &format!("\n{}{lines} {} {}", "  ".repeat(part.depth), part.kind, part.text);
+        }
+        if self.total > self.parts.len() { out += &format!("\n... (+{} more, pass -n)", self.total - self.parts.len()); }
+        out
+    }
 }
 
 impl Found {

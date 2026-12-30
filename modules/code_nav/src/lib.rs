@@ -8,7 +8,7 @@ mod imports;
 #[cfg(test)]
 mod tests;
 
-pub use answer::{Found, Hit, Tier};
+pub use answer::{Found, Hit, Outline, Part, Tier};
 
 use imports::{folder, nearness, Paths};
 use loom_contract::{CodeSyntax, FileWatch, Point, SourceFiles, Tag, TagRole, WatchScope};
@@ -239,6 +239,22 @@ impl Index {
         let wanted: HashSet<u32> = found.iter().map(|&(_, name, _)| name).collect();
         let texts: HashMap<u32, &str> = self.names.iter().filter(|(_, id)| wanted.contains(id)).map(|(text, &id)| (id, &**text)).collect();
         Some(found.into_iter().map(|(role, name, at)| (role, texts[&name].to_owned(), at)).collect())
+    }
+
+    /// What `file` defines and implements: kind, place and last line; None for a file not in the index.
+    fn declared(&self, file: &str) -> Option<Vec<(String, Point, u32)>> {
+        let entry = self.files.get(file)?;
+        let mut found = Vec::new();
+        for &(role, name) in &entry.names {
+            let sites = match role {
+                TagRole::Definition => self.defs.get(&name),
+                TagRole::Implementation => self.impls.get(&name),
+                TagRole::Reference => continue,
+            };
+            found.extend(sites.into_iter().flatten().filter(|r| r.spot.file == entry.id)
+                .map(|r| (self.kinds[r.spot.kind as usize].clone(), r.spot.at, r.end)));
+        }
+        Some(found)
     }
 
     fn imports(&self, from: &str, to: &str) -> bool {
@@ -524,6 +540,23 @@ where
     /// Where the name is used; unless `all`, only those [`CodeNav::screen`] keeps, the rest counted.
     pub fn references(&self, root: &Path, ask: Ask, limit: usize, all: bool) -> Result<Found> {
         self.ask(root, ask, TagRole::Reference, limit, all)
+    }
+
+    /// What `file` defines and implements, in its order, each with how many of the others hold it; the first `limit`.
+    pub fn outline(&self, root: &Path, file: &str, limit: usize) -> Result<Outline> {
+        if !root.is_dir() { return Err("NO_FOLDER"); }
+        let file = Self::relative(root, file);
+        if !root.join(&file).is_file() { return Err("NO_FILE"); }
+        if !self.syntax.navigable(Path::new(&file)) { return Err("UNSUPPORTED"); }
+        let tree = self.tree(root);
+        self.refresh(&tree);
+        let index = tree.index.read().unwrap_or_else(PoisonError::into_inner);
+        let declared = index.declared(&file).unwrap_or_else(|| {
+            let tags = self.read(root, &file).map(|read| read.tags).unwrap_or_default();
+            tags.into_iter().filter(|t| t.role != TagRole::Reference).map(|t| (t.kind, t.at, t.end)).collect()
+        });
+        drop(index);
+        Ok(answer::outline(&self.files, root, file, declared, limit))
     }
 
     /// What a place with no name under it could have meant: the names the index has on `line` (from 0) of `file`,

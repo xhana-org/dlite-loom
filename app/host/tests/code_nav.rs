@@ -32,16 +32,57 @@ fn at(text: &str, line_with: &str, word: &str) -> Ask {
     Ask::At { file: "ui/Foo.tsx".into(), line: line as u32, column: Some(column as u32) }
 }
 
+fn written(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for (path, text) in files {
+        fs::create_dir_all(dir.path().join(path).parent().unwrap()).unwrap();
+        fs::write(dir.path().join(path), text).unwrap();
+    }
+    dir
+}
+
+fn shipped() -> CodeNav<loom_tree_sitter::Languages, local_files::SourceTree, file_watch::NativeWatch> {
+    let adapters = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../infra/languages/adapters");
+    CodeNav::new(Arc::new(loom_tree_sitter::Languages::new(&[adapters])), local_files::SourceTree, file_watch::NativeWatch)
+}
+
+const RUST: [(&str, &str); 2] = [
+    ("src/files.rs", "pub trait Files {\n    fn list(&self) -> Vec<String>;\n}\n\npub struct Disk;\n\nimpl Files for Disk {\n    fn list(&self) -> Vec<String> {\n        Vec::new()\n    }\n}\n"),
+    ("src/main.rs", "use crate::files::Files;\nfn run(d: impl Files) { d.list(); }\n"),
+];
+
+#[test]
+fn a_trait_s_method_without_a_body_is_where_its_callers_find_it() {
+    let dir = written(&RUST);
+    let nav = shipped();
+    let found = nav.definition(dir.path(), Ask::At { file: "src/main.rs".into(), line: 1, column: Some(27) }, 20).unwrap();
+    let places: Vec<_> = found.hits.iter().map(|h| (h.file.as_str(), h.line + 1, h.kind.as_str(), h.tier)).collect();
+    assert_eq!(found.name, "list");
+    assert_eq!(places, [("src/files.rs", 2, "method", Tier::Imported), ("src/files.rs", 8, "method", Tier::Imported)]);
+}
+
+#[test]
+fn an_outline_nests_methods_in_their_impl_and_functions_in_their_component() {
+    let rust = written(&RUST);
+    let nav = shipped();
+    assert_eq!(nav.outline(rust.path(), "src/files.rs", 100).unwrap().for_agents(), "outline src/files.rs (5)
+1-3 interface pub trait Files {
+  2 method fn list(&self) -> Vec<String>;
+5 class pub struct Disk;
+7-11 implementation impl Files for Disk {
+  8-10 method fn list(&self) -> Vec<String> {");
+    let tsx = written(&FILES);
+    assert_eq!(nav.outline(tsx.path(), "ui/Foo.tsx", 100).unwrap().for_agents(), "outline ui/Foo.tsx (3)
+5-8 function export function Foo(props: { mode: Mode }) {
+  6 function function switchTo(branch: string) {}
+10-13 function function inner() {");
+}
+
 #[test]
 fn a_tsx_component_reaches_what_it_imports_by_property_element_and_handed_name() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = written(&FILES);
     let root = dir.path();
-    for (path, text) in FILES {
-        fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
-        fs::write(root.join(path), text).unwrap();
-    }
-    let adapters = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../infra/languages/adapters");
-    let nav = CodeNav::new(Arc::new(loom_tree_sitter::Languages::new(&[adapters])), local_files::SourceTree, file_watch::NativeWatch);
+    let nav = shipped();
     let text = FILES[0].1;
     let places = |ask| nav.definition(root, ask, 20).unwrap().hits.into_iter().map(|h| (h.file, h.tier)).collect::<Vec<_>>();
 
@@ -67,4 +108,13 @@ fn a_tsx_component_reaches_what_it_imports_by_property_element_and_handed_name()
     assert_eq!(column(1, 5), Err("NO_SYMBOL"), "`return`");
     assert_eq!(column(1, 16), Ok("limit".into()), "a cursor at its end");
     assert_eq!(nav.hint(root, "src/lib.rs", 1).as_deref(), Some("hint: names on line 2: limit"));
+}
+
+#[test]
+fn a_name_a_module_destructures_is_found_in_its_own_file() {
+    let dir = written(&[("ui/theme.ts", "const { color, font: face } = vars;\nexport const look = color + face;\n"), ("ui/other.ts", "export const color = 1;\n")]);
+    let nav = shipped();
+    let found = nav.definition(dir.path(), Ask::At { file: "ui/theme.ts".into(), line: 1, column: Some(20) }, 20).unwrap();
+    let places: Vec<_> = found.hits.iter().map(|h| (h.file.as_str(), h.line + 1, h.tier)).collect();
+    assert_eq!((found.name.as_str(), places), ("color", vec![("ui/theme.ts", 1, Tier::File)]), "not ui/other.ts's");
 }

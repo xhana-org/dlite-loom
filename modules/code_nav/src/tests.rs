@@ -333,3 +333,15 @@ fn a_place_is_the_name_the_index_has_there_and_never_a_nearby_one() {
     assert_eq!(nav.hint(dir.path(), "a.t", 2).as_deref(), Some("hint: names on line 3: Rows, Store"));
     assert_eq!(nav.hint(dir.path(), "a.t", 3), None);
 }
+
+#[test]
+fn an_outline_lists_what_a_file_defines_in_order_held_by_what_holds_it() {
+    let dir = tree(&[("a.t", "def Store\n  def get\n  end\nimpl Rows\nend\ndef Free\n"), ("refs.t", "ref Store\n"), ("notes.md", "def Store\n")]);
+    let (nav, ..) = nav();
+    let outline = |file: &str, limit| nav.outline(dir.path(), file, limit).map(|o| o.for_agents());
+    assert_eq!(outline("a.t", 100).unwrap(), "outline a.t (4)\n1-3 def def Store\n  2-3 def def get\n4-5 impl impl Rows\n6 def def Free");
+    assert_eq!(outline("a.t", 2).unwrap(), "outline a.t (2 of 4)\n1-3 def def Store\n  2-3 def def get\n... (+2 more, pass -n)");
+    assert_eq!(outline("refs.t", 100).unwrap(), "outline refs.t: none");
+    assert_eq!(outline("missing.t", 100), Err("NO_FILE"));
+    assert_eq!(outline("notes.md", 100), Err("UNSUPPORTED"));
+}
