@@ -134,7 +134,7 @@ function appItems(app: AppInstallContext): DialogItem[] {
     ),
   ];
 }
-export type SettingsDialogItemId = "theme" | "close" | "problem";
+export type SettingsDialogItemId = "close" | "problem";
 export type SettingsDialogSectionId = "general" | "chat" | "workspace" | "agents" | "accounts" | "notify" | "devices" | "licenses";
 
 /** 연결된 기기 칸 문맥. 등록된 기기를 관리하는 곳은 여기 하나다: 데스크톱 창은 모두를 보고 권한을 바꾸며, 기기는 자기 자신만 본다. */
@@ -485,13 +485,24 @@ function settingItem(key: SettingKey, ctx: SettingsDialogContext): DialogItem | 
       value: value as number, save: (next) => ctx.save(key, next),
     };
   }
-  if (rule.kind === "choice" && spec.kind === "choice")
+  if (rule.kind === "choice" && spec.kind === "choice") {
+    if (spec.switch) {
+      const [off = "", on = ""] = rule.choices;
+      const [offLabel, onLabel] = spec.choices;
+      return {
+        ...head, kind: "switch",
+        checked: String(value) === on,
+        offLabel, onLabel,
+        toggle: (next) => ctx.save(key, next ? on : off),
+      };
+    }
     return {
       ...head, kind: spec.cycle ? "cycle" : spec.dropdown ? "select" : "choice",
       options: rule.choices.map((choice, i) => ({ value: choice, label: spec.choices[i] ?? choice })),
       value: String(value),
       pick: (next) => ctx.save(key, next),
     };
+  }
   if (rule.kind === "text" && spec.kind === "text")
     return { ...head, kind: "text", placeholder: spec.placeholder, value: String(value), save: (next) => ctx.save(key, next) };
   if (rule.kind === "toggle" && spec.kind === "toggle") {
@@ -528,27 +539,12 @@ function tabSection(id: SettingsDialogSectionId, title: string, icon: DialogIcon
   return { id, title, icon, items: [], groups: groups.filter((g): g is DialogGroup => g !== null), empty };
 }
 
-const THEME = "appearance.theme" satisfies SettingKey;
-
 export const SETTINGS_DIALOG_SPECS: DialogSpecs<
   SettingsDialogItemId,
   SettingsDialogSectionId,
   SettingsDialogContext
 > = {
   items: {
-    theme: (ctx) => {
-      if (!ctx.rules.some((r) => r.key === THEME)) return null;
-      const light = ctx.values[THEME] === "light";
-      return {
-        kind: "button",
-        id: "theme",
-        icon: light ? "moon" : "sun",
-        showLabel: true,
-        label: light ? "다크" : "라이트",
-        title: light ? "다크 모드로 전환" : "라이트 모드로 전환",
-        run: () => ctx.save(THEME, light ? "dark" : "light"),
-      };
-    },
     close: (ctx) => closeButton(ctx.close),
     problem: (ctx) =>
       ctx.problem

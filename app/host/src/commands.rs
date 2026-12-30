@@ -688,7 +688,6 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         "graph_rules" => ok(skill_bake::graph_rules()),
         "default_preset" => done(core.presets.shipped().map(|preset| core.presets.fresh(preset))),
         "shipped_commands" => ok(core.presets.shipped_commands()),
-        "extension_builder" => ok(core.presets.system()),
         "preset_plugins" => ok(core.presets.plugins()),
         "bake" => {
             let a: Bake = args(a)?;
@@ -1365,10 +1364,6 @@ mod tests {
         assert!(text.contains("## 판정") && presets.documents(BUILTIN, review, "tab").unwrap().entry == Some(text));
         let alone = presets.wiring(BUILTIN).unwrap();
         assert!(alone.peers.is_empty() && alone.seats.is_empty());
-        // The editor does not draw it, no preset lists it, and an edge to it joins nothing.
-        assert!(!serde_json::to_string(&presets.system()).unwrap().contains(review.trim_start_matches("roles.")));
-        let data = loom_storage_io::AppData(dir.path().to_path_buf());
-        local_files::write_app_json(&data.preset_joined("default"), &serde_json::json!([{"from": "roles.worker", "to": review}])).unwrap();
         let wiring = presets.wiring("default").unwrap();
         assert!(!wiring.seats.contains(&review.to_owned()) && !wiring.peers.contains_key(review) && !wiring.peers["roles.worker"].contains_key(review));
     }
@@ -1379,10 +1374,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let data = loom_storage_io::AppData(dir.path().to_path_buf());
         let presets = skill_bake::ServedPresets::new(crate::preset_files(loom_storage_io::AppData(dir.path().to_path_buf())), |_, _| {});
-        let read = |id: &str| presets.read("any", "roles.system_builder", "tab", id).unwrap();
-        // Its own document comes ahead of its first prompt and names the two others.
-        let role = presets.documents("any", "roles.system_builder", "tab").unwrap().entry.unwrap();
-        let guides = ["skills.system_plugin-authoring", "skills.system_skill-authoring"];
+        let read = |id: &str| presets.read("new", "roles.builder", "tab", id).unwrap();
+        // Its own document names the two authoring guides and inlines its commands.
+        let role = presets.read("new", "roles.builder", "tab", "roles.builder").unwrap();
+        let guides = ["skills.plugin-authoring", "skills.skill-authoring"];
         for guide in guides { assert!(role.contains(&format!("- `xhana read {guide}`: ")), "{role}"); }
         // The commands it talks by are written out in it, in the words every list has them in.
         let shipped = |id: &str| presets.read("new", "roles.orchestrator", "tab", &format!("commands.{id}")).unwrap();
@@ -1390,13 +1385,6 @@ mod tests {
             let told = shipped(id);
             assert!(role.contains(&told) && told.lines().count() > 5, "{id}: {role}");
         }
-        // The editor draws it as its `.loom` has it, and none of the nodes that stand alone.
-        let drawn = serde_json::to_value(presets.system()).unwrap();
-        let stack = ["roles.system_builder.commands", guides[0], guides[1]];
-        assert_eq!(drawn["roles"]["system_builder"]["stack"], serde_json::json!(stack));
-        let keys = |section: &str| drawn[section].as_object().unwrap().keys().cloned().collect::<Vec<_>>();
-        assert_eq!((keys("roles"), keys("commands")), (vec!["system_builder".to_owned()], vec![stack[0].to_owned()]));
-        assert_eq!(keys("skills").iter().map(|id| format!("skills.{id}")).collect::<Vec<_>>(), guides);
         let [plugin, skill] = guides.map(read);
         for verb in loom_contract::XHANA.iter().filter(|verb| !matches!(verb.word, "read" | "receive")) {
             let line = skill.lines().find(|line| line.starts_with('|') && line.contains(&format!("`xhana {}", verb.word))).unwrap_or_else(|| panic!("{} is not told", verb.word));
@@ -1428,10 +1416,10 @@ mod tests {
             shown.push((name.into(), format!("kind = \"{kind}\"\n")));
         }
         local_files::decode_bundle(&shown, skill_bake::Preset::open_files).unwrap();
-        // The preset the app ships is joined by its orchestrator, though its own file says nothing of it.
+        // The shipped preset connects orchestrator to builder as normal nodes.
         assert!(skill_bake::default_preset("ko").iter().all(|(_, text)| !text.contains("system_")));
-        assert!(presets.read("new", "roles.orchestrator", "tab", "roles.orchestrator").unwrap().contains("- roles.system_builder · "));
-        assert!(!presets.read("new", "roles.worker", "tab", "roles.worker").unwrap().contains("system_builder"));
+        assert!(presets.read("new", "roles.orchestrator", "tab", "roles.orchestrator").unwrap().contains("- roles.builder · "));
+        assert!(!presets.read("new", "roles.worker", "tab", "roles.worker").unwrap().contains("roles.builder"));
     }
 
     #[test]

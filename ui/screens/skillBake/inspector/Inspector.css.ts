@@ -80,22 +80,3 @@ export const heading = style({
   borderBottom: `${stroke[1]} solid ${tint(color.border, 65)}`,
 });
 
-export const collapse = style({
-  selectors: {
-    [`${bar} button&`]: {
-      display: "grid",
-      placeItems: "center",
-      width: size[8],
-      height: size[8],
-      padding: 0,
-      color: neutral.muted,
-      background: "transparent",
-      border: "none",
-      borderRadius: radius.sm,
-      transition: `background ${ease}, color ${ease}`,
-    },
-    [`${bar} button&:hover`]: { background: color.hover, color: neutral.text },
-  },
-});
-globalStyle(`${bar} button.${collapse} > svg`, { width: icon.md, height: icon.md });
-

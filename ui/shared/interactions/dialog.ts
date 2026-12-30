@@ -73,6 +73,9 @@ export interface SwitchField {
   label: string;
   hint?: string;
   checked: boolean;
+  /** 토글 옆 상태 표시(기본값: Off / On). */
+  offLabel?: string;
+  onLabel?: string;
   disabled?: boolean;
   toggle: (checked: boolean) => void;
 }

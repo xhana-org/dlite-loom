@@ -99,11 +99,6 @@ impl AppData {
         self.presets().join(Self::safe_name(key))
     }
 
-    /// Beside preset `key`: which of its roles the user joined to the app's own.
-    pub fn preset_joined(&self, key: &str) -> PathBuf {
-        self.0.join("sources").join("presets").join(format!("{}.system.json", Self::safe_name(key)))
-    }
-
     /// Beside preset `key`: each English of it with the texts it was translated from.
     pub fn preset_english(&self, key: &str) -> PathBuf {
         self.0.join("sources").join("presets").join(format!("{}.english.json", Self::safe_name(key)))

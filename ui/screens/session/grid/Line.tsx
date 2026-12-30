@@ -1,7 +1,44 @@
 import { createEffect, createMemo, For } from "solid-js";
-import { terminalDefaultBackground } from "../../../shared/tokens/theme.css";
+import { terminalDefaultBackground, vars } from "../../../shared/tokens/theme.css";
 import type { Row, Run } from "../../../services/terminal";
 import * as css from "./Line.css";
+
+const { terminal } = vars;
+
+/** Map Rust's fixed ANSI palette hexes to theme-aware CSS tokens when drawn on the default backdrop. */
+const TERMINAL_FG: Record<string, string> = {
+  "#e6e8ee": terminal.fg,
+  "#16181d": terminal.black,
+  "#ef767f": terminal.red,
+  "#69d9b9": terminal.green,
+  "#ebbe79": terminal.yellow,
+  "#6ea8fe": terminal.blue,
+  "#bd9df9": terminal.magenta,
+  "#61cddc": terminal.cyan,
+  "#d0d4df": terminal.white,
+  "#858d9e": terminal.brightBlack,
+  "#ff9299": terminal.brightRed,
+  "#93efbe": terminal.brightGreen,
+  "#ffda90": terminal.brightYellow,
+  "#94bfff": terminal.brightBlue,
+  "#dbbaff": terminal.brightMagenta,
+  "#9beeef": terminal.brightCyan,
+  "#ffffff": terminal.brightWhite,
+};
+
+function resolveFg(fg: string, hasBg: boolean): string {
+  if (hasBg) return fg;
+  const hex = fg.toLowerCase();
+  const mapped = TERMINAL_FG[hex];
+  if (mapped) return mapped;
+  if (hex.length === 7 && hex[0] === "#") {
+    const r = hex.slice(1, 3);
+    if (r === hex.slice(3, 5) && r === hex.slice(5, 7) && parseInt(r, 16) >= 0xc6) {
+      return terminal.white;
+    }
+  }
+  return fg;
+}
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
@@ -32,8 +69,9 @@ export function Line(props: { row: Row; fixed: boolean; trim?: boolean }) {
     const cells = createMemo(() => props.fixed ? gridCells(run()) : null);
     let runElement!: HTMLSpanElement;
     createEffect(() => [run(), props.fixed] as const, ([value, fixed]) => {
-      runElement.style.setProperty("--run-fg", value.fg);
-      runElement.style.setProperty("--run-bg", fixed && value.bg !== terminalDefaultBackground ? value.bg : "transparent");
+      const hasBg = fixed && value.bg !== terminalDefaultBackground;
+      runElement.style.setProperty("--run-fg", resolveFg(value.fg, hasBg));
+      runElement.style.setProperty("--run-bg", hasBg ? value.bg : "transparent");
       runElement.style.setProperty("--run-width", value.width + "ch");
     });
     return <span data-run={i} title={run().link ?? undefined} data-link={run().link ?? undefined}
@@ -42,7 +80,7 @@ export function Line(props: { row: Row; fixed: boolean; trim?: boolean }) {
       data-bold={run().style & 1 ? "yes" : undefined}
       data-italic={run().style & 2 ? "yes" : undefined}
       data-dim={run().style & 8 ? "yes" : undefined}
-      data-decoration={run().link || run().style & 4 ? "underline" : run().style & 16 ? "strike" : undefined}
+      data-decoration={run().style & 4 ? "underline" : run().style & 16 ? "strike" : undefined}
       ref={runElement}>{cells()
         ? <For each={cells()!.cells} keyed={false}>{cell => <span class={cells()!.cls}>{cell()}</span>}</For>
         : !props.fixed && i === visibleRuns().length - 1 && (!props.row.wrap || run().text.endsWith("  "))

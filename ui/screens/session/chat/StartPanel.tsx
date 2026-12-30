@@ -129,8 +129,8 @@ export function StartPanel(props:{
       </div>
       <Show when={props.installed} fallback={
         <button class={css.start} disabled={props.disabled} onClick={()=>props.openModels()}><Download aria-hidden="true"/> 설치 필요</button>}>
-        <button class={css.start} aria-label="시작" disabled={props.disabled||!props.ready} onClick={()=>props.start()}>
-          <Play aria-hidden="true"/><span class={css.startLabel}>시작</span>
+        <button class={css.start} aria-label="시작" data-tip="시작" disabled={props.disabled||!props.ready} onClick={()=>props.start()}>
+          <Play aria-hidden="true"/>
         </button>
       </Show>
     </div>

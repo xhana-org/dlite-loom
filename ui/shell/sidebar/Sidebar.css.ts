@@ -31,7 +31,7 @@ export const sidebar = style({
   width: `calc(${layout.sidebar} * ${scale})`,
   flex: `0 0 calc(${layout.sidebar} * ${scale})`,
   background: surface.sidebar,
-  boxShadow: "1px 0 0 rgb(0 0 0 / .16), 4px 0 12px rgb(0 0 0 / .24)",
+  boxShadow: "0px 0 0 rgb(0 0 0 / .8), 2px 0 4px rgb(0 0 0 / .025), 5px 0 8px rgb(0 0 0 / .18)",
   fontSize: font.size.xs,
   userSelect: "none",
   "@media": {
@@ -623,6 +623,7 @@ export const resizeHandle = style({
   flex: `0 0 ${size[2]}`,
   width: size[2],
   marginInline: `calc(${size[2]} / -2)`,
+  border: "none",
   touchAction: "none",
   userSelect: "none",
   "@media": { [responsive.drawer]: { display: "none" } },

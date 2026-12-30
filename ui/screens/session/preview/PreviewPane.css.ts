@@ -58,10 +58,14 @@ globalStyle(`button.${back}${back}`, {
   color: color.text,
 });
 
-/** Folder and back: the toolbar's two ends, drawn as heavy as the tab count beside them. */
+/** Compact: home and back at the toolbar's ends, drawn as heavy as the tab count beside them. */
 export const strong = style({});
 // Outranks the button's own icon rule (tool, back), whichever comes later.
-globalStyle(`button.${strong}${strong}${strong}[aria-label] > svg.lucide`, { width: icon.lg, height: icon.lg, strokeWidth: 2.75, color: color.text });
+globalStyle(`button.${strong}${strong}${strong}[aria-label] > svg.lucide`, {
+  "@media": {
+    [compact]: { width: icon.lg, height: icon.lg, strokeWidth: 2.75, color: color.text },
+  },
+});
 
 export const tabs = style({
   display: "flex",

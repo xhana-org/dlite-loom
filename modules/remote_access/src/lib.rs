@@ -56,7 +56,7 @@ pub type Result<T> = std::result::Result<T, &'static str>;
 pub const EASY_KEY: &str = "easy-key";
 
 /// `remote.json`.
-#[derive(Clone, Default, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Saved {
     /// Private Connect is on.
@@ -67,6 +67,12 @@ pub struct Saved {
     pub relays: Vec<String>,
     /// Paired devices, each with the public key it signs in with.
     pub paired: Vec<Device>,
+}
+
+impl Default for Saved {
+    fn default() -> Self {
+        Self { enabled: false, easy: true, relays: Vec::new(), paired: Vec::new() }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -788,7 +794,14 @@ impl<E: RemoteExposure> Remote<E> {
             }
             if saved.relays.is_empty() { DEFAULT_RELAYS.iter().map(|r| (*r).to_owned()).collect() } else { saved.relays.clone() }
         };
-        let key = self.keys.get(EASY_KEY).ok().flatten()?;
+        let key = match self.keys.get(EASY_KEY).ok()? {
+            Some(key) => key,
+            None => {
+                let key = random_bytes::<32>().ok()?;
+                self.keys.set(EASY_KEY, &key).ok()?;
+                key
+            }
+        };
         Some(EasySetup { key: hex(&key), relays })
     }
 

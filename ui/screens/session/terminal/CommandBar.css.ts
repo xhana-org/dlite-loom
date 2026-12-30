@@ -3,7 +3,7 @@ import { tint } from "../../../shared/tokens/color";
 import { vars } from "../../../shared/tokens/theme.css";
 import { sessionGutter } from "../Session.css";
 
-const { color, font, icon, radius, size, space, stroke } = vars;
+const { color, font, icon, radius, size, space } = vars;
 
 /** Edge to edge under the terminal; its lists open over the terminal, so they never move it. */
 export const bar = style({
@@ -11,7 +11,6 @@ export const bar = style({
   flexShrink: 0,
   marginInline: `calc(-1 * ${sessionGutter})`,
   padding: space[2],
-  borderTop: `${stroke[1]} solid ${color.border}`,
   background: color.surface,
 });
 
@@ -86,14 +85,13 @@ globalStyle(`input.${field}${field}`, {
   minWidth: 0,
   height: size[10],
   padding: `0 calc(${size[10]} + ${space[1]}) 0 ${space[3]}`,
-  border: `${stroke[1]} solid ${color.border}`,
-  borderRadius: radius.lg,
+  border: "none",
+  borderRadius: radius.md,
   outline: "none",
   background: color.bg,
   color: color.text,
   fontFamily: font.family.mono,
   fontSize: font.size.sm,
 });
-globalStyle(`input.${field}${field}:focus`, { borderColor: color.accent });
 globalStyle(`input.${field}${field}::placeholder`, { color: color.textMuted });
 globalStyle(`input.${field}${field}:disabled`, { opacity: 0.5 });

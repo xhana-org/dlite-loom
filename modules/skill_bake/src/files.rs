@@ -171,11 +171,11 @@ impl Preset {
         let NodeFile { description, path: document, settings, blocks, plugins, model_preferences, commands, kind } = file;
         let Placed { position, stack } = at;
         let id = path.split_once('.').map_or(path, |(_, id)| id).to_owned();
-        if !matches!(kind, Kind::Role | Kind::Skill) && !stack.is_empty() {
+        if !matches!(kind, Kind::Entry | Kind::Role | Kind::Skill) && !stack.is_empty() {
             return Err("REFERENCE");
         }
         match kind {
-            Kind::Entry => self.entry = crate::model::Entry { position, blocks, settings: unset(settings)? },
+            Kind::Entry => self.entry = crate::model::Entry { position, stack, blocks, settings: unset(settings)? },
             Kind::Role => { self.roles.insert(id, crate::model::Role { position, description, stack, blocks, settings: unset(settings)? }); }
             Kind::Skill | Kind::Docs => {
                 let doc = Doc { position, description, path: document, stack, blocks, settings: unset(settings)?, inline: false };
@@ -229,7 +229,7 @@ impl Preset {
         let rules = crate::graph_rules();
         preset.edges = edges.into_iter().map(|Line(edge)| {
             let flipped = Edge { from: edge.to.clone(), to: edge.from.clone(), source_port: edge.target_port, target_port: edge.source_port, round_trips: edge.round_trips };
-            if rules.link_of(&preset, &edge).is_none() && rules.link_of(&preset, &flipped).is_some() { flipped } else { edge }
+            if rules.directed_link_of(&preset, &edge).is_none() && rules.directed_link_of(&preset, &flipped).is_some() { flipped } else { edge }
         }).collect();
         Ok(preset)
     }
@@ -238,12 +238,12 @@ impl Preset {
     pub fn files(&self) -> (Loom, Vec<(String, NodeFile)>) {
         let mut loom = Loom { name: self.name.clone(), nodes: IndexMap::new(), edges: self.edges.iter().cloned().map(Line).collect() };
         let mut files = Vec::new();
-        let stacked: std::collections::HashSet<&String> = self.roles.values().flat_map(|r| &r.stack).chain(self.skills.values().flat_map(|s| &s.stack)).collect();
+        let stacked: std::collections::HashSet<&String> = self.entry.stack.iter()
+            .chain(self.roles.values().flat_map(|r| &r.stack))
+            .chain(self.skills.values().flat_map(|s| &s.stack))
+            .collect();
         for node in self.nodes().filter(|n| !matches!(n.kind, Kind::CommandDoc | Kind::PluginDoc)) {
-            let mut placed = match node.kind {
-                Kind::Entry => Placed { position: self.entry.position, ..Placed::default() },
-                _ => self.placed(&node.path),
-            };
+            let mut placed = self.placed(&node.path);
             files.extend(self.file(&node.path).map(|file| (file_of(&node.path), file)));
             if stacked.contains(&node.path) {
                 placed.position = None;
@@ -257,6 +257,7 @@ impl Preset {
     fn placed(&self, path: &str) -> Placed {
         use crate::model::Of;
         match self.node(path).map(|n| n.of) {
+            Some(Of::Entry(e)) => Placed { position: e.position, stack: e.stack.clone() },
             Some(Of::Role(r)) => Placed { position: r.position, stack: r.stack.clone() },
             Some(Of::Doc(d)) => Placed { position: d.position, stack: d.stack.clone() },
             Some(Of::Commands(list)) => Placed { position: list.position, ..Placed::default() },

@@ -1,51 +1,105 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { mix, tint } from "../../shared/tokens/color";
+import { dialogScrim } from "../../shared/tokens/dialog";
 import { vars } from "../../shared/tokens/theme.css";
 
-const { color, font, radius, space, size } = vars;
+const { color, container, font, icon, motion, radius, shadow, size, space, stroke } = vars;
+const ease = `${motion.duration.fast} ${motion.ease.standard}`;
+const divide = `${stroke[1]} solid ${color.border}`;
+
+export const dialog = style({
+  width: container.md,
+  maxHeight: "85vh",
+  padding: 0,
+  display: "flex",
+  flexDirection: "column",
+  background: color.bg,
+  color: color.text,
+  border: divide,
+  borderRadius: radius.md,
+  boxShadow: shadow.float,
+  overflow: "hidden",
+  selectors: {
+    "&:not([open])": { display: "none" },
+    "&::backdrop": dialogScrim,
+  },
+});
+
+export const header = style({
+  display: "flex",
+  alignItems: "center",
+  gap: space[2],
+  minHeight: size[12],
+  padding: `${space[2]} ${space[4]} ${space[2]} ${space[5]}`,
+  borderBottom: divide,
+});
+globalStyle(`${header} > strong`, {
+  flex: 1,
+  minWidth: 0,
+  fontSize: font.size.base,
+  fontWeight: font.weight.semibold,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+});
+
+export const titleIcon = style({
+  display: "grid",
+  placeItems: "center",
+  flex: "0 0 auto",
+  marginRight: space[0.5],
+  color: color.text,
+});
+globalStyle(`${titleIcon} > svg`, { width: icon.lg, height: icon.lg });
+
+export const aside = style({
+  flex: "0 0 auto",
+  color: color.textMuted,
+  fontSize: font.size.xs,
+  whiteSpace: "nowrap",
+});
 
 export const body = style({
   display: "flex",
   flexDirection: "column",
   gap: space[3],
+  padding: `${space[4]} ${space[5]}`,
+  overflowY: "auto",
 });
 
-export const device = style({
+export const card = style({
+  display: "flex",
+  flexDirection: "column",
+  padding: `${space[0.5]} ${space[4]}`,
+  borderRadius: radius.xs,
+  background: color.surface,
+});
+globalStyle(`${card} > * + *`, {
+  borderTop: `${stroke[1]} solid ${tint(color.border, 55)}`,
+});
+
+export const row = style({
+  display: "flex",
+  alignItems: "center",
+  gap: space[4],
+  minHeight: size[12],
+  paddingBlock: space[3],
+});
+
+export const text = style({
+  flex: 1,
+  minWidth: 0,
   display: "flex",
   flexDirection: "column",
   gap: space[1],
-  padding: space[3],
-  borderRadius: radius.xl,
-  background: tint(color.bg, 60),
 });
-globalStyle(`${device} > b`, {
-  fontSize: font.size.base,
-  fontWeight: font.weight.semibold,
-  overflowWrap: "anywhere",
-});
-globalStyle(`${device} > span`, {
-  color: color.textMuted,
-  fontSize: font.size.xs,
-  lineHeight: 1.5,
-});
-
-export const scope = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: space[1.5],
-});
-export const scopeRow = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: space[3],
-});
-globalStyle(`${scopeRow} > b`, {
+globalStyle(`${text} > b`, {
   fontSize: font.size.sm,
   fontWeight: font.weight.semibold,
+  color: color.text,
+  overflowWrap: "anywhere",
 });
-export const hint = style({
-  margin: 0,
+globalStyle(`${text} > span`, {
   color: color.textMuted,
   fontSize: font.size.xs,
   lineHeight: 1.5,
@@ -57,38 +111,45 @@ export const failure = style({
   fontSize: font.size.xs,
 });
 
-export const actions = style({
-  display: "grid",
-  gridAutoFlow: "column",
-  gridAutoColumns: "minmax(0,1fr)",
+export const footer = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "flex-end",
   gap: space[2],
-  marginTop: space[3],
+  padding: `${space[3]} ${space[5]}`,
+  borderTop: divide,
 });
-globalStyle(`${actions} > button`, {
-  height: size[10],
-  paddingInline: space[3],
-  border: 0,
-  borderRadius: radius.full,
-  background: tint(color.text, 6),
-  color: color.textMuted,
+globalStyle(`${footer} > button`, {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  height: size[8],
+  padding: `0 ${space[3.5]}`,
+  border: divide,
+  borderRadius: radius.md,
+  background: color.raised,
+  color: color.text,
   fontSize: font.size.sm,
   fontWeight: font.weight.medium,
   cursor: "pointer",
+  transition: `background ${ease}, border-color ${ease}, color ${ease}`,
 });
-globalStyle(`${actions} > button:hover:enabled`, {
-  background: tint(color.text, 9),
-  color: color.text,
+globalStyle(`${footer} > button:hover:enabled`, {
+  background: color.hover,
+  borderColor: color.textMuted,
 });
-globalStyle(`${actions} > button[data-primary]`, {
+globalStyle(`${footer} > button[data-primary]`, {
   background: color.accent,
+  borderColor: color.accent,
   color: color.onAccent,
   fontWeight: font.weight.semibold,
 });
-globalStyle(`${actions} > button[data-primary]:hover:enabled`, {
+globalStyle(`${footer} > button[data-primary]:hover:enabled`, {
   background: mix(color.text, 14, color.accent),
+  borderColor: mix(color.text, 14, color.accent),
   color: color.onAccent,
 });
-globalStyle(`${actions} > button:disabled`, {
+globalStyle(`${footer} > button:disabled`, {
   opacity: 0.5,
   cursor: "default",
 });

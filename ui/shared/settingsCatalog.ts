@@ -20,8 +20,8 @@ export type Spec = Words & (
   | { kind: "toggle"; choices?: readonly [string, string]; cycle?: boolean }
   /** unit: 숫자 뒤 단위. steps: 숫자 대신 이름 단계(min부터 하나씩). cycle: `< 항목 >` 선택기. time: 자정부터 분(HH:MM). */
   | { kind: "count"; unit?: string; steps?: readonly string[]; cycle?: boolean; time?: boolean }
-  /** choices: 백엔드 선택지 순서대로 하나씩의 이름. dropdown: 드롭다운, cycle: 평평한 `< 항목 >` 선택기. */
-  | { kind: "choice"; choices: readonly string[]; dropdown?: boolean; cycle?: boolean }
+  /** choices: 백엔드 선택지 순서대로 하나씩의 이름. dropdown: 드롭다운, cycle: 평평한 `< 항목 >` 선택기, switch: 2지선다 매트릭스 토글(false/true 순). */
+  | { kind: "choice"; choices: readonly string[]; dropdown?: boolean; cycle?: boolean; switch?: boolean }
   /** 글 한 줄. placeholder: 비었을 때 보일 글. */
   | { kind: "text"; placeholder: string }
   /** 에이전트별 낱말. 설정 창이 에이전트마다 칸을 펼친다(label은 그 섹션 제목). */
@@ -34,7 +34,7 @@ const FOLD = ["펼치기", "접기", "숨기기"] as const;
 export const SPECS = {
   "language": { kind: "choice", dropdown: true, label: "언어", choices: ["한국어", "English"], hint: "사용 언어" },
   "app.autostart": { kind: "toggle", label: "컴퓨터 시작 시 실행", choices: OFF_ON, hint: "백그라운드에서 최소 리소스로\n 다른기기 연결을 대기합니다." },
-  "appearance.theme": { kind: "choice", hidden: true, label: "테마", choices: ["다크", "라이트"], hint: "화면 테마" },
+  "appearance.theme": { kind: "choice", switch: true, label: "테마", choices: ["다크", "라이트"], hint: "화면 테마" },
   "appearance.textSize": { kind: "count", cycle: true, label: "글자 크기", steps: ["작게", "보통", "크게", "매우 크게"], hint: "글자와 아이콘 크기 변경" },
   "appearance.highContrast": { kind: "toggle", cycle: true, label: "대비", choices: ["기본", "높게"], hint: "글자를 선명하게 표시" },
   "appearance.reduceMotion": { kind: "toggle", label: "애니메이션 감소", choices: OFF_ON, hint: "화면 전환과 버튼 효과 감소" },
@@ -91,7 +91,7 @@ export type Group = { title: string; icon: DialogIcon; keys: readonly SettingKey
  * 설정 창 설계도(interactions/dialogs/settings.ts)가 정한다. 에이전트별 키는 분류에 없다. */
 export const GROUPS = {
   app: { title: "앱", icon: "refresh", keys: ["app.autostart", "links.webInBrowser"] },
-  appearance: { title: "언어 및 화면", icon: "settings", keys: ["language", "appearance.textSize", "appearance.highContrast", "appearance.reduceMotion"] },
+  appearance: { title: "언어 및 화면", icon: "settings", keys: ["language", "appearance.theme", "appearance.textSize", "appearance.highContrast", "appearance.reduceMotion"] },
   terminal: { title: "터미널", icon: "terminal", keys: ["terminal.shell", "terminal.rows", "terminal.fontSize", "terminal.lineHeight"] },
   git: { title: "Git", icon: "refresh", keys: ["git.autoFetch", "git.autoFetchMinutes"] },
   chatHistory: { title: "기록", icon: "chat", keys: ["chat.historyLines"] },

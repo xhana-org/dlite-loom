@@ -1,10 +1,12 @@
 export { bar, grow, muted } from "../workspaceParts.css";
 import { style, globalStyle } from "@vanilla-extract/css";
+import { recipe } from "@vanilla-extract/recipes";
+import { tint } from "../../../shared/tokens/color";
 import { responsive } from "../../../shared/tokens/responsive";
 import { vars } from "../../../shared/tokens/theme.css";
 import { bar } from "../workspaceParts.css";
 
-const { color, font, space, motion, icon, radius, shadow, size, zIndex } = vars;
+const { color, font, space, motion, icon, palette, radius, shadow, size, zIndex } = vars;
 
 // 그래프 툴바. 폰에서는 바탕 없이 서랍 버튼(MainShell drawerTrigger)과 같은 줄에 아이콘만 놓는다.
 export const toolbar = style({
@@ -24,9 +26,14 @@ export const toolLabel = style({
   "@media": { [responsive.compact]: { display: "none" } },
 });
 
+export const addWrap = style({
+  position: "relative",
+  display: "inline-flex",
+});
+
 // 툴바 버튼: 배경·테두리 없는 글자 버튼 — 올리면 글자만 밝아진다.
 export const tool = style({});
-globalStyle(`${bar} > button.${tool}`, {
+globalStyle(`${bar} button.${tool}`, {
   display: "inline-flex",
   alignItems: "center",
   gap: space[1],
@@ -38,22 +45,22 @@ globalStyle(`${bar} > button.${tool}`, {
   fontWeight: font.weight.medium,
   transition: `color ${motion.duration.fast} ${motion.ease.standard}`,
 });
-globalStyle(`${bar} > button.${tool}:hover:enabled, ${bar} > button.${tool}[aria-pressed=true]`, {
+globalStyle(`${bar} button.${tool}:hover:enabled, ${bar} button.${tool}[aria-pressed=true], ${bar} button.${tool}[aria-expanded=true]`, {
   background: "transparent",
   color: color.text,
 });
-globalStyle(`${bar} > button.${tool} > svg`, {
+globalStyle(`${bar} button.${tool} > svg`, {
   width: icon.sm,
   height: icon.sm,
   flexShrink: 0,
   pointerEvents: "none",
 });
-globalStyle(`${bar}.${toolbar} > button.${tool}`, {
+globalStyle(`${bar}.${toolbar} button.${tool}`, {
   "@media": {
     [responsive.compact]: { justifyContent: "center", width: size[12], height: size[12], padding: 0, color: color.text },
   },
 });
-globalStyle(`${bar}.${toolbar} > button.${tool} > svg`, {
+globalStyle(`${bar}.${toolbar} button.${tool} > svg`, {
   "@media": { [responsive.compact]: { width: icon.lg, height: icon.lg } },
 });
 export const brand = style({
@@ -143,6 +150,43 @@ export const area = style({
   strokeWidth: 1,
   strokeDasharray: "4 3",
 });
+export const slot = recipe({
+  base: {
+    pointerEvents: "none",
+    fill: tint("currentColor", 14),
+    stroke: "currentColor",
+    strokeWidth: 1.5,
+  },
+  variants: {
+    tone: {
+      accent: { color: color.accent },
+      gold: { color: palette.gold },
+      violet: { color: palette.violet },
+      mint: { color: palette.mint },
+      sky: { color: palette.sky },
+    },
+  },
+});
+const placingBase = style({
+  pointerEvents: "none",
+  opacity: 0.78,
+});
+export const placing = recipe({
+  base: placingBase,
+  variants: {
+    tone: {
+      accent: { color: color.accent },
+      gold: { color: palette.gold },
+      violet: { color: palette.violet },
+      mint: { color: palette.mint },
+      sky: { color: palette.sky },
+    },
+  },
+});
+globalStyle(`${placingBase} > rect[data-frame]`, { fill: color.surface, stroke: "currentColor", strokeWidth: 1.5 });
+globalStyle(`${placingBase} > rect[data-bar]`, { fill: "currentColor", stroke: "none" });
+globalStyle(`${placingBase} > svg`, { fill: "none", stroke: "currentColor" });
+globalStyle(`${placingBase} > text`, { fill: color.text, fontSize: font.size.sm, fontWeight: font.weight.semibold });
 // Hidden and click-through until their arrow is hovered or selected.
 export const handles = style({
   color: color.accent,

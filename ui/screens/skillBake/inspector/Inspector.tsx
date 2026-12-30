@@ -1,10 +1,8 @@
-import ChevronDown from "@lucide/solid/icons/chevron-down";
 import Trash from "@lucide/solid/icons/trash";
 import { checkId, commitId, ID_RULE } from "../state/idInput";
 import { MatrixToggle } from "../../../shared/components/MatrixToggle";
 import { NumberStepper } from "../../../shared/components/NumberStepper";
 import { deletable, idOf, kindLabel, sectionOf } from "../state/graph";
-import { isSystemNode } from "../../../shared/state/systemNodes";
 import { MessageSettings } from "./MessageSettings";
 import { PropertyField } from "./PropertyField";
 import { MAX_ROUND_TRIPS, ROUND_TRIPS } from "../state/blocks";
@@ -16,14 +14,12 @@ import { work as w } from "../state/workspaceStore";
 import { Routing } from "./Routing";
 import * as css from "./Inspector.css";
 
-export function Inspector(props:{collapse:()=>void}) {
+export function Inspector() {
   const count = () => w.state.session.selected.length;
   const single = () => !w.edge && count() === 1 && w.node?.path === w.state.session.selected[0];
   const path = () => w.node?.path ?? "";
   /** A node in a section is named by its id there; the entry and the lists are named by what they are. */
   const named = () => !!w.node && !!sectionOf(w.node.kind);
-  /** Built into the app: shown, never edited. */
-  const system = () => isSystemNode(path());
   const notifyDone = () => Boolean(w.settingOf(path(), "notifyDone"));
   const peerRoundTrips = () => {
     const raw = w.settingOf(path(), "peerRoundTrips");
@@ -38,7 +34,7 @@ export function Inspector(props:{collapse:()=>void}) {
           <span class={css.kindChip}>{kindLabel(w.node?.kind ?? "Role")}</span>
           <Show when={named()}>
             <div class={css.nodeHeading}>
-              <input class={css.title} aria-label="노드 이름" readonly={system()} data-tip={system() ? "앱에 내장된 시스템 노드" : "클릭해서 이름 수정 · " + ID_RULE}
+              <input class={css.title} aria-label="노드 이름" data-tip={"클릭해서 이름 수정 · " + ID_RULE}
                 value={idOf(path())}
                 onInput={e => checkId(e.currentTarget, path())}
                 onChange={e => commitId(e.currentTarget, path())}
@@ -55,11 +51,8 @@ export function Inspector(props:{collapse:()=>void}) {
           aria-label={removeLabel()} data-tip={removeLabel()} onClick={() => w.remove()}>
           <Trash aria-hidden="true"/>
         </button>
-        <button type="button" class={css.collapse} aria-label="속성 패널 접기" data-tip="속성 패널 접기" onClick={props.collapse}>
-          <ChevronDown aria-hidden="true"/>
-        </button>
       </div>
-      <Show when={w.edge || single() && (!system() || w.node?.kind === "Command")}>
+      <Show when={w.edge || single()}>
         <Show when={w.edge} fallback={
           <>
             <Show when={w.node?.kind === "Role"}>

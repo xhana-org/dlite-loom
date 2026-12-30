@@ -36,16 +36,16 @@ export const toggle = style({
       borderColor: tint(color.text, 36),
     },
     "&[aria-checked=true]": {
-      background: tint(color.white, 8),
-      borderColor: tint(color.white, 72),
-      boxShadow: `0 0 ${space[2.5]} ${tint(color.white, 20)}, inset 0 0 ${space[1.5]} ${tint(color.white, 12)}`,
+      background: tint(color.text, 8),
+      borderColor: tint(color.text, 72),
+      boxShadow: `0 0 ${space[2.5]} ${tint(color.text, 16)}, inset 0 0 ${space[1.5]} ${tint(color.text, 10)}`,
     },
     "&[aria-checked=true]:hover:enabled": {
-      borderColor: color.white,
-      boxShadow: `0 0 ${space[3]} ${tint(color.white, 30)}, inset 0 0 ${space[2]} ${tint(color.white, 16)}`,
+      borderColor: color.text,
+      boxShadow: `0 0 ${space[3]} ${tint(color.text, 24)}, inset 0 0 ${space[2]} ${tint(color.text, 14)}`,
     },
     "&:focus-visible": {
-      boxShadow: `0 0 0 ${stroke[1]} ${color.white}`,
+      boxShadow: `0 0 0 ${stroke[1]} ${color.text}`,
     },
     "&:disabled": {
       opacity: 0.35,
@@ -74,7 +74,7 @@ globalStyle(`button.${toggle}${toggle}`, {
   background: color.bg,
 });
 globalStyle(`button.${toggle}${toggle}[aria-checked=true]`, {
-  background: tint(color.white, 8),
+  background: tint(color.text, 8),
 });
 
 /** Subtle pixel-matrix grid inside the chamber; brightens into horizontal scanlines when active. */
@@ -88,7 +88,7 @@ export const matrix = style({
   transition: `opacity ${snap}, background-image ${snap}`,
   selectors: {
     [`${toggle}[aria-checked=true] &`]: {
-      backgroundImage: `repeating-linear-gradient(to bottom, ${tint(color.white, 16)} 0px, ${tint(color.white, 16)} 1px, transparent 1px, transparent 3px)`,
+      backgroundImage: `repeating-linear-gradient(to bottom, ${tint(color.text, 16)} 0px, ${tint(color.text, 16)} 1px, transparent 1px, transparent 3px)`,
       backgroundSize: "100% 3px",
       opacity: 1,
     },
@@ -115,7 +115,7 @@ export const glyph = style({
       width: size[2],
       height: size[2],
       borderRadius: radius.full,
-      border: `${stroke[1]} solid ${color.white}`,
+      border: `${stroke[1]} solid ${color.text}`,
     },
     [`${toggle}[aria-checked=true] &[data-side=off]`]: {
       opacity: 0.72,
@@ -168,9 +168,9 @@ export const core = style({
     },
     [`${toggle}[aria-checked=true] &`]: {
       left: `calc(100% - ${coreSize} - ${inset})`,
-      background: color.white,
-      borderColor: color.white,
-      boxShadow: `0 0 ${space[2]} ${tint(color.white, 65)}`,
+      background: color.text,
+      borderColor: color.text,
+      boxShadow: `0 0 ${space[2]} ${tint(color.text, 35)}`,
     },
     [`${toggle}[aria-checked=true] &::after`]: {
       width: stroke[2],

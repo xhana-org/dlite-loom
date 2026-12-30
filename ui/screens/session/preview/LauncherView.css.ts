@@ -192,7 +192,11 @@ export const label = style({
   wordBreak: "break-word",
 });
 
+globalStyle(`:root[data-theme="light"] ${container}:not([data-has-bg='yes']) ${label}`, {
+  textShadow: "none",
+});
+
 globalStyle(`${container}[data-has-bg='yes'] ${label}`, {
-  color: color.text,
+  color: color.white,
   textShadow: "0 1px 2px rgba(0, 0, 0, 1), 0 0 3px rgba(0, 0, 0, 0.95), 0 1px 4px rgba(0, 0, 0, 0.9)",
 });

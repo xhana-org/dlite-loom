@@ -161,7 +161,7 @@ const FILE_ITEM_MENU: Blueprint<FileItemMenuItemId> = [
 const FOLDER_EMPTY_MENU: Blueprint<FolderEmptyMenuItemId> = ["paste"];
 
 /** 스킬 베이크 그래프 툴바 ⋯ 버튼. 조건부: import-preset·export-preset(데스크톱에서만). */
-const PRESET_MENU: Blueprint<PresetMenuItemId> = ["new-pipeline", "|", "import-preset", "export-preset", "|", "import-node", "|", "system-nodes"];
+const PRESET_MENU: Blueprint<PresetMenuItemId> = ["new-pipeline", "|", "import-preset", "export-preset", "|", "import-node"];
 
 /** 스킬 화면의 preset 이름 버튼: preset 목록 아래에 붙는다. */
 const PRESET_LIST_MENU: Blueprint<PresetListItemId> = ["rename-preset", "duplicate-preset"];

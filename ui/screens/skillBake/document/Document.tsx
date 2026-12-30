@@ -22,8 +22,6 @@ import { PluginListPage, PluginPage } from "./PluginPage";
 import { shownWorkspace } from "../../../shared/state/presets";
 import { pluginsOf } from "../../../shared/state/pins";
 import { RoleModels } from "./RoleModels";
-import { SystemPage } from "./SystemPage";
-import { isSystemNode } from "../../../shared/state/systemNodes";
 import { NODE_KINDS } from "../../../shared/nodeKinds";
 import { checkId, commitId, ID_RULE } from "../state/idInput";
 
@@ -293,7 +291,6 @@ function Editor(props: { id: string }) {
 export function Document() {
   return <Show when={w.page?.path} keyed fallback={<p>그래프에 노드를 추가하세요.</p>}>
     {(id) => <Switch fallback={<Editor id={id} />}>
-      <Match when={isSystemNode(id)}><SystemPage path={id} /></Match>
       <Match when={w.page?.kind === "Model"}><RoleModels /></Match>
       <Match when={w.page?.kind === "Command"}><p class={css.hint}>속성에서 편집할 문서를 고르세요.</p></Match>
       <Match when={w.page?.kind === "Plugin"}><PluginListPage path={id} /></Match>

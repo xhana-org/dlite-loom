@@ -70,7 +70,6 @@ fn memory_files(
 ) -> PresetFiles {
     let matched: Arc<Mutex<Option<crate::Matched>>> = Arc::default();
     let kept = matched.clone();
-    let joined: Arc<Mutex<Option<crate::Joined>>> = Arc::default();
     let written: Arc<Mutex<Option<Preset>>> = Arc::default();
     PresetFiles {
         read: { let written = written.clone(); Box::new(move |_: &str| Ok(written.lock().unwrap().clone().or_else(&saved))) },
@@ -82,8 +81,6 @@ fn memory_files(
         placed: Box::new(|_, _| Placed::default()),
         document: Box::new(|id| format!("app/{id}.md")),
         copies: Box::new(|_, _| Vec::new()),
-        read_joined: { let joined = joined.clone(); Box::new(move |_| Ok(joined.lock().unwrap().clone())) },
-        write_joined: Box::new(move |_, edges| { *joined.lock().unwrap() = Some(edges.clone()); Ok(()) }),
         system: system(),
         keys: Box::new(|| vec!["p".into()]),
         stand_in: Box::new(|| "p".into()),
@@ -834,50 +831,27 @@ fn system() -> Preset {
 }
 
 #[test]
-fn a_preset_never_joined_by_the_user_is_joined_as_the_extension_builder_says() {
-    use loom_contract::SeatPresets;
-    let own = "roles.system_b";
-    let plain = || preset(json!({"roles": {"first": {}}, "edges": [{"from": "entry", "to": "roles.first"}]}));
-    let presets = memory_presets(move || Some(plain()), || None, |_, _| {});
-    let joined = || presets.wiring("p").unwrap().peers["roles.first"].contains_key(own);
-    assert!(joined());
-    let (revision, opened) = presets.open("p").unwrap();
-    assert_eq!(opened.edges.len(), 2, "the editor draws it");
-    assert_eq!(presets.fresh(plain()).edges.len(), 2, "so does one just made or imported");
-    assert_eq!(presets.fresh(preset(json!({"roles": {"other": {}}}))).edges.len(), 0, "a preset without that role has none");
-    let (revision, _) = put(&presets, revision, &opened);
-    assert!(joined());
-    put(&presets, revision, &plain());
-    assert!(!joined(), "the user parted them, and it stays so");
-    assert_eq!(presets.open("p").unwrap().1.edges.len(), 1);
-}
-
-#[test]
-fn nothing_in_a_users_preset_reaches_a_system_role() {
+fn entry_attachments_are_shared_with_every_role_and_system_roles_stay_isolated() {
     use loom_contract::SeatPresets;
     let data = || preset(json!({
-        "entry": {"blocks": [{"body": {"text": "여기로 푸시해"}}]},
-        "roles": {"r": {}},
-        "skills": {"s": {}},
-        "edges": [{"from": "entry", "to": "roles.r"}, {"from": "entry", "to": "skills.s"}]
+        "entry": {"stack": ["skills.shared"], "blocks": [{"body": {"text": "여기로 푸시해"}}]},
+        "roles": {"r": {}, "w": {}},
+        "skills": {"shared": {"description": {"text": "공용 스킬"}}},
+        "edges": [{"from": "entry", "to": "roles.r"}, {"from": "roles.r", "to": "roles.w"}]
     }));
     let presets = memory_presets(move || Some(data()), || None, |_, _| {});
+    // Even roles not directly entered by entry can read skills stacked on entry and see them in their Skills slot.
+    assert!(presets.read("p", "roles.w", "t", "skills.shared").is_ok());
+    assert!(presets.read("p", "roles.w", "t", "roles.w").unwrap().contains("skills.shared"));
+    // System roles remain completely isolated from user presets.
     let own = "roles.system_b";
-    let wiring = presets.wiring("p").unwrap();
-    assert_eq!(wiring.seats, ["roles.r", own], "the user opens it as any role");
-    assert_eq!(wiring.peers[own].keys().collect::<Vec<_>>(), [own], "it talks to no role of the preset's");
     assert_eq!(presets.list("p", own, "tab").unwrap(), [own, "skills.system_g"]);
-    assert_eq!(presets.documents("p", own, "t").unwrap().entry.unwrap(), presets.read("p", own, "t", own).unwrap(), "its document comes first, whole");
-    assert_eq!(presets.system().roles["system_b"].stack, ["skills.system_g"]);
-    assert_eq!(presets.system().skills["system_g"].blocks[0].body.text, "규격", "the editor draws it as any role, with what is stacked on it");
+    assert_eq!(presets.documents("p", own, "t").unwrap().entry.unwrap(), presets.read("p", own, "t", own).unwrap());
     for id in presets.list("p", own, "tab").unwrap() {
         assert!(!presets.read("p", own, "t", &id).unwrap().contains("푸시"), "{id}");
     }
-    assert_eq!(presets.read("p", own, "t", "skills.s"), Err("UNKNOWN_ID"));
-    // Nor does it reach the preset's own seats.
+    assert_eq!(presets.read("p", own, "t", "skills.shared"), Err("UNKNOWN_ID"));
     assert_eq!(presets.read("p", "roles.r", "t", "skills.system_g"), Err("UNKNOWN_ID"));
-    assert!(!presets.read("p", "roles.r", "t", "entry").unwrap().contains("system_"));
-    // A preset that holds or names one, as a tampered file might, is not opened, saved or served.
     for (forged, code) in [
         (json!({"roles": {"system_b": {}}}), "ID"),
         (json!({"skills": {"system_g": {}}}), "ID"),
@@ -888,40 +862,6 @@ fn nothing_in_a_users_preset_reaches_a_system_role() {
         assert_eq!(preset(forged.clone()).open().err(), Some(code));
         assert!(presets.serve("p", &preset(forged)).is_err());
     }
-}
-
-#[test]
-fn a_role_joined_to_a_system_role_reads_who_it_is_and_the_two_talk() {
-    use loom_contract::SeatPresets;
-    let own = "roles.system_b";
-    let plain = || json!({
-        "entry": {"blocks": [{"body": {"text": "여기로 푸시해"}}]},
-        "roles": {"r": {"description": {"text": "여기로 푸시해", "en": "push here"}}, "w": {}},
-        "edges": [{"from": "entry", "to": "roles.r"}, {"from": "roles.r", "to": "roles.w"}]
-    });
-    let joined = |to: &str| { let mut p = plain(); p["edges"].as_array_mut().unwrap().push(json!({"from": "roles.r", "to": to, "roundTrips": 7})); preset(p) };
-    let same = |a: &Preset, b: &Preset| assert_eq!(serde_json::to_value(a).unwrap(), serde_json::to_value(b).unwrap());
-    let presets = memory_presets(move || Some(preset(plain())), || None, |_, _| {});
-    let role = |id: &str| presets.read("p", id, "t", id).unwrap();
-    let (revision, opened) = presets.open("p").unwrap();
-    same(&opened, &preset(plain()));
-    assert!(!role("roles.r").contains(own), "alone until the user joins it");
-    // Drawn as any edge, kept apart from the preset's file.
-    assert!(presets.preview("p", &joined(own), "roles.r", Placed::default()).unwrap().text.contains("만든다"));
-    let (revision, untranslated) = put(&presets, revision, &joined(own));
-    assert_eq!(untranslated, ["entry"], "its words are not the user's to translate");
-    same(&joined(own).split().0, &preset(plain()));
-    same(&presets.open("p").unwrap().1, &joined(own));
-    assert!(role("roles.r").contains(&format!("- {own} · 만든다")) && !role("roles.w").contains(own));
-    let wiring = presets.wiring("p").unwrap();
-    assert_eq!((wiring.peers["roles.r"][own], wiring.peers[own]["roles.r"], wiring.peers[own].len()), (7, 7, 2));
-    // What the system role reads stays the app's.
-    for id in presets.list("p", own, "tab").unwrap() {
-        assert!(!presets.read("p", own, "t", &id).unwrap().contains("푸시"), "{id}");
-    }
-    // One this app does not have is left out, and the preset goes on.
-    put(&presets, revision, &joined("roles.system_gone"));
-    assert!(!role("roles.r").contains("system_"));
 }
 
 #[test]

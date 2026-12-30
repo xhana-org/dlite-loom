@@ -3,8 +3,7 @@ import { createEffect, createSignal, onSettled, Show } from "solid-js";
 import type { Scope } from "../../services/host";
 import { approveDevice, denyDevice, pairingRequests, watchRemote, type RemoteRequest } from "../../services/remote";
 import { ago } from "../../shared/ago";
-import { Sheet } from "../../shared/components/Sheet";
-import { SlideToggle } from "../../shared/components/SlideToggle";
+import { CyclePicker } from "../../shared/components/CyclePicker";
 import { SCOPES } from "../../shared/interactions/dialogs";
 import * as css from "./PairingRequestDialog.css";
 
@@ -19,6 +18,11 @@ export function PairingRequestDialog() {
   const [now, setNow] = createSignal(Date.now());
 
   const current = () => requests()[0];
+  const aside = () => {
+    const req = current();
+    if (!req) return undefined;
+    return requests().length > 1 ? `${requests().length}건 대기` : `${ago(req.created_ms, now())} 요청`;
+  };
 
   async function sync() {
     try {
@@ -54,17 +58,21 @@ export function PairingRequestDialog() {
   });
 
   return (
-    <Sheet
+    <dialog
       ref={(el) => { dialog = el; }}
-      dismiss={() => {}}
-      icon={<Smartphone />}
-      title="기기 등록 요청"
-      aside={current() ? (requests().length > 1 ? `${requests().length}건 대기` : `${ago(current()!.created_ms, now())} 요청`) : undefined}
+      class={css.dialog}
+      aria-labelledby="pairing-request-title"
+      onCancel={(e) => e.preventDefault()}
     >
+      <div class={css.header}>
+        <span class={css.titleIcon}><Smartphone aria-hidden="true" /></span>
+        <strong id="pairing-request-title">기기 등록 요청</strong>
+        <Show when={aside()}>{(text) => <span class={css.aside}>{text()}</span>}</Show>
+      </div>
       <Show keyed when={current()?.id}>{(id) =>
         <Request id={id} name={current()?.name ?? ""} decided={sync} />
       }</Show>
-    </Sheet>
+    </dialog>
   );
 }
 
@@ -93,25 +101,30 @@ function Request(props: { id: string; name: string; decided: () => Promise<void>
   return (
     <>
       <div class={css.body}>
-        <div class={css.device}>
-          <b>{props.name || "이름 없는 기기"}</b>
-          <span>이 기기가 DliteLoom 원격 연결을 요청했어요. 승인하면 이 기기에서 접속할 수 있습니다.</span>
-        </div>
-        <div class={css.scope}>
-          <div class={css.scopeRow}>
-            <b>권한</b>
-            <SlideToggle
-              label="권한"
-              options={SCOPES.map((s) => ({ value: s.value, label: s.label }))}
+        <div class={css.card}>
+          <div class={css.row}>
+            <div class={css.text}>
+              <b>{props.name || "이름 없는 기기"}</b>
+              <span>이 기기가 DliteLoom 원격 연결을 요청했어요. 승인하면 이 기기에서 접속할 수 있습니다.</span>
+            </div>
+          </div>
+          <div class={css.row}>
+            <div class={css.text} id="pairing-scope-label">
+              <b>권한</b>
+              <span>{pickedScope().hint}</span>
+            </div>
+            <CyclePicker
+              aria-labelledby="pairing-scope-label"
+              options={SCOPES}
               value={scope()}
+              disabled={busy()}
               pick={(v) => setScope(() => v as Scope)}
             />
           </div>
-          <p class={css.hint}>{pickedScope().hint}</p>
         </div>
         <Show when={failure()}>{(msg) => <p class={css.failure}>{msg()}</p>}</Show>
       </div>
-      <div class={css.actions}>
+      <div class={css.footer}>
         <button type="button" disabled={busy()} onClick={() => void decide(false)}>거절</button>
         <button type="button" data-primary="" disabled={busy()} onClick={() => void decide(true)}>승인</button>
       </div>

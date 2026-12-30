@@ -284,7 +284,7 @@ pub fn access(name: &str) -> Option<Access> {
     }
     Some(match name {
         "pair_claim" | "pair_collect" => Access::Public,
-        "templates" | "graph_rules" | "default_preset" | "shipped_commands" | "preset_plugins" | "extension_builder" | "bake" | "chat_roles" | "presets" | "pins" | "default_message_directory"
+        "templates" | "graph_rules" | "default_preset" | "shipped_commands" | "preset_plugins" | "bake" | "chat_roles" | "presets" | "pins" | "default_message_directory"
         | "load_preset" | "terminal_frame" | "terminal_identities"
         | "terminal_rest" | "workspace_layout" | "bookmarks" | "quota_snapshot" | "user_activity" | "settings"
         | "agent_registry" | "model_keys" | "model_pick" | "agent_chat" | "agent_follow" | "agent_unfollow" | "agent_identities" | "agent_activities"
@@ -487,8 +487,6 @@ pub(crate) fn preset_files(data: AppData) -> skill_bake::PresetFiles {
     let english = source.clone();
     let kept = source.clone();
     let installed = source.clone();
-    let joins = source.clone();
-    let joined = source.clone();
     let (kept_keys, layout) = (source.clone(), source.clone());
     let places = source.clone();
     let copies = source.clone();
@@ -506,8 +504,6 @@ pub(crate) fn preset_files(data: AppData) -> skill_bake::PresetFiles {
             let layout: loom_workspace::Layout = layout.access(Record::Workspaces, local_files::read_app_json).unwrap_or_default();
             layout.preset.unwrap_or_else(|| skill_bake::SHIPPED.to_owned())
         }),
-        read_joined: Box::new(move |key: &str| local_files::read_app_json(&joins.preset_joined(key))),
-        write_joined: Box::new(move |key: &str, edges: &skill_bake::Joined| local_files::write_app_json(&joined.preset_joined(key), edges)),
         placed: Box::new(move |tab: &str, role: &str| pins::placed(&places, tab, role)),
         document: Box::new(move |id: &str| docs.doc_file(id).display().to_string()),
         plugins: Box::new(move || plugins::offers(&installed)),

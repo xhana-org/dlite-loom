@@ -1,13 +1,20 @@
 import { style, globalStyle } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 import { mix, tint } from "../../../shared/tokens/color";
+import { responsive } from "../../../shared/tokens/responsive";
 import { vars } from "../../../shared/tokens/theme.css";
 
-const { color, font, motion, palette, size } = vars;
+const { color, font, motion, palette } = vars;
 const base = style({
   cursor: "grab",
   fill: "currentColor",
   ":active": { cursor: "grabbing" },
+  selectors: {
+    "&[data-shifting=true]": {
+      transition: `transform ${motion.duration.fast} ${motion.ease.out}`,
+      "@media": { [responsive.reducedMotion]: { transition: "none" } },
+    },
+  },
 });
 export const card = recipe({
   base,
@@ -43,8 +50,6 @@ globalStyle(`${base}[data-active=true] > ${frame}`, {
   strokeWidth: 1.75,
   fill: tint("currentColor", 16),
 });
-// A system node.
-globalStyle(`${base}[data-system] > ${frame}`, { strokeDasharray: "4 3" });
 export const accentBar = style({
   fill: "currentColor",
   stroke: "none",
@@ -103,13 +108,7 @@ globalStyle(`${halo} circle:is(:hover,[data-active=true])`, {
   stroke: color.accent,
 });
 
-globalStyle(`${base}[data-receiving=true] > ${frame}`, {
-  stroke: color.accent,
-  strokeWidth: 1.5,
-  fill: tint(color.accent, 16),
-});
 globalStyle(
   base + "[data-connecting=true] " + halo + " circle[data-active=false]",
   { opacity: 0 },
 );
-globalStyle(base + " foreignObject input", { width: "100%", height: size[6.5] });

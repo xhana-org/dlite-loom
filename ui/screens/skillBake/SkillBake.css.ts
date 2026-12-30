@@ -9,6 +9,7 @@ const { color, size } = vars;
 export const scroll = style({ overflow: "auto", flex: 1, minWidth: 0 });
 
 export const screen = style({
+  isolation: "isolate",
   display: "flex",
   flexDirection: "column",
   height: "100%",
@@ -142,13 +143,6 @@ globalStyle(`${sideScroll}:hover::-webkit-scrollbar-thumb`, {
 });
 globalStyle(`${sideScroll}::-webkit-scrollbar-thumb:hover`, {
   background: `rgb(from ${color.text} r g b / 0.34)`,
-});
-
-globalStyle(board + "[data-collapsed=bottom] " + side, {
-  flexBasis: 0,
-  "@media": {
-    [responsive.compact]: { flexBasis: "auto", gridTemplateRows: "0fr" },
-  },
 });
 
 for (const pane of [side, horizontalBar]) {

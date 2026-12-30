@@ -4,9 +4,7 @@ import { activeHost } from "../../../services/host";
 import { localDesktop } from "../../../services/host";
 import { openMenu } from "../../../shared/interactions/contextMenu";
 import { buildPresetMenu } from "../../../shared/interactions/menus";
-import { systemShown } from "../../../shared/state/systemNodes";
 import { fileSession, type Problem } from "../state/fileSession";
-import { work } from "../state/workspaceStore";
 import * as css from "./PresetTools.css";
 
 function message(code: string) {
@@ -41,9 +39,7 @@ function menu(anchor: HTMLElement) {
   openMenu(box.left, box.bottom, buildPresetMenu({
     canManage: activeHost.canNow("manage"),
     native: localDesktop,
-    system: systemShown(),
     handlers: {
-      showSystem: on => void work.showSystem(on).catch(e => fileSession.fail(e)),
       newPipeline: () => void fileSession.newPipeline(),
       importPreset: () => void fileSession.importPreset(),
       exportPreset: () => void fileSession.exportPreset(),

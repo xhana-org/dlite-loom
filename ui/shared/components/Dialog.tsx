@@ -135,21 +135,25 @@ function Panel(props:{open:OpenDialog}) {
     });
     return () => cancelAnimationFrame(frame);
   });
+  const inlineHeader = () => navigable() && !compact();
   return (
-    <dialog class={view().size==="wide"?css.wide:css.narrow} data-paged={navigable()?"":undefined} aria-labelledby={heading()} ref={panel}>
+    <dialog class={view().size==="wide"?css.wide:css.narrow} data-paged={navigable()?"":undefined}
+      aria-labelledby={inlineHeader()?undefined:heading()} aria-label={inlineHeader()?view().title:undefined} ref={panel}>
       <div class={css.grabber} aria-hidden="true"/>
-      <div class={css.header}>
-        <Show when={(navigable() && compact() ? current()?.icon : undefined) ?? view().icon} keyed>{icon=>{
-          const Icon = ICONS[icon];
-          return <span class={css.titleIcon}><Icon aria-hidden="true"/></span>;
-        }}</Show>
-        <strong id={heading()}>{navigable() && compact() ? current()?.title ?? view().title : view().title}</strong>
-        <Show when={view().status}>{status=><span class={css.danger} role="status">{status()}</span>}</Show>
-        <Items items={view().header}/>
-        <Show when={navigable() && compact() && current()}>
-          <button class={css.back} aria-label={`${view().title} 목록`} onClick={()=>open("")}><ChevronLeft aria-hidden="true"/></button>
-        </Show>
-      </div>
+      <Show when={!inlineHeader()}>
+        <div class={css.header}>
+          <Show when={(navigable() && compact() ? current()?.icon : undefined) ?? view().icon} keyed>{icon=>{
+            const Icon = ICONS[icon];
+            return <span class={css.titleIcon}><Icon aria-hidden="true"/></span>;
+          }}</Show>
+          <strong id={heading()}>{navigable() && compact() ? current()?.title ?? view().title : view().title}</strong>
+          <Show when={view().status}>{status=><span class={css.danger} role="status">{status()}</span>}</Show>
+          <Items items={view().header}/>
+          <Show when={navigable() && compact() && current()}>
+            <button class={css.back} aria-label={`${view().title} 목록`} onClick={()=>open("")}><ChevronLeft aria-hidden="true"/></button>
+          </Show>
+        </div>
+      </Show>
       <div class={css.body}>
         <Show when={navigable() && (!compact() || onList())}>
           <nav class={css.nav} data-scroll aria-label={`${view().title} 분류`}>
@@ -177,7 +181,10 @@ function Panel(props:{open:OpenDialog}) {
             <For each={visible()} keyed={section=>section.id}
               fallback={<Show when={view().empty}>{empty=><p class={css.muted}>{empty()}</p>}</Show>}>
               {section=>(
-                <Section section={section} reorderable={Boolean(view().reorderSections) && visible().length > 1}/>
+                <Section section={section}
+                  reorderable={Boolean(view().reorderSections) && visible().length > 1}
+                  status={inlineHeader() ? view().status : undefined}
+                  trailing={inlineHeader() ? view().header : undefined}/>
               )}
             </For>
           </div>
@@ -193,6 +200,8 @@ function Panel(props:{open:OpenDialog}) {
 function Section(props:{
   section:Accessor<DialogSection>;
   reorderable?:boolean;
+  status?:string;
+  trailing?:DialogItem[];
 }) {
   return (
     <section class={css.section} data-drag-id={props.section().id}
@@ -213,6 +222,8 @@ function Section(props:{
         <h3>{props.section().title}</h3>
         <Show when={props.section().aside}>{aside=><span class={css.muted}>{aside()}</span>}</Show>
         <Items items={props.section().actions ?? []}/>
+        <Show when={props.status}>{status=><span class={css.danger} role="status">{status()}</span>}</Show>
+        <Show when={props.trailing?.length}><Items items={props.trailing ?? []}/></Show>
       </div>
       </Show>
       <Show when={props.section().groups?.length} fallback={
@@ -427,7 +438,7 @@ function Cycle(props:{item:Accessor<CycleField>}) {
 
 function Switch(props:{item:Accessor<SwitchField>}) {
   const status = () => ({
-    text: props.item().checked ? "On" : "Off",
+    text: props.item().checked ? (props.item().onLabel ?? "On") : (props.item().offLabel ?? "Off"),
     disabled: props.item().disabled,
     onClick: () => { if (!props.item().disabled) props.item().toggle(!props.item().checked); },
   });

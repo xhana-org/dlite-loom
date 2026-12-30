@@ -17,7 +17,7 @@ const base = {
   padding: 0,
   display: "flex",
   flexDirection: "column",
-  background: color.surface,
+  background: color.bg,
   color: color.text,
   border: `${stroke[1]} solid ${color.border}`,
   borderRadius: radius.md,
@@ -224,7 +224,7 @@ export const nav = style({
   flex: `0 0 ${layout.dialogNav}`,
   padding: space[2.5],
   background: mix(color.surface, 35, color.bg),
-  boxShadow: "1px 0 0 rgb(0 0 0 / .14), 4px 0 12px rgb(0 0 0 / .16)",
+  boxShadow: `1px 0 0 ${tint(color.border, 55)}, 2px 0 8px rgb(0 0 0 / .08)`,
   overflowY: "auto",
 });
 globalStyle(`${root} ${nav} button`, {
@@ -287,7 +287,7 @@ export const navList = style({
       gap: space[0.5],
       padding: space[1.5],
       borderRadius: radius.xs,
-      background: color.surfaceLight,
+      background: color.surface,
     },
   },
 });
@@ -380,7 +380,7 @@ export const section = style({
   selectors: {
     "& + &": { marginTop: space[2] },
     /** 끌리는 모양은 drag.css 한 벌이고, 여기는 떠오른 박스의 바탕만. */
-    "&[data-dragging]": { background: color.surface },
+    "&[data-dragging]": { background: color.bg },
   },
 });
 export const sectionHead = style({
@@ -420,13 +420,40 @@ globalStyle(`${sectionHead}:has(> button${iconButton})`, {
   marginRight: space[4],
   "@media": { [compact]: { marginRight: space[3.5] } },
 });
+globalStyle(`${wide}[data-paged] ${sectionHead}:has(> button${iconButton})`, {
+  marginRight: space[1],
+  "@media": { [compact]: { marginRight: space[3.5] } },
+});
 globalStyle(`${root} ${sectionHead} > button${iconButton}`, {
   width: size[8],
   height: size[8],
 });
+globalStyle(`${root}${wide}[data-paged] ${sectionHead} > button${iconButton}`, {
+  background: "transparent",
+});
+globalStyle(`${root}${wide}[data-paged] ${sectionHead} > button${iconButton}:hover:enabled`, {
+  background: color.hover,
+  color: color.text,
+});
 globalStyle(`${root} ${sectionHead} > button${iconButton}${iconButton} > svg`, {
   width: icon.md,
   height: icon.md,
+});
+globalStyle(`${root} ${sectionHead} > button:not(${iconButton})`, {
+  flex: "0 0 auto",
+  background: color.raised,
+  border: `${stroke[1]} solid ${color.border}`,
+  color: color.text,
+  borderRadius: radius.sm,
+  padding: `${space[1]} ${space[3]}`,
+  fontSize: font.size.xs,
+  fontWeight: font.weight.medium,
+  cursor: "pointer",
+  transition: `background ${ease}, border-color ${ease}, color ${ease}`,
+});
+globalStyle(`${root} ${sectionHead} > button:not(${iconButton}):hover:enabled`, {
+  background: color.hover,
+  borderColor: color.textMuted,
 });
 // 제목 뒤로 흐르는 가는 선 — 사이드바의 Workspace 머리와 같다.
 globalStyle(`${sectionHead} > h3`, {
@@ -530,19 +557,28 @@ export const card = style({
   flexDirection: "column",
   padding: `${space[0.5]} ${space[4]}`,
   borderRadius: radius.xs,
-  background: color.surfaceLight,
+  background: color.surface,
   "@media": { [compact]: { paddingInline: space[3.5] } },
 });
 globalStyle(`${card} > * + *`, { borderTop: subtleDivide });
 // 카드 안의 홀로 선 버튼(테스트 알림 전송 등)은 줄 하나를 차지하고 왼쪽에 선다.
-globalStyle(`${root} ${card} > button`, {
+globalStyle(`${root} ${card} > button, ${root} ${sections} > button`, {
   alignSelf: "flex-start",
   marginBlock: space[3],
   background: color.raised,
+  border: `${stroke[1]} solid ${color.border}`,
+  borderRadius: radius.sm,
   color: color.text,
-  padding: `${space[2]} ${space[3.5]}`,
+  padding: `${space[1.5]} ${space[3.5]}`,
+  fontSize: font.size.xs,
+  fontWeight: font.weight.medium,
+  cursor: "pointer",
+  transition: `background ${ease}, border-color ${ease}, color ${ease}`,
 });
-globalStyle(`${root} ${card} > button:hover:enabled`, { background: color.hover });
+globalStyle(`${root} ${card} > button:hover:enabled, ${root} ${sections} > button:hover:enabled`, {
+  background: color.hover,
+  borderColor: color.textMuted,
+});
 globalStyle(`${card} > button + *, ${card} > * + button`, { borderTop: "none" });
 globalStyle(`${card} > p`, { paddingBlock: space[3] });
 
@@ -644,10 +680,19 @@ globalStyle(`${noteRow} > p`, {
 globalStyle(`${root} ${noteRow} > button`, {
   flex: "0 0 auto",
   background: color.raised,
+  border: `${stroke[1]} solid ${color.border}`,
+  borderRadius: radius.sm,
   color: color.text,
   padding: `${space[1.5]} ${space[3]}`,
+  fontSize: font.size.xs,
+  fontWeight: font.weight.medium,
+  cursor: "pointer",
+  transition: `background ${ease}, border-color ${ease}, color ${ease}`,
 });
-globalStyle(`${root} ${noteRow} > button:hover:enabled`, { background: color.hover });
+globalStyle(`${root} ${noteRow} > button:hover:enabled`, {
+  background: color.hover,
+  borderColor: color.textMuted,
+});
 
 export const footer = style({
   display: "flex",
@@ -756,7 +801,7 @@ export const titleLine = style({
   rowGap: space[0.5],
 });
 globalStyle(`${titleLine} > b`, {
-  fontSize: font.size.base,
+  fontSize: font.size.sm,
   fontWeight: font.weight.semibold,
   color: color.text,
   transition: `color ${motion.duration.fast} ${motion.ease.standard}`,

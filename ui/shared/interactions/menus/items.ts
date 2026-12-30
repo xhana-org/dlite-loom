@@ -663,18 +663,15 @@ export interface PresetMenuHandlers {
   exportPreset: () => void;
   /** 노드 하나의 `.toml`을 열린 프리셋에 더한다. */
   importNode: () => void;
-  showSystem: (on: boolean) => void;
 }
 
-export type PresetMenuItemId = "new-pipeline" | "import-preset" | "export-preset" | "import-node" | "system-nodes";
+export type PresetMenuItemId = "new-pipeline" | "import-preset" | "export-preset" | "import-node";
 
 export interface PresetMenuContext {
   /** 프리셋을 바꿀 권한이 있는지. */
   canManage: boolean;
   /** 데스크톱 파일 대화상자를 쓸 수 있는지(가져오기·내보내기). */
   native: boolean;
-  /** 앱이 넣은 시스템 노드가 보이는지. */
-  system: boolean;
   handlers: PresetMenuHandlers;
 }
 
@@ -688,7 +685,6 @@ export const PRESET_ITEM_SPECS: Record<PresetMenuItemId, (ctx: PresetMenuContext
     !native ? null : { id: "export-preset", label: "구성 폴더로 내보내기…", run: handlers.exportPreset },
   "import-node": ({ native, canManage, handlers }) =>
     !native ? null : { id: "import-node", label: "노드 가져오기(.toml)…", disabled: !canManage, run: handlers.importNode },
-  "system-nodes": ({ system, handlers }) => ({ id: "system-nodes", label: "시스템 노드 표시", checked: system, run: () => handlers.showSystem(!system) }),
 };
 
 /** 스킬 화면이 여는 preset 고르기 메뉴. 여기서는 열어 보기만 하고, 워크스페이스에 적용하는 것은 `PresetUseContext`의 메뉴다. */

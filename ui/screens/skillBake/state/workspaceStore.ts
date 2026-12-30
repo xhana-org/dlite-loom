@@ -19,8 +19,6 @@ import {
   removeSelected,
   renameId,
   rewire,
-  showSystem,
-  withoutSystem,
   roots,
   toNodeId,
   type At,
@@ -28,9 +26,8 @@ import {
 } from "./graph.ts";
 import { transition, type Event, type Point } from "./session.ts";
 import type { Doc, Edge, Entry, Kind, Preset, Role, TextBlock, Words } from "../../../services/bake";
-import { graphRules, extensionBuilder, templates, type GraphRules } from "../../../services/bake";
+import { graphRules, templates, type GraphRules } from "../../../services/bake";
 import { createPreset, defaultPreset, loadPreset, savePreset, shippedCommands, type LooseNode } from "../../../services/files";
-import { isSystemNode, keepSystemShown, systemShown } from "../../../shared/state/systemNodes.ts";
 import { listPresets } from "../../../services/presets";
 import { originalOf, sameSaid, type Said } from "./originals.ts";
 import { rewrite, translate } from "./words";
@@ -68,9 +65,6 @@ const put = (w: Words | undefined, value: string) => english() ? translate(w, va
 let presetRevision:number|undefined;
 let publishing = false;
 let presetRead = 0;
-/** The app's own preset, once asked for, and whether its nodes are shown, as last set. */
-let system: Preset | undefined;
-let showing = systemShown();
 const emptyPreset = (): Preset => ({ entry: {}, roles: {}, skills: {}, docs: {}, commands: {}, plugins: {}, models: {} });
 const [state, update] = createStore({
   preset: emptyPreset(),
@@ -110,14 +104,14 @@ function pageOf(s: { preset: Preset; session: import("./session").Session }): (A
 function write(fn: (n: Page, kind: Kind) => void) {
   set((s) => {
     const page = pageOf(s);
-    if (page && "node" in page && !isSystemNode(page.path)) fn(page.node, page.kind);
+    if (page && "node" in page) fn(page.node, page.kind);
   });
 }
 /** Edits node `path`'s settings, leaving out what is unset. */
 function setting(path: string, key: string, value: unknown) {
   set((s) => {
     const found = at(s.preset, path);
-    if (!found || !("node" in found) || isSystemNode(path)) return;
+    if (!found || !("node" in found)) return;
     const settings: Record<string, unknown> = { ...(found.node as Page).settings };
     if (value === undefined || value === "" || value === false || (Array.isArray(value) && !value.length)) delete settings[key];
     else settings[key] = value;
@@ -125,37 +119,24 @@ function setting(path: string, key: string, value: unknown) {
     else delete (found.node as Page).settings;
   });
 }
-/** The list of `kind` that is the document, to edit: none when it is the app's. */
+/** The list of `kind` that is the document, to edit. */
 function listOf<K extends ListKind>(s: State, kind: K) {
-  if (isSystemNode(s.session.document)) return undefined;
   const n = at(s.preset, s.session.document);
   return n?.kind === kind && "list" in n ? (n.list as Extract<At, { kind: K; list: unknown }>["list"]) : undefined;
 }
 
 export const work = {
   state,
-  /** Shows the app's own nodes in the graph, or hides them. They work either way. */
-  async showSystem(on: boolean) {
-    showing = on;
-    keepSystemShown(on);
-    if (on) system ??= await extensionBuilder();
-    update((s) => {
-      s.preset = withoutSystem(snapshot(s.preset));
-      if (system && showing) showSystem(s.preset, system);
-      if (!at(s.preset, s.session.document) || s.session.selected.some((p) => !at(s.preset, p))) transition(s.session, { type: "select", id: "entry" });
-    });
-  },
   opening(value: boolean) {
     update((s) => { s.opening = value; });
   },
   /** The preset as its files hold it. */
   capture(): Preset {
-    return withoutSystem(snapshot(state.preset));
+    return snapshot(state.preset);
   },
   load(preset: Preset, selected = "entry") {
     update((s) => {
       s.preset = { ...emptyPreset(), ...preset };
-      if (system && showing) showSystem(s.preset, system);
       transition(s.session, { type: "select", id: selected });
       transition(s.session, { type: "edit" });
       s.revision = 0;
@@ -184,9 +165,9 @@ export const work = {
     });
   },
   /** Adds a node. A command list starts with every command the app comes with. */
-  async add(kind: Kind) {
+  async add(kind: Kind, place?: { point?: Point; host?: string; before?: string }) {
     if (kind === "Command") await readCommands();
-    set((s) => { addNode(s, kind, kind === "Command" ? { id: "", node: { commands: plain(appCommands()) } } : undefined); });
+    set((s) => { addNode(s, kind, kind === "Command" ? { id: "", node: { commands: plain(appCommands()) } } : undefined, place); });
   },
   /** Adds a node made elsewhere. */
   addMade({ kind, id, node }: LooseNode) {
@@ -221,9 +202,15 @@ export const work = {
       const edge = edgeOf(s.preset, s.session.edge);
       let changed = before !== s.preset.edges?.length;
       const pair = at(s.preset, source)?.kind === "Role" && at(s.preset, target)?.kind === "Role";
-      if (edge && !pair && edge.from === source && edge.to === target) {
-        if (targetPort !== undefined && edge.targetPort !== targetPort) { edge.targetPort = targetPort; changed = true; }
-        if (sourcePort !== undefined && edge.sourcePort !== sourcePort) { edge.sourcePort = sourcePort; changed = true; }
+      if (edge && !pair) {
+        const direct = edge.from === source && edge.to === target;
+        const flipped = edge.from === target && edge.to === source;
+        if (direct || flipped) {
+          const sp = flipped ? targetPort : sourcePort;
+          const tp = flipped ? sourcePort : targetPort;
+          if (tp !== undefined && edge.targetPort !== tp) { edge.targetPort = tp; changed = true; }
+          if (sp !== undefined && edge.sourcePort !== sp) { edge.sourcePort = sp; changed = true; }
+        }
       }
       if (changed) s.revision++;
     });
@@ -280,7 +267,7 @@ export const work = {
     void shippedPreset().catch(() => {});
     void readCommands();
     const [page, shipped] = [pageOf(state), shippedData()];
-    if (!page || !("node" in page) || !shipped || isSystemNode(page.path)) return undefined;
+    if (!page || !("node" in page) || !shipped) return undefined;
     const said = originalOf(shipped, appCommands(), page.path);
     return said && !sameSaid(page.node as Said, said) ? said : undefined;
   },
@@ -317,9 +304,7 @@ export const work = {
       if (ticket !== presetRead || publishing) return false;
       if (!all.presets.some((l) => l.key === presetKey)) remember(all.default);
     }
-    // Without the system preset the user's still opens.
-    const [[revision, data], own] = await Promise.all([loadPreset(presetKey), system ?? (showing ? extensionBuilder().catch(() => undefined) : undefined)]);
-    system ??= own;
+    const [revision, data] = await loadPreset(presetKey);
     if (ticket !== presetRead || publishing || revision === presetRevision) return false;
     if (!accept()) throw "STALE";
     presetRevision = revision;
@@ -401,11 +386,8 @@ export const work = {
       transition(s.session, { type: "page", id: `${s.session.document}.${id}` });
     });
   },
-  /** The commands the list that is the document may hold: those the app comes with, then its own. The app's own list
-   * holds what it holds. */
+  /** The commands the list that is the document may hold: those the app comes with, then its own. */
   commandIds(): string[] {
-    const node = work.node;
-    if (node?.kind === "Command" && isSystemNode(node.path)) return Object.keys(node.list.commands);
     void readCommands();
     const own = Object.keys(listOf(state, "Command")?.commands ?? {});
     const list = takenFrom(state.session.document);

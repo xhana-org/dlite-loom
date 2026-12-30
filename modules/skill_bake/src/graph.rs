@@ -66,8 +66,8 @@ impl GraphRules {
         self.kinds.get(&kind).is_some_and(|k| k.stack_only)
     }
 
-    /// What an edge `from → to` between these kinds means; `None` when no such edge may be drawn.
-    pub(crate) fn link(&self, from: Kind, to: Kind) -> Option<Link> {
+    /// Canonical directional meaning of `from → to`, used when orienting stored edges.
+    pub(crate) fn directed_link(&self, from: Kind, to: Kind) -> Option<Link> {
         if self.edges.enter.contains(&[from, to]) {
             Some(Link::Enter)
         } else if self.edges.talk.iter().any(|&[a, b]| (a, b) == (from, to) || (a, b) == (to, from)) {
@@ -79,9 +79,19 @@ impl GraphRules {
         }
     }
 
+    /// What an undirected edge between these kinds means; `None` when no such edge may be drawn.
+    pub(crate) fn link(&self, from: Kind, to: Kind) -> Option<Link> {
+        self.directed_link(from, to).or_else(|| self.directed_link(to, from))
+    }
+
     /// What edge `e` of `p` means.
     pub(crate) fn link_of(&self, p: &Preset, e: &Edge) -> Option<Link> {
         self.link(p.node(&e.from)?.kind, p.node(&e.to)?.kind)
+    }
+
+    /// Whether edge `e` is already oriented in its canonical direction (`from` holds/enters `to`).
+    pub(crate) fn directed_link_of(&self, p: &Preset, e: &Edge) -> Option<Link> {
+        self.directed_link(p.node(&e.from)?.kind, p.node(&e.to)?.kind)
     }
 
     /// Whether a node of `kind` may stack on `host`. `moving` is the node itself when it is already placed.
@@ -97,15 +107,15 @@ impl GraphRules {
         }
     }
 
-    /// Whether an edge `from → to` may exist next to the other edges, leaving out the edge `except` names
-    /// by its ends (the one being moved).
+    /// Whether an undirected edge between `from` and `to` may exist next to the other edges, leaving out
+    /// the edge `except` names by its ends (the one being moved).
     pub fn can_connect(&self, p: &Preset, from: &str, to: &str, except: Option<(&str, &str)>) -> bool {
         let (Some(a), Some(b)) = (p.node(from), p.node(to)) else { return false };
-        let Some(link) = self.link(a.kind, b.kind) else { return false };
+        if self.link(a.kind, b.kind).is_none() { return false; }
         from != to
             && !p.edges.iter().any(|e| {
                 Some((e.from.as_str(), e.to.as_str())) != except
-                    && ((e.from == from && e.to == to) || (link == Link::Talk && e.from == to && e.to == from))
+                    && ((e.from == from && e.to == to) || (e.from == to && e.to == from))
             })
     }
 }

@@ -25,7 +25,7 @@ export type RoleSettings = {
   peerRoundTrips?: number;
 };
 export type DocSettings = { thinking?: string };
-export type Entry = { position?: Position; blocks?: TextBlock[]; settings?: EntrySettings };
+export type Entry = { position?: Position; stack?: string[]; blocks?: TextBlock[]; settings?: EntrySettings };
 export type Role = {
   position?: Position;
   description?: Words;
@@ -94,8 +94,6 @@ export type BlockTemplates = {
 };
 export const templates = () => call<BlockTemplates>("templates");
 export const graphRules = () => call<GraphRules>("graph_rules");
-/** The nodes built into the app: shown, never edited. */
-export const extensionBuilder = () => call<Preset>("extension_builder");
 /** A plugin on the host with something to say to agents, which a role uses by its name. `review`: the user did not let it run
  * yet. `broken`: its `plugin.toml` cannot be read. `has_view`: it has something to show. */
 export type PresetPlugin = { name: string; description: Words; state: "ready" | "review" | "broken"; has_view: boolean };

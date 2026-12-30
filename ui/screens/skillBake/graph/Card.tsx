@@ -1,10 +1,8 @@
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, For, Show } from "solid-js";
 import { dynamic } from "@solidjs/web";
 import { at, held, idOf, isList, kindLabel, LISTS, PLUGINS } from "../state/graph";
 import { NODE_KINDS } from "../../../shared/nodeKinds";
-import { isSystemNode } from "../../../shared/state/systemNodes";
 import { work as w } from "../state/workspaceStore";
-import { checkId, commitId } from "../state/idInput";
 import type { Kind } from "../../../services/bake";
 import { ports, width } from "./ports";
 import * as css from "./Card.css";
@@ -41,7 +39,7 @@ export function Card(props: {
   card: Placement;
   position: { x: number; y: number };
   ghost?: boolean;
-  receiving?: boolean;
+  shifting?: boolean;
   connecting?: boolean;
   onPointerDown?: (e: PointerEvent) => void;
   /** Pressing the invisible ring around a card starts a connection, like a right-drag. */
@@ -50,17 +48,20 @@ export function Card(props: {
   activePort?: number;
   onDblClick?: () => void;
 }) {
-  const [editing, edit] = createSignal(false);
-  const transform = () => {
-    const { x, y } = props.position;
-    return `translate(${x} ${y})`;
-  };
   const ring = 20;
   const halo = () => {
     const h = props.card.height, x = -ring, y = -ring, wd = width + ring * 2, ht = h + ring * 2;
     return `M${x} ${y}h${wd}v${ht}h${-wd}Z M0 0v${h}h${width}v${-h}Z`;
   };
   const node = () => at(w.state.preset, props.card.id);
+  let group: SVGGElement | undefined;
+  const place = (el: SVGGElement, x: number, y: number) => {
+    el.style.transform = `translate(${x}px, ${y}px)`;
+  };
+  createEffect(
+    () => [Boolean(node()), props.position.x, props.position.y] as const,
+    ([shown, x, y]) => { if (shown && group) place(group, x, y); },
+  );
   /** A list shows no id: its card reads its kind, and a chip how many it holds. */
   const shared = () => isList(node()?.kind);
   const kind = () => kindLabel(node()?.kind ?? "Skill");
@@ -72,26 +73,7 @@ export function Card(props: {
   const cardWidth = () => stacked() ? width - dockIndent * (props.card.depth ?? 1) : width;
   const title = (x:number,y:number,length:number) => (
     <Show when={!shared()}>
-    <Show when={editing() && w.node?.path === props.card.id} fallback={
-      <text x={x} y={y} class={stacked() ? css.feature : css.name}
-        onPointerDown={e => {
-          if (e.button || e.pointerType === "touch" || props.ghost || w.node?.path !== props.card.id || isSystemNode(props.card.id) || w.state.session.selected.length !== 1) return;
-          e.stopPropagation();
-          edit(true);
-        }}>{idOf(props.card.id).slice(0,length)}</text>
-    }>
-      <foreignObject x={x} y={y-19} width={Math.max(40, cardWidth()-x-10)} height={30}
-        onPointerDown={e => e.stopPropagation()} onDblClick={e => e.stopPropagation()}>
-        <input aria-label="노드 이름" value={idOf(props.card.id)} ref={el => requestAnimationFrame(() => { el.focus(); el.select(); })}
-          onInput={e => checkId(e.currentTarget, props.card.id)}
-          onBlur={e => { if (w.node?.path === props.card.id) commitId(e.currentTarget, props.card.id); edit(false); }}
-          onKeyDown={e => {
-            if (e.isComposing) return;
-            if (e.key === "Escape") e.currentTarget.value = idOf(props.card.id);
-            if (["Escape","Enter"].includes(e.key)) e.currentTarget.blur();
-          }}/>
-      </foreignObject>
-    </Show>
+      <text x={x} y={y} class={stacked() ? css.feature : css.name}>{idOf(props.card.id).slice(0,length)}</text>
     </Show>
   );
   const linked = () => {
@@ -106,16 +88,15 @@ export function Card(props: {
   return (
     <Show when={node()}>
       <g
+        ref={el => { group = el; place(el, props.position.x, props.position.y); }}
         data-node={props.card.id}
-        data-receiving={props.receiving ? "true" : "false"}
+        data-shifting={props.shifting ? "true" : undefined}
         data-connecting={props.connecting ? "true" : "false"}
         data-linked={linked() ? "true" : undefined}
         data-host={props.card.host}
-        data-system={isSystemNode(props.card.id) ? "" : undefined}
         class={[css.card({ tone: NODE_KINDS[node()?.kind ?? "Skill"].tone }), { [css.ghost]: !!props.ghost }]}
         data-active={!props.ghost && w.state.session.selected.includes(props.card.id) && !w.state.session.edge
           ? "true" : "false"}
-        transform={transform()}
         onPointerEnter={() => { if (!props.ghost) w.hover(props.card.id, "graph"); }}
         onPointerLeave={() => { if (!props.ghost && w.hovered?.source === "graph" && w.hovered.path === props.card.id) w.hover(null); }}
         onPointerDown={(e) => props.onPointerDown?.(e)}

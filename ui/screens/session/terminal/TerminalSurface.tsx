@@ -56,6 +56,32 @@ export function TerminalSurface() {
     if (seq && !matchMedia(responsive.touch).matches) focus();
   });
 
+  let hoveredLinks: HTMLElement[] = [];
+  function clearLinkHover() {
+    for (const el of hoveredLinks) delete el.dataset.linkHover;
+    hoveredLinks = [];
+  }
+  function hoverLink(e: MouseEvent) {
+    const hit = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-link]") : null;
+    if (!hit) { clearLinkHover(); return; }
+    if (hoveredLinks.includes(hit)) return;
+    clearLinkHover();
+    const href = hit.dataset.link;
+    const row = hit.parentElement;
+    if (!href || !row) return;
+    const collect = (r: Element | null) => {
+      if (!r || !r.classList.contains(css.row)) return false;
+      let found = false;
+      for (const el of r.querySelectorAll<HTMLElement>("[data-link]")) {
+        if (el.dataset.link === href) { el.dataset.linkHover = ""; hoveredLinks.push(el); found = true; }
+      }
+      return found;
+    };
+    collect(row);
+    for (let p = row.previousElementSibling; collect(p); p = p!.previousElementSibling);
+    for (let n = row.nextElementSibling; collect(n); n = n!.nextElementSibling);
+  }
+
   function activate(e: MouseEvent | KeyboardEvent) {
     const target = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-link]")?.dataset.link : null;
     if (!target) return;
@@ -172,7 +198,7 @@ export function TerminalSurface() {
   });
 
   return <div class={css.surface} ref={surface} onContextMenu={outputMenu}
-    onClick={clickSurface} onWheel={wheelSurface}>
+    onClick={clickSurface} onWheel={wheelSurface} onMouseOver={hoverLink} onMouseLeave={clearLinkHover}>
     <div class={css.sheet}>
       <span class={css.measure} ref={measure}>M</span>
       <For each={session.terminalFrame()?.rows ?? []} keyed={false}>{row =>

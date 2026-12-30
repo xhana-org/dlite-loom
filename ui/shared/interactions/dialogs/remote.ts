@@ -145,16 +145,12 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<
           : [],
         items: [
           {
-            kind: "choice",
+            kind: "switch",
             id: "easy",
             label: "QR로 암호화 연결",
             hint: "연결을 맺은 기기는 공개 Nostr 중계 암호화를 거치고, 외부 연결 없이 WebRTC로 기기와 직결됩니다.",
-            options: [
-              { value: "off", label: "끔" },
-              { value: "on", label: "켬" },
-            ],
-            value: easy?.enabled ? "on" : "off",
-            pick: (value) => ctx.toggleEasy(value === "on"),
+            checked: Boolean(easy?.enabled),
+            toggle: (on) => ctx.toggleEasy(on),
           },
           ...(easy?.enabled
             ? [
@@ -204,16 +200,12 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<
       title: "Private Connect (Tailscale)",
       items: [
         {
-          kind: "choice",
+          kind: "switch",
           id: "enabled",
           label: "휴대폰에서 접속 허용",
           hint: "동일한 tailnet의 기기에서만 열립니다.",
-          options: [
-            { value: "off", label: "끔" },
-            { value: "on", label: "켬" },
-          ],
-          value: ctx.view?.status.enabled ? "on" : "off",
-          pick: (value) => ctx.toggle(value === "on"),
+          checked: Boolean(ctx.view?.status.enabled),
+          toggle: (on) => ctx.toggle(on),
         },
         ...(ctx.busy
           ? [

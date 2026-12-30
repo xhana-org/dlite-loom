@@ -80,7 +80,8 @@ export function MatrixToggle(props: {
         }
       }
 
-      const color = checked ? "#ffffff" : "rgba(236, 233, 228, 0.72)";
+      const ink = getComputedStyle(btnEl).color || "#ffffff";
+      const color = checked ? ink : `color-mix(in srgb, ${ink} 72%, transparent)`;
       const start = performance.now();
       let last = start;
 

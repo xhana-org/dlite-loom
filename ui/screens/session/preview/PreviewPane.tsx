@@ -5,7 +5,7 @@ import ChevronsRight from "@lucide/solid/icons/chevrons-right";
 import FileDiff from "@lucide/solid/icons/file-diff";
 import Folder from "@lucide/solid/icons/folder";
 import Globe from "@lucide/solid/icons/globe";
-import House from "@lucide/solid/icons/house";
+import LayoutGrid from "@lucide/solid/icons/layout-grid";
 import Plus from "@lucide/solid/icons/plus";
 import Puzzle from "@lucide/solid/icons/puzzle";
 import RotateCw from "@lucide/solid/icons/rotate-cw";
@@ -173,7 +173,7 @@ export function PreviewPane(props: {
         <div class={css.toolbar}>
           <button type="button" class={`${css.tool} ${css.strong}`} aria-label="홈" data-tip="홈"
             aria-pressed={!active() && !newTab() ? "true" : "false"} onClick={openHome}>
-            <House aria-hidden="true" />
+            <LayoutGrid aria-hidden="true" />
           </button>
           <form class={css.addressBar} data-invalid={invalid() ? "yes" : undefined} onSubmit={e => void submit(e)}>
             <Search class={css.addressIcon} aria-hidden="true" />

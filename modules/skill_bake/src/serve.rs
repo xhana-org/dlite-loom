@@ -7,7 +7,7 @@ use crate::graph::Link;
 use crate::model::{Kind, Preset, Node, Words};
 use crate::plugins::{Listed, Offer, Placed, files, listed};
 use crate::project_file::Invalid;
-use crate::system_preset::{Joined, is_system};
+use crate::system_preset::is_system;
 use crate::slots::{attached, included};
 use crate::wiring::{PresetWiring, wiring};
 use crate::output::Output;
@@ -27,8 +27,6 @@ type Write = dyn Fn(&str, &Preset) -> Result<(), &'static str> + Send + Sync;
 type Decode = dyn Fn(crate::Shipped) -> Result<Preset, &'static str> + Send + Sync;
 type ReadMatched = dyn Fn(&str) -> Result<Option<Matched>, &'static str> + Send + Sync;
 type WriteMatched = dyn Fn(&str, &Matched) -> Result<(), &'static str> + Send + Sync;
-type ReadJoined = dyn Fn(&str) -> Result<Option<Joined>, &'static str> + Send + Sync;
-type WriteJoined = dyn Fn(&str, &Joined) -> Result<(), &'static str> + Send + Sync;
 
 /// A save of the editor's: the new version, and the nodes that reach seats untranslated.
 pub type Saved = (u64, Vec<String>);
@@ -44,9 +42,6 @@ pub struct PresetFiles {
     /// Preset `key`'s English with the texts each was translated from; `None` when none was kept.
     pub read_matched: Box<ReadMatched>,
     pub write_matched: Box<WriteMatched>,
-    /// The edges the user drew from preset `key`'s roles to system roles; none when none was kept.
-    pub read_joined: Box<ReadJoined>,
-    pub write_joined: Box<WriteJoined>,
     /// The keys of the presets kept as files.
     pub keys: Box<dyn Fn() -> Vec<String> + Send + Sync>,
     /// The preset that stands in for one whose file is gone.
@@ -86,10 +81,8 @@ pub struct ServedPresets {
     released: Arc<Mutex<HashMap<String, Released>>>,
     /// The presets saved since: seats do not read those saves yet.
     edited: Arc<Mutex<BTreeSet<String>>>,
-    /// The system preset, baked once: beside every user's preset, and none of it.
+    /// The system preset, baked once: app-only roles (e.g. security review) and shipped command words.
     system: Arc<Served>,
-    /// How a preset whose edges to system roles were never saved is joined to them.
-    joined: Joined,
 }
 
 /// A preset as seats are to read it, with what is kept beside it.
@@ -97,7 +90,6 @@ pub struct ServedPresets {
 struct Released {
     preset: Preset,
     matched: Matched,
-    joined: Joined,
 }
 
 /// A lock on what the presets share; `served` is taken before `released`.
@@ -159,7 +151,6 @@ impl ServedPresets {
     /// otherwise than the save served before (none for the first).
     pub fn new(mut files: PresetFiles, changed: impl Fn(&str, &[String]) + Send + Sync + 'static) -> Self {
         // It ships with the app, whose tests bake it.
-        let joined = files.system.take_joined();
         let told = files.system.told_commands().clone();
         files.system.fill_commands(&told);
         let mut system = passed(&files.system).expect("system_preset");
@@ -169,7 +160,7 @@ impl ServedPresets {
             system.entries.insert(role.clone(), role.clone());
         }
         let system = Arc::new(system);
-        Self { system, joined, files: Arc::new(files), revision: Arc::default(), changed: Arc::new(changed), served: Arc::default(), released: Arc::default(), edited: Arc::default() }
+        Self { system, files: Arc::new(files), revision: Arc::default(), changed: Arc::new(changed), served: Arc::default(), released: Arc::default(), edited: Arc::default() }
     }
 
     /// The preset the app ships, in the language set in the settings (else the first one shipped).
@@ -179,7 +170,7 @@ impl ServedPresets {
 
     /// `preset` as the editor opens a new one.
     pub fn fresh(&self, preset: Preset) -> Preset {
-        self.whole(preset).join(self.joined.clone())
+        self.whole(preset)
     }
 
     /// Every preset, the shipped one's first: its key, and its name, `None` when its file cannot be read.
@@ -240,10 +231,8 @@ impl ServedPresets {
 
     /// `preset` as files to hand on, without what holds on this computer alone.
     pub fn handed_on(&self, preset: Preset) -> Result<(Loom, Vec<(String, NodeFile)>), &'static str> {
-        // Which roles are joined to the app's own stays on this computer.
-        let (own, _) = preset.split();
-        own.check()?;
-        Ok(self.lean(own.shared()).files())
+        preset.check()?;
+        Ok(self.lean(preset.shared()).files())
     }
 
     /// The node at `path` of `preset` as a file of its own to hand on, with a name for it.
@@ -256,14 +245,9 @@ impl ServedPresets {
         crate::files::open_node(name, file, self.files.system.told_commands())
     }
 
-    /// Preset `key` as it stands, drawn with its edges to system roles.
-    fn drawn(&self, key: &str) -> Result<Preset, &'static str> {
-        Ok(self.current(key)?.join(self.joined(key)?))
-    }
-
     /// Preset `key` as the editor opens it, with the version a save must name.
     pub fn open(&self, key: &str) -> Result<(u64, Preset), &'static str> {
-        self.revision.read(|| self.drawn(key))
+        self.revision.read(|| self.current(key))
     }
 
     /// Every command the app comes with, in its own words: what a new command list starts from.
@@ -277,19 +261,18 @@ impl ServedPresets {
         if key == BUILTIN {
             return Err(Refused::Store("ARGS"));
         }
-        let (own, joined) = data.clone().split();
-        own.validate().map_err(Refused::Invalid)?;
+        data.validate().map_err(Refused::Invalid)?;
         let mut left = Vec::new();
         let revision = self.revision.commit(revision, || {
             // One that cannot be read is written over: the editor holds what it was.
             let now = self.current(key).ok();
-            if now.as_ref().is_none_or(|now| now.name != own.name) && self.taken(key, &own.name) {
+            if now.as_ref().is_none_or(|now| now.name != data.name) && self.taken(key, &data.name) {
                 return Err("NAME");
             }
-            let matched = own.matched(&self.matched(key, now.as_ref().unwrap_or(&own))?);
-            let (_, read) = self.as_read(&own, &matched, joined.clone(), &Placed::default()).map_err(|_| "INVALID")?;
-            left = untranslated(&own, &read);
-            self.store(key, &own, &joined, &matched)
+            let matched = data.matched(&self.matched(key, now.as_ref().unwrap_or(data))?);
+            let (_, read) = self.as_read(data, &matched, &Placed::default()).map_err(|_| "INVALID")?;
+            left = untranslated(data, &read);
+            self.store(key, data, &matched)
         }).map_err(Refused::Store)?;
         lock(&self.edited).insert(key.to_owned());
         Ok((revision, left))
@@ -311,18 +294,15 @@ impl ServedPresets {
         if key == BUILTIN || key == SHIPPED || (self.files.keys)().iter().any(|k| k == key) {
             return Err(Refused::Store("ARGS"));
         }
-        let (mut own, joined) = data.clone().split();
+        let mut own = data.clone();
         own.validate().map_err(Refused::Invalid)?;
         own.name = self.free_name(&own.name);
-        self.revision.change(|| self.store(key, &own, &joined, &own.matched(&Matched::new()))).map_err(Refused::Store)
+        self.revision.change(|| self.store(key, &own, &own.matched(&Matched::new()))).map_err(Refused::Store)
     }
 
     /// Writes what is new of the preset and of what is kept beside it.
-    fn store(&self, key: &str, own: &Preset, joined: &Joined, matched: &Matched) -> Result<(), &'static str> {
+    fn store(&self, key: &str, own: &Preset, matched: &Matched) -> Result<(), &'static str> {
         (self.files.write)(key, &self.lean(self.whole(own.clone())))?;
-        if self.joined(key).map_or(true, |kept| kept != *joined) {
-            (self.files.write_joined)(key, joined)?;
-        }
         if (self.files.read_matched)(key).map_or(true, |kept| kept.unwrap_or_default() != *matched) {
             (self.files.write_matched)(key, matched)?;
         }
@@ -335,8 +315,8 @@ impl ServedPresets {
         let key = &self.standing(key);
         let mut now = self.current(key)?;
         let revision = now.list_plugin(role, name).then(|| self.revision.change(|| {
-            let (joined, matched) = (self.joined(key)?, self.matched(key, &now)?);
-            self.store(key, &now, &joined, &matched)
+            let matched = self.matched(key, &now)?;
+            self.store(key, &now, &matched)
         })).transpose()?;
         let released = lock(&self.released).get(key).cloned();
         if let Some(mut released) = released && released.preset.list_plugin(role, name) {
@@ -348,7 +328,7 @@ impl ServedPresets {
     /// Serves `data` as preset `key` when it passes, wherever its seats are; they go on reading the version
     /// before when it does not.
     pub fn serve(&self, key: &str, data: &Preset) -> Result<(), &'static str> {
-        self.put(key, Released { preset: data.clone(), matched: self.matched(key, data)?, joined: self.joined(key)? })
+        self.put(key, Released { preset: data.clone(), matched: self.matched(key, data)? })
     }
 
     fn put(&self, key: &str, released: Released) -> Result<(), &'static str> {
@@ -390,10 +370,6 @@ impl ServedPresets {
         }
     }
 
-    fn joined(&self, key: &str) -> Result<Joined, &'static str> {
-        Ok((self.files.read_joined)(key)?.unwrap_or_else(|| self.joined.clone()))
-    }
-
     /// Preset `key`'s English with the texts each was translated from: as kept, else as `now` holds them.
     fn matched(&self, key: &str, now: &Preset) -> Result<Matched, &'static str> {
         Ok((self.files.read_matched)(key)?.unwrap_or_else(|| now.matched(&Matched::new())))
@@ -406,8 +382,6 @@ impl ServedPresets {
         if is_system(path) {
             return Ok(bake(&self.files.system, path));
         }
-        let (own, joined) = data.clone().split();
-        let data = &own;
         let before = self.matched(key, data)?;
         let matched = data.matched(&before);
         let stale = data.node(path).map(|node| crate::english::stale(&node, &matched)).unwrap_or_default();
@@ -415,21 +389,19 @@ impl ServedPresets {
         read.drop_moved(&matched);
         placed.on.extend(path.strip_prefix(PLUGINS).map(str::to_owned));
         read.fill_plugins((self.files.plugins)(), &placed);
-        read.fill_system(&self.files.system, joined);
         Ok(Output { stale, ..bake(&read, path) })
     }
 
     /// `released` as its seats read it where plugins `placed` are, when it passes.
     fn baked(&self, released: &Released, placed: &Placed) -> Result<Served, &'static str> {
-        Ok(self.as_read(&released.preset, &released.matched, released.joined.clone(), placed)?.0)
+        Ok(self.as_read(&released.preset, &released.matched, placed)?.0)
     }
 
-    fn as_read(&self, data: &Preset, matched: &Matched, joined: Joined, placed: &Placed) -> Result<(Served, Preset), &'static str> {
+    fn as_read(&self, data: &Preset, matched: &Matched, placed: &Placed) -> Result<(Served, Preset), &'static str> {
         data.check()?;
         let mut read = self.whole(data.clone());
         read.drop_moved(matched);
         read.fill_plugins((self.files.plugins)(), placed);
-        read.fill_system(&self.files.system, joined);
         Ok((passed(&read)?, read))
     }
 
@@ -455,7 +427,7 @@ impl ServedPresets {
             None => {
                 let preset = self.current(&copy.0).map_err(|_| "UNAVAILABLE")?;
                 let matched = self.matched(&copy.0, &preset).map_err(|_| "UNAVAILABLE")?;
-                Released { matched, joined: self.joined(&copy.0).map_err(|_| "UNAVAILABLE")?, preset }
+                Released { matched, preset }
             }
         };
         let preset = Arc::new(self.baked(&released, &copy.1).map_err(|_| "UNAVAILABLE")?);
@@ -470,27 +442,12 @@ impl ServedPresets {
         if key == BUILTIN || !lock(&self.edited).contains(&key) {
             return self.wiring(&key);
         }
-        let mut read = self.current(&key).ok()?;
-        read.fill_system(&self.files.system, self.joined(&key).ok()?);
-        Some(self.with_system(wiring(&read)))
-    }
-
-    /// Its roles are the user's to open in any preset; they talk to those an edge joins them to.
-    fn with_system(&self, mut wiring: PresetWiring) -> PresetWiring {
-        wiring.seats.extend(self.system.wiring.seats.iter().cloned());
-        for (role, peers) in self.system.wiring.peers.iter().filter(|(role, _)| self.system.wiring.seats.contains(role)) {
-            wiring.peers.entry(role.clone()).or_default().extend(peers.clone());
-        }
-        wiring
+        let read = self.current(&key).ok()?;
+        Some(wiring(&read))
     }
 }
 
 impl ServedPresets {
-    /// The system preset, for the editor to show.
-    pub fn system(&self) -> Preset {
-        self.files.system.drawn()
-    }
-
     /// The roles of preset `key`, its own alone.
     pub fn roles(&self, key: &str) -> Vec<String> {
         self.served(key, Placed::default()).map(|preset| preset.wiring.peers.keys().filter(|role| !is_system(role)).cloned().collect()).unwrap_or_default()
@@ -548,7 +505,7 @@ impl SeatPresets for ServedPresets {
         if preset == BUILTIN {
             return Some(PresetWiring::default());
         }
-        Some(self.with_system(self.served(preset, Placed::default()).ok()?.wiring.clone()))
+        Some(self.served(preset, Placed::default()).ok()?.wiring.clone())
     }
 }
 
@@ -580,11 +537,11 @@ fn entry_of<'a>(p: &'a Preset, key: &str) -> Option<Node<'a>> {
     p.edges.iter().filter(|e| e.to == key && rules.link_of(p, e) == Some(Link::Enter)).find_map(|e| p.node(&e.from))
 }
 
-/// What seats of role `key` read: the entry that enters the role, the role, and what each of them
+/// What seats of role `key` read: the preset's shared entry, the role, and what each of them
 /// reads as its own, and so on, each once. `None` when no role has that key.
 fn read_by<'a>(p: &'a Preset, key: &str) -> Option<Vec<Node<'a>>> {
     let role = p.node(key).filter(|n| n.kind == Kind::Role)?;
-    let mut read: Vec<Node> = entry_of(p, key).into_iter().chain([role]).collect();
+    let mut read: Vec<Node> = p.node("entry").into_iter().chain([role]).collect();
     let mut at = 0;
     while let Some(host) = read.get(at).cloned() {
         for node in attached(p, &host) {

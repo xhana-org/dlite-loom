@@ -1,9 +1,9 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { tint } from "../../../shared/tokens/color";
+import { mix, tint } from "../../../shared/tokens/color";
 import { responsive } from "../../../shared/tokens/responsive";
 import { vars } from "../../../shared/tokens/theme.css";
 
-const { color, font, radius, space, stroke, shadow, size } = vars;
+const { color, font, icon, radius, space, shadow, size } = vars;
 export const panel = style({
   width: "100%",
   display: "grid",
@@ -11,8 +11,7 @@ export const panel = style({
   padding: space[2],
   background: color.surface,
   borderRadius: radius["3xl"],
-  border: `${stroke[1]} solid ${color.border}`,
-  boxShadow: shadow.float,
+  boxShadow: `0 0 2px rgb(0 0 0 / .12), ${shadow.float}`,
   color: color.text,
   fontSize: font.size.sm,
 });
@@ -24,6 +23,7 @@ export const row = style({
   minWidth: 0,
 });
 export const controls = style({
+  isolation: "isolate",
   display: "flex",
   flexWrap: "nowrap",
   alignItems: "center",
@@ -110,9 +110,6 @@ export const modelCopy = style({
 globalStyle(`${model}[data-flow=yes] ${modelCopy}[aria-hidden=true]`, {
   "@media": { [responsive.reducedMotion]: { display: "none" } },
 });
-export const startLabel = style({
-  "@media": { [responsive.compact]: { display: "none" } },
-});
 export const start = style({});
 globalStyle(`${panel} ${start}`, {
   display: "inline-flex",
@@ -129,18 +126,32 @@ globalStyle(`${panel} ${start}`, {
   fontWeight: font.weight.semibold,
 });
 globalStyle(`${panel} ${start}[aria-label="시작"]`, {
-  "@media": {
-    [responsive.compact]: {
-      width: size[10],
-      height: size[10],
-      aspectRatio: "1",
-      padding: 0,
-      justifyContent: "center",
-      gap: 0,
-    },
-  },
+  position: "relative",
+  width: size[10],
+  height: size[10],
+  aspectRatio: "1",
+  padding: 0,
+  justifyContent: "center",
+  gap: 0,
+  boxShadow: "0 1px 2px rgb(0 0 0 / .2)",
 });
-globalStyle(`${panel} ${start}:enabled:hover`, { background: color.accent, color: color.onAccent, filter: "brightness(1.08)" });
+globalStyle(`${panel} ${start}[aria-label="시작"]::before`, {
+  content: '""',
+  position: "absolute",
+  inset: "-3px",
+  borderRadius: "inherit",
+  background: color.bg,
+  boxShadow: "inset 0 1px 3px rgb(0 0 0 / .28), inset 0 1px 1px rgb(0 0 0 / .14)",
+  zIndex: -1,
+  pointerEvents: "none",
+});
+globalStyle(`${panel} ${start}[aria-label="시작"] > svg.lucide`, {
+  width: icon.md,
+  height: icon.md,
+  strokeWidth: 2.2,
+  color: color.hover,
+});
+globalStyle(`${panel} ${start}:enabled:hover`, { background: mix(color.white, 10, color.accent), color: color.onAccent });
 globalStyle(`${panel} button:disabled`, { opacity: 0.5 });
 globalStyle(`${panel} ${controls} ${muted}`, { flex: "none", whiteSpace: "nowrap" });
 export const project = style({});

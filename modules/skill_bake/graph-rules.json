@@ -1,7 +1,7 @@
 {
   "ports": 12,
   "kinds": {
-    "Entry": { "holds": ["Skill", "Docs"] },
+    "Entry": { "stack": true, "holds": ["Skill", "Docs"] },
     "Role": { "stack": true, "holds": ["Skill", "Docs", "Command", "Plugin", "Model"] },
     "Skill": { "stack": true, "holds": ["Docs"] },
     "Docs": {},

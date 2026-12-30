@@ -197,14 +197,13 @@ test("chord labels", () => {
 
 test("preset menu opens new pipelines and offers files on the desktop", () => {
   const calls = [];
-  const handlers = Object.fromEntries(["newPipeline", "importPreset", "exportPreset", "importNode", "showSystem"].map((k) => [k, (on) => calls.push(on === undefined ? k : `${k} ${on}`)]));
-  const desktop = buildPresetMenu({ canManage: true, native: true, system: false, handlers });
-  assert.deepEqual(ids(desktop), ["new-pipeline", "|import-preset", "export-preset", "|import-node", "|system-nodes"]);
+  const handlers = Object.fromEntries(["newPipeline", "importPreset", "exportPreset", "importNode"].map((k) => [k, () => calls.push(k)]));
+  const desktop = buildPresetMenu({ canManage: true, native: true, handlers });
+  assert.deepEqual(ids(desktop), ["new-pipeline", "|import-preset", "export-preset", "|import-node"]);
   desktop.forEach((e) => e.run());
-  assert.deepEqual(calls, ["newPipeline", "importPreset", "exportPreset", "importNode", "showSystem true"]);
-  const web = buildPresetMenu({ canManage: false, native: false, system: true, handlers });
-  assert.deepEqual(ids(web), ["new-pipeline", "|system-nodes"]);
-  assert.ok(web[1].checked);
+  assert.deepEqual(calls, ["newPipeline", "importPreset", "exportPreset", "importNode"]);
+  const web = buildPresetMenu({ canManage: false, native: false, handlers });
+  assert.deepEqual(ids(web), ["new-pipeline"]);
   assert.ok(web[0].disabled);
 });
 

@@ -67,7 +67,7 @@ export const horizontalBar = style({
     background: color.border,
   },
 });
-globalStyle(`button.${horizontalBar}.${horizontalBar}[data-edge]`, {
+globalStyle(`button.${horizontalBar}.${horizontalBar}`, {
   padding: 0,
   minHeight: 0,
   border: 0,
@@ -78,15 +78,3 @@ globalStyle(`button.${horizontalBar}.${horizontalBar}[data-edge]`, {
     "flex-basis " + slide + ", margin " + slide + `, background ${motion.duration.fast} ${motion.ease.standard}`,
 });
 globalStyle(horizontalBar + ":hover::before", { background: neutral.muted });
-globalStyle(`button.${horizontalBar}.${horizontalBar}[data-edge=bottom]`, {
-  flexBasis: size[8],
-  marginBlock: 0,
-  background: color.border,
-  color: neutral.text,
-  cursor: "pointer",
-});
-globalStyle(horizontalBar + "[data-edge=bottom]::before", { display: "none" });
-globalStyle(`button.${horizontalBar}.${horizontalBar}[data-edge=bottom]:hover`, {
-  background: neutral.muted,
-  color: color.bg,
-});

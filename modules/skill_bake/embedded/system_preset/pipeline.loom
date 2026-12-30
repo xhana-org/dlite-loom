@@ -1,17 +1,6 @@
-edges = [
-    ["entry", "roles.system_builder"],
-    ["roles.orchestrator", "roles.system_builder"],
-]
+edges = []
 
 [nodes.entry]
-
-[nodes."roles.system_builder"]
-position = [-260, 8]
-stack = [
-    "roles.system_builder.commands",
-    "skills.system_plugin-authoring",
-    "skills.system_skill-authoring",
-]
 
 [nodes."roles.system_security-review"]
 

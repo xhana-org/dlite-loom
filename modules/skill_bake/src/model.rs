@@ -181,12 +181,14 @@ pub(crate) struct ModelList {
     pub(crate) model_preferences: Preferences,
 }
 
-/// Where the pipeline starts. It holds no stack: what it reads is joined to it by edges.
+/// Where the pipeline starts.
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Entry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) position: Option<Point>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) stack: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) blocks: Vec<TextBlock>,
     #[serde(default, skip_serializing_if = "EntrySettings::is_unset")]
@@ -331,6 +333,7 @@ impl<'a> Node<'a> {
 
     pub(crate) fn stack(&self) -> &'a [String] {
         match self.of {
+            Of::Entry(e) => &e.stack,
             Of::Role(r) => &r.stack,
             Of::Doc(d) => &d.stack,
             _ => &[],

@@ -44,6 +44,16 @@ test("renderMarkdown linkifies plain-text local paths including leading-slash Wi
   assert.match(html, /<\/a>\.<\/p>/);
 });
 
+test("renderMarkdown parses file:// Markdown links and stops plain-text paths before closing parens + Korean particles", () => {
+  const mdLink = renderMarkdown("명세([code-nav-gen2.md](file:///C:/Temp/code-nav-gen2.md))를 [TextEditor.tsx](file:///E:/Projects/TextEditor.tsx#L136-L143)에서 확인");
+  assert.match(mdLink, /\(<a href="file:\/\/\/C:\/Temp\/code-nav-gen2\.md"[^>]*data-link="file:\/\/\/C:\/Temp\/code-nav-gen2\.md"[^>]*data-link-kind="path"[^>]*>code-nav-gen2\.md<\/a>\)를 /);
+  assert.match(mdLink, /<a href="file:\/\/\/E:\/Projects\/TextEditor\.tsx#L136-L143"[^>]*data-link="file:\/\/\/E:\/Projects\/TextEditor\.tsx#L136-L143"[^>]*>TextEditor\.tsx<\/a>에서 확인/);
+
+  const bare = renderMarkdown("(file:///E:/Projects/TextEditor.tsx#L136-L143)에서 확인 (E:/Projects/a.ts)를");
+  assert.match(bare, /\(<a [^>]*data-link="file:\/\/\/E:\/Projects\/TextEditor\.tsx#L136-L143"[^>]*>file:\/\/\/E:\/Projects\/TextEditor\.tsx#L136-L143<\/a>\)에서 확인/);
+  assert.match(bare, /\(<a [^>]*data-link="E:\/Projects\/a\.ts"[^>]*>E:\/Projects\/a\.ts<\/a>\)를/);
+});
+
 test("renderMarkdown preserves bold emphasis markup", () => {
   const html = renderMarkdown("This is **important** and ~~removed~~.");
   assert.match(html, /<strong>important<\/strong>/);

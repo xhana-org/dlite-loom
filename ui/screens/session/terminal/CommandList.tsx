@@ -1,14 +1,12 @@
 import Pencil from "@lucide/solid/icons/pencil";
 import Trash from "@lucide/solid/icons/trash";
 import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
-import { followRowSwipe } from "../../../shared/interactions/horizontalPull";
 import { forgetCommand, rewriteCommand } from "../state/commandHistory";
 import { holdBack } from "../state/terminalBack";
 import { oneLine } from "../state/commandLine";
 import * as css from "./CommandList.css";
 
-/** The remembered commands that fit what is typed, the best one nearest the input field. A row swiped to the
- * left (or under the mouse) shows its edit and delete buttons. */
+/** The remembered commands that fit what is typed, the best one nearest the input field. */
 export function CommandList(props: {
   commands: readonly string[];
   /** The place in `commands` of the one the arrows are on; -1 for none. */
@@ -18,33 +16,11 @@ export function CommandList(props: {
   onEdited: () => void;
 }) {
   let list!: HTMLUListElement;
-  const [revealed, setRevealed] = createSignal<string | null>(null);
   const [editing, setEditing] = createSignal<string | null>(null);
-  let swipe: ReturnType<typeof followRowSwipe> | undefined;
-  /** The touch moved a row, so its click is none. */
-  let swiped = false;
 
   createEffect(() => props.picked, at => {
     if (at >= 0) list.children[at]?.scrollIntoView({ block: "nearest" });
   });
-
-  function beginSwipe(e: TouchEvent, command: string, track: HTMLElement, actions: HTMLElement) {
-    endSwipe(e);
-    swiped = false;
-    if (e.touches.length !== 1 || actions.contains(e.target as Node)) return;
-    const open = revealed() === command;
-    swipe = followRowSwipe(e, open, track, actions, {
-      begin() {
-        if (!open) setRevealed(() => null);
-        swiped = true;
-      },
-      settle: shown => setRevealed(() => shown ? command : null),
-    });
-  }
-  function endSwipe(e: TouchEvent) {
-    swipe?.end(e);
-    swipe = undefined;
-  }
 
   function finish(from: string, to: string | null) {
     setEditing(() => null);
@@ -53,41 +29,27 @@ export function CommandList(props: {
   }
 
   return <ul ref={list} class={css.list} aria-label="최근 명령어" data-gesture="">
-    <For each={props.commands}>{(command, index) => {
-      let track!: HTMLDivElement, actions!: HTMLDivElement;
-      const open = () => revealed() === command;
-      return <li class={css.row} data-picked={index() === props.picked ? "" : undefined}
-        onPointerEnter={e => {
-          if (e.pointerType !== "mouse") return;
-          track.style.setProperty("--actions-width", `${actions.getBoundingClientRect().width}px`);
-          setRevealed(() => command);
-        }}
-        onPointerLeave={e => { if (e.pointerType === "mouse") setRevealed(() => null); }}
-        onTouchStart={e => { if (editing() !== command) beginSwipe(e, command, track, actions); }}
-        onTouchMove={e => swipe?.move(e)} onTouchEnd={endSwipe} onTouchCancel={endSwipe}>
+    <For each={props.commands}>{(command, index) =>
+      <li class={css.row} data-picked={index() === props.picked ? "" : undefined}>
         <Show when={editing() !== command} fallback={
           <Editor command={command} onDone={(to, typed) => { finish(command, to); if (typed) props.onEdited(); }} />}>
-          <div ref={track} class={css.track} data-open={open() ? "" : undefined}>
+          <div class={css.track}>
             {/* A press keeps the focus, and so a phone's keyboard, in the input field. */}
             <button type="button" class={css.command} tabindex={-1} title={command}
               onPointerDown={e => e.preventDefault()}
-              onClick={e => {
-                if (swiped && e.detail) return;
-                setRevealed(() => null);
-                props.onPick(command);
-              }}>{command}</button>
-            <div ref={actions} class={css.actions} inert={!open()}>
+              onClick={() => props.onPick(command)}>{command}</button>
+            <div class={css.actions}>
               <button type="button" class={css.action} tabindex={-1} aria-label={command + " 편집"} data-tip="편집"
                 onPointerDown={e => e.preventDefault()}
-                onClick={() => { setRevealed(() => null); setEditing(() => command); }}><Pencil aria-hidden="true" /></button>
+                onClick={() => setEditing(() => command)}><Pencil aria-hidden="true" /></button>
               <button type="button" class={css.action} data-danger="" tabindex={-1} aria-label={command + " 삭제"} data-tip="삭제"
                 onPointerDown={e => e.preventDefault()}
-                onClick={() => { setRevealed(() => null); forgetCommand(command); }}><Trash aria-hidden="true" /></button>
+                onClick={() => forgetCommand(command)}><Trash aria-hidden="true" /></button>
             </div>
           </div>
         </Show>
-      </li>;
-    }}</For>
+      </li>
+    }</For>
   </ul>;
 }
 

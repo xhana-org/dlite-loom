@@ -30,11 +30,10 @@ export const output = style({
 globalStyle(output + " [data-link]", {
   cursor: "pointer",
   textUnderlineOffset: "3px",
-  textDecorationColor: color.accent,
+  textDecorationColor: color.textMuted,
 });
-globalStyle(output + " [data-link]:hover", {
-  outline: stroke[1] + " solid " + color.accent,
-  borderRadius: radius.xs,
+globalStyle(output + " [data-link]:is(:hover, [data-link-hover])", {
+  textDecorationLine: "underline",
 });
 
 // Shown while files are dragged over the terminal; never takes the pointer.

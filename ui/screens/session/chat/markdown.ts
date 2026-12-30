@@ -42,13 +42,14 @@ export function detectLinkTarget(raw: string): DetectedLink | null {
 }
 
 // Matches local paths inside plain prose text (URLs are already handled by markdown-it's linkify).
+const PATH_CHAR = String.raw`[^\s<>"'\`)\]}]`;
 const PATH_IN_TEXT = new RegExp(
   [
-    String.raw`(?:file:\/\/|vscode:\/\/file\/)[^\s<>"'\`]+`,
-    String.raw`\/+[A-Za-z]:[\\/][^\s<>"'\`]+`,
-    String.raw`[A-Za-z]:[\\/][^\s<>"'\`]+`,
-    String.raw`~[\\/][^\s<>"'\`]+`,
-    String.raw`\.\.?[\\/][^\s<>"'\`]+`,
+    String.raw`(?:file:\/\/|vscode:\/\/file\/)${PATH_CHAR}+(?:${POSITION_SUFFIX})?`,
+    String.raw`\/+[A-Za-z]:[\\/]${PATH_CHAR}+(?:${POSITION_SUFFIX})?`,
+    String.raw`[A-Za-z]:[\\/]${PATH_CHAR}+(?:${POSITION_SUFFIX})?`,
+    String.raw`~[\\/]${PATH_CHAR}+(?:${POSITION_SUFFIX})?`,
+    String.raw`\.\.?[\\/]${PATH_CHAR}+(?:${POSITION_SUFFIX})?`,
     String.raw`(?:[A-Za-z0-9._+-]+[\\/])+[A-Za-z0-9._@-]+\.[A-Za-z][A-Za-z0-9]{0,11}(?:${POSITION_SUFFIX})?`,
   ].join("|"),
   "g"
@@ -77,6 +78,8 @@ function hasValidBoundaryBefore(text: string, index: number): boolean {
 // Agent replies are Markdown. Raw HTML in them is shown as text, never run; links open outside
 // the app (the feed hands `data-link` to the host, which opens only what the conversation holds).
 const md = new MarkdownIt({ html: false, linkify: true }).use(mathSyntax);
+const defaultValidateLink = md.validateLink;
+md.validateLink = (url: string) => defaultValidateLink(url) || URI_PATH_EXACT.test(url.trim());
 type Token = ReturnType<typeof md.parse>[number];
 
 md.core.ruler.after("linkify", "linkify_paths", state => {

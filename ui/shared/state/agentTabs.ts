@@ -4,7 +4,6 @@ import { createContext, createEffect, createMemo, createSignal, onSettled, useCo
 import { chatRoles, type Activity, type ChatRole } from "../../services/agents";
 import { agentLabel, STANDALONE } from "./agentLabels";
 import { registry } from "./agentRegistry";
-import { isSystemNode, systemShown } from "./systemNodes";
 
 const DRAFT_PREFIX = "loom.draft." + activeHost.id + ".";
 export const reloadDraftKey = (id: string) => DRAFT_PREFIX + id;
@@ -53,8 +52,8 @@ export function createAgentTabs(presetOf: (tab: string) => string, activity: (ta
     return () => { live = false; };
   });
 
-  /** The roles a new session can take; the system one only while this device shows them. */
-  const roles = (id: string) => (catalog().get(presetOf(id)) ?? []).filter(row => systemShown() || !isSystemNode(row.key));
+  /** The roles a new session can take. */
+  const roles = (id: string) => catalog().get(presetOf(id)) ?? [];
   /** The role a new session takes: as picked, else the one last started with. None before the user's first start, or
    * when its preset has no such role: theirs to pick. */
   function role(id: string): string | undefined {
