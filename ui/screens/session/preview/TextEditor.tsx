@@ -43,8 +43,6 @@ export function TextEditor(props: {
 }) {
   let input!: HTMLTextAreaElement, painted!: HTMLPreElement, stack!: HTMLDivElement;
   let composing = false;
-  /** The caret has not moved since this editor opened at a jump's place: Alt+Left goes back, not a word left. */
-  let landed = false;
   const [list, setList] = createSignal<{ ask: JumpAsk; query: CodeQuery; found: CodeFound | null } | null>(null);
   const start = props.text.replace(/\r\n/g, "\n");
   let saved = start, revision = props.revision;
@@ -154,13 +152,12 @@ export function TextEditor(props: {
     if (e.key === "F12" && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       void lookUp(e.shiftKey ? "references" : e.altKey ? "implementations" : "definition");
-    } else if (e.key === "ArrowLeft" && e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && landed && props.onBack) {
+    } else if (e.key === "ArrowLeft" && e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && props.onBack) {
       e.preventDefault();
       props.onBack();
-    } else if (!["Shift", "Control", "Alt", "Meta"].includes(e.key)) landed = false;
+    }
   }
   function navClick(e: MouseEvent) {
-    landed = false;
     if (composing || !(e.ctrlKey || e.metaKey)) return;
     e.preventDefault();
     void lookUp(e.shiftKey ? "references" : e.altKey ? "implementations" : "definition", { x: e.clientX, y: e.clientY });
@@ -199,7 +196,6 @@ export function TextEditor(props: {
     const box = pane.getBoundingClientRect();
     pane.scrollTop += rect.top - box.top - box.height / 2;
     flash(range.getBoundingClientRect().top, rect.height);
-    landed = true;
   }
 
   onSettled(() => {
