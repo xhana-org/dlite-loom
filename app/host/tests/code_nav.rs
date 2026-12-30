@@ -52,5 +52,5 @@ fn a_tsx_component_reaches_what_it_imports_by_property_element_and_handed_name()
     assert_eq!(places(at(text, "mode: Mode", "Mode")), [("ui/Foo.types.ts".to_owned(), Tier::Imported)]);
 
     let refs = nav.references(root, Ask::Name { name: "header".into(), from: Some("ui/Foo.css.ts".into()) }, 20).unwrap();
-    assert_eq!(refs.hits.first().map(|h| (h.file.as_str(), h.tier, h.kind.as_str())), Some(("ui/Foo.tsx", Tier::Importer, "member")));
+    assert_eq!(refs.hits.first().map(|h| (h.file.as_str(), h.tier)), Some(("ui/Foo.tsx", Tier::Importer)));
 }

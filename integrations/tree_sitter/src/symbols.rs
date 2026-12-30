@@ -1,9 +1,10 @@
-//! Symbols by the adapter's `tags.scm`, imports by its `imports.scm` and local scopes by its `locals.scm`. Nothing
-//! here knows a language: what a language has is what its queries capture.
+//! Definitions and implementations by the adapter's `tags.scm`, imports by its `imports.scm`, local scopes by its
+//! `locals.scm`, and references by the syntax tree itself: every name in it outside comments, strings and literals,
+//! where nothing is defined. Nothing here knows a language.
 
 use super::{Adapter, Grammar, Languages, LIMIT};
 use loom_contract::{CodeSyntax, FileSymbols, Point, Tag, TagRole};
-use std::{collections::HashSet, ops::Range, path::Path};
+use std::{collections::{HashMap, HashSet}, ops::Range, path::Path};
 use tree_sitter::{Query, QueryCursor, StreamingIterator, Tree};
 
 /// A compiled `tags.scm`, with what each of its captures means.
@@ -55,6 +56,40 @@ impl<'a> Lines<'a> {
             units += ch.len_utf16();
         }
         Some(end)
+    }
+}
+
+/// Subtrees whose words are not the program's names, by the words tree-sitter grammars name them with.
+fn quoted(kind: &str) -> bool {
+    ["comment", "string", "literal", "char", "regex", "heredoc", "number", "integer", "float"].iter().any(|w| kind.contains(w))
+}
+
+/// Whether a leaf's text is a name: a letter, `_` or `$`, then those or digits.
+fn is_name(text: &str) -> bool {
+    let mut chars = text.chars();
+    text.len() <= 128 && chars.next().is_some_and(|c| c.is_alphabetic() || c == '_' || c == '$')
+        && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '$')
+}
+
+/// Every named leaf of the tree that is a name, outside comments, strings and literals, with the byte it starts at.
+/// A leaf named for its own text (`self`, `true`, `None`) is a word of the language, not a name.
+fn names(tree: &Tree, bytes: &[u8], mut each: impl FnMut(&str, usize)) {
+    let mut cursor = tree.walk();
+    'walk: loop {
+        let node = cursor.node();
+        if !node.is_extra() && !quoted(node.kind()) {
+            if node.child_count() == 0 {
+                if let Ok(text) = node.utf8_text(bytes) {
+                    if node.is_named() && is_name(text) && !text.eq_ignore_ascii_case(node.kind()) { each(text, node.start_byte()); }
+                }
+            } else if cursor.goto_first_child() {
+                continue;
+            }
+        }
+        loop {
+            if cursor.goto_next_sibling() { continue 'walk; }
+            if !cursor.goto_parent() { break 'walk; }
+        }
     }
 }
 
@@ -111,6 +146,17 @@ impl CodeSyntax<Path> for Languages {
                 found.push(Tag { role, kind, name: text.to_owned(), at });
             }
         }
+        // References come from the tree; a place the tags also mark (a call) keeps their word for it.
+        let labels: HashMap<Point, String> = found.iter().filter(|t| t.role == TagRole::Reference).map(|t| (t.at, t.kind.clone())).collect();
+        found.retain(|t| t.role != TagRole::Reference);
+        let defined: HashSet<Point> = found.iter().filter(|t| t.role == TagRole::Definition).map(|t| t.at).collect();
+        names(&tree, bytes, |name, byte| {
+            let at = lines.point(byte);
+            if !defined.contains(&at) {
+                let kind = labels.get(&at).cloned().unwrap_or_else(|| "name".to_owned());
+                found.push(Tag { role: TagRole::Reference, kind, name: name.to_owned(), at });
+            }
+        });
         let mut imports = Vec::new();
         if let Some(query) = &grammar.imports {
             let import = query.capture_names().iter().position(|n| *n == "import").map(|i| i as u32);

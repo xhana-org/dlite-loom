@@ -126,13 +126,13 @@ fn a_definition_the_asking_file_reaches_hides_others_of_the_name() {
 
 #[test]
 fn a_local_in_scope_comes_before_anything_by_name() {
-    let dir = tree(&[("a.t", "def x\nlocal x\nref x\n"), ("b.t", "def x\n")]);
+    let dir = tree(&[("a.t", "def x\nlocal x\nref x\n  x + 1\n"), ("b.t", "def x\n")]);
     let (nav, ..) = nav();
     let found = nav.definition(dir.path(), Ask::At { file: "a.t".into(), line: 2, column: Some(4) }, 20).unwrap();
     assert_eq!(places(&found), [("a.t".into(), 2, Tier::Local), ("a.t".into(), 1, Tier::File)]);
-    // An absolute path in the tree, and a line without a column: the first tag on it.
+    // An absolute path in the tree, and a line without a column: the first name on it.
     let file = dir.path().join("a.t").to_string_lossy().into_owned();
-    let found = nav.definition(dir.path(), Ask::At { file, line: 2, column: None }, 20).unwrap();
+    let found = nav.definition(dir.path(), Ask::At { file, line: 3, column: None }, 20).unwrap();
     assert_eq!(found.name, "x");
 }
 
@@ -220,4 +220,13 @@ fn an_agent_s_target_is_a_place_when_its_file_is_in_the_tree() {
     assert!(matches!(Ask::read(root, "missing.t:3", None), Ask::Name { .. }));
     assert_eq!(answer::word_at("  let café_1 = x;", 7), Some(("café_1".into(), 6)));
     assert_eq!(answer::word_at("foo(", 3), Some(("foo".into(), 0)), "just after a name");
+}
+
+#[test]
+fn a_file_no_adapter_reads_is_unsupported_not_empty() {
+    let dir = tree(&[("notes.md", "def Store\n"), ("a.t", "def Store\n")]);
+    let (nav, ..) = nav();
+    let asked = nav.definition(dir.path(), Ask::At { file: "notes.md".into(), line: 0, column: Some(4) }, 20);
+    assert_eq!(asked.err(), Some("UNSUPPORTED"));
+    assert_eq!(nav.definition(dir.path(), name("Store", None), 20).unwrap().total, 1, "a name is still found in what is read");
 }

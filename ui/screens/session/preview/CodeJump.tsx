@@ -24,13 +24,14 @@ export function CodeJump(props: {
 }) {
   let panel!: HTMLDivElement;
   const [query, setQuery] = createSignal(props.query);
-  const [found, setFound] = createSignal<CodeFound | null | "loading">(props.found ?? "loading");
+  const [found, setFound] = createSignal<CodeFound | null | "loading" | "unsupported">(props.found ?? "loading");
   let asked = 0;
   async function show(next: CodeQuery) {
     setQuery(() => next);
     setFound(() => "loading");
     const mine = ++asked;
-    const answer = await findCode(next, props.ask.path, props.ask.line, props.ask.column).catch(() => null);
+    const answer = await findCode(next, props.ask.path, props.ask.line, props.ask.column)
+      .catch(error => error === "UNSUPPORTED" ? "unsupported" as const : null);
     if (mine === asked) setFound(() => answer);
   }
   // Below the place asked from, kept on the screen.
@@ -46,7 +47,7 @@ export function CodeJump(props: {
     window.addEventListener("pointerdown", press, true);
     return () => { window.removeEventListener("keydown", key, true); window.removeEventListener("pointerdown", press, true); };
   });
-  const answer = () => { const f = found(); return f === "loading" ? null : f; };
+  const answer = () => { const f = found(); return f === "loading" || f === "unsupported" ? null : f; };
   return <Portal>
     <div ref={node => { panel = node; }} class={css.panel} role="dialog" aria-label="코드 위치">
       <div class={css.head}>
@@ -56,7 +57,8 @@ export function CodeJump(props: {
         </For>
       </div>
       <Show when={found() !== "loading"} fallback={<div class={css.note}>찾는 중…</div>}>
-        <Show when={answer()?.hits.length ? answer() : null} fallback={<div class={css.note}>찾지 못했어요.</div>}>{f =>
+        <Show when={answer()?.hits.length ? answer() : null}
+          fallback={<div class={css.note}>{found() === "unsupported" ? "이 파일 형식은 코드 탐색을 지원하지 않아요." : "찾지 못했어요."}</div>}>{f =>
           <div class={css.list}>
             <For each={f().hits}>{hit =>
               <button type="button" class={css.item} onClick={() => props.onPick(placeOf(f(), hit), hit.line)}>

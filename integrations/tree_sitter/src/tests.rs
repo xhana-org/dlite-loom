@@ -184,7 +184,43 @@ export function Foo() {
     #[test]
     fn a_property_read_a_jsx_element_and_a_handed_name_are_references() {
         let found = Languages::new(&[shipped()]).symbols(Path::new("Foo.tsx"), COMPONENT).unwrap();
-        let used = |name: &str, kind: &str| found.tags.iter().any(|t| t.role == TagRole::Reference && t.name == name && t.kind == kind);
-        assert!(used("header", "member") && used("CompactDropdown", "jsx") && used("switchTo", "value"), "{:?}", found.tags);
+        let used = |name: &str| found.tags.iter().any(|t| t.role == TagRole::Reference && t.name == name);
+        assert!(used("header") && used("CompactDropdown") && used("switchTo") && used("css"), "{:?}", found.tags);
+        // Nothing in a string or a comment, and no word of the language.
+        assert!(!used("a") && !used("b"), "the type's string literals");
+    }
+}
+
+mod beyond_typescript {
+    use super::*;
+    use loom_contract::{CodeSyntax, TagRole};
+
+    /// The names a file defines and the names it uses, by its adapter and its tree.
+    fn read(path: &str, text: &str) -> (Vec<String>, Vec<String>) {
+        let found = Languages::new(&[shipped()]).symbols(Path::new(path), text).unwrap();
+        let of = |role| found.tags.iter().filter(|t| t.role == role).map(|t| t.name.clone()).collect();
+        (of(TagRole::Definition), of(TagRole::Reference))
+    }
+
+    #[track_caller]
+    fn check(path: &str, text: &str, defined: &[&str], not_defined: &[&str], used: &[&str], not_used: &[&str]) {
+        let (defs, refs) = read(path, text);
+        for name in defined { assert!(defs.iter().any(|d| d == name), "{path}: {name} not defined in {defs:?}"); }
+        for name in not_defined { assert!(!defs.iter().any(|d| d == name), "{path}: {name} defined in {defs:?}"); }
+        for name in used { assert!(refs.iter().any(|r| r == name), "{path}: {name} not used in {refs:?}"); }
+        for name in not_used { assert!(!refs.iter().any(|r| r == name), "{path}: {name} used in {refs:?}"); }
+    }
+
+    #[test]
+    fn each_language_s_top_level_values_are_defined_and_its_properties_and_values_are_used() {
+        check("a.rs", "const MAX: u32 = 1;\nstatic NAME: &str = \"quoted\";\nfn f(cfg: Cfg) -> u32 {\n    const LOCAL: u32 = 2; // noted\n    self.go(cfg.limit, MAX)\n}\n",
+            &["MAX", "NAME", "f"], &["LOCAL"], &["limit", "MAX", "cfg", "Cfg", "go"], &["quoted", "noted", "self", "NAME"]);
+        check("a.py", "LIMIT = 3\ntype Alias = int\ndef f(cfg):\n    local = 1\n    return cfg.limit + LIMIT  # noted\n",
+            &["LIMIT", "Alias", "f"], &["local"], &["limit", "LIMIT", "cfg"], &["noted"]);
+        check("a.go", "package a\nconst Max = 1\nvar Name = \"quoted\"\ntype ID = int\nfunc f() { x := cfg.Limit; _ = Max; _ = x }\n",
+            &["Max", "Name", "ID", "f"], &["x"], &["Limit", "Max", "cfg"], &["quoted"]);
+        check("a.kt", "val limit = 1\nfun f(c: Config) = c.size + limit\n", &["limit", "f"], &[], &["size", "limit", "Config"], &[]);
+        check("a.swift", "typealias ID = Int\nlet limit = 1\nfunc f(c: Config) -> Int { return c.size + limit }\n",
+            &["ID", "limit", "f"], &[], &["size", "limit", "Config"], &[]);
     }
 }

@@ -67,7 +67,7 @@ pub fn tree_root(folder: &Path) -> PathBuf {
     folder.ancestors().find(|dir| dir.join(".git").exists()).unwrap_or(folder).to_owned()
 }
 
-/// Where a symbol is in the index.
+/// A place found, as an answer gives it.
 #[derive(Clone)]
 struct Site {
     file: String,
@@ -75,20 +75,41 @@ struct Site {
     kind: String,
 }
 
-/// One file as read: its tags and its imports as written.
+/// A place in the index, 16 bytes: its file and its kind by number. Every name of a tree has these.
+#[derive(Clone, Copy)]
+struct Spot {
+    file: u32,
+    at: Point,
+    kind: u16,
+}
+
+/// One file as read by its adapter, before it goes in the index.
 #[derive(Default)]
-struct Entry {
+struct Read {
     tags: Vec<Tag<String>>,
+    specs: Vec<String>,
+}
+
+/// One file in the index: its number, the names it has places under (per role), its imports as written.
+struct Entry {
+    id: u32,
+    names: Vec<(TagRole, u32)>,
     specs: Vec<String>,
 }
 
 #[derive(Default)]
 struct Index {
     files: HashMap<String, Entry>,
+    /// File number → path; empty for one gone. A file read again keeps its number.
+    paths_of: Vec<String>,
+    /// Names and kinds, each kept once.
+    names: HashMap<Box<str>, u32>,
+    kinds: Vec<String>,
+    kind_ids: HashMap<String, u16>,
     /// By name, per role.
-    defs: HashMap<String, Vec<Site>>,
-    refs: HashMap<String, Vec<Site>>,
-    impls: HashMap<String, Vec<Site>>,
+    defs: HashMap<u32, Vec<Spot>>,
+    refs: HashMap<u32, Vec<Spot>>,
+    impls: HashMap<u32, Vec<Spot>>,
     paths: Paths,
     /// File → the files its imports name, and back.
     imports: HashMap<String, HashSet<String>>,
@@ -98,7 +119,7 @@ struct Index {
 }
 
 impl Index {
-    fn sites(&mut self, role: TagRole) -> &mut HashMap<String, Vec<Site>> {
+    fn sites(&mut self, role: TagRole) -> &mut HashMap<u32, Vec<Spot>> {
         match role {
             TagRole::Definition => &mut self.defs,
             TagRole::Reference => &mut self.refs,
@@ -106,27 +127,57 @@ impl Index {
         }
     }
 
-    fn put(&mut self, file: String, entry: Entry) {
+    fn name_id(&mut self, name: &str) -> u32 {
+        if let Some(&id) = self.names.get(name) { return id; }
+        let id = self.names.len() as u32;
+        self.names.insert(name.into(), id);
+        id
+    }
+
+    fn kind_id(&mut self, kind: &str) -> u16 {
+        if let Some(&id) = self.kind_ids.get(kind) { return id; }
+        let id = self.kinds.len() as u16;
+        self.kinds.push(kind.to_owned());
+        self.kind_ids.insert(kind.to_owned(), id);
+        id
+    }
+
+    fn put(&mut self, file: String, read: Read) {
+        let id = self.files.get(&file).map(|e| e.id);
         self.take(&file);
-        for tag in &entry.tags {
-            let site = Site { file: file.clone(), at: tag.at, kind: tag.kind.clone() };
-            self.sites(tag.role).entry(tag.name.clone()).or_default().push(site);
+        let id = id.unwrap_or_else(|| { self.paths_of.push(String::new()); self.paths_of.len() as u32 - 1 });
+        self.paths_of[id as usize] = file.clone();
+        let mut names = Vec::new();
+        for tag in read.tags {
+            let (name, kind) = (self.name_id(&tag.name), self.kind_id(&tag.kind));
+            self.sites(tag.role).entry(name).or_default().push(Spot { file: id, at: tag.at, kind });
+            names.push((tag.role, name));
         }
-        self.files.insert(file, entry);
+        names.sort_unstable_by_key(|&(role, name)| (role as u8, name));
+        names.dedup();
+        self.files.insert(file, Entry { id, names, specs: read.specs });
     }
 
     fn take(&mut self, file: &str) {
         let Some(old) = self.files.remove(file) else { return };
-        for tag in old.tags {
-            let sites = self.sites(tag.role);
-            if let Some(list) = sites.get_mut(&tag.name) {
-                list.retain(|s| s.file != file);
-                if list.is_empty() { sites.remove(&tag.name); }
+        for (role, name) in old.names {
+            let sites = self.sites(role);
+            if let Some(list) = sites.get_mut(&name) {
+                list.retain(|s| s.file != old.id);
+                if list.is_empty() { sites.remove(&name); }
             }
         }
+        self.paths_of[old.id as usize].clear();
         for target in self.imports.remove(file).unwrap_or_default() {
             if let Some(from) = self.importers.get_mut(&target) { from.remove(file); }
         }
+    }
+
+    /// The places of `name` in `role`, as answers give them.
+    fn find(&self, role: TagRole, name: &str) -> Vec<Site> {
+        let sites = match role { TagRole::Definition => &self.defs, TagRole::Reference => &self.refs, TagRole::Implementation => &self.impls };
+        let Some(spots) = self.names.get(name).and_then(|id| sites.get(id)) else { return Vec::new() };
+        spots.iter().map(|s| Site { file: self.paths_of[s.file as usize].clone(), at: s.at, kind: self.kinds[s.kind as usize].clone() }).collect()
     }
 
     /// The files `file`'s imports name, by the adapter's index names and languages.
@@ -231,14 +282,14 @@ where
     }
 
     /// One file read by its adapter; a file the adapter fails on, even by panicking, reads as empty.
-    fn read(&self, root: &Path, file: &str) -> Option<Entry> {
+    fn read(&self, root: &Path, file: &str) -> Option<Read> {
         let text = self.files.read(&root.join(file))?;
         let symbols = catch_unwind(AssertUnwindSafe(|| self.syntax.symbols(Path::new(file), &text))).ok().flatten();
-        Some(symbols.map_or_else(Entry::default, |s| Entry { tags: s.tags.into_iter().collect(), specs: s.imports.into_iter().collect() }))
+        Some(symbols.map_or_else(Read::default, |s| Read { tags: s.tags.into_iter().collect(), specs: s.imports.into_iter().collect() }))
     }
 
     /// Files read side by side.
-    fn read_all(&self, root: &Path, files: Vec<String>) -> Vec<(String, Entry)> {
+    fn read_all(&self, root: &Path, files: Vec<String>) -> Vec<(String, Read)> {
         let next = std::sync::atomic::AtomicUsize::new(0);
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 8);
         let done = Mutex::new(Vec::with_capacity(files.len()));
@@ -309,14 +360,16 @@ where
     }
 
     /// The name asked about, the file it is asked from and the place in it.
-    fn subject(&self, root: &Path, index: &Index, ask: Ask) -> Result<(String, Option<String>, Option<Point>)> {
+    fn subject(&self, root: &Path, ask: Ask) -> Result<(String, Option<String>, Option<Point>)> {
         match ask {
             Ask::Name { name, from } => Ok((name, from.map(|f| Self::relative(root, &f)), None)),
             Ask::At { file, line, column } => {
                 let file = Self::relative(root, &file);
                 let text = self.files.read(&root.join(&file)).ok_or("NO_FILE")?;
                 let row = text.lines().nth(line as usize).ok_or("NO_SYMBOL")?;
-                let column = column.or_else(|| index.files.get(&file)?.tags.iter().filter(|t| t.at.line == line).map(|t| t.at.column).min());
+                if !self.syntax.navigable(Path::new(&file)) { return Err("UNSUPPORTED"); }
+                // Without a column, the line's first name.
+                let column = column.or_else(|| answer::first_name(row));
                 let (name, start) = answer::word_at(row, column.unwrap_or(0)).ok_or("NO_SYMBOL")?;
                 Ok((name, Some(file), Some(Point { line, column: start })))
             }
@@ -331,14 +384,14 @@ where
             });
             if let Some(point) = local { hits.push((Tier::Local, Site { file: file.to_owned(), at: point, kind: "local".into() })); }
         }
-        for site in index.defs.get(name).into_iter().flatten() {
+        for site in index.find(TagRole::Definition, name) {
             let tier = match from {
                 Some(from) if site.file == from => Tier::File,
                 Some(from) if index.imports(from, &site.file) => Tier::Imported,
                 Some(from) if folder(from) == folder(&site.file) => Tier::Folder,
                 _ => Tier::Workspace,
             };
-            hits.push((tier, site.clone()));
+            hits.push((tier, site));
         }
         // What the asking file reaches is the answer when there is any: others of the name are noise.
         if hits.iter().any(|(t, _)| *t <= Tier::Imported) { hits.retain(|(t, _)| *t <= Tier::Imported); }
@@ -349,12 +402,11 @@ where
     /// files and the asking one, then the rest.
     fn users(&self, index: &Index, role: TagRole, name: &str, from: Option<&str>, defs: &[(Tier, Site)]) -> Vec<(Tier, Site)> {
         let def_files: HashSet<&str> = defs.iter().map(|(_, s)| s.file.as_str()).collect();
-        let sites = match role { TagRole::Implementation => &index.impls, _ => &index.refs };
-        sites.get(name).into_iter().flatten().map(|site| {
+        index.find(role, name).into_iter().map(|site| {
             let tier = if def_files.iter().any(|d| index.imports(&site.file, d)) { Tier::Importer }
                 else if def_files.contains(site.file.as_str()) || from == Some(site.file.as_str()) { Tier::File }
                 else { Tier::Other };
-            (tier, site.clone())
+            (tier, site)
         }).collect()
     }
 
@@ -363,7 +415,7 @@ where
         let tree = self.tree(root);
         self.refresh(&tree);
         let index = tree.index.read().unwrap_or_else(PoisonError::into_inner);
-        let (name, from, at) = self.subject(root, &index, ask)?;
+        let (name, from, at) = self.subject(root, ask)?;
         let defs = self.definitions(root, &index, &name, from.as_deref(), at);
         let hits = match role {
             TagRole::Definition => defs,
@@ -386,6 +438,14 @@ where
     /// Where the name is used.
     pub fn references(&self, root: &Path, ask: Ask, limit: usize) -> Result<Found> {
         self.ask(root, ask, TagRole::Reference, limit)
+    }
+
+    /// How big the tree's index is: files, then sites of definitions, references and implementations.
+    pub fn sizes(&self, root: &Path) -> Option<[usize; 4]> {
+        let trees = lock(&self.trees);
+        let index = trees.iter().find(|t| t.root == root)?.index.read().unwrap_or_else(PoisonError::into_inner);
+        let count = |sites: &HashMap<u32, Vec<Spot>>| sites.values().map(Vec::len).sum();
+        Some([index.files.len(), count(&index.defs), count(&index.refs), count(&index.impls)])
     }
 
     /// Where the name is implemented (`impl Trait for`, and what each language's tags mark so).

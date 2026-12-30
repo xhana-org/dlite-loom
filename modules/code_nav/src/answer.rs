@@ -74,6 +74,16 @@ pub(crate) fn found<F: SourceFiles<Path, Text = String>>(files: &F, root: &Path,
     Found { name: ranked.name, total, hits }
 }
 
+/// The UTF-16 column of the first name in `row`.
+pub(crate) fn first_name(row: &str) -> Option<u32> {
+    let mut units = 0;
+    for c in row.chars() {
+        if c.is_alphabetic() || c == '_' || c == '$' { return Some(units); }
+        units += c.len_utf16() as u32;
+    }
+    None
+}
+
 /// The name at UTF-16 `column` of `row` (or just before it), and the column it starts at.
 pub(crate) fn word_at(row: &str, column: u32) -> Option<(String, u32)> {
     let part = |c: char| c.is_alphanumeric() || c == '_' || c == '$';

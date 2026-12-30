@@ -283,6 +283,8 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             Ok(Value::String(match found {
                 Ok(found) => found.for_agents(&query),
                 Err("NO_SYMBOL") => format!("{query} {target}: no name there"),
+                // Not the same as `none`: nothing can be read from such a file at all.
+                Err("UNSUPPORTED") => format!("{query} {target}: unsupported (no language adapter reads this file)"),
                 Err("NO_FILE") => format!("{query} {target}: no such file"),
                 Err(_) => format!("{query} {target}: the folder cannot be read"),
             }))
