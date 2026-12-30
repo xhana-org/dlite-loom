@@ -5,6 +5,7 @@ import * as led from "../shared/components/Led.css";
 import { addDesktop } from "../shared/components/AddDesktop";
 import { installGuide } from "../shared/components/InstallGuide";
 import { make } from "../shared/components/make";
+import { scanQr } from "../shared/components/QrScan";
 import * as start from "../shared/components/StartScreen.css";
 import type { LedState } from "../shared/interactions/dialog";
 import { inStep, splashBackground } from "../shared/tokens/startup";
@@ -116,6 +117,9 @@ export function ask(title:string, words:string, choices:(string|{ label:string; 
 
 /** Takes a desktop's link here. `take` says whether it is one. */
 export function askLink(take:(link:string)=>boolean) { actions.append(addDesktop(take)); }
+
+/** Scans a desktop's QR over the page, not in `actions`: connecting goes on meanwhile and redraws those. */
+export const scan = (take:(link:string)=>boolean) => scanQr(take, page);
 
 /** Shows how to install the app, in place of everything else. */
 export function guide() {

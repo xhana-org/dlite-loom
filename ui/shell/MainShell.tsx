@@ -43,6 +43,7 @@ import { createSidebarDrawer } from "./sidebar/sidebarDrawer";
 import { offstage } from "../shared/interactions/offstage";
 import { setting } from "../shared/state/settings";
 import { startUserActivity } from "../shared/state/userActivity";
+import { setAddingHost } from "../shared/state/hostNavigation";
 import { appUpdate, followAppUpdate } from "../shared/state/appUpdate";
 import { responsive } from "../shared/tokens/responsive";
 import Menu from "@lucide/solid/icons/text-align-start";
@@ -442,6 +443,9 @@ export function MainShell(props: { splash: JSX.Element }) {
             <ScreenPager screen={screen()} select={value => { setScreen(() => value); }} />
             <Show when={hostStatus().principal.kind === "local"}>
               <button type="button" aria-label="원격 접근" data-tip="원격 접근" onClick={() => { dismiss(); openRemote(); }}><Smartphone /></button>
+            </Show>
+            <Show when={!desktop && hostStatus().principal.kind !== "local"}>
+              <button type="button" aria-label="신규 기기 연결" data-tip="신규 기기 연결" onClick={() => { dismiss(); setAddingHost(() => true); }}><Smartphone /></button>
             </Show>
             <button type="button" aria-label="설정" data-tip="설정" onClick={() => { dismiss(); openSettings(); }}><Settings /></button>
           </>}

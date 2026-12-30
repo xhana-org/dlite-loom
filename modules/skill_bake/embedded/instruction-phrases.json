@@ -6,8 +6,8 @@
   "pluginData": "Data files",
   "pluginUse": "Read and write these as this document says. The user's view follows every change.",
   "pluginFile": "- `{file}`: `{path}`",
-  "record": "Record",
-  "recordFile": "What agents write down for this document is in `{path}`, one file for every project. Read it before relying on it, and edit it in place.",
+  "document": "Document",
+  "documentFile": "The document is at `{path}`. Open it there when you need it.",
   "formats": {
     "md": "md",
     "markdown": "md",

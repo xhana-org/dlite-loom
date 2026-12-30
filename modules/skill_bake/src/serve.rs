@@ -11,7 +11,6 @@ use crate::system_preset::{Joined, is_system};
 use crate::slots::{attached, included};
 use crate::wiring::{PresetWiring, wiring};
 use crate::output::Output;
-use crate::records::keep_record;
 use crate::{bake, bake_node, default_preset, graph_rules};
 use loom_contract::head::READ;
 use loom_contract::{BUILTIN, PLUGINS, SeatPresets};
@@ -52,8 +51,8 @@ pub struct PresetFiles {
     pub keys: Box<dyn Fn() -> Vec<String> + Send + Sync>,
     /// The preset that stands in for one whose file is gone.
     pub stand_in: Box<dyn Fn() -> String + Send + Sync>,
-    /// The file agents keep docs node `id`'s records in: one for that id, whatever the preset.
-    pub record: Box<dyn Fn(&str) -> PathBuf + Send + Sync>,
+    /// Where the file for docs node `id` is when it names none.
+    pub document: Box<dyn Fn(&str) -> String + Send + Sync>,
     /// The system preset ([`crate::SYSTEM_PRESET`]).
     pub system: Preset,
     /// The plugins on this computer that have a guide.
@@ -218,10 +217,19 @@ impl ServedPresets {
     }
 
     /// `preset`, from its files, with the words of the app's commands: files hold only what a list says otherwise, and
-    /// everything else here and in the editor holds them all.
+    /// everything else here and in the editor holds them all. A docs node with no `path` is given one.
     fn whole(&self, mut preset: Preset) -> Preset {
         preset.fill_commands(self.files.system.told_commands());
+        for (id, doc) in &mut preset.docs {
+            doc.path.get_or_insert_with(|| (self.files.document)(id));
+        }
         preset
+    }
+
+    /// Preset `key` as its files hold it.
+    #[cfg(test)]
+    pub(crate) fn files_of(&self, key: &str) -> Option<Preset> {
+        (self.files.read)(key).ok().flatten()
     }
 
     /// `preset` as its files hold it.
@@ -311,7 +319,7 @@ impl ServedPresets {
 
     /// Writes what is new of the preset and of what is kept beside it.
     fn store(&self, key: &str, own: &Preset, joined: &Joined, matched: &Matched) -> Result<(), &'static str> {
-        (self.files.write)(key, &self.lean(own.clone()))?;
+        (self.files.write)(key, &self.lean(self.whole(own.clone())))?;
         if self.joined(key).map_or(true, |kept| kept != *joined) {
             (self.files.write_joined)(key, joined)?;
         }
@@ -407,7 +415,6 @@ impl ServedPresets {
         read.drop_moved(&matched);
         placed.on.extend(path.strip_prefix(PLUGINS).map(str::to_owned));
         read.fill_plugins((self.files.plugins)(), &placed);
-        read.fill_records(&self.files.record);
         read.fill_system(&self.files.system, joined);
         Ok(Output { stale, ..bake(&read, path) })
     }
@@ -422,7 +429,6 @@ impl ServedPresets {
         let mut read = self.whole(data.clone());
         read.drop_moved(matched);
         read.fill_plugins((self.files.plugins)(), placed);
-        read.fill_records(&self.files.record);
         read.fill_system(&self.files.system, joined);
         Ok((passed(&read)?, read))
     }
@@ -516,9 +522,6 @@ impl SeatPresets for ServedPresets {
         let mut text = served.told(path).ok_or("UNKNOWN_ID")?;
         if let Some(plugin) = id.strip_prefix(PLUGINS) {
             text.push_str(&files(&(self.files.copies)(tab, plugin)));
-        }
-        if let Some(doc) = id.strip_prefix("docs.").filter(|_| !is_system(id)) {
-            keep_record(&(self.files.record)(doc));
         }
         Ok(text)
     }

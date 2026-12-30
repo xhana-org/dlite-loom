@@ -35,6 +35,8 @@ export type Role = {
   settings?: RoleSettings;
 };
 export type Doc = { position?: Position; description?: Words; stack?: string[]; blocks?: TextBlock[]; settings?: DocSettings;
+  /** A docs node: where the user's own document is on the host. */
+  path?: string;
   /** A command: its document comes with the role's own. */
   inline?: boolean };
 /** The nodes that hold a list: the commands a role runs, with all it takes to use each; the plugins it uses, by name; the

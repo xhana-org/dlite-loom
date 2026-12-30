@@ -18,7 +18,7 @@ import { currentVersion, drop, forget, keep, kept, keptAny, prune, serveMissing,
 import { tapUi, type TappedLink } from "../services/webgate/uiTap";
 import { inPhoneBrowser } from "../shared/platform/installed";
 import { handedOver, handOver } from "./handOver";
-import { ask, askLink, button, devices, guide, lower, mount, say } from "./page";
+import { ask, askLink, button, devices, guide, lower, mount, say, scan } from "./page";
 
 // The browser offers the installation once, maybe before the UI is there to hear it (beforeInstallPrompt.ts).
 window.addEventListener("beforeinstallprompt", event => { event.preventDefault(); globalThis.loomInstallPrompt = event; });
@@ -107,7 +107,10 @@ function open(target:Target) {
     reached = live?.open ?? false;
     say(SAID[why as string] ?? "연결하지 못했어요. 다시 시도하고 있어요.");
     if (why === "DENIED") { dropTicket(target); askLink(paste); }
-    else button(why === ELSEWHERE ? "여기서 사용" : "다시 시도", reached || FINAL.has(why) ? () => location.reload() : () => { connecting(); link.retry(); });
+    else {
+      button(why === ELSEWHERE ? "여기서 사용" : "다시 시도", reached || FINAL.has(why) ? () => location.reload() : () => { connecting(); link.retry(); });
+      if (why !== ELSEWHERE) button("QR 촬영", () => scan(paste));
+    }
   }
   function connecting() { say(""); presence.asked(target.host); }
   /** Puts up the desktops paired here, this one first, each as it was last heard of. */
@@ -193,7 +196,7 @@ function open(target:Target) {
   }
 }
 
-const paste = (link:string) => { const taken = adoptLink(link); if (taken) location.reload(); return taken; };
+const paste = (link:string) => { const taken = adoptLink(link); if (taken) goAnyway(); return taken; };
 /** The link this page was opened with, "" when none. */
 const opened = () => location.hash.startsWith("#h=") ? location.hash : "";
 // One opened while the app is up may change only what follows `#`, which loads nothing by itself.

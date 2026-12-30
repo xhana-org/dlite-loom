@@ -109,9 +109,12 @@ impl AppData {
         self.0.join("sources").join("presets").join(format!("{}.english.json", Self::safe_name(key)))
     }
 
-    /// What agents write down for docs node `id`: one file for every preset and project.
-    pub fn doc_record(&self, id: &str) -> PathBuf {
-        self.0.join("docs").join(format!("{}.md", Self::safe_name(id)))
+    /// The file for docs node `id` when it names none: one for every preset and project, put there empty. One already
+    /// written stays, and when it cannot be put there, the agent's own write says why.
+    pub fn doc_file(&self, id: &str) -> PathBuf {
+        let file = self.0.join("docs").join(format!("{}.md", Self::safe_name(id)));
+        let _ = file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::File::create_new(&file).map(drop));
+        file
     }
 
     /// The folder of signing-key files, used only when the system has no key store of its own.
@@ -299,6 +302,18 @@ fn concurrent_snapshots_cannot_overwrite_a_commit() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_docs_file_is_put_there_empty_and_one_already_written_stays() {
+        let root = std::env::temp_dir().join(format!("loom-docs-{}", std::process::id()));
+        let data = AppData(root.clone());
+        let file = data.doc_file("user-pref");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "");
+        std::fs::write(&file, "kept").unwrap();
+        assert_eq!(data.doc_file("user-pref"), file);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "kept");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn accounts_are_their_folders_numbered_after_the_highest() {

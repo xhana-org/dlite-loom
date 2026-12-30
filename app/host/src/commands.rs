@@ -1364,7 +1364,7 @@ mod tests {
             let (name, text) = block.split_once("```").unwrap().0.split_once('\n').unwrap();
             (name.to_owned(), text.to_owned())
         }).collect();
-        assert_eq!(shown.len(), 6);
+        assert_eq!(shown.len(), 7);
         for (name, kind) in [("roles/reviewer.toml", "Role"), ("skills/report.toml", "Skill")] {
             shown.push((name.into(), format!("kind = \"{kind}\"\n")));
         }

@@ -63,12 +63,6 @@ fn on(names: Vec<String>) -> Placed {
     Placed { on: names, given: Vec::new() }
 }
 
-/// Where the presets kept in memory have a docs node's records.
-fn record(id: &str) -> std::path::PathBuf {
-    let dir = format!("loom-records-{}-{:?}", std::process::id(), std::thread::current().id());
-    std::env::temp_dir().join(dir).join(format!("{id}.md"))
-}
-
 fn memory_files(
     saved: impl Fn() -> Option<Preset> + Send + Sync + 'static,
     shipped: impl Fn() -> Option<Preset> + Send + Sync + 'static,
@@ -86,8 +80,8 @@ fn memory_files(
         write_matched: Box::new(move |_: &str, m: &crate::Matched| { *kept.lock().unwrap() = Some(m.clone()); Ok(()) }),
         plugins: Box::new(plugins),
         placed: Box::new(|_, _| Placed::default()),
+        document: Box::new(|id| format!("app/{id}.md")),
         copies: Box::new(|_, _| Vec::new()),
-        record: Box::new(record),
         read_joined: { let joined = joined.clone(); Box::new(move |_| Ok(joined.lock().unwrap().clone())) },
         write_joined: Box::new(move |_, edges| { *joined.lock().unwrap() = Some(edges.clone()); Ok(()) }),
         system: system(),
@@ -490,28 +484,49 @@ fn the_models_picked_for_a_role_are_told_to_the_roles_it_is_joined_to() {
 }
 
 #[test]
-fn a_docs_node_names_the_file_its_records_are_in_and_reading_it_puts_the_file_there() {
+fn a_docs_node_gives_where_the_users_document_is() {
     use loom_contract::SeatPresets;
+    let at = r"C:\Users\me\가이드 문서.pdf";
     let p = preset(json!({
-        "roles": {"lead": {"stack": ["docs.pref"]}},
-        "docs": {"pref": {"description": "What the user likes", "blocks": [{"title": "Rule", "body": "One line each."}]}},
+        "roles": {"lead": {"stack": ["docs.guide"]}},
+        "docs": {"guide": {"description": "API를 바꾸기 전에 읽는다", "path": at}},
         "edges": [{"from": "entry", "to": "roles.lead"}]
     }));
     let presets = memory_presets(|| None, || None, |_, _| {});
     presets.serve("p", &p).unwrap();
-    let file = record("pref");
-    let _ = std::fs::remove_file(&file);
-    let shown = presets.preview("p", &p, "docs.pref", Placed::default()).unwrap().text;
-    assert!(presets.documents("p", "roles.lead", "tab").unwrap().versions.contains_key("docs.pref"));
-    assert!(!file.exists(), "looking at it in the editor writes nothing");
+    assert!(presets.read("p", "roles.lead", "tab", "roles.lead").unwrap().contains("`xhana read docs.guide`: API를 바꾸기 전에 읽는다"));
+    let text = presets.read("p", "roles.lead", "tab", "docs.guide").unwrap();
+    assert_eq!(text, presets.preview("p", &p, "docs.guide", Placed::default()).unwrap().text);
+    assert!(text.contains(&format!("`{at}`")), "{text}");
+
+    let (loom, files) = p.files();
+    assert_eq!(json!(files.iter().find(|(name, _)| name == "docs/guide").unwrap().1)["path"], json!(at));
+    assert_eq!(Preset::open_files(loom, files).unwrap().docs["guide"].path.as_deref(), Some(at));
+    assert_eq!(json!(p.clone().node_file("docs.guide").unwrap().1).get("path"), None, "handed on, it leaves this computer's place behind");
+    let mut blank = p;
+    blank.docs["guide"].path = Some(" ".into());
+    assert_eq!(blank.validate().map_err(|e| (e.code, e.at)), Err(("FORMAT", "docs.guide · path".into())));
+    let skill = serde_json::from_value(json!({"kind": "Skill", "path": at})).unwrap();
+    assert_eq!(crate::files::open_node("s", skill, &Default::default()).err(), Some("FORMAT"), "only a docs node names a document");
+}
+
+#[test]
+fn a_docs_node_with_no_path_is_given_one_which_its_file_then_holds() {
+    use loom_contract::SeatPresets;
+    let p = preset(json!({
+        "roles": {"lead": {"stack": ["docs.pref"]}},
+        "docs": {"pref": {"blocks": [{"title": "Rule", "body": "One line each."}]}, "own": {"path": "D:/own.pdf"}},
+        "edges": [{"from": "entry", "to": "roles.lead"}]
+    }));
+    let presets = memory_presets(|| None, { let p = p.clone(); move || Some(p.clone()) }, |_, _| {});
     let text = presets.read("p", "roles.lead", "tab", "docs.pref").unwrap();
-    assert_eq!(text, shown);
-    assert!(text.contains("One line each.") && text.contains(&format!("`{}`", file.display())), "{text}");
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), "");
-    std::fs::write(&file, "kept").unwrap();
-    assert_eq!(presets.read("p", "roles.lead", "tab", "docs.pref").unwrap(), text, "what is written there stays there and is not read out");
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), "kept");
-    std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    assert!(text.contains("One line each.") && text.contains("`app/pref.md`"), "{text}");
+    put(&presets, presets.open("p").unwrap().0, &p);
+    let kept = (presets.files_of("p")).unwrap();
+    assert_eq!(kept.docs["pref"].path.as_deref(), Some("app/pref.md"), "written to its file, whatever the editor sent");
+    assert_eq!(kept.docs["own"].path.as_deref(), Some("D:/own.pdf"));
+    let (_, files) = presets.handed_on(kept).unwrap();
+    assert!(files.iter().all(|(_, file)| json!(file).get("path").is_none()), "another computer gives it its own");
 }
 
 #[test]

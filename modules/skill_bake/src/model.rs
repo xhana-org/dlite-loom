@@ -249,6 +249,9 @@ pub(crate) struct Doc {
     pub(crate) position: Option<Point>,
     #[serde(default, skip_serializing_if = "Words::is_empty")]
     pub(crate) description: Words,
+    /// A docs node: where the user's own document is on this computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) path: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) stack: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

@@ -483,7 +483,7 @@ pub(crate) fn preset_files(data: AppData) -> skill_bake::PresetFiles {
     let (kept_keys, layout) = (source.clone(), source.clone());
     let places = source.clone();
     let copies = source.clone();
-    let records = source.clone();
+    let docs = source.clone();
     skill_bake::PresetFiles {
         read: Box::new(move |key: &str| local_files::read_bundle(&source.preset_source(key), skill_bake::Preset::open_files)),
         write: Box::new(move |key: &str, preset: &skill_bake::Preset| local_files::write_bundle(&target.preset_source(key), &preset.files())),
@@ -500,7 +500,7 @@ pub(crate) fn preset_files(data: AppData) -> skill_bake::PresetFiles {
         read_joined: Box::new(move |key: &str| local_files::read_app_json(&joins.preset_joined(key))),
         write_joined: Box::new(move |key: &str, edges: &skill_bake::Joined| local_files::write_app_json(&joined.preset_joined(key), edges)),
         placed: Box::new(move |tab: &str, role: &str| pins::placed(&places, tab, role)),
-        record: Box::new(move |id: &str| records.doc_record(id)),
+        document: Box::new(move |id: &str| docs.doc_file(id).display().to_string()),
         plugins: Box::new(move || plugins::offers(&installed)),
         copies: Box::new(move |tab: &str, plugin: &str| plugins::copies(&copies, tab, plugin)),
     }

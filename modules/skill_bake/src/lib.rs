@@ -16,7 +16,6 @@ mod output;
 mod phrases;
 mod plugins;
 mod project_file;
-mod records;
 mod render;
 mod seed;
 mod serve;

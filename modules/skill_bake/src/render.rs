@@ -1,6 +1,7 @@
 //! Writes a node's document as Markdown: the node's blocks in order, then each slot the graph fills in.
-use crate::model::{AutoSlot, Node};
+use crate::model::{AutoSlot, Node, Of};
 use crate::output::SlotItem;
+use crate::phrases::{fill, phrases};
 use crate::seed::templates;
 use crate::slots::{Entry, Listed, Slots};
 use loom_contract::head::READ;
@@ -54,7 +55,8 @@ fn entry_text(entry: &Entry) -> String {
     }
 }
 
-/// The node's document: what seats read it by as its title, its blocks, then each slot that holds something.
+/// The node's document: what seats read it by as its title, its blocks, where the document it names is,
+/// then each slot that holds something.
 pub(crate) fn document(node: &Node, slots: &SlotItems) -> String {
     let defaults;
     let blocks = if node.blocks().is_empty() {
@@ -64,6 +66,11 @@ pub(crate) fn document(node: &Node, slots: &SlotItems) -> String {
         node.blocks()
     };
     let texts = blocks.iter().map(|b| (b.title.baked().trim().to_owned(), b.body.baked().trim().to_owned()));
+    let path = match node.of {
+        Of::Doc(doc) => doc.path.as_deref(),
+        _ => None,
+    };
+    let named = path.map(|path| (phrases().document.clone(), fill(&phrases().document_file, &[("path", path)])));
     let filled = AutoSlot::ALL.into_iter().filter_map(|slot| {
         let items = slots.get(slot.as_str()).filter(|v| !v.is_empty())?.iter().map(|i| i.text.as_str()).collect::<Vec<_>>().join("\n");
         let words = templates().slots.get(&slot)?;
@@ -72,7 +79,7 @@ pub(crate) fn document(node: &Node, slots: &SlotItems) -> String {
         let body = if read { format!("{}\n\n{items}", words.description) } else { items };
         Some((words.title.clone(), body))
     });
-    let sections = texts.chain(filled).filter_map(|(heading, body)| match (heading.is_empty(), body.is_empty()) {
+    let sections = texts.chain(named).chain(filled).filter_map(|(heading, body)| match (heading.is_empty(), body.is_empty()) {
         (true, true) => None,
         (false, true) => Some(format!("## {heading}")),
         (true, false) => Some(body),

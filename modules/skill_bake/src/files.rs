@@ -76,6 +76,8 @@ pub struct NodeFile {
     kind: Kind,
     #[serde(default, skip_serializing_if = "Words::is_empty")]
     description: Words,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    path: Option<String>,
     #[serde(default, skip_serializing_if = "Value::is_null")]
     settings: Value,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -138,7 +140,7 @@ fn unset<T: Default + for<'a> Deserialize<'a>>(settings: Value) -> Result<T> {
 
 impl NodeFile {
     fn of(kind: Kind) -> Self {
-        Self { kind, description: Words::default(), settings: Value::Null, blocks: Vec::new(), plugins: None, model_preferences: None, commands: None }
+        Self { kind, description: Words::default(), path: None, settings: Value::Null, blocks: Vec::new(), plugins: None, model_preferences: None, commands: None }
     }
 
     fn words(kind: Kind, description: &Words, settings: Value, blocks: &[TextBlock]) -> Self {
@@ -148,6 +150,9 @@ impl NodeFile {
     /// Whether it holds only what a node of its kind does.
     fn holds(&self) -> bool {
         let lists = [self.commands.is_some(), self.plugins.is_some(), self.model_preferences.is_some()];
+        if self.path.is_some() && self.kind != Kind::Docs {
+            return false;
+        }
         let wordless = self.description.is_empty() && self.blocks.is_empty() && self.settings.is_null();
         match self.kind {
             Kind::Entry => self.description.is_empty() && lists == [false; 3],
@@ -163,7 +168,7 @@ impl NodeFile {
 impl Preset {
     /// Puts the node at `path`, as its file and the `.loom` have it.
     fn put(&mut self, path: &str, file: NodeFile, at: Placed) -> Result<()> {
-        let NodeFile { description, settings, blocks, plugins, model_preferences, commands, kind } = file;
+        let NodeFile { description, path: document, settings, blocks, plugins, model_preferences, commands, kind } = file;
         let Placed { position, stack } = at;
         let id = path.split_once('.').map_or(path, |(_, id)| id).to_owned();
         if !matches!(kind, Kind::Role | Kind::Skill) && !stack.is_empty() {
@@ -173,7 +178,7 @@ impl Preset {
             Kind::Entry => self.entry = crate::model::Entry { position, blocks, settings: unset(settings)? },
             Kind::Role => { self.roles.insert(id, crate::model::Role { position, description, stack, blocks, settings: unset(settings)? }); }
             Kind::Skill | Kind::Docs => {
-                let doc = Doc { position, description, stack, blocks, settings: unset(settings)?, inline: false };
+                let doc = Doc { position, description, path: document, stack, blocks, settings: unset(settings)?, inline: false };
                 if kind == Kind::Skill { &mut self.skills } else { &mut self.docs }.insert(id, doc);
             }
             Kind::Command => {
@@ -276,7 +281,7 @@ impl Preset {
             Of::Models(keys) => NodeFile { model_preferences: Some(keys.to_vec()), ..NodeFile::of(node.kind) },
             Of::Entry(e) => NodeFile::words(node.kind, node.description(), set(&e.settings), node.blocks()),
             Of::Role(r) => NodeFile::words(node.kind, node.description(), set(&r.settings), node.blocks()),
-            Of::Doc(d) => NodeFile::words(node.kind, node.description(), set(&d.settings), node.blocks()),
+            Of::Doc(d) => NodeFile { path: d.path.clone(), ..NodeFile::words(node.kind, node.description(), set(&d.settings), node.blocks()) },
         })
     }
 
@@ -286,11 +291,15 @@ impl Preset {
         Ok((path.split_once('.').map_or(path, |(_, name)| name).to_owned(), file))
     }
 
-    /// The preset without what holds on this computer alone: where its roles run and its messages are written.
+    /// The preset without what holds on this computer alone: where its roles run, its messages are written
+    /// and the user's documents are.
     pub(crate) fn shared(mut self) -> Self {
         self.entry.settings.message_directory = None;
         for role in self.roles.values_mut() {
             role.settings.execution = None;
+        }
+        for doc in self.docs.values_mut() {
+            doc.path = None;
         }
         self
     }

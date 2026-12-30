@@ -9,7 +9,7 @@ export const say = words => { seen.words = words; seen.up = true; seen.press = {
 export const button = (label, press) => { seen.press[label] = press; };
 export const devices = (go, unfold) => { Object.assign(seen, { go, unfold }); return rows => { seen.devices = rows; }; };
 export const lower = () => { if (seen.mounted) seen.up = false; };
-export const askLink = take => { seen.take = take; }, guide = () => { seen.guide = true; }, ask = async () => "";
+export const askLink = take => { seen.take = take; }, scan = askLink, guide = () => { seen.guide = true; }, ask = async () => "";
 export const mount = async ({ version }) => { if (globalThis.gone) throw "gone"; seen.mounted = version; };`;
 const mock = code => ({ shortCircuit:true, url:"data:text/javascript," + encodeURIComponent(code) });
 registerHooks({ resolve(specifier, context, next) {
@@ -100,7 +100,7 @@ test("the UI kept from the last visit opens with the desktop off, with the choic
   // The UI has the link from here on; the choice is the webgate's all the same.
   globalThis.loomWebgate.link.start({ trying() {}, opened() {}, ended() {} });
   await pause(600);
-  assert.deepEqual([seen.up, Object.keys(seen.press), seen.devices.length], [true, ["다시 시도"], 2]);
+  assert.deepEqual([seen.up, Object.keys(seen.press), seen.devices.length], [true, ["다시 시도", "QR 촬영"], 2]);
   const link = wire();
   reach = async () => link;
   seen.press["다시 시도"]();
@@ -133,7 +133,7 @@ test("a desktop that gives no UI is told of as just that", async () => {
   const link = wire();
   const seen = await visit({ reach:async () => { setTimeout(() => link.onmessage('{"t":"challenge","nonce":"n"}')); return link; } });
   assert.equal(seen.words, "데스크톱에서 화면을 받지 못했어요.");
-  assert.deepEqual([Object.keys(seen.press), lights(seen)[0]], [["다시 시도"], "on"]);
+  assert.deepEqual([Object.keys(seen.press), lights(seen)[0]], [["다시 시도", "QR 촬영"], "on"]);
   stop();
 });
 
@@ -215,6 +215,21 @@ test("with nothing it asks for a desktop, and starts over with the link it gets"
   assert.equal(seen.guide, undefined);
   assert.equal(seen.take("https://example.com/"), false);
   assert.deepEqual([seen.take("https://app.example/" + QR), seen.reloads, selectedTarget(false).host], [true, 1, C]);
+});
+
+test("with the only desktop off, another is added by its QR, and a UI under the page saves first", async () => {
+  for (const kept of [{}, { [B]:bundle }]) {
+    const local = paired(kept);
+    local.setItem("loom.targets", JSON.stringify([{ host:B, relays:["wss://r"], secret:"0", ticket:null }]));
+    const seen = await visit({ ...APP, local, reach:off });
+    let left = 0;
+    if (kept[B]) globalThis.loomWebgate.leave = async go => { left++; go(); };
+    seen.press["QR 촬영"]();
+    assert.deepEqual([seen.take("https://example.com/"), seen.reloads], [false, 0]);
+    assert.deepEqual([seen.take("https://app.example/" + QR), seen.reloads, left], [true, 1, kept[B] ? 1 : 0]);
+    assert.deepEqual([selectedTarget(false).host, selectedTarget(false).ticket], [C, "aa"]);
+    stop();
+  }
 });
 
 test("a computer's browser goes on like the app", async () => {

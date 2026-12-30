@@ -72,6 +72,10 @@ impl Preset {
             if matches!(node.of, Of::Doc(d) if d.inline) && node.kind != Kind::CommandDoc {
                 return Err(invalid("FORMAT", at()));
             }
+            // Where a document is, a docs node alone says.
+            if matches!(node.of, Of::Doc(d) if d.path.as_ref().is_some_and(|path| node.kind != Kind::Docs || path.trim().is_empty())) {
+                return Err(invalid("FORMAT", format!("{} · path", at())));
+            }
             list(&at(), node.of)?;
             let mut stacked = HashSet::new();
             let mut kinds = HashSet::new();

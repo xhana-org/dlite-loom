@@ -18,9 +18,9 @@ pub(crate) struct Phrases {
     pub(crate) plugin_data: String,
     pub(crate) plugin_use: String,
     pub(crate) plugin_file: String,
-    /// Where a docs node's records are kept, in `{path}`: the title and the line of its last block.
-    pub(crate) record: String,
-    pub(crate) record_file: String,
+    /// Where a docs node's document is, in `{path}`: the title and the line it ends with.
+    pub(crate) document: String,
+    pub(crate) document_file: String,
     /// The file extension of each message format.
     pub(crate) formats: BTreeMap<String, String>,
 }
