@@ -87,7 +87,7 @@ export function exposeProblem(
 
 /** 서명 키(Easy Connect 키·VAPID 알림 키)가 있는 곳. 호스트가 키로 알려 준다. */
 const KEY_PROTECTION: Record<KeyProtection, { text: string; tone?: "muted" | "warn" }> = {
-  os: { text: "서명 키는 디바이스 운영체제 암호화를 거쳐 저장됩니다.", tone: "muted" },
+  os: { text: "서명 키는 각 디바이스 운영체제 암호화를 거쳐 저장됩니다.", tone: "muted" },
   file: { text: "이 컴퓨터에 키 저장소가 없어 로컬 파일에 보관 중입니다.", tone: "warn" },
 };
 
@@ -148,7 +148,7 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<
             kind: "choice",
             id: "easy",
             label: "QR로 암호화 연결",
-            hint: "연결을 맺은 기기는 공개 Nostr 중계 암호화를 거치고, WebRTC로 기기와 직접 연결돼요.",
+            hint: "연결을 맺은 기기는 공개 Nostr 중계 암호화를 거치고, 외부 연결 없이 WebRTC로 기기와 직결됩니다.",
             options: [
               { value: "off", label: "끔" },
               { value: "on", label: "켬" },
@@ -207,7 +207,7 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<
           kind: "choice",
           id: "enabled",
           label: "휴대폰에서 접속 허용",
-          hint: "Tailscale로 같은 tailnet의 기기에서만 열리며, 어떤 네트워크에서도 연결돼요.",
+          hint: "동일한 tailnet의 기기에서만 열립니다.",
           options: [
             { value: "off", label: "끔" },
             { value: "on", label: "켬" },

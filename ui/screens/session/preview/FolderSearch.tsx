@@ -357,7 +357,7 @@ export function FolderSearch(props: {
         </div>
       </Show>
       <Show when={!query()}>
-        <p class={css.empty}>현재 폴더 내에서 텍스트나 정규식을 검색합니다.</p>
+        <p class={css.empty}>현재 폴더 내에서 텍스트/정규식을 검색합니다.</p>
       </Show>
       <Show when={query() && !busy() && !error() && files().length === 0}>
         <p class={css.empty}>일치하는 결과가 없습니다.</p>

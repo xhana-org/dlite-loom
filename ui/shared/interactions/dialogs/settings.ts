@@ -98,7 +98,7 @@ function appItems(app: AppInstallContext): DialogItem[] {
         kind: "note",
         id: "app",
         label: "앱 상태",
-        text: "홈 화면 앱으로 열려 있어요.",
+        text: "앱으로 원격 연결됨",
       },
     ];
   if (app.way === "prompt")

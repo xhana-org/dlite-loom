@@ -27,16 +27,16 @@ type CatalogItem = {
 
 /** Temporary dummy catalog for rolling through skills and nodes in the Node sidebar. */
 const DUMMY_ITEMS: readonly CatalogItem[] = [
-  { id: "skill-review", kind: "skill", name: "Code Review", desc: "변경점 정적 리뷰 및 위험 탐지", tag: "skill/review", icon: () => <ShieldCheck aria-hidden="true" /> },
-  { id: "node-prompt", kind: "node", name: "Prompt Node", desc: "역할 프롬프트 실행 블록", tag: "node/prompt", icon: () => <Sparkles aria-hidden="true" /> },
-  { id: "skill-commit", kind: "skill", name: "Git Commit", desc: "스테이징 요약 및 커밋 메시지 생성", tag: "skill/git", icon: () => <GitCommitHorizontal aria-hidden="true" /> },
-  { id: "node-router", kind: "node", name: "Router Node", desc: "조건 분기 및 경로 선택", tag: "node/router", icon: () => <Split aria-hidden="true" /> },
-  { id: "skill-refactor", kind: "skill", name: "Refactor", desc: "구조 정리 및 중복 제거", tag: "skill/code", icon: () => <WandSparkles aria-hidden="true" /> },
-  { id: "node-agent", kind: "node", name: "Agent Worker", desc: "하위 워커 에이전트 위임", tag: "node/worker", icon: () => <Bot aria-hidden="true" /> },
-  { id: "skill-test", kind: "skill", name: "Test Writer", desc: "회귀 테스트 자동 작성", tag: "skill/qa", icon: () => <FileCode aria-hidden="true" /> },
-  { id: "node-shell", kind: "node", name: "Shell Step", desc: "빌드·검증 명령 실행 노드", tag: "node/exec", icon: () => <Terminal aria-hidden="true" /> },
-  { id: "skill-polish", kind: "skill", name: "UI Polish", desc: "레이아웃·모션 디테일 보정", tag: "skill/ui", icon: () => <Layers aria-hidden="true" /> },
-  { id: "node-merge", kind: "node", name: "Aggregator", desc: "병렬 결과 취합 및 요약", tag: "node/merge", icon: () => <Cpu aria-hidden="true" /> },
+  { id: "skill-review", kind: "skill", name: "Code Review", desc: "미구현", tag: "skill/review", icon: () => <ShieldCheck aria-hidden="true" /> },
+  { id: "node-prompt", kind: "node", name: "Prompt Node", desc: "미구현", tag: "node/prompt", icon: () => <Sparkles aria-hidden="true" /> },
+  { id: "skill-commit", kind: "skill", name: "Git Commit", desc: "미구현", tag: "skill/git", icon: () => <GitCommitHorizontal aria-hidden="true" /> },
+  { id: "node-router", kind: "node", name: "Router Node", desc: "미구현", tag: "node/router", icon: () => <Split aria-hidden="true" /> },
+  { id: "skill-refactor", kind: "skill", name: "Refactor", desc: "미구현", tag: "skill/code", icon: () => <WandSparkles aria-hidden="true" /> },
+  { id: "node-agent", kind: "node", name: "Agent Worker", desc: "미구현", tag: "node/worker", icon: () => <Bot aria-hidden="true" /> },
+  { id: "skill-test", kind: "skill", name: "Test Writer", desc: "미구현", tag: "skill/qa", icon: () => <FileCode aria-hidden="true" /> },
+  { id: "node-shell", kind: "node", name: "Shell Step", desc: "미구현", tag: "node/exec", icon: () => <Terminal aria-hidden="true" /> },
+  { id: "skill-polish", kind: "skill", name: "UI Polish", desc: "미구현", tag: "skill/ui", icon: () => <Layers aria-hidden="true" /> },
+  { id: "node-merge", kind: "node", name: "Aggregator", desc: "미구현", tag: "node/merge", icon: () => <Cpu aria-hidden="true" /> },
 ];
 
 const FILTERS: readonly { id: Filter; label: string }[] = [
