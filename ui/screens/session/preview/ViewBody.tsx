@@ -7,7 +7,7 @@ import { activeOverlayContext, openChatFileOverlay } from "../state/chatFileOver
 import { setFileTargetLine } from "../state/fileDocument";
 import { setWorkspaceFolderPath } from "../state/folderTreeState";
 import { fileOpenTarget } from "../../../shared/state/fileOpenTarget";
-import { followWorkspace, navigate, shownSessionId, shownWorkspaceId, viewOf, type SessionPreviews } from "../state/views";
+import { followWorkspace, jumpTo, navigate, shownSessionId, shownWorkspaceId, step, viewOf, type SessionPreviews } from "../state/views";
 import { FILE_ERROR_REASON, SourceView } from "../SourcePreview";
 import { DiffTimeline, type Timeline } from "./DiffTimeline";
 import { FolderView } from "./FolderView";
@@ -59,7 +59,9 @@ export function ViewBody(props: {
         onOpen={name => { if (props.id) navigate(props.id, { kind: "plugin", name }); }} />}
     </Show>
     <Show when={kind() === "diff"}><DiffTimeline timeline={props.timeline} shown={props.shown} /></Show>
-    <Show when={file()} keyed>{source => <SourceView path={source.path} initialSource={source} onOpen={target => void follow(source.path, target)} />}</Show>
+    <Show when={file()} keyed>{source => <SourceView path={source.path} initialSource={source} onOpen={target => void follow(source.path, target)}
+      onJump={props.id ? (file, line, here) => void jumpTo(props.id, file, line, here) : undefined}
+      onBack={props.id ? () => step(props.id, "back") : undefined} />}</Show>
     <Show when={kind() === "folder"}>
       <Folder id={props.id} loads={loads()} previews={props.previews} onAddWorkspace={props.onAddWorkspace} />
     </Show>

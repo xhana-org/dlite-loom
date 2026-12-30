@@ -62,6 +62,9 @@ function SourceContent(props: {
   hasGitChange: boolean;
   onShowDiff: () => void;
   onOpen: (target: string) => void;
+  /** Shows a place code navigation found, remembering where it was asked from; without it the place is opened. */
+  onJump?: (file: string, line: number, here: number) => void;
+  onBack?: () => void;
 }) {
   let body: HTMLDivElement | undefined;
   const file = props.source;
@@ -160,7 +163,8 @@ function SourceContent(props: {
         <MarkdownView path={file.path} text={text()} onOpen={target => props.onOpen(target)} />
       </Match>
       <Match when={editable()}>
-        <TextEditor path={file.path} text={text()} revision={file.revision!} line={file.line} onSaved={saved} />
+        <TextEditor path={file.path} text={text()} revision={file.revision!} line={file.line} onSaved={saved}
+          onJump={props.onJump ?? ((target, line) => props.onOpen(`${target}:${line + 1}`))} onBack={props.onBack} />
       </Match>
       <Match when={isText}>
         <CodePreview
@@ -217,6 +221,9 @@ export function SourceView(props: {
   path: string;
   initialSource?: SourcePreview;
   onOpen: (target: string) => void;
+  /** Shows a place code navigation found, remembering where it was asked from; without it the place is opened. */
+  onJump?: (file: string, line: number, here: number) => void;
+  onBack?: () => void;
 }) {
   createEffect(() => props.initialSource, initial => {
     if (initial) seedFileSource(initial);
@@ -247,6 +254,8 @@ export function SourceView(props: {
                 hasGitChange={!!gitChange()}
                 onShowDiff={() => setFileViewMode(props.path, "diff")}
                 onOpen={props.onOpen}
+                onJump={props.onJump}
+                onBack={props.onBack}
               />}
             </Match>
             <Match when={doc().loadingSource}>

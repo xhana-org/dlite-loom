@@ -1,4 +1,5 @@
-import { globalStyle, style } from "@vanilla-extract/css";
+import { globalStyle, keyframes, style } from "@vanilla-extract/css";
+import { tint } from "../../../shared/tokens/color";
 import { container, responsive } from "../../../shared/tokens/responsive";
 import { syntaxKindColors } from "../../../shared/tokens/syntax";
 import { vars } from "../../../shared/tokens/theme.css";
@@ -16,7 +17,19 @@ export const scroller = style({
 });
 
 /** The painted text and the textarea share one cell, so the cell is as tall as the text and neither scrolls. */
-export const stack = style({ display: "grid", minHeight: "100%" });
+export const stack = style({ position: "relative", display: "grid", minHeight: "100%" });
+
+const fade = keyframes({ from: { opacity: 1 }, to: { opacity: 0 } });
+
+/** A line lit for a moment where a jump opened. */
+export const flash = style({
+  position: "absolute",
+  left: 0,
+  right: 0,
+  pointerEvents: "none",
+  background: tint(color.accent, 22),
+  animation: `${fade} 1.4s ease-out forwards`,
+});
 
 /** Everything that decides where text wraps; both layers take it whole, so they wrap alike. */
 const sameText = {
@@ -57,3 +70,6 @@ export const input = style({
   color: "transparent",
   caretColor: color.text,
 });
+
+/** Ctrl or Cmd held over the text: a click looks the name up. */
+globalStyle(`${stack}[data-jump] ${input}`, { cursor: "pointer" });

@@ -88,6 +88,15 @@ export const arrangement = () => {
 export function navigate(id: string, view: PreviewView) {
   commit(change(latest, id, v => ({ ...v, view, back: [...v.back, v.view].slice(-HISTORY), forward: [] })));
 }
+/** View `id` shows `file` at `line` (from 0); its back history gets the file it showed as it stood, at line `here`. */
+export async function jumpTo(id: string, file: string, line: number, here: number) {
+  const view = await readPath(`${file}:${line + 1}`, null);
+  const open = latest.list.find(v => v.id === id);
+  if (!view || !open) return false;
+  const from = open.view.kind === "file" ? { ...open.view, source: { ...open.view.source, line: here + 1, column: null } } : open.view;
+  commit(change(latest, id, v => ({ ...v, view, back: [...v.back, from].slice(-HISTORY), forward: [] })));
+  return true;
+}
 export const replace = (id: string, view: PreviewView) => commit(change(latest, id, v => ({ ...v, view })));
 
 /** A web page keeps its own history (desktop only); other views step through theirs. */

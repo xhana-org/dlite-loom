@@ -88,11 +88,11 @@ struct SyntaxAsk {
     to: Option<usize>,
 }
 
-/// A symbol to find in the code under `root`: the one at `line` (and `column`, both from 0) of `path`, or `name`
-/// (ranked from `path` when given).
+/// A symbol to find in the code under `root` (by default the repository `path` is in): the one at `line` (and
+/// `column`, both from 0) of `path`, or `name` (ranked from `path` when given).
 #[derive(Deserialize)]
 struct CodeAsk {
-    root: std::path::PathBuf,
+    root: Option<std::path::PathBuf>,
     name: Option<String>,
     path: Option<String>,
     line: Option<u32>,
@@ -102,12 +102,14 @@ struct CodeAsk {
 
 impl CodeAsk {
     fn ask(self) -> Result<(std::path::PathBuf, loom_code_nav::Ask, usize), Value> {
+        let folder = self.path.as_deref().and_then(|p| std::path::Path::new(p).parent()).map(loom_code_nav::tree_root);
+        let root = self.root.or(folder).ok_or_else(|| json!("ARGS"))?;
         let ask = match (self.path, self.line, self.name) {
             (Some(file), Some(line), _) => loom_code_nav::Ask::At { file, line, column: self.column },
             (from, _, Some(name)) => loom_code_nav::Ask::Name { name, from },
             _ => return Err(json!("ARGS")),
         };
-        Ok((self.root, ask, self.limit.unwrap_or(50).min(500)))
+        Ok((root, ask, self.limit.unwrap_or(50).min(500)))
     }
 }
 
@@ -718,11 +720,17 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         "code_definition" | "code_references" | "code_implementations" => {
             let (root, ask, limit) = args::<CodeAsk>(a)?.ask()?;
             let nav = &core.code_nav;
-            done(match name {
+            let found = match name {
                 "code_definition" => nav.definition(&root, ask, limit),
                 "code_references" => nav.references(&root, ask, limit),
                 _ => nav.implementations(&root, ask, limit),
-            })
+            };
+            // The places are relative to the root it chose.
+            done(found.map(|found| {
+                let mut answer = json!(found);
+                answer["root"] = json!(root);
+                answer
+            }))
         }
         "syntax_spans" => {
             let SyntaxAsk { lang, text, from, to } = args(a)?;
