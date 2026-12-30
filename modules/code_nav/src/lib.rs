@@ -73,6 +73,8 @@ struct Site {
     file: String,
     at: Point,
     kind: String,
+    /// Last line (from 0) of the declaration or implementation; the place's own for a reference.
+    end: u32,
 }
 
 /// A place in the index, 16 bytes: its file and its kind by number. Every name of a tree has these.
@@ -81,6 +83,14 @@ struct Spot {
     file: u32,
     at: Point,
     kind: u16,
+}
+
+/// A definition or implementation: a [`Spot`] and the last line (from 0) of what it marks, 20 bytes. References,
+/// by far the most, stay [`Spot`]s.
+#[derive(Clone, Copy)]
+struct Ranged {
+    spot: Spot,
+    end: u32,
 }
 
 /// One file as read by its adapter, before it goes in the index.
@@ -107,9 +117,9 @@ struct Index {
     kinds: Vec<String>,
     kind_ids: HashMap<String, u16>,
     /// By name, per role.
-    defs: HashMap<u32, Vec<Spot>>,
+    defs: HashMap<u32, Vec<Ranged>>,
     refs: HashMap<u32, Vec<Spot>>,
-    impls: HashMap<u32, Vec<Spot>>,
+    impls: HashMap<u32, Vec<Ranged>>,
     paths: Paths,
     /// File → the files its imports name, and back.
     imports: HashMap<String, HashSet<String>>,
@@ -119,14 +129,6 @@ struct Index {
 }
 
 impl Index {
-    fn sites(&mut self, role: TagRole) -> &mut HashMap<u32, Vec<Spot>> {
-        match role {
-            TagRole::Definition => &mut self.defs,
-            TagRole::Reference => &mut self.refs,
-            TagRole::Implementation => &mut self.impls,
-        }
-    }
-
     fn name_id(&mut self, name: &str) -> u32 {
         if let Some(&id) = self.names.get(name) { return id; }
         let id = self.names.len() as u32;
@@ -150,7 +152,12 @@ impl Index {
         let mut names = Vec::new();
         for tag in read.tags {
             let (name, kind) = (self.name_id(&tag.name), self.kind_id(&tag.kind));
-            self.sites(tag.role).entry(name).or_default().push(Spot { file: id, at: tag.at, kind });
+            let spot = Spot { file: id, at: tag.at, kind };
+            match tag.role {
+                TagRole::Reference => self.refs.entry(name).or_default().push(spot),
+                TagRole::Definition => self.defs.entry(name).or_default().push(Ranged { spot, end: tag.end }),
+                TagRole::Implementation => self.impls.entry(name).or_default().push(Ranged { spot, end: tag.end }),
+            }
             names.push((tag.role, name));
         }
         names.sort_unstable_by_key(|&(role, name)| (role as u8, name));
@@ -160,11 +167,17 @@ impl Index {
 
     fn take(&mut self, file: &str) {
         let Some(old) = self.files.remove(file) else { return };
-        for (role, name) in old.names {
-            let sites = self.sites(role);
+        fn drop_file<T>(sites: &mut HashMap<u32, Vec<T>>, name: u32, file: impl Fn(&T) -> bool) {
             if let Some(list) = sites.get_mut(&name) {
-                list.retain(|s| s.file != old.id);
+                list.retain(|s| !file(s));
                 if list.is_empty() { sites.remove(&name); }
+            }
+        }
+        for (role, name) in old.names {
+            match role {
+                TagRole::Reference => drop_file(&mut self.refs, name, |s| s.file == old.id),
+                TagRole::Definition => drop_file(&mut self.defs, name, |s| s.spot.file == old.id),
+                TagRole::Implementation => drop_file(&mut self.impls, name, |s| s.spot.file == old.id),
             }
         }
         self.paths_of[old.id as usize].clear();
@@ -175,9 +188,14 @@ impl Index {
 
     /// The places of `name` in `role`, as answers give them.
     fn find(&self, role: TagRole, name: &str) -> Vec<Site> {
-        let sites = match role { TagRole::Definition => &self.defs, TagRole::Reference => &self.refs, TagRole::Implementation => &self.impls };
-        let Some(spots) = self.names.get(name).and_then(|id| sites.get(id)) else { return Vec::new() };
-        spots.iter().map(|s| Site { file: self.paths_of[s.file as usize].clone(), at: s.at, kind: self.kinds[s.kind as usize].clone() }).collect()
+        let Some(id) = self.names.get(name) else { return Vec::new() };
+        let site = |s: &Spot, end: u32| Site { file: self.paths_of[s.file as usize].clone(), at: s.at, kind: self.kinds[s.kind as usize].clone(), end };
+        let ranged = |sites: &HashMap<u32, Vec<Ranged>>| sites.get(id).into_iter().flatten().map(|r| site(&r.spot, r.end)).collect();
+        match role {
+            TagRole::Reference => self.refs.get(id).into_iter().flatten().map(|s| site(s, s.at.line)).collect(),
+            TagRole::Definition => ranged(&self.defs),
+            TagRole::Implementation => ranged(&self.impls),
+        }
     }
 
     /// The files `file`'s imports name, by the adapter's index names and languages.
@@ -382,7 +400,7 @@ where
             let local = self.files.read(&root.join(file)).and_then(|text| {
                 catch_unwind(AssertUnwindSafe(|| self.syntax.local_definition(Path::new(file), &text, at))).ok().flatten()
             });
-            if let Some(point) = local { hits.push((Tier::Local, Site { file: file.to_owned(), at: point, kind: "local".into() })); }
+            if let Some(point) = local { hits.push((Tier::Local, Site { file: file.to_owned(), at: point, kind: "local".into(), end: point.line })); }
         }
         for site in index.find(TagRole::Definition, name) {
             let tier = match from {
@@ -427,7 +445,7 @@ where
         ranked.hits.sort_by(|(ta, a), (tb, b)| (ta, std::cmp::Reverse(nearness(&near, &a.file)), &a.file, a.at)
             .cmp(&(tb, std::cmp::Reverse(nearness(&near, &b.file)), &b.file, b.at)));
         ranked.hits.dedup_by(|a, b| a.1.file == b.1.file && a.1.at == b.1.at);
-        Ok(answer::found(&self.files, root, ranked, limit))
+        Ok(answer::found(&self.files, root, ranked, limit, role != TagRole::Reference))
     }
 
     /// Where the name is defined, nearest scope first.
@@ -444,7 +462,7 @@ where
     pub fn sizes(&self, root: &Path) -> Option<[usize; 4]> {
         let trees = lock(&self.trees);
         let index = trees.iter().find(|t| t.root == root)?.index.read().unwrap_or_else(PoisonError::into_inner);
-        let count = |sites: &HashMap<u32, Vec<Spot>>| sites.values().map(Vec::len).sum();
+        fn count<T>(sites: &HashMap<u32, Vec<T>>) -> usize { sites.values().map(Vec::len).sum() }
         Some([index.files.len(), count(&index.defs), count(&index.refs), count(&index.impls)])
     }
 

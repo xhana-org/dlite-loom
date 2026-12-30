@@ -1,6 +1,6 @@
-; A class implementing an interface.
-(implements_clause (type_identifier) @name) @reference.implementation
-(implements_clause (generic_type name: (type_identifier) @name)) @reference.implementation
+; A class implementing an interface; the capture is the whole class, so it says where the class ends.
+(_ (class_heritage (implements_clause (type_identifier) @name))) @reference.implementation
+(_ (class_heritage (implements_clause (generic_type name: (type_identifier) @name)))) @reference.implementation
 
 ; Declarations at the top of a module, exported or not, whatever their value. Ones inside a function or block are
 ; its locals (locals.scm), not the module's.

@@ -138,12 +138,13 @@ impl CodeSyntax<Path> for Languages {
         let mut matches = cursor.matches(&tags.query, tree.root_node(), bytes);
         while let Some(m) = matches.next() {
             let name = m.captures().iter().find(|c| Some(c.index) == tags.name);
-            let role = m.captures().iter().find_map(|c| tags.roles[c.index as usize].clone());
-            let (Some(name), Some((role, kind))) = (name, role) else { continue };
+            // The capture of the role is the whole declaration: where it ends is where it ends.
+            let role = m.captures().iter().find_map(|c| tags.roles[c.index as usize].clone().map(|r| (r, c.node.end_position().row)));
+            let (Some(name), Some(((role, kind), end))) = (name, role) else { continue };
             let Ok(text) = name.node.utf8_text(bytes) else { continue };
             let at = lines.point(name.node.start_byte());
             if !text.is_empty() && seen.insert((role, text, at)) {
-                found.push(Tag { role, kind, name: text.to_owned(), at });
+                found.push(Tag { role, kind, name: text.to_owned(), at, end: (end as u32).max(at.line) });
             }
         }
         // References come from the tree; a place the tags also mark (a call) keeps their word for it.
@@ -154,7 +155,7 @@ impl CodeSyntax<Path> for Languages {
             let at = lines.point(byte);
             if !defined.contains(&at) {
                 let kind = labels.get(&at).cloned().unwrap_or_else(|| "name".to_owned());
-                found.push(Tag { role: TagRole::Reference, kind, name: name.to_owned(), at });
+                found.push(Tag { role: TagRole::Reference, kind, name: name.to_owned(), at, end: at.line });
             }
         });
         let mut imports = Vec::new();

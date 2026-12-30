@@ -7,6 +7,9 @@ use std::{collections::HashMap, path::Path};
 
 /// A line of a snippet longer than this is cut.
 const WIDE: usize = 200;
+/// A declaration this many lines long or shorter is shown whole; a longer one by its first [`HEAD`] lines.
+const WHOLE: u32 = 6;
+const HEAD: u32 = 4;
 
 /// Why a place is where it is in the list. Definitions: `local`, `file`, `imported`, `folder`, `workspace`;
 /// references and implementations: `importer`, `file`, `other`.
@@ -41,12 +44,14 @@ impl Tier {
     }
 }
 
-/// One place: relative file, line and column from 0 (UTF-16), the tag's kind, and the lines around it from `first`.
+/// One place: relative file, line and column from 0 (UTF-16), the last line of its declaration or implementation
+/// (`line` for a reference), the tag's kind, and lines of it from `first`.
 #[derive(Serialize, Debug)]
 pub struct Hit {
     pub file: String,
     pub line: u32,
     pub column: u32,
+    pub end: u32,
     pub kind: String,
     pub tier: Tier,
     pub first: u32,
@@ -61,15 +66,19 @@ pub struct Found {
     pub hits: Vec<Hit>,
 }
 
-pub(crate) fn found<F: SourceFiles<Path, Text = String>>(files: &F, root: &Path, ranked: Ranked, limit: usize) -> Found {
+/// The places with their lines. `whole` (definitions, implementations): a short declaration whole, a long one by its
+/// head; otherwise (references) the line with one around it.
+pub(crate) fn found<F: SourceFiles<Path, Text = String>>(files: &F, root: &Path, ranked: Ranked, limit: usize, whole: bool) -> Found {
     let total = ranked.hits.len();
     let mut texts: HashMap<String, Option<String>> = HashMap::new();
-    let hits = ranked.hits.into_iter().take(limit).map(|(tier, Site { file, at, kind })| {
+    let hits = ranked.hits.into_iter().take(limit).map(|(tier, Site { file, at, kind, end })| {
         let text = texts.entry(file.clone()).or_insert_with(|| files.read(&root.join(&file)));
-        let first = at.line.saturating_sub(1);
-        let lines = text.as_deref().map(|t| t.lines().skip(first as usize).take((at.line - first) as usize + 2)
+        let span = end.saturating_sub(at.line) + 1;
+        let (first, count) = if whole { (at.line, if span <= WHOLE { span } else { HEAD }) }
+            else { let first = at.line.saturating_sub(1); (first, at.line - first + 2) };
+        let lines = text.as_deref().map(|t| t.lines().skip(first as usize).take(count as usize)
             .map(|l| l.trim_end().chars().take(WIDE).collect()).collect()).unwrap_or_default();
-        Hit { file, line: at.line, column: at.column, kind, tier, first, lines }
+        Hit { file, line: at.line, column: at.column, end, kind, tier, first, lines }
     }).collect();
     Found { name: ranked.name, total, hits }
 }
@@ -104,14 +113,15 @@ pub(crate) fn word_at(row: &str, column: u32) -> Option<(String, u32)> {
 
 impl Found {
     /// The answer as an agent reads it, `word` being what was asked (`def`, `ref`, `impl`): a head line, then per
-    /// place `file:line:column kind tier` (from 1) and its lines, the place's marked `>`; a last line counts the places
-    /// left out.
+    /// place `file:line:column kind tier` (from 1), or `file:start-end` for a declaration over more lines, and its
+    /// lines, the name's marked `>`; a last line counts the places left out.
     pub fn for_agents(&self, word: &str) -> String {
         if self.hits.is_empty() { return format!("{word} {}: none", self.name); }
         let count = if self.total > self.hits.len() { format!("{} of {}", self.hits.len(), self.total) } else { self.total.to_string() };
         let mut out = format!("{word} {} ({count})", self.name);
         for hit in &self.hits {
-            out += &format!("\n{}:{}:{} {} {}", hit.file, hit.line + 1, hit.column + 1, hit.kind, hit.tier.word());
+            let place = if hit.end > hit.line { format!("{}-{}", hit.line + 1, hit.end + 1) } else { format!("{}:{}", hit.line + 1, hit.column + 1) };
+            out += &format!("\n{}:{place} {} {}", hit.file, hit.kind, hit.tier.word());
             let width = (hit.first as usize + hit.lines.len()).to_string().len();
             for (n, line) in hit.lines.iter().enumerate() {
                 let number = hit.first as usize + n;

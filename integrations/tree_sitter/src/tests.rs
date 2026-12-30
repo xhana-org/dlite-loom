@@ -224,3 +224,33 @@ mod beyond_typescript {
             &["ID", "limit", "f"], &[], &["size", "limit", "Config"], &[]);
     }
 }
+
+mod ends {
+    use super::*;
+    use loom_contract::{CodeSyntax, TagRole};
+
+    /// The last line (from 1) of what `name` is tagged `role` for.
+    fn end(path: &str, text: &str, role: TagRole, name: &str) -> Option<u32> {
+        let found = Languages::new(&[shipped()]).symbols(Path::new(path), text).unwrap();
+        found.tags.iter().find(|t| t.role == role && t.name == name).map(|t| t.end + 1)
+    }
+
+    #[test]
+    fn a_definition_or_implementation_ends_where_its_declaration_does() {
+        use TagRole::{Definition as Def, Implementation as Impl};
+        let ts = "export const pdfFrame = style({\n  flex: 1,\n});\nclass Store implements Rows<Row> {\n  get() {}\n}\n";
+        assert_eq!(end("a.ts", ts, Def, "pdfFrame"), Some(3));
+        assert_eq!(end("a.ts", ts, Impl, "Rows"), Some(6), "the class, not its implements clause");
+        let rs = "const MAX: u32 = 1;\nimpl CodeSyntax<Path> for Languages {\n    fn go(&self) {\n    }\n}\n";
+        assert_eq!(end("a.rs", rs, Def, "MAX"), Some(1));
+        assert_eq!(end("a.rs", rs, Impl, "CodeSyntax"), Some(5));
+        assert_eq!(end("a.rs", rs, Def, "go"), Some(4));
+        assert_eq!(end("a.cs", "class Store : IRows\n{\n}\n", Impl, "IRows"), Some(3));
+        assert_eq!(end("a.kt", "class Store : Rows {\n  val a = 1\n}\n", Impl, "Rows"), Some(3));
+        assert_eq!(end("a.swift", "class Store: Rows {\n  let a = 1\n}\n", Impl, "Rows"), Some(3));
+        assert_eq!(end("a.dart", "class Store implements Rows {\n  int a = 1;\n}\n", Impl, "Rows"), Some(3));
+        assert_eq!(end("a.py", "class Store(Rows):\n    a = 1\n", Impl, "Rows"), Some(2));
+        // A reference is its own line.
+        assert_eq!(end("a.ts", ts, TagRole::Reference, "style"), Some(1));
+    }
+}

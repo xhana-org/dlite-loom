@@ -52,14 +52,16 @@ pub enum TagRole {
     Implementation,
 }
 
-/// One symbol in a file: its role, the rest of its capture's name (`function`, `call`, …), its name and where the
-/// name stands.
+/// One symbol in a file: its role, the rest of its capture's name (`function`, `call`, …), its name, where the
+/// name stands, and the last line (from 0) of what it marks: the whole declaration or implementation, the name's
+/// own line for a reference.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Tag<T> {
     pub role: TagRole,
     pub kind: T,
     pub name: T,
     pub at: Point,
+    pub end: u32,
 }
 
 /// What a file says about symbols: its tags, and what it imports as written (a path, a module, a namespace).

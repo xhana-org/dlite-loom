@@ -93,6 +93,7 @@
 
 ; dart/tags.scm (ours)
 ; A class's superclass, interfaces and mixins.
-(superclass (type_identifier) @name) @reference.implementation
-(interfaces (type_identifier) @name) @reference.implementation
-(mixins (type_identifier) @name) @reference.implementation
+(class_definition (superclass (mixins (type_identifier) @name))) @reference.implementation
+(_ (superclass (type_identifier) @name)) @reference.implementation
+(_ (interfaces (type_identifier) @name)) @reference.implementation
+(_ (mixins (type_identifier) @name)) @reference.implementation

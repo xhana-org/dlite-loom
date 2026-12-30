@@ -24,7 +24,10 @@ impl CodeSyntax<Path> for Toy {
             let role = match word { "def" => TagRole::Definition, "ref" => TagRole::Reference, "impl" => TagRole::Implementation,
                 "import" => { imports.push(name.to_owned()); continue } _ => continue };
             let column = row.find(name).unwrap() as u32;
-            tags.push(Tag { role, kind: word.to_owned(), name: name.to_owned(), at: Point { line: line as u32, column } });
+            // `def X ... end` spans to the line `end`.
+            let end = text.lines().enumerate().skip(line).find(|(_, r)| r.trim() == "end").map_or(line, |(n, _)| n) as u32;
+            let end = if role == TagRole::Reference { line as u32 } else { end };
+            tags.push(Tag { role, kind: word.to_owned(), name: name.to_owned(), at: Point { line: line as u32, column }, end });
         }
         Some(FileSymbols { tags, imports })
     }
@@ -156,11 +159,19 @@ fn uses_in_files_importing_the_definition_come_first_then_its_own_file_then_the_
 }
 
 #[test]
-fn an_answer_for_agents_is_a_head_line_then_each_place_with_its_lines() {
-    let dir = tree(&[("lib/store.t", "// rows\ndef Store\nref x\n")]);
+fn a_declaration_shows_whole_when_short_and_by_its_head_and_range_when_long() {
+    let dir = tree(&[("lib/store.t", "def Short\n  a\nend\ndef Long\n  1\n  2\n  3\n  4\n  5\nend\n// rows\ndef Store\nref x\n")]);
     let (nav, ..) = nav();
-    let found = nav.definition(dir.path(), name("Store", None), 20).unwrap();
-    assert_eq!(found.for_agents("def"), "def Store (1)\nlib/store.t:2:5 def workspace\n  1 // rows\n> 2 def Store\n  3 ref x");
+    let def = |name: &str| nav.definition(dir.path(), self::name(name, None), 20).unwrap().for_agents("def");
+    // One line: the place by line and column, the line alone.
+    assert_eq!(def("Store"), "def Store (1)\nlib/store.t:12:5 def workspace\n> 12 def Store");
+    // Up to six lines: by its range, all of it.
+    assert_eq!(def("Short"), "def Short (1)\nlib/store.t:1-3 def workspace\n> 1 def Short\n  2   a\n  3 end");
+    // Longer: by its range, its first four lines.
+    assert_eq!(def("Long"), "def Long (1)\nlib/store.t:4-10 def workspace\n> 4 def Long\n  5   1\n  6   2\n  7   3");
+    // A reference as before: its line with one around it.
+    let refs = nav.references(dir.path(), name("x", None), 20).unwrap().for_agents("ref");
+    assert_eq!(refs, "ref x (1)\nlib/store.t:13:5 ref other\n  12 def Store\n> 13 ref x");
 }
 
 #[test]
