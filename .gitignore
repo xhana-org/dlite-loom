@@ -45,3 +45,5 @@ desktop.ini
 *.log
 
 docs/todo.md
+# Grammar sources and the pinned CLI the adapter build fetches.
+infra/languages/.cache/

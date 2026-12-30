@@ -1,0 +1,7 @@
+# tree-sitter/tree-sitter-html @ v0.23.2
+name = "html"
+symbol_name = "html"
+grammar = "grammar.wasm.zst"
+aliases = ["html", "htm"]
+extensions = ["html", "htm"]
+files = []

@@ -1,0 +1,7 @@
+# tree-sitter/tree-sitter-bash @ v0.25.1
+name = "bash"
+symbol_name = "bash"
+grammar = "grammar.wasm.zst"
+aliases = ["sh", "bash", "zsh", "shell", "shellscript"]
+extensions = ["sh", "bash", "zsh"]
+files = []

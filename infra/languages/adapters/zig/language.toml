@@ -1,0 +1,7 @@
+# tree-sitter-grammars/tree-sitter-zig @ v1.1.2
+name = "zig"
+symbol_name = "zig"
+grammar = "grammar.wasm.zst"
+aliases = ["zig"]
+extensions = ["zig"]
+files = []

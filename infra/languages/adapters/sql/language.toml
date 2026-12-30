@@ -1,0 +1,7 @@
+# DerekStride/tree-sitter-sql @ 3330a4b0ae331221b0ff9264224e8310acddc384
+name = "sql"
+symbol_name = "sql"
+grammar = "grammar.wasm.zst"
+aliases = ["sql"]
+extensions = ["sql"]
+files = []

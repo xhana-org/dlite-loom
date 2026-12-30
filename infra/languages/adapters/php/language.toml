@@ -1,0 +1,7 @@
+# tree-sitter/tree-sitter-php @ v0.26.0 (php)
+name = "php"
+symbol_name = "php"
+grammar = "grammar.wasm.zst"
+aliases = ["php"]
+extensions = ["php"]
+files = []

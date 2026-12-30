@@ -1,0 +1,7 @@
+# tree-sitter/tree-sitter-json @ v0.24.8
+name = "json"
+symbol_name = "json"
+grammar = "grammar.wasm.zst"
+aliases = ["json", "jsonc"]
+extensions = ["json", "jsonc"]
+files = []

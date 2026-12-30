@@ -1,0 +1,7 @@
+# tree-sitter/tree-sitter-c-sharp @ v0.25.1
+name = "csharp"
+symbol_name = "c_sharp"
+grammar = "grammar.wasm.zst"
+aliases = ["cs", "csharp", "c#"]
+extensions = ["cs"]
+files = []

@@ -1,0 +1,7 @@
+# tree-sitter/tree-sitter-javascript @ v0.25.0
+name = "javascript"
+symbol_name = "javascript"
+grammar = "grammar.wasm.zst"
+aliases = ["js", "javascript", "mjs", "cjs", "jsx", "node"]
+extensions = ["js", "mjs", "cjs", "jsx"]
+files = []

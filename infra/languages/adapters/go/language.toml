@@ -1,0 +1,7 @@
+# tree-sitter/tree-sitter-go @ v0.25.0
+name = "go"
+symbol_name = "go"
+grammar = "grammar.wasm.zst"
+aliases = ["go", "golang"]
+extensions = ["go"]
+files = []

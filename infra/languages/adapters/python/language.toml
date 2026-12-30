@@ -1,0 +1,7 @@
+# tree-sitter/tree-sitter-python @ v0.25.0
+name = "python"
+symbol_name = "python"
+grammar = "grammar.wasm.zst"
+aliases = ["py", "python", "python3"]
+extensions = ["py", "pyi", "pyw"]
+files = []

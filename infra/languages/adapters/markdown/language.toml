@@ -1,0 +1,7 @@
+# tree-sitter-grammars/tree-sitter-markdown @ v0.5.4 (tree-sitter-markdown)
+name = "markdown"
+symbol_name = "markdown"
+grammar = "grammar.wasm.zst"
+aliases = ["md", "markdown"]
+extensions = ["md", "markdown"]
+files = []

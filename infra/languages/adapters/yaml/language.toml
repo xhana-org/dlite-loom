@@ -1,0 +1,7 @@
+# tree-sitter-grammars/tree-sitter-yaml @ v0.7.2
+name = "yaml"
+symbol_name = "yaml"
+grammar = "grammar.wasm.zst"
+aliases = ["yaml", "yml"]
+extensions = ["yaml", "yml"]
+files = []
