@@ -13,6 +13,7 @@ import { Session } from "../screens/session/Session";
 import { PinHandle } from "../screens/session/preview/PinHandle";
 import { SessionStage } from "../screens/session/SessionStage";
 import { headerInset } from "../screens/session/state/stageInsets";
+import { keepPinsFor, moveFolders } from "../screens/session/state/views";
 import { importDocuments, watchDropZone } from "../services/external";
 import { activeHost, can, currentStatus, hostStatus, watchRecord } from "../services/host";
 import { desktop, watchQuit } from "../services/native";
@@ -168,11 +169,15 @@ export function MainShell(props: { splash: JSX.Element }) {
   let disposed = false;
 
   function show(next: Layout, removed: string[]) {
+    const from = latest && tabs.current(latest)?.workspace.id, to = tabs.current(next);
     latest = next;
     agents.sync(next.workspaces.flatMap(ws => ws.tabs.filter(t => tabs.kindOf(t) === "agent").map(t => t.id)));
     terminals.sync(next.workspaces.flatMap(ws => ws.tabs.filter(t => tabs.kindOf(t) === "terminal").map(t => t.id)));
     setLayout(() => next);
-    const tab = tabs.current(next)?.tab?.id;
+    // With the layout, not from an effect on it: the pinned views and the scene must change in one flush (UI 4-7).
+    keepPinsFor(next.workspaces);
+    if ((from ?? null) !== (to?.workspace.id ?? null)) moveFolders(to?.workspace.id ?? null, to?.tab ? to.workspace.folder : null);
+    const tab = to?.tab?.id;
     for (const id of removed) {
       commandDone(id, false);
       dot(id, undefined);
@@ -450,7 +455,7 @@ export function MainShell(props: { splash: JSX.Element }) {
           </Show>
           <div class={css.scroll}>
         <div ref={terminalBox} hidden={screen() !== "session"} class={css.sessionPane} data-drawer-surface="">
-          <SessionStage tabs={opened()} shown={shownTab()} workspace={picked()?.workspace.id ?? null} workspaces={layout()?.workspaces ?? null} active={screen() === "session"} compact={mobile()}
+          <SessionStage tabs={opened()} shown={shownTab()} workspace={picked()?.workspace.id ?? null} active={screen() === "session"} compact={mobile()}
             bindBack={back => { sessionBack = back; }}
             isTerminal={tab => kindOf(tab) === "terminal"} roleOf={tab => kindOf(tab) === "terminal" ? "terminal" : agents.roleOf(tab)} folderOf={folderOf} onAddWorkspace={openProject}
             empty={<Show when={layout()}>

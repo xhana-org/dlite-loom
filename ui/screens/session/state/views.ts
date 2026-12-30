@@ -9,6 +9,7 @@ import type { Here } from "../../../shared/state/pinRules";
 import { homeOf, keepHomes, keepPins } from "../../../shared/state/pins";
 import { meetPlugins, showPlugin } from "./pluginScripts";
 import { reloadFileDocument } from "./fileDocument";
+import { workspaceFolderPath } from "./folderTreeState";
 import { isFilesAddress, previewAddress } from "./previewAddress";
 import { addressOf, isWeb, type PreviewView } from "./previewView";
 import { defaultSystemPins } from "./systemViews";
@@ -190,6 +191,21 @@ export function aim(id: string, reach: Reach, role?: string) {
 export function keepPinsFor(workspaces: readonly { id: string; tabs: readonly { id: string }[] }[]) {
   keepHomes(workspaces);
   commit(prune(latest, scope => workspaces.some(w => "workspace" in scope ? w.id === scope.workspace : w.tabs.some(t => t.id === scope.session))));
+}
+
+/** The folder views on screen, which follow the shown workspace. */
+const folders = new Set<string>();
+/** Folder view `id` follows the shown workspace until the returned function is called. */
+export function followWorkspace(id: string) {
+  folders.add(id);
+  return () => { folders.delete(id); };
+}
+/** The stage goes to another workspace: its folder views go to where that one was last browsed, or its `root`.
+ * Called with the layout's own write, so the scene and its views change in one flush. */
+export function moveFolders(workspace: string | null, root: string | null) {
+  const saved = workspaceFolderPath(workspace);
+  const path = saved !== undefined ? saved : root;
+  for (const id of folders) replace(id, { kind: "folder", path });
 }
 
 /** Makes a view in the footer `weight` times as wide as at first. */

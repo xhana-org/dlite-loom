@@ -118,3 +118,21 @@ test("a try that a later one took the place of says nothing when it fails", asyn
   assert.deepEqual(missed, ["NO_ROUTE"]);
   link.stop();
 });
+
+test("while hidden, no word from the desktop is a plain drop, and what the desktop said is still told", async t => {
+  const { pass, show } = setup(t);
+  const missed = [], ended = [];
+  let why = "NO_ANSWER";
+  const link = keepLink(async () => { throw why; }, undefined, why => missed.push(why));
+  await show("hidden");
+  link.start({ trying() {}, opened() {}, ended: why => ended.push(why) });
+  await pass(0);
+  assert.deepEqual([missed, ended], [[], [1006]]);
+  why = "OUTDATED";
+  await pass(500);
+  assert.deepEqual([missed, ended], [["OUTDATED"], [1006, "OUTDATED"]]);
+  why = "NO_ANSWER";
+  await show("visible");
+  assert.deepEqual([missed.at(-1), ended.at(-1)], ["NO_ANSWER", "NO_ANSWER"]);
+  link.stop();
+});

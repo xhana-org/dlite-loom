@@ -1,24 +1,31 @@
 import { createSignal } from "solid-js";
+import { shownSessionId } from "./views";
 
-// The free place above the composer, left of the session's state. The chat on screen says where it
+// The free place above the composer, left of the session's state. Each chat says where its own
 // is; the stage lays the view pinned there over it, so the view stays put as the sessions change.
 
 /** In px, from the corner of the box the chat fills. */
 export type Slot = { x: number; y: number; width: number; height: number };
 
-// `latest` is the same value outside signals, so a chat takes back only its own (UI 4-2).
-let latest: { owner: object; slot: Slot } | null = null;
-const [composerSlot, publish] = createSignal<Slot | null>(null);
-export { composerSlot };
+function createSlot() {
+  const [slot, set] = createSignal<Slot | null>(null, { name: "composerSlot" });
+  return { slot, set };
+}
+// By session tab, each as last measured: a change of tab reads the other's in the same flush, with nothing to take back (UI 4-7).
+const slots = new Map<string, ReturnType<typeof createSlot>>();
+function slotOf(tab: string) {
+  let own = slots.get(tab);
+  if (!own) slots.set(tab, own = createSlot());
+  return own;
+}
 
-export function offerSlot(owner: object, slot: Slot) {
-  const kept = latest?.owner === owner ? latest.slot : null;
-  if (kept && kept.x === slot.x && kept.y === slot.y && kept.width === slot.width && kept.height === slot.height) return;
-  latest = { owner, slot };
-  publish(() => slot);
+/** The place in the shown session's chat; null when it has none. */
+export function composerSlot() {
+  const tab = shownSessionId();
+  return tab === null ? null : slotOf(tab).slot();
 }
-export function withdrawSlot(owner: object) {
-  if (latest?.owner !== owner) return;
-  latest = null;
-  publish(() => null);
+export function offerSlot(tab: string, slot: Slot) {
+  slotOf(tab).set(kept => kept && kept.x === slot.x && kept.y === slot.y && kept.width === slot.width && kept.height === slot.height ? kept : slot);
 }
+/** The chat of `tab` no longer has the place. */
+export const withdrawSlot = (tab: string) => { slotOf(tab).set(() => null); };

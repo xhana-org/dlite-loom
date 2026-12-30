@@ -86,18 +86,35 @@ globalStyle(`button.${cardOpen}${cardOpen}`, {
   cursor: "pointer",
 });
 
-export const cardIcon = style({
+export const cardIconWrap = style({
   position: "relative",
-  display: "grid",
-  placeItems: "center",
   flexShrink: 0,
   width: size[9],
   height: size[9],
+});
+
+export const cardIcon = style({
+  display: "grid",
+  placeItems: "center",
+  width: "100%",
+  height: "100%",
+  overflow: "hidden",
   borderRadius: radius.lg,
   background: mix(palette.violet, 20, color.surface),
   color: palette.violet,
+  selectors: {
+    "&[data-image='yes']": { background: "transparent" },
+  },
 });
 globalStyle(`.${cardIcon} > svg.lucide`, { width: icon.md, height: icon.md });
+
+export const cardIconImg = style({
+  width: "100%",
+  height: "100%",
+  display: "block",
+  objectFit: "cover",
+  pointerEvents: "none",
+});
 
 export const liveDot = style({
   position: "absolute",

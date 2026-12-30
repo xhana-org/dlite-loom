@@ -8,7 +8,7 @@ mod folders;
 mod search;
 mod attachment;
 pub use attachment::save_attachment;
-pub use folders::{delete_entry, folders, paste_entry, rename_entry, DeleteArgs, FolderPage, FolderQuery, PasteArgs, RenameArgs};
+pub use folders::{delete_entry, desktop_dir, folders, paste_entry, rename_entry, DeleteArgs, FolderPage, FolderQuery, PasteArgs, RenameArgs};
 pub use search::{cancel_search, replace_in_dir, search_in_dir, CancelSearchArgs, ReplaceArgs, ReplaceResult, SearchFileMatch, SearchLineMatch, SearchQuery, SearchResult};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};

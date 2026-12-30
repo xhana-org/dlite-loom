@@ -36,8 +36,7 @@ export const LAUNCHER_RENAME_DIALOG_SPECS: DialogSpecs<
 };
 
 export interface LauncherBackgroundDialogContext {
-  value: string;
-  save: (path: string) => void;
+  current: string | null;
   browse: () => void;
   close: () => void;
 }
@@ -52,7 +51,7 @@ export const LAUNCHER_BACKGROUND_DIALOG_SPECS: DialogSpecs<
 > = {
   items: {
     close: (ctx) => closeButton(ctx.close),
-    browse: (ctx) => ({ kind: "button", id: "browse", label: "파일에서 찾기", run: ctx.browse }),
+    browse: (ctx) => ({ kind: "button", id: "browse", label: "탐색기 열기", primary: true, run: ctx.browse }),
   },
   sections: {
     background: (ctx) => ({
@@ -63,16 +62,17 @@ export const LAUNCHER_BACKGROUND_DIALOG_SPECS: DialogSpecs<
           kind: "note",
           id: "hint",
           tone: "muted",
-          text: "이미지 파일 경로를 입력하거나, 파일 브라우저에서 이미지를 열어 홈 배경으로 설정할 수 있습니다.",
+          text: "원하는 사진 파일을 DliteLoom 탐색기에서 우클릭하거나 길게 터치해 ‘홈 배경으로 설정’을 선택하세요.",
         },
-        {
-          kind: "text",
-          id: "path",
-          label: "이미지 경로",
-          value: ctx.value,
-          placeholder: "예: E:\\Pictures\\wallpaper.jpg",
-          save: ctx.save,
-        },
+        ...(ctx.current
+          ? [{
+              kind: "note" as const,
+              id: "current",
+              label: "현재 배경",
+              text: ctx.current,
+              tone: "muted" as const,
+            }]
+          : []),
       ],
     }),
   },

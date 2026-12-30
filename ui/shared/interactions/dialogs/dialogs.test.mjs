@@ -568,10 +568,11 @@ test("launcher dialogs wire rename and background fields", () => {
   assert.deepEqual(saved, ["문서"]);
 
   const actions = [];
-  const bgView = buildLauncherBackgroundDialog({ value: "", save: (v) => actions.push(["save", v]), browse: () => actions.push(["browse"]), close() {} });
-  bgView.sections[0].items[1].save("E:\\bg.png");
+  const bgView = buildLauncherBackgroundDialog({ current: "E:\\bg.png", browse: () => actions.push(["browse"]), close() {} });
+  assert.equal(bgView.sections[0].items.length, 2);
+  assert.equal(bgView.sections[0].items[1].text, "E:\\bg.png");
   bgView.footer[0].run();
-  assert.deepEqual(actions, [["save", "E:\\bg.png"], ["browse"]]);
+  assert.deepEqual(actions, [["browse"]]);
 });
 
 test("settings dialog pins an open-source licenses tab at the bottom covering every NOTICE project", () => {

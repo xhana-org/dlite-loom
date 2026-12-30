@@ -593,7 +593,7 @@ export function ChatView() {
     <div ref={history.dock} class={css.bottomDock} data-composer-hidden={composerHidden() ? "yes" : undefined}>
       <Show when={status() && !chat.preparing()}>
         <div ref={el => { setDock(() => el); }} class={css.statusDock}>
-          <ComposerSlot active={chat.active()} feed={() => feed} />
+          <ComposerSlot tab={chat.tab()} active={chat.active()} feed={() => feed} />
           <Show when={overlayOpen()} fallback={
             <div class={css.status}>
               <span role="status" data-active={chat.running() ? "yes" : "no"}>{STATE[status()!.state] ?? status()!.state}</span>

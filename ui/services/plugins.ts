@@ -1,6 +1,6 @@
 import { call, listen, watchStatus } from "./host";
 
-export type PluginCatalog = { directory: string; names: string[] };
+export type PluginCatalog = { directory: string; names: string[]; icons?: Record<string, string> };
 /** What a plugin's view is opened with: its document (null: it has nothing to show) and the data files it gets and may save. */
 export type PluginDocument = { html: string | null; data: string[] };
 type Snapshot = { revision: string; text: string };

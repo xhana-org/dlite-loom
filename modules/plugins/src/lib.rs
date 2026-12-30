@@ -15,6 +15,7 @@ pub use subscription::{Followed, Read, Source, Watches};
 use loom_contract::{Span, is_node_id};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -23,6 +24,12 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 type Result<T> = std::result::Result<T, &'static str>;
 
 const VIEW: &str = "index.html";
+const MAX_ICON_BYTES: u64 = 256 * 1024;
+const ICON_CANDIDATES: &[(&str, &str)] = &[
+    ("icon.webp", "image/webp"),
+    ("icon.png", "image/png"),
+    ("icon.svg", "image/svg+xml"),
+];
 
 #[derive(Deserialize)]
 pub struct Query {
@@ -33,6 +40,82 @@ pub struct Query {
 pub struct Catalog {
     directory: PathBuf,
     names: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    icons: BTreeMap<String, String>,
+}
+
+fn encode_base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
+        out.push(if chunk.len() > 1 { TABLE[((n >> 6) & 0x3f) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TABLE[(n & 0x3f) as usize] as char } else { '=' });
+    }
+    out
+}
+
+fn valid_icon_bytes(file: &str, bytes: &[u8]) -> bool {
+    match file {
+        "icon.png" => bytes.len() >= 8 && bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "icon.webp" => bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP",
+        "icon.svg" => {
+            let Ok(text) = std::str::from_utf8(bytes) else { return false };
+            let lower = text.to_ascii_lowercase();
+            lower.contains("<svg")
+                && !lower.contains("<script")
+                && !lower.contains("<foreignobject")
+                && !lower.contains("javascript:")
+                && !has_svg_event_attr(&lower)
+        }
+        _ => false,
+    }
+}
+
+fn has_svg_event_attr(lower: &str) -> bool {
+    let bytes = lower.as_bytes();
+    let mut i = 0;
+    while i + 3 < bytes.len() {
+        if (bytes[i].is_ascii_whitespace() || bytes[i] == b'<')
+            && bytes[i + 1] == b'o'
+            && bytes[i + 2] == b'n'
+            && bytes[i + 3].is_ascii_alphabetic()
+        {
+            let mut j = i + 4;
+            while j < bytes.len() && bytes[j].is_ascii_alphabetic() {
+                j += 1;
+            }
+            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if j < bytes.len() && bytes[j] == b'=' {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+fn read_plugin_icon(dir: &Path) -> Option<String> {
+    for &(file, mime) in ICON_CANDIDATES {
+        let path = dir.join(file);
+        let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+        if !meta.file_type().is_file() || meta.len() == 0 || meta.len() > MAX_ICON_BYTES {
+            continue;
+        }
+        let Ok(bytes) = fs::read(&path) else { continue };
+        if !valid_icon_bytes(file, &bytes) {
+            continue;
+        }
+        return Some(format!("data:{mime};base64,{}", encode_base64(&bytes)));
+    }
+    None
 }
 
 /// What a view is opened with.
@@ -113,7 +196,16 @@ impl Shelf {
     }
 
     pub fn list(&self) -> Catalog {
-        Catalog { directory: self.root.clone(), names: self.names() }
+        let names = self.names();
+        let mut icons = BTreeMap::new();
+        for name in &names {
+            if let Ok(dir) = self.dir(name)
+                && let Some(uri) = read_plugin_icon(&dir)
+            {
+                icons.insert(name.clone(), uri);
+            }
+        }
+        Catalog { directory: self.root.clone(), names, icons }
     }
 
     pub fn has_view(&self, name: &str) -> bool {
@@ -268,5 +360,30 @@ mod tests {
         fs::write(dir.join(".env"), "# keys\nTOKEN=a=b\n export NAME = \"two words\" \n\nEMPTY=\nno line\nbad name=1\nQ='x'").unwrap();
         let expect = [("TOKEN", "a=b"), ("NAME", "two words"), ("EMPTY", ""), ("Q", "x")].map(|(n, v)| (n.to_owned(), v.to_owned()));
         assert_eq!(desk.shelf.env(&dir), expect);
+    }
+
+    #[test]
+    fn loads_validated_plugin_icons_and_rejects_unsafe_or_spoofed_files() {
+        let desk = Desk::new();
+        desk.write("good-svg", "index.html", "<p>");
+        desk.write("good-svg", "icon.svg", r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>"#);
+
+        desk.write("bad-svg", "index.html", "<p>");
+        desk.write("bad-svg", "icon.svg", r#"<svg onload="alert(1)"><script>x()</script></svg>"#);
+
+        desk.write("spoof-png", "index.html", "<p>");
+        desk.write("spoof-png", "icon.png", "not actually a png");
+
+        desk.write("prio", "index.html", "<p>");
+        let png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR";
+        let webp_bytes = b"RIFF\x10\x00\x00\x00WEBPVP8 ";
+        fs::write(desk.shelf.root().join("prio").join("icon.png"), png_bytes).unwrap();
+        fs::write(desk.shelf.root().join("prio").join("icon.webp"), webp_bytes).unwrap();
+
+        let catalog = desk.shelf.list();
+        assert!(catalog.icons.get("good-svg").is_some_and(|u| u.starts_with("data:image/svg+xml;base64,")));
+        assert!(!catalog.icons.contains_key("bad-svg"));
+        assert!(!catalog.icons.contains_key("spoof-png"));
+        assert!(catalog.icons.get("prio").is_some_and(|u| u.starts_with("data:image/webp;base64,")));
     }
 }

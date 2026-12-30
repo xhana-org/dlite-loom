@@ -98,3 +98,4 @@ export const defaultPreset = () => call<Preset>("default_preset");
 export const shippedCommands = () => call<Record<string, Doc>>("shipped_commands");
 
 export const defaultMessageDirectory = () => call<string>("default_message_directory");
+export const desktopDirectory = () => call<string | null>("desktop_directory");

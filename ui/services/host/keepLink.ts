@@ -35,6 +35,8 @@ export type KeptLink = {
 
 /** Connecting again by itself would not help: another window has it, the desktop refused, or what it sends cannot be read. */
 const FOR_THE_USER = new Set<Why>([ELSEWHERE, "DENIED", 1002, 1009]);
+/** No word from the desktop. In a page nobody looks at that tells nothing of it: the device may hold the page back. */
+const UNHEARD = new Set<Why>(["NO_ANSWER", "NO_RELAY", "NO_ROUTE", "FAILED"]);
 const FIRST_MS = 500;
 /**
  * The longest wait between tries: while the page is looked at, and while it is not. The desktop's window in
@@ -49,7 +51,8 @@ const STEADY_MS = 10_000;
  * again: always, waiting longer each time, except for `FOR_THE_USER`. `open` hears how many tries failed
  * in a row. A page back in front, or a
  * network that is back, does not wait; a link that looks open then is given to `check`, which closes
- * it if it is dead. `missed` hears why a try did not open, unless a later one took its place.
+ * it if it is dead. `missed` hears why a try did not open, unless a later one took its place
+ * or it was `UNHEARD` while hidden, which `user` hears as a plain drop.
  */
 export function keepLink(open:(failed:number)=>Promise<Wire>, check?:()=>void, missed?:(why:Why)=>void): KeptLink {
   let user: LinkUser|null = null;
@@ -66,7 +69,13 @@ export function keepLink(open:(failed:number)=>Promise<Wire>, check?:()=>void, m
     user!.trying();
     let next: Wire;
     try { next = await open(failed); }
-    catch (why) { if (mine === turn) { missed?.(why as Why); ended(why as Why); } return; }
+    catch (why) {
+      if (mine !== turn) return;
+      if (document.visibilityState === "hidden" && UNHEARD.has(why as Why)) return ended(1006);
+      missed?.(why as Why);
+      ended(why as Why);
+      return;
+    }
     if (mine !== turn) { next.close(); return; }
     const since = Date.now();
     wire = next;

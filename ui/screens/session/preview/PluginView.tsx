@@ -4,6 +4,7 @@ import Star from "@lucide/solid/icons/star";
 import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
 import { listPlugins, pluginView, savePluginData, type PluginCatalog, type PluginDocument } from "../../../services/plugins";
 import { isPinnedOnHome, toggleHomeItem } from "../state/bookmarks";
+import { pluginIconOf, syncPluginIcons } from "../state/pluginIcons";
 import { pluginStateOf, togglePlugin } from "../state/pluginScripts";
 import { subscribePlugin } from "../state/pluginSubscription";
 import { vars } from "../../../shared/tokens/theme.css";
@@ -56,7 +57,10 @@ export function PluginView(props: { name: string; session: string | null; worksp
           if (!stopped) setView(() => document);
         } else {
           const list = await listPlugins();
-          if (!stopped) setCatalog(() => list);
+          if (!stopped) {
+            syncPluginIcons(list.icons);
+            setCatalog(() => list);
+          }
         }
       } catch (e) {
         if (!stopped) setError(() => problem(name, "view", e));
@@ -83,12 +87,17 @@ export function PluginView(props: { name: string; session: string | null; worksp
             }>{item => {
               const addr = `plugin/${item}`;
               const pinned = () => isPinnedOnHome(addr);
+              const iconUrl = () => list().icons?.[item] ?? pluginIconOf(item);
               const running = () => pluginStateOf(item)?.scripts.some(s => s.running) ?? false;
               return (
                 <div class={css.card}>
                   <button type="button" class={css.cardOpen} onClick={() => props.onOpen(item)}>
-                    <span class={css.cardIcon} aria-hidden="true">
-                      <Puzzle />
+                    <span class={css.cardIconWrap} aria-hidden="true">
+                      <span class={css.cardIcon} data-image={iconUrl() ? "yes" : undefined}>
+                        <Show when={iconUrl()} fallback={<Puzzle />}>{url =>
+                          <img class={css.cardIconImg} src={url()} alt="" draggable={false} />}
+                        </Show>
+                      </span>
                       <Show when={running()}><span class={css.liveDot} /></Show>
                     </span>
                     <span class={css.cardMeta}>

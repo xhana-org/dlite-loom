@@ -1,13 +1,13 @@
 import FileX from "@lucide/solid/icons/file-x";
-import { createEffect, createMemo, Show } from "solid-js";
+import { createEffect, createMemo, onSettled, Show } from "solid-js";
 import { createFolderPage } from "../../../shared/components/FolderEntries";
 import { localDesktop } from "../../../services/host";
 import { isWeb, titleOf } from "../state/previewView";
 import { activeOverlayContext, openChatFileOverlay } from "../state/chatFileOverlay";
 import { setFileTargetLine } from "../state/fileDocument";
-import { setWorkspaceFolderPath, workspaceFolderPath } from "../state/folderTreeState";
+import { setWorkspaceFolderPath } from "../state/folderTreeState";
 import { fileOpenTarget } from "../../../shared/state/fileOpenTarget";
-import { navigate, replace, shownFolder, shownSessionId, shownWorkspaceId, viewOf, type SessionPreviews } from "../state/views";
+import { followWorkspace, navigate, shownSessionId, shownWorkspaceId, viewOf, type SessionPreviews } from "../state/views";
 import { FILE_ERROR_REASON, SourceView } from "../SourcePreview";
 import { DiffTimeline, type Timeline } from "./DiffTimeline";
 import { FolderView } from "./FolderView";
@@ -82,21 +82,11 @@ function Folder(props: {
   previews: SessionPreviews | null;
   onAddWorkspace?: (path: string, name: string) => void;
 }) {
-  const page = createFolderPage(true);
   const path = createMemo(() => { const v = viewOf(props.id)?.view; return v?.kind === "folder" ? v.path : null; }, { name: "Folder.path" });
+  const page = createFolderPage(true, createMemo(() => ({ path: path(), loads: props.loads }), { name: "Folder.wanted" }));
 
   // Follow workspace switches like RT Diff: restore that workspace's last browsed folder or its root.
-  createEffect(
-    () => ({ wsId: shownWorkspaceId(), root: shownFolder() }),
-    ({ wsId, root }, prev) => {
-      if (!prev || prev.wsId === wsId) return;
-      const saved = workspaceFolderPath(wsId);
-      const next = saved !== undefined ? saved : root;
-      replace(props.id, { kind: "folder", path: next });
-    },
-  );
-
-  createEffect(() => [path(), props.loads] as const, ([at]) => { void page.browse(at); });
+  onSettled(() => followWorkspace(props.id));
 
   function onNavigate(next: string | null) {
     setWorkspaceFolderPath(shownWorkspaceId(), next);

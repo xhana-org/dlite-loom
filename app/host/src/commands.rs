@@ -676,6 +676,7 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         }
         "chat_roles" => ok(loom_agent_session::chat_roles(core.presets.latest_wiring(&args::<PresetKey>(a)?.key))),
         "default_message_directory" => ok(loom_storage_io::default_message_directory()),
+        "desktop_directory" => ok(local_files::desktop_dir()),
         "host_folders" => done(local_files::folders(args(a)?)),
         "fs_search" => done(local_files::search_in_dir(args(a)?)),
         "fs_search_cancel" => { local_files::cancel_search(args(a)?); ok(()) }
@@ -1389,7 +1390,7 @@ mod tests {
         for name in ["plugin_list", "plugin_view", "plugin_follow", "plugin_unfollow", "plugin_data", "plugin_save", "plugin_state", "plugin_open", "plugin_run", "plugin_stop", "plugin_close", "plugin_review"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)));
         }
-        for name in ["command_history", "save_command_history", "host_folders", "fs_search", "fs_search_cancel", "fs_replace", "fs_rename", "fs_delete", "fs_paste", "file_preview", "save_workspace_layout", "save_bookmarks", "save_preset", "create_preset", "apply_preset", "save_pins"] {
+        for name in ["command_history", "save_command_history", "desktop_directory", "host_folders", "fs_search", "fs_search_cancel", "fs_replace", "fs_rename", "fs_delete", "fs_paste", "file_preview", "save_workspace_layout", "save_bookmarks", "save_preset", "create_preset", "apply_preset", "save_pins"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)));
         }
         assert_eq!(crate::access("terminal_frame"), Some(Access::Device(Scope::View)));

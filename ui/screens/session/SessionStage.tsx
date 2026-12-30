@@ -19,7 +19,7 @@ import { headerInset } from "./state/stageInsets";
 import type { PaneSide, StageSide } from "../../services/workspaces";
 import { pins } from "../../shared/state/pins";
 import { vars } from "../../shared/tokens/theme.css";
-import { allPins, bindScene, canPin, globalPreviews, keepPinsFor, pin, pinned, sessionLinkPreviews, showPins, startViews, unpin, viewOf, type SessionPreviews } from "./state/views";
+import { allPins, bindScene, canPin, globalPreviews, pin, pinned, sessionLinkPreviews, showPins, startViews, unpin, viewOf, type SessionPreviews } from "./state/views";
 import * as css from "./SessionStage.css";
 
 /** A width this near a snap point (in %) lands on it. */
@@ -49,9 +49,8 @@ export function SessionStage(props: {
   /** The session tabs open in this run; the others stay out of sight, still running. */
   tabs: string[];
   shown: string | null;
-  /** The workspace on show, and all of them (null until they are read). */
+  /** The workspace on show (null until it is read). */
   workspace: string | null;
-  workspaces: readonly { id: string; tabs: readonly { id: string }[] }[] | null;
   /** The stage is the screen on show. */
   active: boolean;
   compact: boolean;
@@ -79,7 +78,6 @@ export function SessionStage(props: {
       folder: home(),
     };
   }, { name: "SessionStage.shownScene" }));
-  createEffect(() => props.workspaces, all => { if (all) keepPinsFor(all); });
   createEffect(() => ({ kept: pins(), manage: can("manage") }), ({ kept, manage }) => {
     showPins(kept, manage);
   });

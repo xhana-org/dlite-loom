@@ -24,6 +24,63 @@ fn entry(path: PathBuf) -> (PathBuf, String) {
     (path, name)
 }
 
+/// Best-effort Desktop directory for Windows, macOS, and Linux, falling back to the user's home folder.
+pub fn desktop_dir() -> Option<PathBuf> {
+    let home = std::env::home_dir().filter(|p| local(p))?;
+
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(xdg) = std::env::var_os("XDG_DESKTOP_DIR").map(PathBuf::from)
+            && local(&xdg)
+            && xdg.is_dir()
+        {
+            return Some(xdg);
+        }
+        let cfg = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".config"))
+            .join("user-dirs.dirs");
+        if let Ok(text) = fs::read_to_string(cfg) {
+            for line in text.lines() {
+                let trimmed = line.trim();
+                if let Some(rest) = trimmed.strip_prefix("XDG_DESKTOP_DIR=") {
+                    let unquoted = rest.trim().trim_matches('"');
+                    let candidate = if let Some(rel) = unquoted.strip_prefix("$HOME/") {
+                        home.join(rel)
+                    } else if unquoted == "$HOME" {
+                        home.clone()
+                    } else {
+                        PathBuf::from(unquoted)
+                    };
+                    if local(&candidate) && candidate.is_dir() {
+                        return Some(candidate);
+                    }
+                }
+            }
+        }
+    }
+
+    let desktop = home.join("Desktop");
+    if desktop.is_dir() {
+        return Some(desktop);
+    }
+
+    #[cfg(windows)]
+    {
+        // Windows 11 with OneDrive Known Folder Move redirects Desktop under OneDrive.
+        for key in ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"] {
+            if let Some(od) = std::env::var_os(key) {
+                let candidate = PathBuf::from(od).join("Desktop");
+                if local(&candidate) && candidate.is_dir() {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+
+    Some(home)
+}
+
 pub(crate) fn local(path: &Path) -> bool {
     #[cfg(windows)]
     {

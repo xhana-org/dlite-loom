@@ -6,7 +6,8 @@ import ImageIcon from "@lucide/solid/icons/image";
 import Puzzle from "@lucide/solid/icons/puzzle";
 import { createEffect, createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import type { Bookmark } from "../../../services/bookmarks";
-import { previewPath } from "../../../services/files";
+import { desktopDirectory, previewPath } from "../../../services/files";
+import { resolveLauncherIcon } from "../../../shared/icons/launcherIcons";
 import { openMenu as openContextMenu } from "../../../shared/interactions/contextMenu";
 import { closeDialog, openDialog } from "../../../shared/interactions/dialog";
 import {
@@ -28,6 +29,7 @@ import {
   setHomeGridCols,
   type HomeItemKind,
 } from "../state/bookmarks";
+import { ensurePluginIcons, pluginIconOf } from "../state/pluginIcons";
 import { pluginStateOf } from "../state/pluginScripts";
 import { DEFAULT_FILES_ADDRESS, previewAddress } from "../state/previewAddress";
 import * as css from "./LauncherView.css";
@@ -115,6 +117,7 @@ export function LauncherView(props: { onOpen: (address: string) => void }) {
   }
 
   onSettled(() => {
+    ensurePluginIcons();
     if (canvasEl) {
       dropArea(canvasEl, "launcherGrid", {
         over: (_item, pt) => cellAt(pt.x, pt.y)?.box ?? null,
@@ -165,9 +168,14 @@ export function LauncherView(props: { onOpen: (address: string) => void }) {
       handlers: {
         setGridCols: (n) => { void setHomeGridCols(n); },
         setBackground: () => openDialog("launcher-background", () => buildLauncherBackgroundDialog({
-          value: state().background ?? "",
-          save: (path) => { void setHomeBackground(path); closeDialog("launcher-background"); },
-          browse: () => { closeDialog("launcher-background"); props.onOpen(DEFAULT_FILES_ADDRESS); },
+          current: state().background,
+          browse: () => {
+            closeDialog("launcher-background");
+            void desktopDirectory().then(
+              dir => props.onOpen(dir || DEFAULT_FILES_ADDRESS),
+              () => props.onOpen(DEFAULT_FILES_ADDRESS),
+            );
+          },
           close: () => closeDialog("launcher-background"),
         })),
         clearBackground: () => { void setHomeBackground(null); },
@@ -199,21 +207,23 @@ export function LauncherView(props: { onOpen: (address: string) => void }) {
         openEmptyMenu(e.clientX, e.clientY);
       }}
     >
-      <Show when={bgSrc()}>{url => (
-        <>
-          <img class={css.bgImg} src={url()} alt="" />
-          <div class={css.bgScrim} aria-hidden="true" />
-        </>
-      )}</Show>
+      <Show when={bgSrc()}>{url => <img class={css.bgImg} src={url()} alt="" />}</Show>
 
       <div ref={gridEl} class={css.grid} onPointerDown={onGridPointerDown}>
         <div ref={canvasEl} class={css.canvas}>
           <For each={items()}>{(item) => {
             const kind = createMemo(() => homeItemKind(item.address), { name: "LauncherView.itemKind" });
-            const running = createMemo(() => {
+            const pluginName = createMemo(() => {
               const parsed = previewAddress(item.address);
-              return parsed?.kind === "plugin" && !!parsed.name
-                && (pluginStateOf(parsed.name)?.scripts.some(s => s.running) ?? false);
+              return parsed?.kind === "plugin" && parsed.name ? parsed.name : null;
+            }, { name: "LauncherView.pluginName" });
+            const iconUrl = createMemo(
+              () => resolveLauncherIcon(item.address, kind(), pluginName() ? pluginIconOf(pluginName()!) : null),
+              { name: "LauncherView.iconUrl" },
+            );
+            const running = createMemo(() => {
+              const name = pluginName();
+              return !!name && (pluginStateOf(name)?.scripts.some(s => s.running) ?? false);
             }, { name: "LauncherView.pluginRunning" });
 
             return (
@@ -241,8 +251,12 @@ export function LauncherView(props: { onOpen: (address: string) => void }) {
                   openItemMenu(item, e.clientX, e.clientY);
                 }}
               >
-                <div class={css.tile} data-kind={kind()}>
-                  <CategoryGlyph kind={kind()} />
+                <div class={css.tileWrap}>
+                  <div class={css.tile} data-kind={kind()} data-image={iconUrl() ? "yes" : undefined}>
+                    <Show when={iconUrl()} fallback={<CategoryGlyph kind={kind()} />}>{url =>
+                      <img class={css.tileImg} src={url()} alt="" draggable={false} />}
+                    </Show>
+                  </div>
                   <Show when={running()}><span class={css.liveDot} aria-hidden="true" /></Show>
                 </div>
                 <span class={css.label}>{homeItemTitle(item)}</span>

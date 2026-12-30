@@ -643,6 +643,22 @@ export const footer = style({
   borderTop: divide,
 });
 globalStyle(`${footer} > p`, { flex: 1, margin: 0 });
+globalStyle(`${root} ${footer} > button`, {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  height: size[8],
+  padding: `0 ${space[3.5]}`,
+  border: "none",
+  borderRadius: radius.md,
+  background: color.raised,
+  color: color.text,
+  fontSize: font.size.sm,
+  fontWeight: font.weight.medium,
+  cursor: "pointer",
+  transition: `background ${ease}, color ${ease}`,
+});
+globalStyle(`${root} ${footer} > button:hover:enabled`, { background: color.hover });
 export const primary = style({});
 globalStyle(`button.${primary}:enabled`, {
   background: color.accent,
@@ -650,12 +666,12 @@ globalStyle(`button.${primary}:enabled`, {
   borderColor: color.accent,
 });
 globalStyle(`button.${primary}:enabled:hover`, { background: mix(color.text, 14, color.accent) });
-globalStyle(`${root} ${card} > button${primary}:enabled, ${root} ${actionRow} > button${primary}:enabled, ${root} ${groupActions} > button${primary}:enabled`, {
+globalStyle(`${root} ${card} > button${primary}:enabled, ${root} ${actionRow} > button${primary}:enabled, ${root} ${groupActions} > button${primary}:enabled, ${root} ${footer} > button${primary}:enabled`, {
   background: color.accent,
   color: color.onAccent,
   borderColor: color.accent,
 });
-globalStyle(`${root} ${card} > button${primary}:enabled:hover, ${root} ${actionRow} > button${primary}:enabled:hover, ${root} ${groupActions} > button${primary}:enabled:hover`, {
+globalStyle(`${root} ${card} > button${primary}:enabled:hover, ${root} ${actionRow} > button${primary}:enabled:hover, ${root} ${groupActions} > button${primary}:enabled:hover, ${root} ${footer} > button${primary}:enabled:hover`, {
   background: mix(color.text, 14, color.accent),
   borderColor: mix(color.text, 14, color.accent),
 });
