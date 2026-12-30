@@ -156,3 +156,35 @@ mod symbols {
         assert_ne!(languages.generation(), Languages::new(&[shipped()]).generation(), "another set is another generation");
     }
 }
+
+mod tsx {
+    use super::*;
+    use loom_contract::{CodeSyntax, TagRole};
+
+    const COMPONENT: &str = r#"import * as css from "./Foo.css";
+export type Mode = "a" | "b";
+enum Side { Left }
+export function Foo() {
+  const local = 1;
+  function switchTo(branch: string) {}
+  return <header class={css.header}><CompactDropdown pick={switchTo} /></header>;
+}
+"#;
+
+    #[test]
+    fn a_module_s_own_names_are_definitions_and_a_function_s_locals_are_not() {
+        let found = Languages::new(&[shipped()]).symbols(Path::new("Foo.tsx"), COMPONENT).unwrap();
+        let defs: Vec<&str> = found.tags.iter().filter(|t| t.role == TagRole::Definition).map(|t| t.name.as_str()).collect();
+        for name in ["Mode", "Side", "Foo", "switchTo"] { assert!(defs.contains(&name), "{name} in {defs:?}"); }
+        assert!(!defs.contains(&"local"), "{defs:?}");
+        let styles = Languages::new(&[shipped()]).symbols(Path::new("Foo.css.ts"), "export const header = style({});\n").unwrap();
+        assert!(styles.tags.iter().any(|t| t.role == TagRole::Definition && t.name == "header"));
+    }
+
+    #[test]
+    fn a_property_read_a_jsx_element_and_a_handed_name_are_references() {
+        let found = Languages::new(&[shipped()]).symbols(Path::new("Foo.tsx"), COMPONENT).unwrap();
+        let used = |name: &str, kind: &str| found.tags.iter().any(|t| t.role == TagRole::Reference && t.name == name && t.kind == kind);
+        assert!(used("header", "member") && used("CompactDropdown", "jsx") && used("switchTo", "value"), "{:?}", found.tags);
+    }
+}

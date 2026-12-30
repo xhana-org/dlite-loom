@@ -1440,6 +1440,20 @@ mod tests {
     }
 
     #[test]
+    fn a_place_in_a_file_is_asked_in_the_repository_the_file_is_in() {
+        use serde_json::json;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+        std::fs::create_dir_all(dir.path().join("ui/git")).unwrap();
+        let file = dir.path().join("ui/git/Git.tsx").to_string_lossy().into_owned();
+        let asked: super::CodeAsk = serde_json::from_value(json!({ "path": file, "line": 306, "column": 30 })).unwrap();
+        let (root, ask, limit) = asked.ask().ok().unwrap();
+        assert_eq!((root.as_path(), limit), (dir.path(), 50));
+        assert!(matches!(ask, loom_code_nav::Ask::At { line: 306, column: Some(30), .. }));
+        assert!(serde_json::from_value::<super::CodeAsk>(json!({ "line": 3 })).unwrap().ask().is_err(), "nothing to ask about");
+    }
+
+    #[test]
     fn levels() {
         use loom_contract::{Access, Scope};
         for name in ["plugin_list", "plugin_view", "plugin_follow", "plugin_unfollow", "plugin_data", "plugin_save", "plugin_state", "plugin_open", "plugin_run", "plugin_stop", "plugin_close", "plugin_review"] {

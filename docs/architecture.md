@@ -395,7 +395,7 @@
 
 * 개발·CI·릴리즈 검증은 Windows 기준이며, Tauri는 크로스 컴파일을 지원하지 않으므로 Linux/macOS 번들은 해당 OS(또는 OS 러너)에서 빌드한다.
 * Rust 빌드에는 **CMake**가 필요하다: `loom_tree_sitter`의 `tree-sitter` `wasm` 기능이 wasmtime C API를 빌드하며 CMake를 부른다. 릴리스 CI는 빌드 전에 `cmake --version`으로 확인한다.
-* 언어 어댑터(`infra/languages/adapters/`)는 `infra/languages/pins.json`의 고정 커밋과 고정 CLI로 `node infra/languages/build.mjs [이름…]`가 만든 결과물이고, 번들에 `languages/`로 들어간다. 문법은 zstd로 압축해 두고 처음 로드할 때 메모리에서 푼다. TS·TSX·C++처럼 다른 문법의 쿼리를 이어받는 것은 그 문법의 `tree-sitter.json` 순서대로 여기서 합친다. `infra/languages/queries/<언어>/`의 쿼리(문법에 없는 `imports.scm`, 문법의 `tags.scm`이 빠뜨린 구현 패턴)는 같은 이름의 문법 쿼리 뒤에 붙는다. 문법을 받거나 빌드할 수 없는 언어는 넣지 않는다.
+* 언어 어댑터(`infra/languages/adapters/`)는 `infra/languages/pins.json`의 고정 커밋과 고정 CLI로 `node infra/languages/build.mjs [이름…]`가 만든 결과물이고, 번들에 `languages/`로 들어간다. 문법은 zstd로 압축해 두고 처음 로드할 때 메모리에서 푼다. TS·TSX·C++처럼 다른 문법의 쿼리를 이어받는 것은 그 문법의 `tree-sitter.json` 순서대로 여기서 합친다. `infra/languages/queries/<언어>/`의 쿼리(문법에 없는 `imports.scm`, 문법의 `tags.scm`이 빠뜨린 패턴: 구현, JS·TS의 모듈 최상위 `const`·`let`·`var`·`type`·`enum`(함수·블록 안의 것은 빼고), 속성 읽기·인자·JSX 속성으로 건넨 이름과 대문자로 시작하는 JSX 요소 같은 값으로 쓰인 참조)는 같은 이름의 문법 쿼리 뒤에 붙는다. 문법을 받거나 빌드할 수 없는 언어는 넣지 않는다.
 * 어댑터 폴더는 여러 개를 순서대로 받는다(`Config.languages`). 같은 이름의 언어는 뒤 폴더의 것이 통째로 쓰이고, 별칭·확장자·파일명이 겹치면 뒤 폴더의 언어가 가진다. 지금 앱은 번들의 `languages/` 하나만 넘긴다. 읽을 수 없는 `language.toml`은 건너뛰고, 로드되지 않는 문법은 그 언어만 색과 심볼 없이 두며, 컴파일되지 않는 선택 쿼리(`tags`·`locals`·`imports`)는 그것만 빠진다. 어댑터 묶음을 새로 만들면 새 `generation`이다.
 * 경로는 Rust `std::path::Path`/`PathBuf`로만 조합한다(`\`, `/` 하드코딩 및 드라이브 문자 가정 금지, UI는 경로를 표시 문자열로만 취급하고 파싱 금지).
 * 파일명 대소문자를 엄격히 맞추고(Linux 대응) 줄바꿈은 LF(`.gitattributes`)로 통일한다.

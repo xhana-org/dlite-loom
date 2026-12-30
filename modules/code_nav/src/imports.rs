@@ -160,6 +160,16 @@ mod tests {
     }
 
     #[test]
+    fn a_name_with_dots_is_the_file_without_its_last_extension() {
+        let (p, _) = paths(&["ui/Foo.tsx", "ui/Foo.css.ts", "ui/Foo.types.ts", "ui/Foo.test.mjs"]);
+        let any = |_: &str| true;
+        assert_eq!(p.resolve("ui/Bar.tsx", "./Foo.css", &[], &any), ["ui/Foo.css.ts"]);
+        assert_eq!(p.resolve("ui/Bar.tsx", "./Foo.types", &[], &any), ["ui/Foo.types.ts"]);
+        assert_eq!(p.resolve("ui/Bar.tsx", "./Foo", &[], &any), ["ui/Foo.tsx"]);
+        assert_eq!(p.resolve("ui/Bar.tsx", "./Foo.test.mjs", &[], &any), ["ui/Foo.test.mjs"], "written whole");
+    }
+
+    #[test]
     fn one_name_in_many_folders_names_nothing() {
         let (p, _) = paths(&["a/util.rs", "b/util.rs", "c/util.rs", "d/util.rs", "e/x/main.rs"]);
         assert!(p.resolve("e/x/main.rs", "util", &[], &|_| true).is_empty());
