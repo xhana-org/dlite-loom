@@ -2,6 +2,27 @@ import type { Turn } from "../../../services/agents";
 
 export const estimatedTurnHeight = 320;
 export const REPIN_DISTANCE = 128;
+/** A sent prompt rests 18% from the top of the feed (82% height from the bottom). */
+export const RAISE_TOP_RATIO = 0.18;
+
+/** Target scrollTop for a raised prompt: rests at 82% viewport height when there is content above to push. */
+export function raisedScrollTop(start: number, viewportHeight: number): number {
+  if (start <= 0 || viewportHeight <= 0) return 0;
+  return Math.max(0, start - viewportHeight * RAISE_TOP_RATIO);
+}
+
+/** CSS height expression for clearance under a raised prompt so maxScrollTop reaches raisedScrollTop(). */
+export function raisedClearanceRoom(
+  start: number,
+  clearanceOffsetTop: number,
+  paddingTop: number,
+  paddingBottom: number,
+): string {
+  if (start <= 0) return "0px";
+  const cqh = +((1 - RAISE_TOP_RATIO) * 100).toFixed(4);
+  const adjust = +(paddingTop - RAISE_TOP_RATIO * (paddingTop + paddingBottom) - (clearanceOffsetTop - start)).toFixed(2);
+  return `calc(${cqh}cqh + ${adjust}px)`;
+}
 
 /** Directional hysteresis for chat tail-following:
  * - While pinned, unpin immediately on any upward scroll away from the very bottom (never on content growth alone).

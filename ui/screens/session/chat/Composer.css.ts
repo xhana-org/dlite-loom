@@ -57,7 +57,7 @@ globalStyle(footer + " ." + compose + ":not([hidden])", {
   display: "grid",
   gridTemplateColumns: "auto minmax(0, 1fr) auto",
   alignItems: "center",
-  gap: `${space[1]} ${space[0.5]}`,
+  gap: space[0.5],
   width: `min(100%, ${container["4xl"]})`,
   margin: "auto",
   // Uniform left, right, and bottom inset around the + and send buttons on every viewport.
@@ -207,7 +207,7 @@ globalStyle(`${footer} ${compose} textarea`, {
   lineHeight: 1.6,
   background: "transparent",
   border: 0,
-  paddingInline: space[2],
+  paddingInline: `${space[5]} ${space[2]}`,
   paddingBlock: `calc((${inner} - 1lh) / 2)`,
 });
 

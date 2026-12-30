@@ -5,8 +5,9 @@ import * as css from "./Prose.css";
 
 const LIVE_DIAGRAM_INTERVAL_MS = 250;
 
-/** Rendered Markdown (`renderMarkdown`), a reply's or a file's. Source remains visible while `plain`. */
-export function Prose(props: { html: string; plain?: boolean; live?: boolean; ref?: (el: HTMLDivElement) => void }) {
+/** Rendered Markdown, a reply's or a file's: whole (`renderMarkdown`), or in blocks (`renderBlocks`) while it grows,
+ * where the blocks above the first changed one keep their elements. Source remains visible while `plain`. */
+export function Prose(props: { html: string | readonly string[]; plain?: boolean; live?: boolean; ref?: (el: HTMLDivElement) => void }) {
   let body!: HTMLDivElement;
   let liveTimer: ReturnType<typeof setTimeout> | undefined;
   let liveCancel: (() => void) | undefined;
@@ -19,6 +20,27 @@ export function Prose(props: { html: string; plain?: boolean; live?: boolean; re
     liveCancel = undefined;
   };
   onCleanup(stopLive);
+
+  let shown: readonly string[] = [];
+  let nodes: ChildNode[][] = [];
+  // Ahead of the effect below, which looks for diagrams in what this one put in.
+  createEffect(() => props.html, html => {
+    if (typeof html === "string") {
+      shown = [];
+      nodes = [];
+      return;
+    }
+    let same = 0;
+    while (same < html.length && same < shown.length && html[same] === shown[same]) same++;
+    for (const node of nodes.splice(same).flat()) node.remove();
+    for (const block of html.slice(same)) {
+      const template = document.createElement("template");
+      template.innerHTML = block;
+      nodes.push([...template.content.childNodes]);
+      body.append(template.content);
+    }
+    shown = html;
+  });
 
   createEffect(() => [props.plain, props.live, props.html] as const, ([plain, live, html]) => {
     if (plain || !html) { stopLive(); return; }
@@ -55,5 +77,5 @@ export function Prose(props: { html: string; plain?: boolean; live?: boolean; re
     return () => { cancelled = true; };
   });
 
-  return <div ref={el => { body = el; props.ref?.(el); }} class={css.markdown} innerHTML={props.html} />;
+  return <div ref={el => { body = el; props.ref?.(el); }} class={css.markdown} innerHTML={typeof props.html === "string" ? props.html : ""} />;
 }

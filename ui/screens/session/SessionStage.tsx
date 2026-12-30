@@ -7,6 +7,7 @@ import { openTarget } from "../../services/terminal";
 import { Firewall } from "../../shared/components/Firewall";
 import { dropArea, lifted, type DragItem, type Point } from "../../shared/interactions/drag";
 import { canPullFrom, framePull, followHorizontalDrag, followVerticalDrag, settlesOpen } from "../../shared/interactions/horizontalPull";
+import { offstage } from "../../shared/interactions/offstage";
 import { PinPane } from "./preview/PinPane";
 import { PreviewPane } from "./preview/PreviewPane";
 import { TabCount } from "./preview/TabCount";
@@ -330,7 +331,7 @@ export function SessionStage(props: {
     const from = page();
     if (from === "chat" && terminal()) return;
     const surface = e.target.closest(`[data-page=${from}]`);
-    if (!surface || !canPullFrom(e, surface)) return;
+    if (!surface || !canPullFrom(e, surface, { allowButtons: true })) return;
     if (from !== "preview") vertical = dragPins(e, e.target, surface, from === "chat");
     if (from === "column") return;
     const under = columnUp();
@@ -370,8 +371,8 @@ export function SessionStage(props: {
         {room => props.children(tab, room)}
       </Room>}
     </For>
-    <Show when={props.shown === null}><Box page="chat" inset={chatInset()}>{props.empty}</Box></Show>
-    <PreviewBox compact={props.compact} covered={aside()} open={previewUp()} inert={!previewUp()}>
+    <Show when={props.shown === null}><Box page="chat" compact={props.compact} inset={chatInset()}>{props.empty}</Box></Show>
+    <PreviewBox compact={props.compact} covered={aside()} open={previewUp()}>
       <PreviewPane compact={props.compact} previews={globalPreviews} home={home()} shown={props.active && globalPreviews.visible()}
         bindBack={handler => { previewBack = handler; }}
         onPin={pinTo} onAddWorkspace={props.onAddWorkspace} />
@@ -383,7 +384,7 @@ export function SessionStage(props: {
       /** Pinned for another scene or under another view, or no chat on screen has the line it stands in. */
       const nowhere = () => !pinned(side()).some(v => v.id === id) || (side() === "composer" && !composerSlot());
       const away = () => nowhere() || props.compact && page() !== on();
-      return <Box page={on()} inset={pinInset(id)} covered={nowhere()} inert={away() || (side() === "sidebar_right" && underPreview())}>
+      return <Box page={on()} compact={props.compact} inset={pinInset(id)} covered={nowhere()} away={away() || (side() === "sidebar_right" && underPreview())}>
         <Firewall label="고정 패널">
           <PinPane id={id} side={side()} shown={props.active && !underPreview() && !away()} home={home()}
             previews={globalPreviews} onUnpin={id => unpinTo(id)} onAddWorkspace={props.onAddWorkspace} />
@@ -405,15 +406,17 @@ export function SessionStage(props: {
   </div>;
 }
 
-/** One box of the stage, at `inset`. */
+/** One box of the stage, at `inset`. `away`: not for the user now. */
 function Box(props: {
-  page: Page; inset: string; hidden?: boolean; covered?: boolean; open?: boolean; inert?: boolean; children: JSX.Element;
+  page: Page; compact: boolean; inset: string; hidden?: boolean; covered?: boolean; open?: boolean; away?: boolean; children: JSX.Element;
 }) {
   let box!: HTMLDivElement;
   createEffect(() => props.inset, inset => { box.style.inset = inset; });
+  // Compact pages slide as they go, each off the screen or hidden.
+  offstage(() => box, () => props.compact && !!props.away);
   // The right-hand pages answer to their own drags, not the sidebar's.
   return <div ref={box} class={css.box} data-page={props.page} data-gesture={props.page === "chat" ? undefined : ""} hidden={props.hidden}
-    data-covered={props.covered ? "" : undefined} data-open={props.open ? "" : undefined} inert={props.inert}>{props.children}</div>;
+    data-covered={props.covered ? "" : undefined} data-open={props.open ? "" : undefined} inert={!props.compact && props.away}>{props.children}</div>;
 }
 
 function Divider(props: {
@@ -442,7 +445,7 @@ function Room(props: {
   const count = () => globalPreviews.tabs().length;
   const label = () => `미리보기 펼치기, 열린 탭 ${count()}개`;
 
-  return <Box page="chat" inset={props.chatInset} hidden={!props.shown} inert={props.compact && props.page !== "chat"}>
+  return <Box page="chat" compact={props.compact} inset={props.chatInset} hidden={!props.shown} away={props.compact && props.page !== "chat"}>
     <div class={css.chat}>{props.children(room)}</div>
     <Show when={props.compact && !chatFileOverlay()}>
       <div class={css.badge}><TabCount count={count()} label={label()} onClick={globalPreviews.show} /></div>
@@ -465,6 +468,6 @@ function ReopenHandle(props: {
   </button>;
 }
 
-function PreviewBox(props: { compact: boolean; covered: boolean; open: boolean; inert: boolean; children: JSX.Element }) {
-  return <Box page="preview" inset={props.compact ? "0px" : `0% 0% 0% ${100 - sizes().preview}%`} covered={props.covered} open={props.open} inert={props.inert}>{props.children}</Box>;
+function PreviewBox(props: { compact: boolean; covered: boolean; open: boolean; children: JSX.Element }) {
+  return <Box page="preview" compact={props.compact} inset={props.compact ? "0px" : `0% 0% 0% ${100 - sizes().preview}%`} covered={props.covered} open={props.open} away={!props.open}>{props.children}</Box>;
 }

@@ -4,7 +4,18 @@ import { CHAT_PAGE } from "../state/chatHistory";
 import type { AgentChat } from "../state/useAgentChat";
 import { byUser } from "../labels";
 import { selectingText } from "../../../shared/interactions/textSelection";
-import { estimatedTurnHeight, keepTurns, nextPinned, turnOffsets, turnRange } from "./turnRange";
+import { shouldReduceMotion } from "../../../shared/state/settings";
+import {
+  estimatedTurnHeight,
+  keepTurns,
+  nextPinned,
+  raisedClearanceRoom,
+  raisedScrollTop,
+  turnOffsets,
+  turnRange,
+} from "./turnRange";
+
+const RAISE_DURATION_MS = 380;
 
 /** Keep the reading position and measured heights with the tab, while only its visible history has DOM. */
 export function createTurnWindow(
@@ -17,8 +28,10 @@ export function createTurnWindow(
   let turns: Turn[] = [], offsets = [0];
   let top = 0, height = window.innerHeight, pinned = true, restore = true;
   let touching = false, touchY = 0;
-  // A sent prompt is raised to the top once, as its turn shows. It is held there until the user scrolls.
+  // A sent prompt is raised to 82% viewport height once, as its turn shows. It is held there until the user scrolls.
   let sent: { after: number } | null = null, raised: number | null = null, held = false;
+  let animateRaise = false;
+  let raiseAnim: number | undefined, raiseFrom = 0, raiseStarted = 0;
   let dockSize = 0, liveSize: { id: number; height: number } | undefined;
   const liveRows = new WeakMap<Element, () => number>();
   let before!: HTMLElement, after!: HTMLElement;
@@ -74,7 +87,8 @@ export function createTurnWindow(
       setVisible(() => []);
       return;
     }
-    update(changed);
+    // Back on a tab, what is around the reading position is found anew: its first range was made before any height was known.
+    update(restore);
   });
 
   /** Where the raised prompt's turn starts; 0 with none on the page. */
@@ -83,21 +97,72 @@ export function createTurnWindow(
     return feed.querySelector<HTMLElement>(`[data-turn-key="live-${raised}"], [data-turn-key="turn-${raised}"]`)?.offsetTop ?? 0;
   }
 
+  /** Target scrollTop that places the raised prompt at 82% viewport height, or 0 when nothing above can be pushed. */
+  function raisedTarget() {
+    const start = raisedTop();
+    return start ? raisedScrollTop(start, feed.clientHeight) : 0;
+  }
+
+  function cancelRaiseAnimation() {
+    if (raiseAnim !== undefined) {
+      cancelAnimationFrame(raiseAnim);
+      raiseAnim = undefined;
+    }
+  }
+
   function scrollTo(y: number) {
     feed.scrollTop = y;
     top = feed.scrollTop;
   }
 
-  /** The end of the conversation, or the raised prompt while its answer is shorter than the screen. */
-  function followEnd() {
-    const end = clearance.offsetTop + dockSize + parseFloat(getComputedStyle(feed).paddingBottom) - feed.clientHeight;
-    scrollTo(Math.max(end, raisedTop()));
+  function startRaiseAnimation(target: number) {
+    cancelRaiseAnimation();
+    if (shouldReduceMotion()) {
+      scrollTo(target);
+      return;
+    }
+    const current = feed.scrollTop;
+    const distance = target - current;
+    if (Math.abs(distance) < 1) {
+      scrollTo(target);
+      return;
+    }
+    // If far away in history, jump within one screen so virtualization does not thrash during the glide.
+    const maxGlide = feed.clientHeight * 1.5;
+    if (Math.abs(distance) > maxGlide) {
+      raiseFrom = target - Math.sign(distance) * feed.clientHeight;
+      scrollTo(raiseFrom);
+    } else {
+      raiseFrom = current;
+    }
+    raiseStarted = performance.now();
+    const step = (now: number) => {
+      raiseAnim = undefined;
+      if (!held || !feed.clientHeight) return;
+      const liveTarget = raisedTarget();
+      const t = Math.min(1, (now - raiseStarted) / RAISE_DURATION_MS);
+      const eased = 1 - (1 - t) ** 3;
+      const next = t >= 1 ? liveTarget : raiseFrom + (liveTarget - raiseFrom) * eased;
+      scrollTo(next);
+      update();
+      if (t < 1) raiseAnim = requestAnimationFrame(step);
+    };
+    raiseAnim = requestAnimationFrame(step);
   }
 
-  /** Room for the dock, and for the raised prompt to reach the top of the screen. */
+  /** The end of the conversation, or the raised prompt while its answer is shorter than the remaining viewport. */
+  function followEnd() {
+    const end = clearance.offsetTop + dockSize + parseFloat(getComputedStyle(feed).paddingBottom) - feed.clientHeight;
+    scrollTo(Math.max(end, raisedTarget()));
+  }
+
+  /** Room for the dock, and for the raised prompt to reach 82% viewport height. */
   function clear() {
     const start = raisedTop();
-    const room = start ? `calc(100cqh + ${parseFloat(getComputedStyle(feed).paddingTop) - (clearance.offsetTop - start)}px)` : "0px";
+    const style = start ? getComputedStyle(feed) : null;
+    const room = style
+      ? raisedClearanceRoom(start, clearance.offsetTop, parseFloat(style.paddingTop), parseFloat(style.paddingBottom))
+      : "0px";
     clearance.style.height = `max(${dockSize}px, ${room})`;
   }
 
@@ -113,6 +178,7 @@ export function createTurnWindow(
     if ((pinned || held) && nextTop === top) return;
     // Content that shrank for a moment also moves the page, always to its very end.
     if (held && nextTop < top && scrollHeight - nextTop - feed.clientHeight <= 1) return schedule();
+    cancelRaiseAnimation();
     held = false;
     pinned = nextPinned(pinned, top, nextTop, scrollHeight, feed.clientHeight);
     top = nextTop;
@@ -121,12 +187,20 @@ export function createTurnWindow(
   }
 
   function onWheel(e: WheelEvent) {
+    if (raiseAnim !== undefined) {
+      cancelRaiseAnimation();
+      held = false;
+    }
     if (e.deltaY < 0) pinned = false, sent = null;
   }
 
   function onTouchStart(e: TouchEvent) {
     touching = true;
     touchY = e.touches[0]?.clientY ?? 0;
+    if (raiseAnim !== undefined) {
+      cancelRaiseAnimation();
+      held = false;
+    }
   }
 
   function onTouchMove(e: TouchEvent) {
@@ -163,6 +237,8 @@ export function createTurnWindow(
     raised = id;
     held = true;
     pinned = false;
+    animateRaise = true;
+    cancelRaiseAnimation();
     schedule();
   });
 
@@ -176,7 +252,15 @@ export function createTurnWindow(
       feed.parentElement?.style.setProperty("--dock-height", dockSize + "px");
       clear();
       const start = held ? raisedTop() : 0;
-      if (start && Math.abs(feed.scrollTop - start) >= 1) scrollTo(start);
+      if (start) {
+        const target = raisedScrollTop(start, feed.clientHeight);
+        if (animateRaise) {
+          animateRaise = false;
+          startRaiseAnimation(target);
+        } else if (raiseAnim === undefined && Math.abs(feed.scrollTop - target) >= 1) {
+          scrollTo(target);
+        }
+      }
       update();
     });
   }
@@ -211,6 +295,7 @@ export function createTurnWindow(
     if (pinned && !touching && !folding && !(selectingText() && selected().length)) followEnd();
     else if (restore || shift) {
       top += shift;
+      if (raiseAnim !== undefined) raiseFrom += shift;
       // Writing the same place again would stop a fling.
       if (Math.abs(feed.scrollTop - top) >= 1) feed.scrollTop = top;
     }
@@ -247,6 +332,7 @@ export function createTurnWindow(
       resize.unobserve(feed);
       resize.unobserve(content);
       resize.unobserve(dock);
+      cancelRaiseAnimation();
       if (frame !== undefined) cancelAnimationFrame(frame);
       frame = undefined;
     };

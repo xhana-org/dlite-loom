@@ -322,10 +322,19 @@ export function ChatView() {
     setActiveCopy(() => null);
   });
   const metrics = () => status()?.metrics;
-  const elapsed = () => {
+  const [elapsedTick, setElapsedTick] = createSignal(0);
+  createEffect(() => chat.active() && chat.running() && !!metrics()?.sent_ms, ticking => {
+    if (!ticking) return;
+    const id = window.setInterval(() => setElapsedTick(n => n + 1), 1000);
+    return () => window.clearInterval(id);
+  });
+  const elapsed = createMemo(() => {
     const sent = metrics()?.sent_ms;
-    return chat.running() && sent ? Math.max(0, Math.floor((chat.now() - sent) / 1000)) : null;
-  };
+    if (!chat.active() || !chat.running() || !sent) return null;
+    elapsedTick();
+    const sec = Math.max(0, Math.floor((Date.now() - sent) / 1000));
+    return `${Math.floor(sec / 60)}분 ${sec % 60}초`;
+  }, { name: "ChatView.elapsed" });
   const context = () => {
     const window = metrics()?.context;
     if (!window || !window[1]) return null;
@@ -337,24 +346,25 @@ export function ChatView() {
       percent: Math.round(used / size * 100),
     };
   };
-  const [clock, setClock] = createSignal(Date.now());
+  const [answeredTick, setAnsweredTick] = createSignal(0);
   createEffect(() => chat.active() && !chat.running() && metrics()?.answered_ms ? metrics()!.answered_ms! : null, at => {
     if (!at) return;
-    setClock(() => Date.now());
-    const id = window.setInterval(() => setClock(() => Date.now()), 15_000);
+    const id = window.setInterval(() => setAnsweredTick(n => n + 1), 15_000);
     return () => window.clearInterval(id);
   });
 
-  const answered = (): AnsweredStamp | null => {
+  const answered = createMemo((): AnsweredStamp | null => {
     const at = metrics()?.answered_ms;
     if (!at) return null;
-    const age = clock() - at;
+    chat.active();
+    answeredTick();
+    const age = Date.now() - at;
     const tone: AnsweredStamp["tone"] = age >= STALE_AFTER_MS ? "stale" : age >= WARN_AFTER_MS ? "warn" : undefined;
     return {
       label: new Date(at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }),
       tone,
     };
-  };
+  }, { name: "ChatView.answered", equals: (a, b) => a?.label === b?.label && a?.tone === b?.tone });
 
   function TurnView(props: { turn: Turn; turnKey: string; live: boolean; frozen?: boolean; answered: AnsweredStamp | null }) {
     let sectionEl!: HTMLElement;
@@ -597,7 +607,7 @@ export function ChatView() {
           <Show when={overlayOpen()} fallback={
             <div class={css.status}>
               <span role="status" data-active={chat.running() ? "yes" : "no"}>{STATE[status()!.state] ?? status()!.state}</span>
-              <Show when={elapsed() !== null}><span>{Math.floor(elapsed()! / 60)}분 {elapsed()! % 60}초</span></Show>
+              <Show when={elapsed()}>{text => <span>{text()}</span>}</Show>
               <Show when={context()}>{c =>
                 <span data-tip={`컨텍스트 창 사용량\n${c().used.toLocaleString("ko-KR")} / ${c().size.toLocaleString("ko-KR")}`}>
                   {c().ratio} {c().percent}%

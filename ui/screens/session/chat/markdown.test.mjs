@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { detectLinkTarget, renderMarkdown } from "./markdown.ts";
+import { detectLinkTarget, renderBlocks, renderMarkdown } from "./markdown.ts";
 
 import { beside, linkPart, linkPath, slug, withFrontMatter } from "../preview/markdownFile.ts";
 
@@ -104,4 +104,14 @@ test("a stray dollar cannot claim the contents of a code span", () => {
   const html = renderMarkdown("Cost $5, example `$x$`, result $y$.");
   assert.match(html, /<code>\$x\$<\/code>/);
   assert.equal(html.match(/data-math/g)?.length, 1);
+});
+
+test("renderBlocks gives the HTML of renderMarkdown at every length of a growing reply", () => {
+  const reply = "# T\n\npara $x^2$, [ref] and `a/b.ts`\n\n- a\n\n- b\n  1. c\n\n> quote\n> more\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n" +
+    "```ts\nconst a = 1;\n\nconst b = 2;\n```\n\n$$\na\n\nb\n$$\n\nSetext\n===\n\n[link](ui/x.ts) **b**\n\n    indented\n\n---\n\n<b>raw</b>\n\n[ref]: https://e.com\n\nend";
+  for (let n = 0; n <= reply.length; n++) {
+    const text = reply.slice(0, n);
+    assert.equal(renderBlocks(text).join(""), renderMarkdown(text));
+  }
+  assert.deepEqual(renderBlocks("one\n\ntwo").slice(0, 1), renderBlocks("one\n\ntwo more").slice(0, 1));
 });

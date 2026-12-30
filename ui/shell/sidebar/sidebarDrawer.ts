@@ -30,7 +30,7 @@ export function createSidebarDrawer(mobile: () => boolean) {
     const surface = closing
       ? (e.target === shade ? shade : list)
       : e.target.closest("[data-drawer-surface]");
-    if (!canPullFrom(e, surface, { allowButtons: closing })) return;
+    if (!canPullFrom(e, surface, { allowButtons: true })) return;
 
     let width = 0, origin = 0, progress = 0;
     const paint = () => {

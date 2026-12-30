@@ -195,4 +195,19 @@ md.renderer.rules.code_inline = (tokens, idx, options, env, self) => {
   return defaultCodeInline(tokens, idx, options, env, self);
 };
 
+/** `renderMarkdown` in pieces, one for each top-level block: joined they are the same HTML. */
+export function renderBlocks(text: string): string[] {
+  const env = { linkDepth: 0 };
+  const tokens = md.parse(text, env);
+  const blocks: string[] = [];
+  let depth = 0, start = 0;
+  tokens.forEach((token, i) => {
+    depth += token.nesting;
+    if (depth) return;
+    blocks.push(md.renderer.render(tokens.slice(start, i + 1), md.options, env));
+    start = i + 1;
+  });
+  return blocks;
+}
+
 export const renderMarkdown = (text: string) => md.render(text, { linkDepth: 0 });

@@ -40,6 +40,7 @@ import { registerPullRefresh } from "../shared/interactions/pullRefresh";
 import { watchTextSelection } from "../shared/interactions/textSelection";
 import { shellNotices } from "./notices";
 import { createSidebarDrawer } from "./sidebar/sidebarDrawer";
+import { offstage } from "../shared/interactions/offstage";
 import { setting } from "../shared/state/settings";
 import { startUserActivity } from "../shared/state/userActivity";
 import { appUpdate, followAppUpdate } from "../shared/state/appUpdate";
@@ -84,6 +85,8 @@ export function MainShell(props: { splash: JSX.Element }) {
   });
   const terminals = createTerminalTabs();
   const drawer = createSidebarDrawer(drawerMode);
+  let main!: HTMLDivElement;
+  offstage(() => main, drawer.open);
   const { dismiss } = drawer;
   let sessionBack: (() => boolean) | undefined;
   let gitBack: (() => boolean) | undefined;
@@ -444,7 +447,7 @@ export function MainShell(props: { splash: JSX.Element }) {
           </>}
           activity={activity()} answeredAt={answeredAt()} /></Firewall>}
       </Show>
-      <div inert={drawer.open()} class={css.main}>
+      <div ref={el => { main = el; }} class={css.main}>
         <Show when={desktop}>
           <TitleBar />
         </Show>

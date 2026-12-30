@@ -14,7 +14,7 @@ import { originLabel } from "../labels";
 import { CodePreview } from "../preview/CodePreview";
 import { lineDiff } from "./diff";
 import { Prose } from "./Prose";
-import { renderMarkdown } from "./markdown";
+import { renderBlocks, renderMarkdown } from "./markdown";
 import {
   foldSettingKeyForToolKind,
   foldSettingKeysForGroup,
@@ -307,7 +307,7 @@ export function Message(props: {
 
 /** The agent's reply as Markdown. */
 function Reply(props: { text: string; live: boolean; copyItemIndex?: number; copyItem?: CopyItemState | null }) {
-  const html = createMemo(() => renderMarkdown(props.text), { name: "Message.reply" });
+  const html = createMemo(() => props.live ? renderBlocks(props.text) : renderMarkdown(props.text), { name: "Message.reply" });
   return <article
     class={css.message}
     data-kind="message"

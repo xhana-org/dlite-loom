@@ -48,9 +48,39 @@ function rememberDiagram(key: string, value: CachedDiagram) {
   }
 }
 
+const waiting: (() => void)[] = [];
+let taking = false;
+
+/** One a task, the last to come first: a chat opens at its end. */
+function takeTurns() {
+  const next = waiting.pop();
+  taking = !!next;
+  if (!next) return;
+  next();
+  setTimeout(takeTurns);
+}
+
+/** Resolves in a task of its own once `element` is within a screen of what its scroller shows, so what is around it is drawn first. */
+function nearby(element: HTMLElement, onDispose?: OnDispose) {
+  return new Promise<void>(resolve => {
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      observer.disconnect();
+      waiting.push(resolve);
+      if (taking) return;
+      taking = true;
+      setTimeout(takeTurns);
+    }, { root: element.closest("[data-text-region]"), rootMargin: "100% 0px" });
+    observer.observe(element);
+    onDispose?.(() => observer.disconnect());
+  });
+}
+
 const code: Renderer = async (source, element, cancelled, onDispose) => {
   const lang = element.className.match(/\blanguage-([\w+-]+)/)?.[1];
   if (!lang) return null;
+  await nearby(element, onDispose);
+  if (cancelled()) return null;
   const lineSpans = await highlightLines(source, lang);
   if (!lineSpans || cancelled()) return null;
   const cleanup = paintSyntaxBlock(element, source, lineSpans);
@@ -95,10 +125,11 @@ const diagram: Renderer = async (source, element, cancelled) => {
 };
 
 // First matching renderer owns the region. Language fences share the code fallback.
-const regions: readonly { selector: string; render: Renderer; limit: number }[] = [
+// Those that `wait` for their own turn do not hold up the next of their kind.
+const regions: readonly { selector: string; render: Renderer; limit: number; wait?: true }[] = [
   { selector: '[data-math], pre > code:is([class~="language-math" i], [class~="language-latex" i])', render: math, limit: 16_384 },
   { selector: DIAGRAM_SELECTOR, render: diagram, limit: DIAGRAM_LIMIT },
-  { selector: "pre > code[class*='language-']", render: code, limit: 100_000 },
+  { selector: "pre > code[class*='language-']", render: code, limit: 100_000, wait: true },
 ];
 const targets = regions.map(region => region.selector).join(", ");
 
@@ -112,7 +143,22 @@ export async function enhanceProse(root: HTMLElement, cancelled: Cancelled, onDi
     else groups.set(region, [element]);
   }
 
-  await Promise.all(Array.from(groups, async ([{ render, limit }, elements]) => {
+  async function enhance({ render, limit }: typeof regions[number], element: HTMLElement) {
+    const source = element.textContent ?? "";
+    if (!source || source.length > limit) return;
+    try {
+      const result = await render(source, element, cancelled, onDispose);
+      if (result && !cancelled() && root.contains(element)) element.replaceChildren(result);
+    } catch {
+      // Keep escaped source for an invalid expression, diagram or unavailable chunk.
+    }
+  }
+
+  await Promise.all(Array.from(groups, async ([region, elements]) => {
+    if (region.wait) {
+      await Promise.all(elements.map(element => enhance(region, element)));
+      return;
+    }
     let start = performance.now();
     for (const element of elements) {
       // Cached imports resolve as microtasks. Yield between batches so scrolling can proceed.
@@ -121,15 +167,7 @@ export async function enhanceProse(root: HTMLElement, cancelled: Cancelled, onDi
         start = performance.now();
       }
       if (cancelled() || !root.contains(element)) return;
-      const source = element.textContent ?? "";
-      if (!source || source.length > limit) continue;
-      try {
-        const result = await render(source, element, cancelled, onDispose);
-        if (cancelled() || !root.contains(element)) return;
-        if (result) element.replaceChildren(result);
-      } catch {
-        // Keep escaped source for an invalid expression, diagram or unavailable chunk.
-      }
+      await enhance(region, element);
     }
   }));
 }
@@ -144,7 +182,8 @@ export function hydrateCachedDiagrams(root: HTMLElement): boolean {
     const hit = diagramCache.get(key);
     if (hit) {
       element.dataset.diagramSource = source;
-      element.replaceChildren(makeDiagramImage(source, hit));
+      // One in a block that did not change is still there.
+      if (element.querySelector("img")?.getAttribute("src") !== hit.src) element.replaceChildren(makeDiagramImage(source, hit));
     } else {
       hasPending = true;
     }

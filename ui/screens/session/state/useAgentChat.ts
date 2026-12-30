@@ -83,7 +83,6 @@ export function useAgentChat(options: AgentChatOptions) {
     clearNotice("global", undefined, "agent-action");
   }
   let unsentSeq: number | undefined;
-  const [now, setNow] = createSignal(Date.now());
   /** Files dropped on the tab, for the composer to attach. */
   const [dropped, setDropped] = createSignal<string[]>([]);
   let openingLink = false;
@@ -380,14 +379,6 @@ export function useAgentChat(options: AgentChatOptions) {
     setDraftEvent(() => ({ text, seq: ++draftCounter }));
   }
 
-  // While a turn runs, the elapsed time ticks.
-  createEffect(() => options.active() && running(), isRunning => {
-    if (!isRunning) return;
-    setNow(() => Date.now());
-    const clock = window.setInterval(() => setNow(() => Date.now()), 1000);
-    return () => window.clearInterval(clock);
-  });
-
   let expiresAt = 0;
   function expire() {
     expiresAt = 0;
@@ -458,7 +449,6 @@ export function useAgentChat(options: AgentChatOptions) {
     preparing,
     centered,
     running,
-    now,
     setError: (message: string) => message ? reportNotice(sessionNotices.agentMessage(message)) : clearAgentNotice(),
     unsent,
     dismissUnsent: () => setUnsent(items => items.slice(1)),

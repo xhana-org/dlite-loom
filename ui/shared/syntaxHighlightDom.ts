@@ -130,9 +130,10 @@ export function paintSyntaxBlock(
     return undefined;
   }
 
-  el.textContent = source;
+  // The same text keeps its node, and with it a selection made in it.
+  if (el.childNodes.length !== 1 || el.firstChild!.nodeType !== Node.TEXT_NODE || el.firstChild!.nodeValue !== source) el.textContent = source;
   const node = el.firstChild;
-  if (!node || node.nodeType !== Node.TEXT_NODE) return undefined;
+  if (!node) return undefined;
 
   const limit = source.length;
   const registered: RegisteredRange[] = [];
