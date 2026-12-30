@@ -114,6 +114,9 @@ fn parse(verb: &XhanaVerb, words: &[String], stdin: &mut impl Read) -> Option<Va
         };
         args.insert(arg.key.into(), text.into());
     }
+    for arg in verb.args.iter().filter(|a| a.form == ArgForm::Cwd) {
+        args.insert(arg.key.into(), std::env::current_dir().ok()?.to_string_lossy().into_owned().into());
+    }
     verb.args.iter().filter(|a| a.required).all(|a| args.get(a.key).is_some_and(|v| v.as_str().is_none_or(|s| !s.trim().is_empty())))
         .then_some(Value::Object(args))
 }
@@ -174,6 +177,12 @@ mod tests {
         assert_eq!(parse(verb("peek"), &words("corn -n 30"), &mut stdin), Some(json!({"of": "corn", "lines": 30})));
         assert_eq!(parse(verb("read"), &[], &mut stdin), None, "read names what it reads");
         assert_eq!(parse(verb("read"), &words("roles.worker skills.ask"), &mut stdin), Some(json!({"ids": ["roles.worker", "skills.ask"]})));
+        let here = std::env::current_dir().unwrap().to_string_lossy().into_owned();
+        assert_eq!(parse(verb("code"), &words("def src/a.rs:3:7 -n 5"), &mut stdin),
+            Some(json!({"query": "def", "target": "src/a.rs:3:7", "limit": 5, "root": here})), "the folder it runs in goes along");
+        assert_eq!(parse(verb("code"), &words("ref Store src/b.rs"), &mut stdin),
+            Some(json!({"query": "ref", "target": "Store", "context": "src/b.rs", "root": here})));
+        assert_eq!(parse(verb("code"), &words("def"), &mut stdin), None, "what to look for is required");
     }
 
     #[test]

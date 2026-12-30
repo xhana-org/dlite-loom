@@ -49,6 +49,8 @@
 | `Account` | — | 에이전트의 로그인 하나 `{agent, n}`. `n` 0은 에이전트 자기 것(CLI 기본 폴더, 환경 그대로), 그 밖은 앱이 가리키는 폴더. 키는 0이면 에이전트 키, 아니면 `<agent>:<n>`(`claude:1`). 모델 키·프리셋에는 들어가지 않는 이 컴퓨터의 층이다. 폴더와 목록은 `storage_io`(`account_home`·`accounts`·`add_account`·`remove_account`, 폴더가 있으면 계정이 있다), 어느 에이전트가 여러 계정을 받고 어떻게 폴더를 가리키는지는 `acp_runtime` 어댑터 표의 `accounts` 한 칸 |
 | `Repository` | `git` | 로컬 저장소 루트·HEAD·브랜치·커밋 범위·층(커밋/스테이징/작업 트리)별 변경 파일과 hunk 조회, 브랜치 전환·생성, 스테이지·언스테이지·커밋, 원격 추적 브랜치 갱신(fetch), worktree 목록·추가·제거 |
 | `FileWatch` · `WatchScope` | `file_watch` | 폴더 또는 하위 트리의 상대 경로 변경 감지, 재조회 신호 |
+| `CodeSyntax` · `Tag` · `TagRole` · `FileSymbols` · `Point` | `code_nav` | 언어 어댑터가 읽는 파일의 심볼: `tags.scm`의 정의·참조·구현(`definition.*`·`reference.*`·`reference.implementation`, 이름이 선 자리, 줄·열은 0부터, 열은 UTF-16), `imports.scm`의 import 원문, `locals.scm`의 지역 정의, `language.toml`의 언어 이름·폴더를 대신하는 파일 이름(`index_names`). 어댑터가 바뀌면 바뀌는 `generation`. 구현 `loom_tree_sitter::Languages` |
+| `SourceFiles` | `code_nav` | 폴더 트리의 소스 파일 목록(무시 파일을 따름, 상대 경로·`/`)과 텍스트 읽기. 구현 `local_files::SourceTree` |
 | `ScriptLaunch` | `plugins` | 플러그인 스크립트 실행. 가드를 놓으면 스크립트와 그것이 띄운 프로세스까지 종료, 종료 코드 통지. 입력을 주면 stdin으로 넣고 출력을 함께 돌려준다 |
 | `PluginDesk` · `PluginLetter` | `agent_session` | 좌석의 요청과 응답을 플러그인에 전달하고, 플러그인의 소유 세션을 답한다. 구현은 `loom_plugins::Desk` |
 | `Span` · `PLUGINS` | `workspace` · `skill_bake` | 범위의 낱말(`session`·`workspace`·`all`), 플러그인 문서이자 주소의 접두사 |
@@ -73,6 +75,7 @@
 
 
 * **`modules/known_desktops` (`loom_known_desktops`):** 이 컴퓨터가 Easy Connect로 접속하는 다른 데스크톱. `known-desktops.json`에 데스크톱별 릴레이·1회용 티켓·승인받은 기기 id·실행 위치로 고른 런타임을 마지막에 연결한 순서로 두고, 키는 키 저장소에만 둔다: 협상용 Nostr 키(`desktop-<공개키>-link`, 협상을 하는 화면에 접속할 때 건넴)와 로그인용 P-256 키(`desktop-<공개키>-sign`, 앱 안에서만 서명). 상대가 등록을 해제하면 로그인 키를 새로 만들어 둔다. 데스크톱 창만 IPC로 부른다. 휴대폰 등 브라우저는 자기 저장소를 쓴다(`deviceKey.ts`·`easyTarget.ts`).
+* **`modules/code_nav` (`loom_code_nav`):** 폴더 트리 코드의 정의·참조·구현 찾기. 트리마다 메모리 인덱스(이름별 정의·참조·구현, import 엣지 정방향·역방향)를 처음 물을 때 파일을 나눠 병렬로 읽어 만들고(트리 8개까지, 오래 안 물은 것부터 버림), 그 뒤로는 `FileWatch`가 들은 경로만 다음 질문 때 다시 읽는다. 모르던 파일을 들으면 목록을 다시 읽는다(2초에 한 번까지). 감시가 안 되는 트리는 30초 넘은 인덱스를 통째로 다시 만든다. 어댑터의 `generation`이 바뀌면 인덱스를 버린다. 언어마다 다른 것은 모두 어댑터 데이터이고 이 모듈에 언어 분기는 없다. import는 한 규칙으로 잇는다: `./`·`../`는 가져오는 파일의 폴더 기준, 그 밖은 `/`(없으면 `::`·`.`)로 잘라 앞쪽을 남긴 가장 긴 이름 줄이 파일 경로 끝과 맞는 것(폴더는 `index_names`의 파일, `*`는 그 안 모든 파일). 이름 하나만 맞으면 같은 언어의 가장 가까운 것만, 그래도 폴더가 3개를 넘으면 버린다. 정의: 지역(`locals.scm`) → 같은 파일 → 그 파일이 import한 파일 → 같은 폴더 → 전체, 앞 셋에 있으면 그것만. 참조·구현: 정의 파일을 import하는 파일 → 정의 파일·묻는 파일 → 나머지. 같은 순위 안은 묻는 파일과 폴더를 더 많이 나누는 것부터. 결과마다 앞뒤 한 줄씩. 어댑터가 파일 하나에서 실패하면(패닉 포함) 그 파일만 비고 나머지는 그대로다. 이름으로 찾으므로 같은 이름의 메서드 호출도 참조로 잡힌다.
 * **`modules/user_activity` (`loom_user_activity`)** 호스트에 직접 연결된 인증 UI들의 마지막 입력 수신 시각 하나를 메모리에 둔다. 호스트 시계로 60초간 활성으로 보며, 최초 입력 전은 비활성이다. 호스트 간 실행 연결로 활동 신호를 전달하지 않는다.
 * **`modules/push` (`loom_push`):** Web Push 알림을 관리한다.
 * VAPID 비밀키(키 저장소의 `vapid`, 첫 사용 시 생성, 시작 때 한 번 읽음. 읽지 못하면 새로 만들지 않음) 및 구독 목록(소유자 = 기기 ID 또는 `desktop`, 동일 endpoint 교체, 소유자당 4개·전체 64개).
@@ -211,6 +214,12 @@
 | 6-6 | `app → AppData + loom_plugins + web_host` | 플러그인 목록·화면·데이터 구독과 저장. 명령과 이벤트는 [플러그인 구조](plugin-architecture.md) 3절 |
 | 6-6 | `app → loom_plugins::Scripts ← workspace::Pins · agent_session` (`app/host/src/plugins.rs`) | 핀, 탭, 세션의 역할, 열린 화면이 바뀌면 스크립트가 돌 조건을 다시 계산하라고 알린다(`soon`). 상태는 `Scripts`가 `World`로 직접 읽는다 |
 | 6-1 | `agent_session → PluginDesk ← app ← loom_plugins::Scripts` | `xhana request plugins.<이름>`을 `call` 실행이나 `receive` 대기열로. 스크립트의 요청과 응답도 좌석과 같은 `Sessions::request`·`respond`로 온다(`Party::Plugin`) |
+| 6-1 | `modules/code_nav → CodeSyntax ← loom_tree_sitter::Languages` | 파일의 태그·import 원문·지역 정의·`index_names`·언어 이름. 하이라이트와 같은 `Arc<Languages>`를 앱이 넘긴다 |
+| 6-1 | `modules/code_nav → SourceFiles ← local_files::SourceTree` | 검색과 같은 걷기(무시 파일, `.git` 제외, 10만 개까지)와 텍스트 읽기(2 MiB, 바이너리 제외) |
+| 6-1 | `modules/code_nav → FileWatch ← file_watch::NativeWatch` | 인덱스한 트리의 하위 트리 감시. 들은 경로는 다음 질문 때 반영 |
+| 6-6 | `app → loom_code_nav::CodeNav` | `code_definition`·`code_references`·`code_implementations`(Manage, JSON)와 `xhana code`(`agent_code`, 에이전트가 읽는 텍스트, 루트는 `xhana`를 실행한 폴더) |
+| 6-6 | `app → loom_tree_sitter::Languages` | `syntax_spans`(View). 어댑터 폴더(`language.toml`·WASM 문법·쿼리)는 시작할 때 목록만 읽고, 문법은 그 언어를 처음 물을 때 한 번 로드해 모두가 같이 쓴다. 파서는 부르는 쪽마다 따로 꺼내 쓰므로(놀고 있는 것 8개까지 보관) 긴 파싱이 다른 요청을 막지 않는다. 응답은 줄마다 `[시작, 끝, 종류]`를 평평하게 늘어놓은 수 배열(UTF-16, 종류는 `SYNTAX_KINDS`의 자리). 같은 노드에는 뒤 패턴이 앞을 덮되 색 없는 패턴은 색을 지우지 않는다. 2 MiB 초과는 `large`. 앱은 번들의 `languages/`를 넘긴다 |
+| 6-6 | `app → local_files::write_text · edit_lines` | `fs_write`(읽은 revision과 다르면 `CHANGED`), `fs_edit_lines`(그 자리에 diff가 본 줄이 그대로 있을 때만, 아니면 `CHANGED`). 둘 다 안 바뀐 줄을 맞춰 파일의 줄바꿈과 BOM을 되살려 쓴다 |
 | 6-6 | `app → AppData + local_files + loom_bookmarks::Bookmarks` | `bookmarks`·`save_bookmarks`. `bookmarks.json` 읽기·저장 전 정규화, 리비전 불일치 시 거절, 저장 후 `bookmarks-changed` |
 | 6-6 | `app → AppData + local_files + loom_command_history::normalized` | `command_history`·`save_command_history`(둘 다 Manage). 북마크와 같은 배선: 저장 전 정규화, 리비전 불일치 시 거절, 저장 후 `command-history-changed` |
 | 6-1 | `modules/quota → QuotaSource ← app::QuotaWire(acp_runtime + agent_quota::AgentQuota)` | 계정마다 ACP `quota/status` 먼저, 안 되면 CLI 파일: Claude Code(macOS는 키체인, 그 밖이나 키체인에 없으면 계정 폴더 또는 기본 폴더의 `.credentials.json` → OAuth usage), Codex(같은 폴더의 최근 세션 로그 끝에서 역순으로 `rate_limits` 탐색, 모든 창 경과 시 `auth.json` → wham usage), Antigravity(자기 계정만, `agy -p /usage --output-format json`). 계정 폴더는 `AppData::account_home`. 토큰은 읽기 전용(미갱신) |
@@ -221,7 +230,7 @@
 | 6-1 | `modules/git → Repository ← git_cli::GitCli` | 설치된 `git` 기계 출력 파싱: `status --porcelain=v2 --branch -z`, `diff`/`diff-tree --raw --numstat -z`(충돌 경로 1개로 병합), HEAD와 제외 기준 OID를 고정한 `log --topo-order --skip`(부모 OID 포함)·`for-each-ref`(브랜치 끝 OID 포함), 통합 diff(hunk 범위 기반 읽기, 파일당 4000줄·8 MiB). 미추적 파일은 `ls-files --others --exclude-standard` + `diff --no-index /dev/null`. 파일 200개를 넘는 미추적 폴더는 한 항목으로 묶고(`inside`), 줄 수는 크기·수정 시각이 바뀐 파일만 조회당 200ms까지 센다. 묶인 폴더는 펼칠 때만 한 단계씩 읽는다(`git_folder`, 200개씩). 작업 트리·인덱스 조회는 10초에 종료(`GIT_TIMEOUT`). 쓰기는 `.gitignore` 규칙 추가·`add -A --`·`reset -q --`(첫 커밋 전 저장소 포함)·`commit -q -m`. 원격은 `fetch --quiet --no-write-fetch-head`(로그인 창 없음, 60초 뒤 종료, 원격이 없으면 하지 않음). worktree는 `worktree list --porcelain -z`·`worktree add -q [-b 브랜치] -- 폴더 [브랜치]`(브랜치는 `check-ref-format --branch` 먼저)·`worktree remove --`. `GIT_OPTIONAL_LOCKS=0`, `--literal-pathspecs`, 사용자 입력 `-` 시작 금지 및 `--end-of-options`, Windows 콘솔 창 숨김 |
 | 6-1 | `modules/git → FileWatch ← file_watch::NativeWatch` | 저장소 루트의 하위 트리 변경 감지 |
 | 6-1 | `modules/git → WorktreeFiles ← git_cli::GitCli` | 폴더별 감시 공유, 무시 경로는 큐에 넣지 않음(`.gitignore`·`.git/info/exclude` 변경 시 다시 읽고 해당 스냅샷 제거, 새 무시 경로는 처음 만날 때 등록), 이벤트 1024개 또는 한 묶음 120개 파일 초과 시 비교하지 않고 건너뛴 뒤 잠잠해지면 기준 스냅샷만 다시 읽음, 100ms 묶음에서 마지막 저장 순서로 직전 내용과 줄 비교. 파일당 512 KiB, 스냅샷 4096개·16 MiB, 이력 120건·2 MiB 한도. 스냅샷은 변경된 지 가장 오래된 파일부터, 이력은 오래된 항목부터 제거 |
-| 6-6 | `app → loom_git::Workbench` | `git_timeline`(View)으로 구독자별 마지막 번호 이후 최대 16건 조회 및 종료. 모든 구독자가 받은 이력은 바로 제거. 폴더 8개, 폴더당 32명, 90초 미갱신 시 구독 해제 |
+| 6-6 | `app → loom_git::Workbench` | `git_timeline`(View)으로 구독자별 마지막 번호 이후 최대 16건 조회 및 종료. 페이지에 경로의 기준인 저장소 루트(`root`). 모든 구독자가 받은 이력은 바로 제거. 폴더 8개, 폴더당 32명, 90초 미갱신 시 구독 해제 |
 | 6-6 | `app → AppData + local_files + loom_git::Workbench` | `git_overview`(현재 워크스페이스 폴더 우선, 없으면 저장 폴더)·`git_open`·`git_set_base`·`git_files`·`git_folder`·`git_patch`·`git_switch`·`git_create_branch`·`git_stage`·`git_unstage`·`git_ignore`·`git_commit`·`git_fetch`·`git_remove_worktree`. `git-view.json`에 작업 폴더·저장소별 기준 저장. 브랜치 전환·생성·스테이지·커밋 후 새 스택 반환, 거절 시 `GIT_REFUSED` + git 원문 |
 
 #### 스킬 베이크 · 프로젝트 파일 · 창 상태
@@ -242,15 +251,15 @@
 
 ### 스택 및 공통 규칙
 
-* **스택 핀:** `markdown-it 15.1.0` · `katex 0.19.2` · `mermaid 13.0.0` · `solid-js 2.0.5` · `@solidjs/web 2.0.5` · `@solidjs/vite-plugin 3.0.1` · `vite 8.4.2` · `TypeScript 7.0.2` · `@vanilla-extract/css 1.21.3` · `@vanilla-extract/recipes 0.5.7` · `@vanilla-extract/vite-plugin 5.2.6` · `shiki 4.6.1` · `Tauri 2.13`(api/cli/crate).
+* **스택 핀:** `markdown-it 15.1.0` · `katex 0.19.2` · `mermaid 13.0.0` · `solid-js 2.0.5` · `@solidjs/web 2.0.5` · `@solidjs/vite-plugin 3.0.1` · `vite 8.4.2` · `TypeScript 7.0.2` · `@vanilla-extract/css 1.21.3` · `@vanilla-extract/recipes 0.5.7` · `@vanilla-extract/vite-plugin 5.2.6` · `Tauri 2.13`(api/cli/crate).
 * **런타임과 구독 화면:** 각 Rust 호스트가 자기 에이전트·터미널·워크스페이스의 실행 및 데이터 수명을 소유한다. 데스크톱 창과 PWA는 호스트별로 인증하고 명령을 보내며 상태를 구독한다. 화면의 연결 전환과 목록 구독 해제는 런타임의 종료 요청을 만들지 않는다.
 * **백엔드 호출 경계:** 호스트 명령·이벤트는 `ui/services/host.ts`(`call`·`listen`·연결 상태) 단일 창구만 사용하며 `@tauri-apps/api`는 `ui/services/` 내부에서만 import한다. 창 제어는 실행 환경(`desktop`), 네이티브 파일·웹뷰 작업은 데스크톱의 자기 호스트 연결(`localDesktop`)에 따른다.
 * **대상 플랫폼 & 브라우저 분기:** 데스크톱 창과 모바일 원격 PWA가 동일한 반응형 화면을 쓴다(§3). 공통 구현과 기능 감지를 기본으로 하고, 불가피한 브라우저 차이만 `ui/shell/platform/`에 파일로 분리해 `install.ts` 전략 목록에 주입한다(현재 Chromium `beforeinstallprompt`, iOS 공유 시트 안내 2종).
 * **진단 · i18n:** UI 프리즈 진단 절차는 `docs/ui/UI-Architecture.md` (UI 4-4, 4-5), 도구는 `ui/shell/devDiagnostics.ts`(`OBSERVE.diagnostics`, `DEV`). 백엔드는 코드+페이로드만 발신하며 프론트 문자열은 JSON 상태 라우팅 테이블 도입 전까지 유예한다(UI 5-3).
 * **단축키 라우팅 (UI 3-3):** `ui/shared/interactions/shortcuts.ts`에서 단일 `keydown`, 물리 키(`KeyboardEvent.code`), `Mod`(Ctrl/Meta)로 처리한다. 적용 범위는 Graph 캔버스 포커스 스코프(삭제·전체 선택·취소·확대/축소)와 열린 모델 창(방향키)이며, Graph 키 목록은 메뉴 안내 표(`shared/interactions/menus/items.ts`의 `GRAPH_KEYS`)와 단일 데이터를 공유한다.
 * **화면 상태 & 스타일:**
-* `screens/skillBake` 메모리 편집 → `services/bake.ts` 단건 호스트 조회 → Shiki JS 강조. 문서 모드(edit/preview)와 그래프 조작(idle/move/connect)은 독립 상태다.
-* **테마 & 강조색:** 루트 `themeClass`가 기본색과 브라우저 `scheme`을 결정한다. 고대비는 `[data-contrast]`에서 `vars.contrast`로 `color.text`/`color.textMuted`를 스왑하고, 코드 강조는 Shiki CSS 변수를 따른다. HTML·PWA 매니페스트 초기 배경색은 빌드 시 `ui/shared/tokens/startup.ts`에서 주입한다. 데스크톱에 연결되기 전의 화면(설치 안내·등록·연결·기기 추가·QR 촬영)도 같은 `splashBackground`(#000000)를 쓰고, 브라우저 상단 막대도 그동안 이 색이다. 주요 강조(선택·포커스)는 `vars.color.accent`(`theme.css.ts`)를 쓴다.
+* `screens/skillBake` 메모리 편집 → `services/bake.ts` 단건 호스트 조회 → 호스트 구문 강조(`syntax_spans`). 문서 모드(edit/preview)와 그래프 조작(idle/move/connect)은 독립 상태다.
+* **테마 & 강조색:** 루트 `themeClass`가 기본색과 브라우저 `scheme`을 결정한다. 고대비는 `[data-contrast]`에서 `vars.contrast`로 `color.text`/`color.textMuted`를 스왑하고, 코드 강조는 `SyntaxKind`별 색(`shared/tokens/syntax.ts`)을 따른다. HTML·PWA 매니페스트 초기 배경색은 빌드 시 `ui/shared/tokens/startup.ts`에서 주입한다. 데스크톱에 연결되기 전의 화면(설치 안내·등록·연결·기기 추가·QR 촬영)도 같은 `splashBackground`(#000000)를 쓰고, 브라우저 상단 막대도 그동안 이 색이다. 주요 강조(선택·포커스)는 `vars.color.accent`(`theme.css.ts`)를 쓴다.
 * **반응형 (`ui/shared/tokens/responsive.ts`):** 소수점 너비 공백을 막기 위해 범위 비교(`width < 768px` 등)를 사용한다.
 * `compact` (`< 768px`, 모바일 단일 패널) / `medium` (`768px ~ < 1024px`, 태블릿 축소 사이드바) / `expanded` (`>= 1024px`, 데스크톱 멀티패널) / `mediumUp` (`>= 768px`).
 * `touch`(거친 주 포인터)와 `hover`(호버 지원)는 화면 너비와 독립적으로 사용한다.
@@ -327,10 +336,12 @@
 | `preview/PreviewPane.tsx` · `PinPane.tsx` · `PinHandle.tsx` · `ViewBody.tsx` | 주소창과 탭을 단 세션 미리보기, 제목 없는 고정 패널, 포커스된 패널 왼쪽 가장자리 가운데에 붙는 손잡이 하나(끌면 옮기고 누르면 상단바), 둘이 함께 쓰는 뷰 본문. 컴팩트 탭 목록은 카드를 왼쪽으로 밀어 닫고 최근 3개까지 되돌린다(`drop`·`undrop`) |
 | `AgentSession.tsx` | 에이전트 탭 조립 셸(`AgentContext` 제공, 드롭존 → 첨부, 모바일 서랍 끌기) |
 | `Session.tsx` · `imeInput.ts` · `SourcePreview.tsx` · `labels.ts` | 터미널 탭 조립 셸(`TerminalContext`, 헤더·드롭존 → 인용 경로 붙여넣기), 공용 IME 조합 종료 키 보정, 소스 미리보기(마크다운은 `preview/MarkdownView.tsx`로 렌더링해 열고 우하단 버튼으로 원문과 오간다. 줄을 가리켜 열면 원문. 링크와 그림은 파일 위치 기준), 오류 문구 |
+| `preview/TextEditor.tsx` | 텍스트 미리보기가 곧 편집기(Manage 권한이 없거나 revision이 없으면 읽기 전용 `CodePreview`). 파일은 `
+`만 가진 문자열 하나로, 투명 글자의 textarea가 호스트 구문 색으로 칠한 같은 글자 위에 겹친다(둘이 같은 칸이라 줄바꿈과 높이가 저절로 같다). 입력이 1초 멈추거나 포커스를 잃거나 페이지를 떠나면 `fs_write`. git은 모른다 |
 | `state/useAgentChat.ts` · `agentContext.ts` · `chatHistory.ts` · `newChat.ts` | 에이전트 탭 세션(`chatSubscription.ts`가 활성 탭의 구독 등록 후 첫 조회, `agent-chat-changed` 깨우기 + 커서 읽기, 시작·프롬프트·취소·권한·설정·첨부·링크, 시작 선택은 종류별, 모델은 열 때 한 번 마지막에 쓴 모델로 서고 그 뒤로는 사용자만 바꾸며(역할을 골라도 그대로), 역할이 없으면 시작하지 않고 알림으로 고르게 한다), 확정 턴 병합 `keep`, 새 대화 역할(`chat_roles`로 프리셋이 출판한 배선에서 받고 `presets-changed`마다 다시 읽음, 단독 세션 키만 뺌) |
 | `state/useTerminalSession.ts` · `terminalContext.ts` · `inputQueue.ts` | 터미널 탭 셸 수명주기·리비전 델타 폴링·휴면(`rest`/`wake`)·첫 명령 1회 실행과 끝남 알림(`shared/state/terminalRun.ts`로 온 계정 로그인·프로바이더 설치·git fetch; 프롬프트가 돌아오거나 셸이 끝나면 끝), 입력 직렬화 큐 |
 | `chat/ChatView.tsx` · `turnWindow.ts` · `turnRange.ts` · `Message.tsx` · `PermissionDialog.tsx` · `QuestionSheet.tsx` · `Composer.tsx` · `StartPanel.tsx` · `diff.ts` · `attachments.ts` | 대화 피드(활성 탭의 확정 턴 가상 스크롤·탭별 읽기 위치·진행 중 턴·대기·미전송·오류 안내·상태 표시줄), ACP 항목 렌더러, 권한 요청·질문지 시트(같은 `Sheet`, 권한 먼저 하나씩, 내려 두면 배너 하나, 모델 단계는 역할의 모델·최근 모델과 모델 창), 입력창·설정 드롭다운·중단(시작 모델 창에 고른 역할의 키 표시), 시작 패널(설치 안 된 에이전트면 모델 창 열기), diff 순수 함수 |
-| `chat/Prose.tsx` · `markdown.ts` · `mathSyntax.ts` · `proseRenderers.ts` | 채팅과 파일 미리보기의 공통 Markdown 표시. markdown-it이 수식 구분자와 코드 블록을 보존하고, 완성된 본문에서 영역별로 KaTeX·Mermaid·Shiki를 적용한다. 쓰이는 중인 답변은 최상위 블록별 HTML(`renderBlocks`)을 문자열로 비교해 처음 달라진 블록부터만 바꾼다. 코드 강조는 본문을 먼저 그린 뒤 보이는 곳의 위아래 한 화면 안에 든 코드 블록만 하나씩 칠한다. |
+| `chat/Prose.tsx` · `markdown.ts` · `mathSyntax.ts` · `proseRenderers.ts` | 채팅과 파일 미리보기의 공통 Markdown 표시. markdown-it이 수식 구분자와 코드 블록을 보존하고, 완성된 본문에서 영역별로 KaTeX·Mermaid·구문 강조(`syntax_spans`)를 적용한다. 쓰이는 중인 답변은 최상위 블록별 HTML(`renderBlocks`)을 문자열로 비교해 처음 달라진 블록부터만 바꾼다. 코드 강조는 본문을 먼저 그린 뒤 보이는 곳의 위아래 한 화면 안에 든 코드 블록만 하나씩 칠한다. |
 | `terminal/TerminalSurface.tsx` | 터미널 탭 고정폭 화면, 커서·preedit, 클릭·휠 전달 |
 | `terminal/CommandBar.tsx` · `CommandList.tsx` · `KeyPanel.tsx` | 터미널 하단 입력창(필드 = 셸의 입력 줄, 양방향; 내용이 있으면 목록 버튼이 실행 버튼으로), 최근 명령어 제안(위·아래 키로 고르기, 누르면 필드에 채움, 왼쪽 스와이프로 편집·삭제), 터미널 키 창 |
 | `state/commandLine.ts` · `commandHistory.ts` | 보낸 입력을 바로 반영하는 입력 줄 모델과 줄 차이 → `Edit`, 제안 순서(앞이 같은 것 먼저, 최신순) / 히스토리 구독. 입력 후 250ms가 지난 화면의 `command_line`이 최종값이고, 셸 자신의 프롬프트에서 실행한 줄만 기억한다 |
@@ -351,8 +362,8 @@
 
 | 파일 | 역할 |
 | --- | --- |
-| `screens/git/Git.tsx` · `Stack.tsx` · `gitState.ts` · `shell/sidebar/GitGraph.tsx` · `gitTree.ts` · `shared/components/Diff.tsx` · `Worktrees.tsx` · `shared/gitFormat.ts` · `shared/codeHighlight.ts` · `services/git.ts` | 사이드바 워크스페이스 폴더 상속, 브랜치 표시·전환·생성, 커밋 입력, 기준 선택(자동=upstream), 5초 폴링(변화 없으면 그대로, 직전 조회 시간의 10배까지 쉬고 시간 초과 시 멈춘 뒤 `다시 시도`), 새로 고침은 fetch도 함께(실패하면 알림에서 새 터미널 탭의 `git fetch`로 로그인), 그래프에 원격 브랜치 끝과 upstream에만 있는 커밋, 그래프와 목록이 이력 페이지를 공유하고 커밋 OID로 기존 행을 유지, 층 스택 카드(스테이징→변경 사항→커밋)·파일/전체 스테이지·언스테이지, hunk 접기, 넓은 화면 좌우·좁은 화면 통합 diff(Shiki), 연결된 worktree가 있을 때만 헤더의 작업 트리 시트(브랜치·폴더·지우기) |
-| `screens/session/preview/DiffTimeline.tsx` | 프리뷰 주소 `diff`에서 세로형 변경 이력 표시. 최근 80건·384 KiB 가중치 이내. 최근 20건 중 파일별 마지막 변경만 펼치고 나머지는 헤더만 두며(누르면 펼침), 가려진 동안에는 행을 새로 그리지 않음. 위로 스크롤하면 읽는 목록 고정 |
+| `screens/git/Git.tsx` · `Stack.tsx` · `gitState.ts` · `shell/sidebar/GitGraph.tsx` · `gitTree.ts` · `shared/components/Diff.tsx` · `Worktrees.tsx` · `shared/gitFormat.ts` · `shared/codeHighlight.ts` · `services/git.ts` | 사이드바 워크스페이스 폴더 상속, 브랜치 표시·전환·생성, 커밋 입력, 기준 선택(자동=upstream), 5초 폴링(변화 없으면 그대로, 직전 조회 시간의 10배까지 쉬고 시간 초과 시 멈춘 뒤 `다시 시도`), 새로 고침은 fetch도 함께(실패하면 알림에서 새 터미널 탭의 `git fetch`로 로그인), 그래프에 원격 브랜치 끝과 upstream에만 있는 커밋, 그래프와 목록이 이력 페이지를 공유하고 커밋 OID로 기존 행을 유지, 층 스택 카드(스테이징→변경 사항→커밋)·파일/전체 스테이지·언스테이지, hunk 접기, 변경 사항(staged 아님) diff의 지금 파일에 있는 줄은 눌러서 그 자리에서 고침(`fs_edit_lines`, 벗어나면 저장·Esc는 취소, 갱신은 폴링이 한다), 넓은 화면 좌우·좁은 화면 통합 diff(구문 강조), 연결된 worktree가 있을 때만 헤더의 작업 트리 시트(브랜치·폴더·지우기) |
+| `screens/session/preview/DiffTimeline.tsx` | 프리뷰 주소 `diff`에서 세로형 변경 이력 표시. 최근 80건·384 KiB 가중치 이내. 최근 20건 중 파일별 마지막 변경만 펼치고 나머지는 헤더만 두며(누르면 펼침), 가려진 동안에는 행을 새로 그리지 않음. 위로 스크롤하면 읽는 목록 고정. diff 줄은 Git 화면과 같이 눌러서 고친다(파일이 그 줄을 아직 가질 때만 써지고, 고친 결과는 새 이력으로 들어온다) |
 | `screens/settings/openSettings.ts` · `catalog.ts` · `shared/state/settings.ts` · `services/settings.ts` | 설정 다이얼로그 진입, 구역·항목 정의, 전역 낙관적 상태(`setting(key)`, 실패 시 롤백), 변경 키 저장·`settings-changed` 구독 |
 
 ---
@@ -383,6 +394,9 @@
 ### 빌드 기준 및 이식성 규칙
 
 * 개발·CI·릴리즈 검증은 Windows 기준이며, Tauri는 크로스 컴파일을 지원하지 않으므로 Linux/macOS 번들은 해당 OS(또는 OS 러너)에서 빌드한다.
+* Rust 빌드에는 **CMake**가 필요하다: `loom_tree_sitter`의 `tree-sitter` `wasm` 기능이 wasmtime C API를 빌드하며 CMake를 부른다. 릴리스 CI는 빌드 전에 `cmake --version`으로 확인한다.
+* 언어 어댑터(`infra/languages/adapters/`)는 `infra/languages/pins.json`의 고정 커밋과 고정 CLI로 `node infra/languages/build.mjs [이름…]`가 만든 결과물이고, 번들에 `languages/`로 들어간다. 문법은 zstd로 압축해 두고 처음 로드할 때 메모리에서 푼다. TS·TSX·C++처럼 다른 문법의 쿼리를 이어받는 것은 그 문법의 `tree-sitter.json` 순서대로 여기서 합친다. `infra/languages/queries/<언어>/`의 쿼리(문법에 없는 `imports.scm`, 문법의 `tags.scm`이 빠뜨린 구현 패턴)는 같은 이름의 문법 쿼리 뒤에 붙는다. 문법을 받거나 빌드할 수 없는 언어는 넣지 않는다.
+* 어댑터 폴더는 여러 개를 순서대로 받는다(`Config.languages`). 같은 이름의 언어는 뒤 폴더의 것이 통째로 쓰이고, 별칭·확장자·파일명이 겹치면 뒤 폴더의 언어가 가진다. 지금 앱은 번들의 `languages/` 하나만 넘긴다. 읽을 수 없는 `language.toml`은 건너뛰고, 로드되지 않는 문법은 그 언어만 색과 심볼 없이 두며, 컴파일되지 않는 선택 쿼리(`tags`·`locals`·`imports`)는 그것만 빠진다. 어댑터 묶음을 새로 만들면 새 `generation`이다.
 * 경로는 Rust `std::path::Path`/`PathBuf`로만 조합한다(`\`, `/` 하드코딩 및 드라이브 문자 가정 금지, UI는 경로를 표시 문자열로만 취급하고 파싱 금지).
 * 파일명 대소문자를 엄격히 맞추고(Linux 대응) 줄바꿈은 LF(`.gitattributes`)로 통일한다.
 * OS 분기는 백엔드 `#[cfg(target_os = "...")]`에만 두고 프론트엔드 OS 분기 및 `npm scripts`/셸 스크립트 내 OS 전용 명령(`del`, `rm -rf` 등)을 금지한다.
@@ -397,6 +411,9 @@
 | `pnpm tauri build` | 배포 번들 빌드 |
 | `pnpm dev` → `http://localhost:1420/ui/phonePages.html` | 설치 안내·등록·연결·기기 추가 화면을 상태별로 한눈에 보며 고치기. 데스크톱도 인증도 필요 없다. `pnpm tauri dev`가 켜져 있으면 주소만 연다 |
 | `pnpm typecheck` | TypeScript 타입 검사 |
+| `node infra/languages/build.mjs [이름…]` | 언어 어댑터 다시 만들기(처음 한 번 CLI가 clang을 받는다) |
+| `cargo test -p loom_tree_sitter` | 모든 어댑터 로드·쿼리 컴파일, 줄 범위·UTF-16 오프셋, 동시 파싱, 태그 중복 제거·import 원문·지역 스코프 |
+| `cargo test -p loom_code_nav` | 장난감 언어(계약 가짜)로 정의 순위·참조 묶음·import 해석·증분 갱신·실패 격리·`generation` 무효화 |
 | `pnpm test` | 화면 상태 테스트 (Node 24) |
 | `cargo test -p skill_bake` | 문서 변환 테스트 |
 | `cargo test -p loom_agent_session` | 에이전트 세션 테스트(계약만 구현한 가짜 런타임): 큐·권한·취소·복원·리플레이·크래시 복구·생명주기 |

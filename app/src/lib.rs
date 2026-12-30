@@ -223,6 +223,8 @@ pub fn run() {
                     move || update::requested(&app)
                 })),
                 keys: None,
+                // The bundle carries the shipped language adapters (`resources`).
+                languages: app.path().resource_dir().map(|dir| vec![dir.join("languages")]).unwrap_or_default(),
             };
             let (running, server) = tauri::async_runtime::block_on(loom_host::start(config))?;
             tauri::async_runtime::spawn(server);

@@ -47,6 +47,21 @@ impl Send {
     }
 }
 
+/// `xhana code`: what to find (`def`, `ref`, `impl`), a name or `path:line[:column]`, the file a name is asked
+/// from, how many, and the folder the agent works in.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Code {
+    query: String,
+    target: String,
+    context: Option<String>,
+    limit: Option<usize>,
+    root: std::path::PathBuf,
+}
+
+/// Places `xhana code` shows when not told: few, for an agent's reading; the rest are counted on a last line.
+const CODE_PLACES: usize = 20;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Peek {
@@ -247,6 +262,31 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         "agent_quota" => Ok(Value::String(core.quota.for_agents(core.agents.metered()))),
         "agent_place_plugin" | "agent_unplace_plugin" => place(core, tab, &args(a)?),
+        "agent_code" => {
+            let Code { query, target, context, limit, root: here } = args(a)?;
+            // One index for the whole repository, wherever in it the agent is; what it writes is read from where it is.
+            let root = loom_code_nav::tree_root(&here);
+            let from_here = |file: &str| here.join(file).to_string_lossy().into_owned();
+            let ask = match loom_code_nav::Ask::read(&here, &target, None) {
+                loom_code_nav::Ask::At { file, line, column } => loom_code_nav::Ask::At { file: from_here(&file), line, column },
+                loom_code_nav::Ask::Name { name, .. } => loom_code_nav::Ask::Name { name, from: context.as_deref().map(from_here) },
+            };
+            let limit = limit.unwrap_or(CODE_PLACES).clamp(1, 100);
+            let nav = &core.code_nav;
+            let found = match query.as_str() {
+                "def" => nav.definition(&root, ask, limit),
+                "ref" => nav.references(&root, ask, limit),
+                "impl" => nav.implementations(&root, ask, limit),
+                _ => return Err(code("ARGS")),
+            };
+            // What cannot be found is an answer too, said in the words an agent reads.
+            Ok(Value::String(match found {
+                Ok(found) => found.for_agents(&query),
+                Err("NO_SYMBOL") => format!("{query} {target}: no name there"),
+                Err("NO_FILE") => format!("{query} {target}: no such file"),
+                Err(_) => format!("{query} {target}: the folder cannot be read"),
+            }))
+        }
         _ => Err(code("ARGS")),
     }
 }
@@ -262,7 +302,7 @@ mod tests {
         let value = |form| match form {
             ArgForm::Count(_) => json!(3),
             ArgForm::Many(_) | ArgForm::List(_) | ArgForm::Words => json!(["a.txt"]),
-            ArgForm::Word | ArgForm::Flag(_) | ArgForm::Message | ArgForm::Group(..) => json!("x"),
+            ArgForm::Word | ArgForm::Flag(_) | ArgForm::Message | ArgForm::Group(..) | ArgForm::Cwd => json!("x"),
         };
         let group = verb.args.iter().position(|a| matches!(a.form, ArgForm::Group(..))).unwrap_or(verb.args.len());
         let mut args: serde_json::Map<_, _> = verb.args[..group].iter().map(|a| (a.key.to_owned(), value(a.form))).collect();
@@ -297,6 +337,7 @@ mod tests {
                 "agent_compact" | "agent_close_seat" | "agent_delete_seat" => args::<Seat>(a).is_ok(),
                 "agent_ask_user" => args::<Ask>(a).is_ok(),
                 "agent_place_plugin" | "agent_unplace_plugin" => args::<Placing>(a).is_ok(),
+                "agent_code" => args::<Code>(a).is_ok(),
                 other => panic!("{other} has no arguments to read into"),
             };
             assert!(read, "{} does not read the keys its table names", verb.command);

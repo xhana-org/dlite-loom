@@ -1,8 +1,9 @@
 // Builds the language adapters the app ships from the grammars pinned in pins.json:
-//   adapters/<name>/language.toml, grammar.wasm.zst, highlights.scm, tags.scm, locals.scm, LICENSE
+//   adapters/<name>/language.toml, grammar.wasm.zst, highlights.scm, tags.scm, locals.scm, imports.scm, LICENSE
 // Each grammar is fetched at its pinned commit and built with the pinned tree-sitter CLI, which brings its own clang.
 // Queries a grammar takes from another (TypeScript from JavaScript, C++ from C) are joined here, in the order the
-// grammar's tree-sitter.json lists them.
+// grammar's tree-sitter.json lists them. Queries of our own in queries/<name>/ (imports.scm, which no grammar has)
+// are added, after the grammar's own of the same name.
 //
 // node infra/languages/build.mjs [name ...]     (no names: all)
 
@@ -15,6 +16,7 @@ import { constants, zstdCompressSync } from "node:zlib";
 const here = dirname(fileURLToPath(import.meta.url));
 const cache = join(here, ".cache");
 const out = join(here, "adapters");
+const ours = join(here, "queries");
 const pins = JSON.parse(readFileSync(join(here, "pins.json"), "utf8"));
 const wanted = process.argv.slice(2);
 
@@ -78,6 +80,9 @@ function query(root, pin, info, kind) {
   return parts.join("\n");
 }
 
+/** Text as the repository keeps it: LF line ends. */
+const lf = text => text.replace(/\r\n?/g, "\n");
+
 const toml = value => Array.isArray(value) ? `[${value.map(toml).join(", ")}]` : JSON.stringify(value);
 
 const sizes = [];
@@ -86,9 +91,10 @@ for (const pin of pins.languages) {
   if (wanted.length && !wanted.includes(pin.name)) continue;
   const root = source(pin);
   const info = grammarInfo(root, pin);
-  const wasm = join(cache, "wasm", `${pin.name}.wasm`);
+  // Built once per pinned commit.
+  const wasm = join(cache, "wasm", `${pin.name}@${pin.ref}.wasm`);
   mkdirSync(dirname(wasm), { recursive: true });
-  run(process.execPath, [entry, "build", "--wasm", "-o", wasm], join(root, pin.dir ?? "."));
+  if (!existsSync(wasm)) run(process.execPath, [entry, "build", "--wasm", "-o", wasm], join(root, pin.dir ?? "."));
   const bytes = readFileSync(wasm);
   const exports = WebAssembly.Module.exports(new WebAssembly.Module(bytes)).map(e => e.name);
   if (!exports.includes(`tree_sitter_${pin.symbol}`)) throw new Error(`${pin.name}: no tree_sitter_${pin.symbol} in the grammar`);
@@ -98,12 +104,14 @@ for (const pin of pins.languages) {
   mkdirSync(dir, { recursive: true });
   const packed = zstdCompressSync(bytes, { params: { [constants.ZSTD_c_compressionLevel]: 19 } });
   writeFileSync(join(dir, "grammar.wasm.zst"), packed);
-  for (const kind of ["highlights", "tags", "locals"]) {
-    const text = query(root, pin, info, kind);
-    if (text) writeFileSync(join(dir, `${kind}.scm`), text);
+  for (const kind of ["highlights", "tags", "locals", "imports"]) {
+    const own = join(ours, pin.name, `${kind}.scm`);
+    const parts = [kind === "imports" ? "" : query(root, pin, info, kind), existsSync(own) ? `; ${pin.name}/${kind}.scm (ours)\n${readFileSync(own, "utf8").trimEnd()}\n` : ""];
+    const text = parts.filter(Boolean).join("\n");
+    if (text) writeFileSync(join(dir, `${kind}.scm`), lf(text));
   }
   const license = ["LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING"].map(name => join(root, name)).find(existsSync);
-  if (license) writeFileSync(join(dir, "LICENSE"), readFileSync(license));
+  if (license) writeFileSync(join(dir, "LICENSE"), lf(readFileSync(license, "utf8")));
   writeFileSync(join(dir, "language.toml"), [
     `# ${pin.repo} @ ${pin.ref}${pin.dir ? " (" + pin.dir + ")" : ""}`,
     `name = ${toml(pin.name)}`,
@@ -112,6 +120,7 @@ for (const pin of pins.languages) {
     `aliases = ${toml(pin.aliases ?? [])}`,
     `extensions = ${toml(pin.extensions ?? [])}`,
     `files = ${toml(pin.files ?? [])}`,
+    ...pin.index_names ? [`index_names = ${toml(pin.index_names)}`] : [],
     "",
   ].join("\n"));
   sizes.push([pin.name, bytes.length, packed.length]);

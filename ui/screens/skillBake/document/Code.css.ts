@@ -1,12 +1,12 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { syntaxColors } from "../../../shared/tokens/syntax";
+import { syntaxKindColors } from "../../../shared/tokens/syntax";
 import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, space } = vars;
 export const frame = style({ position: "relative", flex: 1, minHeight: 0 });
 export const code = style({});
-for (const [token, color] of Object.entries(syntaxColors)) {
-  globalStyle(`${code} [data-syntax="${token}"]`, { color });
+for (const [kind, tone] of Object.entries(syntaxKindColors)) {
+  globalStyle(`${code} [data-syntax="${kind}"]`, { color: tone });
 }
 export const input = style({});
 globalStyle(`${frame} :is(pre,textarea)`, {

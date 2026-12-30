@@ -90,3 +90,9 @@
 	  (argument_part 
 		(arguments
 		  (argument)*))?)?) @reference.call
+
+; dart/tags.scm (ours)
+; A class's superclass, interfaces and mixins.
+(superclass (type_identifier) @name) @reference.implementation
+(interfaces (type_identifier) @name) @reference.implementation
+(mixins (type_identifier) @name) @reference.implementation

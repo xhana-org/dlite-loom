@@ -162,6 +162,7 @@ body = { text = '''
 | `xhana relay <주소> <계정>[/<모델>[/<강도>]] [--turn <수>] \| off` | 한도 도달 시 계정 릴레이 |
 | `xhana close <주소>` / `xhana delete <주소>` | 워커 종료 / 종료 및 기록 삭제 |
 | `xhana quota` | 에이전트별 잔여 사용량 |
+| `xhana code def\|ref\|impl <이름 \| 경로:줄[:열]> [문맥 파일] [-n <개수>]` | 작업 폴더 코드의 정의·참조·구현 위치와 앞뒤 줄 |
 | `xhana askuser --question "<질문>" [--suggest "<답>"...] [--why "<이유>"]` | 사용자 의사결정 요청 |
 | `xhana askuser --model <역할 경로>` | 해당 역할에 사용할 모델 키 질의 |
 | `xhana place-plugin <플러그인> <자리> [--scope <범위>] [--role <역할 경로>]` | 플러그인 배치. 자리는 `header` `composer` `sidebar_right` `footer` `background`, 범위는 `session` `workspace` `all` |

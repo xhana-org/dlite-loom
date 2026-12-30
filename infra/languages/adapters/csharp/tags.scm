@@ -95,3 +95,8 @@
 (invocation_expression function: (member_access_expression name: (identifier) @name)) @reference.send
 
 (invocation_expression function: (member_binding_expression name: (identifier) @name)) @reference.send
+
+; csharp/tags.scm (ours)
+; A type's base class and interfaces.
+(base_list (identifier) @name) @reference.implementation
+(base_list (generic_name (identifier) @name)) @reference.implementation

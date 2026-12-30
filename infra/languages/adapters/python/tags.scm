@@ -13,3 +13,7 @@
       (attribute
         attribute: (identifier) @name)
   ]) @reference.call
+
+; python/tags.scm (ours)
+; A class's base classes.
+(class_definition superclasses: (argument_list (identifier) @name)) @reference.implementation

@@ -5,3 +5,4 @@ grammar = "grammar.wasm.zst"
 aliases = ["go", "golang"]
 extensions = ["go"]
 files = []
+index_names = ["*"]

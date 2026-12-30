@@ -53,6 +53,8 @@ export type SourcePreview = {
   text:string;
   mime?:string;
   sheet?:SpreadsheetData;
+  /** Names the text read, for writing an edit of it; absent when it can only be shown. */
+  revision?:string;
 };
 export const openTarget = (tab:string, target:string) => call<SourcePreview|null>("terminal_link",{tab,target});
 /** Dropped paths quoted for the shell the tab was started with (`shell` as in `start`), space separated, ending in a space. */

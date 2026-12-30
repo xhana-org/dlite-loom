@@ -1,0 +1,2 @@
+; A type's superclass and protocols.
+(inheritance_specifier inherits_from: (user_type (type_identifier) @name)) @reference.implementation

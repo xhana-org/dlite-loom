@@ -5,6 +5,11 @@ import type { SourcePreview } from "./terminal";
 
 /** A path picked in a folder tab or typed in the address bar, read for preview; a relative one from `base`. */
 export const previewPath = (path:string, base:string|null) => call<SourcePreview|null>("file_preview",{path,base}, "extended");
+/** Writes the text of a file read as `revision` (its line endings and encoding stay); the new revision. `CHANGED` when the
+ * file is another by now. */
+export const writeText = (path:string, revision:string, text:string) => call<string>("fs_write",{path,revision,text}, "extended");
+/** Puts `next` in place of the lines `old` from `line` (1-based), as long as the file still has them there; else `CHANGED`. */
+export const editLines = (path:string, line:number, old:string, next:string) => call<void>("fs_edit_lines",{path,line,old,new:next});
 export const renameEntry = (path:string, newName:string) => call<string>("fs_rename",{path,new_name:newName});
 export const deleteEntry = (path:string) => call<void>("fs_delete",{path});
 export const pasteEntry = (source:string, destDir:string, cut:boolean) => call<string>("fs_paste",{source,dest_dir:destDir,cut}, "extended");

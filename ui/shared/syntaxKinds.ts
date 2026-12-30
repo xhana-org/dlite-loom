@@ -1,17 +1,10 @@
-/** Engine-neutral semantic syntax kinds (default foreground & punctuation are intentionally omitted). */
-export type SyntaxKind =
-  | "link"
-  | "string"
-  | "comment"
-  | "constant"
-  | "keyword"
-  | "parameter"
-  | "function"
-  | "inserted"
-  | "deleted"
-  | "changed";
+/** Semantic syntax kinds (default foreground & punctuation are intentionally omitted), in the order the host names them:
+ * a span's kind travels as its place here (`loom_tree_sitter::Kind`). */
+export const SYNTAX_KINDS = ["link", "string", "comment", "constant", "keyword", "parameter", "function", "inserted", "deleted", "changed"] as const;
 
-/** Compact syntax span within a single line (UTF-16 offsets, ready for CSS.highlights & future Rust IPC). */
+export type SyntaxKind = typeof SYNTAX_KINDS[number];
+
+/** Compact syntax span within a single line (UTF-16 offsets, ready for CSS.highlights). */
 export interface SyntaxSpan {
   /** Inclusive start offset in the line string. */
   start: number;
@@ -21,17 +14,14 @@ export interface SyntaxSpan {
   kind: SyntaxKind;
 }
 
-/** Maps Shiki css-variables token names to semantic `SyntaxKind`. Unmapped tokens render in default text color. */
-export const shikiColorToKind: Readonly<Record<string, SyntaxKind>> = {
-  "var(--shiki-token-link)": "link",
-  "var(--shiki-token-string)": "string",
-  "var(--shiki-token-string-expression)": "string",
-  "var(--shiki-token-comment)": "comment",
-  "var(--shiki-token-constant)": "constant",
-  "var(--shiki-token-keyword)": "keyword",
-  "var(--shiki-token-parameter)": "parameter",
-  "var(--shiki-token-function)": "function",
-  "var(--shiki-token-inserted)": "inserted",
-  "var(--shiki-token-deleted)": "deleted",
-  "var(--shiki-token-changed)": "changed",
-};
+/** The host's lines of `[start, end, kind]` triples laid flat, as spans. */
+export function decodeSpans(lines: readonly (readonly number[])[]): SyntaxSpan[][] {
+  return lines.map(flat => {
+    const spans: SyntaxSpan[] = [];
+    for (let i = 0; i + 2 < flat.length; i += 3) {
+      const kind = SYNTAX_KINDS[flat[i + 2]!];
+      if (kind) spans.push({ start: flat[i]!, end: flat[i + 1]!, kind });
+    }
+    return spans;
+  });
+}

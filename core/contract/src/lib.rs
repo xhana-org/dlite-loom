@@ -35,6 +35,70 @@ pub struct ScriptEnd<S> {
     pub err: S,
 }
 
+/// A place in a text: the line from 0 and the column in UTF-16 units from 0. Owner: code_nav.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Point {
+    pub line: u32,
+    pub column: u32,
+}
+
+/// What a symbol tag marks, by the capture in a language's `tags.scm` (`definition.*`, `reference.*`, and
+/// `reference.implementation`). Owner: code_nav.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum TagRole {
+    Definition,
+    Reference,
+    Implementation,
+}
+
+/// One symbol in a file: its role, the rest of its capture's name (`function`, `call`, …), its name and where the
+/// name stands.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Tag<T> {
+    pub role: TagRole,
+    pub kind: T,
+    pub name: T,
+    pub at: Point,
+}
+
+/// What a file says about symbols: its tags, and what it imports as written (a path, a module, a namespace).
+pub struct FileSymbols<Tags, Imports> {
+    pub tags: Tags,
+    pub imports: Imports,
+}
+
+/// A file's symbols by its language's adapter, every rule of it data the adapter holds. Owner: code_nav; a language
+/// no adapter reads symbols of is simply absent.
+pub trait CodeSyntax<P: ?Sized> {
+    type Text;
+    type Tags: IntoIterator<Item = Tag<Self::Text>>;
+    type Imports: IntoIterator<Item = Self::Text>;
+    type Names: IntoIterator<Item = Self::Text>;
+    /// Whether symbols can be read from files at `path`, decided without loading a grammar.
+    fn navigable(&self, path: &P) -> bool;
+    /// The name of the language of files at `path`, as its adapter gives it.
+    fn language(&self, path: &P) -> Option<Self::Text>;
+    /// None when the file's language has no grammar that loads, or its text does not parse.
+    fn symbols(&self, path: &P, text: &str) -> Option<FileSymbols<Self::Tags, Self::Imports>>;
+    /// Where the local definition of the name at `at` is, by the language's scopes; None when it has none there.
+    fn local_definition(&self, path: &P, text: &str, at: Point) -> Option<Point>;
+    /// File names without extension that stand for their folder when it is imported; `*` for every file in it.
+    fn index_names(&self, path: &P) -> Self::Names;
+    /// Changes whenever the adapters do: symbols read under another generation are stale.
+    fn generation(&self) -> u64;
+}
+
+/// The source files of a folder tree, as its ignore files leave them. Owner: code_nav.
+pub trait SourceFiles<P: ?Sized> {
+    type Text;
+    type Paths: IntoIterator<Item = Self::Text>;
+    /// Files under `root`, relative, with `/` between names.
+    fn list(&self, root: &P) -> Self::Paths;
+    /// A text file's content; None when it is missing, binary or too large.
+    fn read(&self, path: &P) -> Option<Self::Text>;
+}
+
 /// Runs a plugin's script. Owner: plugins.
 pub trait ScriptLaunch<P: ?Sized> {
     type Text;
@@ -902,6 +966,8 @@ pub enum ArgForm {
     /// `--flag VALUE` opens one more entry of a list, `VALUE` under the inner key; every argument
     /// after it in the table is that entry's, given after its flag and before the next one.
     Group(&'static str, &'static str),
+    /// Not written: the folder `xhana` runs in, which is the agent's.
+    Cwd,
 }
 
 /// One argument: how it is written, the key the host reads it under, whether it must be given.
@@ -1022,6 +1088,17 @@ pub const XHANA: &[XhanaVerb] = &[
             arg(ArgForm::Group("--model", "model"), "steps", false),
             arg(ArgForm::List("--suggest"), "suggest", false),
             arg(ArgForm::Flag("--why"), "why", false),
+        ],
+    },
+    XhanaVerb {
+        word: "code",
+        command: "agent_code",
+        args: &[
+            arg(ArgForm::Word, "query", true),
+            arg(ArgForm::Word, "target", true),
+            arg(ArgForm::Word, "context", false),
+            arg(ArgForm::Count("-n"), "limit", false),
+            arg(ArgForm::Cwd, "root", true),
         ],
     },
     XhanaVerb {

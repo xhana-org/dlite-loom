@@ -37,7 +37,8 @@ export type TimelineEntry = {
   id:number; time:number; path:string; change:GitChange; patch:GitPatch|null; weight:number;
 };
 type TimelinePage = {
-  ready:boolean; gap:boolean; lost:number; initial:number; entries:TimelineEntry[]; after:number; more:boolean;
+  /** The repository the entries' paths start at. */
+  root:string; ready:boolean; gap:boolean; lost:number; initial:number; entries:TimelineEntry[]; after:number; more:boolean;
 };
 export const gitTimeline = (folder:string, client:string, after:number, close=false) =>
   call<TimelinePage>("git_timeline", {folder, client, after, close});

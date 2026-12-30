@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { GitPatch } from "../../../services/git";
-import { highlightLines, highlightPart, type GrammarState, type SyntaxSpan } from "../../../shared/codeHighlight";
+import { highlightLines, type SyntaxSpan } from "../../../shared/codeHighlight";
 import { paintSyntaxLine } from "../../../shared/syntaxHighlightDom";
 import * as css from "./CodePreview.css";
 
@@ -48,7 +48,7 @@ function SyntaxLine(props: { text: string; spans: readonly SyntaxSpan[] | null }
 }
 
 export function CodePreview(props: {
-  /** File path or language id used to select Shiki grammar. */
+  /** File path or language name the host picks the language adapter by. */
   path: string;
   /** The whole file's lines (standard preview mode); only the part drawn is highlighted, each line once. */
   lines?: string[];
@@ -83,10 +83,10 @@ export function CodePreview(props: {
     return () => { cancelled = true; };
   });
 
-  // Standard mode: the part drawn is highlighted a part at a time as it grows, so no line is highlighted twice.
-  // A part added below goes on from the grammar state the part above ended in; the first part, and a part added
-  // above, start from scratch. Parts run one after another, in the order asked.
-  const done = { lines: undefined as string[] | undefined, path: "", start: 0, end: 0, below: undefined as GrammarState | undefined };
+  // Standard mode: the part drawn is highlighted a part at a time as it grows, so no line is highlighted twice. The
+  // host parses from the top, so a part goes with the lines above it and only its own lines come back. Parts run one
+  // after another, in the order asked.
+  const done = { lines: undefined as string[] | undefined, path: "", start: 0, end: 0 };
   let parts = Promise.resolve();
   createEffect(() => {
     if (isDiff()) return null;
@@ -97,25 +97,24 @@ export function CodePreview(props: {
     if (!want) return;
     parts = parts.then(async () => {
       if (want.lines !== done.lines || want.path !== done.path) {
-        Object.assign(done, { lines: want.lines, path: want.path, start: want.start, end: want.start, below: undefined });
+        Object.assign(done, { lines: want.lines, path: want.path, start: want.start, end: want.start });
         setSpans(() => null);
       }
       const place = (at: number, part: SyntaxSpan[][]) =>
         setSpans(current => { const next = [...current ?? []]; part.forEach((line, k) => { next[at + k] = line; }); return next; });
       if (want.end > done.end) {
         const at = done.end;
-        const part = await highlightPart(want.lines.slice(at, want.end).join("\n"), want.path, done.below);
+        const part = await highlightLines(want.lines.slice(0, want.end).join("\n"), want.path, [at, want.end]);
         if (!part || want.lines !== done.lines) return;
         done.end = want.end;
-        done.below = part.state;
-        place(at, part.spans);
+        place(at, part);
       }
       if (want.start < done.start) {
         const at = want.start;
-        const part = await highlightPart(want.lines.slice(at, done.start).join("\n"), want.path);
+        const part = await highlightLines(want.lines.slice(0, done.start).join("\n"), want.path, [at, done.start]);
         if (!part || want.lines !== done.lines) return;
         done.start = at;
-        place(at, part.spans);
+        place(at, part);
       }
     });
   });

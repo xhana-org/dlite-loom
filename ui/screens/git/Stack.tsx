@@ -13,7 +13,8 @@ import Plus from "@lucide/solid/icons/plus";
 import Undo2 from "@lucide/solid/icons/undo-2";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { Diff } from "../../shared/components/Diff";
-import { activeHost } from "../../services/host";
+import { editLines } from "../../services/files";
+import { activeHost, can } from "../../services/host";
 import { stepFocus } from "../../shared/interactions/arrows";
 import { openMenu } from "../../shared/interactions/contextMenu";
 import { canPullFrom, followHorizontalDrag, framePull, settlesOpen } from "../../shared/interactions/horizontalPull";
@@ -927,7 +928,9 @@ export function Stack(props: {
                       <Show when={patch() === "loading"}><div class={css.note}>읽는 중…</div></Show>
                       <Show when={isProblem(patch()) ? patch() as GitProblem : null}>{p => <div class={css.note}>{problemText(p())}</div>}</Show>
                       <Show when={patch() !== "loading" && !isProblem(patch()) ? patch() as GitPatch : null}>{p =>
-                        <Diff patch={p()} path={f().path} />}
+                        <Diff patch={p()} path={f().path}
+                          edit={sel().key.kind === "unstaged" && can("manage")
+                            ? (line, old, next) => editLines(`${sel().root}/${f().path}`, line, old, next) : undefined} />}
                       </Show>
                     </>}
               </div>

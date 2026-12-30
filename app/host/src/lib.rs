@@ -150,7 +150,11 @@ pub struct Config {
     pub update: Option<Arc<dyn Fn() -> Result<(), &'static str> + Send + Sync>>,
     /// Where signing keys rest; None for this computer's key store, under [`APP_ID`].
     pub keys: Option<Arc<dyn loom_contract::KeyStore + Send + Sync>>,
+    /// Folders of language adapters; where two have a language of one name, the later folder's is used.
+    pub languages: Vec<PathBuf>,
 }
+
+pub(crate) type CodeNav = loom_code_nav::CodeNav<loom_tree_sitter::Languages, local_files::SourceTree, file_watch::NativeWatch>;
 
 pub(crate) struct Core {
     dir: PathBuf,
@@ -167,6 +171,10 @@ pub(crate) struct Core {
     activity: loom_user_activity::UserActivity,
     poll: Arc<tokio::sync::Notify>,
     git: Git,
+    /// Syntax of text in the languages the adapters know.
+    languages: Arc<loom_tree_sitter::Languages>,
+    /// Definitions, references and implementations in a folder's code, by the same adapters.
+    code_nav: CodeNav,
     plugins: loom_plugins::Watches<file_watch::Guard>,
     scripts: Arc<plugins::Scripts>,
     /// Hears of plugin folders coming, going and changing.
@@ -280,14 +288,15 @@ pub fn access(name: &str) -> Option<Access> {
         | "load_preset" | "terminal_frame" | "terminal_identities"
         | "terminal_rest" | "workspace_layout" | "bookmarks" | "quota_snapshot" | "user_activity" | "settings"
         | "agent_registry" | "model_keys" | "model_pick" | "agent_chat" | "agent_follow" | "agent_unfollow" | "agent_identities" | "agent_activities"
-        | "git_overview" | "git_files" | "git_folder" | "git_commits" | "git_patch" | "git_timeline" => Access::Device(View),
+        | "git_overview" | "git_files" | "git_folder" | "git_commits" | "git_patch" | "git_timeline" | "syntax_spans" => Access::Device(View),
         // Notifications to the caller's own device (the desktop's test goes to every device).
         "push_key" | "push_subscribed" | "push_subscribe" | "push_unsubscribe" | "push_test" | "push_resets" | "push_schedule_reset" | "push_forget_reset" => Access::Device(View),
         // A paired device about itself: what the desktop knows of it, and unpairing itself.
         "remote_device" | "remote_leave" => Access::Device(View),
         "terminal_start" | "terminal_input" | "terminal_link"
         | "command_history" | "save_command_history"
-        | "desktop_directory" | "host_folders" | "fs_search" | "fs_search_cancel" | "fs_replace" | "fs_rename" | "fs_delete" | "fs_paste" | "file_preview"
+        | "desktop_directory" | "host_folders" | "fs_search" | "fs_search_cancel" | "fs_replace" | "fs_write" | "fs_edit_lines" | "fs_rename" | "fs_delete" | "fs_paste" | "file_preview"
+        | "code_definition" | "code_references" | "code_implementations"
         | "plugin_list" | "plugin_view" | "plugin_follow" | "plugin_unfollow" | "plugin_data" | "plugin_save" | "plugin_state"
         | "plugin_open" | "plugin_run" | "plugin_stop" | "plugin_close" | "plugin_review"
         | "save_settings" | "save_workspace_layout" | "save_bookmarks" | "save_preset" | "create_preset" | "apply_preset" | "save_pins"
@@ -520,6 +529,8 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     let acp = acp_runtime::AcpRuntime::default();
     let rt_handle = tokio::runtime::Handle::current();
     let poll = Arc::new(tokio::sync::Notify::new());
+    let languages = Arc::new(loom_tree_sitter::Languages::new(&config.languages));
+    let code_nav = CodeNav::new(languages.clone(), local_files::SourceTree, file_watch::NativeWatch);
     let core = Arc::new_cyclic(|weak: &std::sync::Weak<Core>| Core {
         poll: poll.clone(),
         activity: loom_user_activity::UserActivity::new(move || poll.notify_one()),
@@ -576,6 +587,8 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         terminal: Terminal::default(),
         quota: Quota::new(QuotaWire { acp, fallback: agent_quota::AgentQuota, runtime: rt_handle.clone(), data: AppData(data.0.clone()) }),
         git: Git::default(),
+        languages,
+        code_nav,
         plugins: loom_plugins::Watches::default(),
         scripts: Arc::new(plugins::scripts(&data, weak)),
         plugin_folders: OnceLock::new(),

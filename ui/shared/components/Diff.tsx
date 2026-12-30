@@ -3,6 +3,7 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show } from "so
 import type { GitHunk, GitLine, GitPatch } from "../../services/git";
 import { highlightLines, type SyntaxSpan } from "../codeHighlight";
 import { canPullFrom, followHorizontalDrag, framePull, settlesOpen } from "../interactions/horizontalPull";
+import { postNotice } from "../interactions/notices";
 import { paintSyntaxLine } from "../syntaxHighlightDom";
 import { responsive } from "../tokens/responsive";
 import * as css from "./Diff.css";
@@ -62,9 +63,85 @@ function Code(props:{drawn:Drawn}) {
   </Show>;
 }
 
-/** A file's unified vertical patch; each hunk folds on its header. On compact screens, line numbers slide in from the right on left-swipe. */
-export function Diff(props:{patch:GitPatch; path:string}) {
+const EDIT_FAILED: Record<string, string> = {
+  CHANGED: "파일의 그 줄이 그사이 바뀌었어요.",
+  WRITE: "파일에 쓸 수 없어요.",
+  path: "파일을 찾을 수 없어요.",
+  large: "파일이 너무 커요.",
+  DENIED: "이 기기에는 파일을 고칠 권한이 없어요.",
+  OFFLINE: "연결이 끊겨 있어요.",
+};
+
+/** Where a click fell in a line's text, in characters; past the end when not in it. */
+function caretAt(row:HTMLElement, e:MouseEvent) {
+  const text = row.querySelector(`.${css.text}`);
+  const pos = document.caretPositionFromPoint?.(e.clientX, e.clientY);
+  const old = pos ? null : document.caretRangeFromPoint?.(e.clientX, e.clientY);
+  const [node, offset] = pos ? [pos.offsetNode, pos.offset] : old ? [old.startContainer, old.startOffset] : [null, 0];
+  if (!text || !node || !text.contains(node)) return Infinity;
+  const range = document.createRange();
+  range.setStart(text, 0);
+  range.setEnd(node, offset);
+  return range.toString().length;
+}
+
+/** One line typed into; done with it on leaving, and Escape takes back what was typed. */
+function LineEdit(props:{text:string; caret:number; onDone:(next:string)=>void}) {
+  let input!: HTMLTextAreaElement, cancelled = false;
+  const fit = () => { input.style.height = "auto"; input.style.height = input.scrollHeight + "px"; };
+  onSettled(() => {
+    input.value = props.text;
+    fit();
+    const at = Math.min(props.caret, props.text.length);
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(at, at);
+  });
+  function key(e:KeyboardEvent) {
+    if (e.key === "Escape") { cancelled = true; input.blur(); }
+    else if ((e.ctrlKey || e.metaKey) && e.code === "KeyS") { e.preventDefault(); input.blur(); }
+  }
+  return <textarea ref={node => { input = node; }} class={css.edit} rows={1} spellcheck={false} autocapitalize="off"
+    aria-label="줄 고치기" onInput={fit} onKeyDown={key}
+    onBlur={() => props.onDone(cancelled ? props.text : input.value)} />;
+}
+
+/** What was typed into a line, shown until the patch is read again; `shifts` when it added or took lines. */
+type Typed = { line:number; text:string; shifts:boolean };
+
+/**
+ * A file's unified vertical patch; each hunk folds on its header. On compact screens, line numbers slide in from the right on left-swipe.
+ * With `edit`, a click on a line the file has now (not a removed one) types into it, and leaving it hands the change to `edit`.
+ */
+export function Diff(props:{
+  patch:GitPatch; path:string;
+  /** Puts `next` in place of `old`, the file's lines from `line` (1-based); rejects with a host error code. */
+  edit?:(line:number, old:string, next:string)=>Promise<unknown>;
+}) {
   const drawn = useSpans(()=>props.patch, ()=>props.path);
+  const [editing,setEditing] = createSignal<{hunk:number; index:number; caret:number}|null>(null);
+  const [typed,setTyped] = createSignal<Record<string, Typed>>({});
+  createEffect(()=>props.patch, ()=>{ setTyped(()=>({})); });
+
+  /** A line below one that added or took lines has another number in the file by now, until the patch is read again. */
+  const stale = (line:number) => Object.values(typed()).some(t => t.shifts && t.line < line);
+
+  function begin(e:MouseEvent, hunk:number, index:number) {
+    if (!getSelection()?.isCollapsed) return;
+    setEditing(()=>({ hunk, index, caret:caretAt(e.currentTarget as HTMLElement, e) }));
+  }
+  function finish(key:string, line:number, old:string, next:string) {
+    setEditing(()=>null);
+    if (next === old || !props.edit) return;
+    setTyped(all => ({ ...all, [key]: { line, text:next, shifts:next.split("\n").length !== old.split("\n").length } }));
+    props.edit(line, old, next).catch(error => {
+      setTyped(all => { const rest = { ...all }; delete rest[key]; return rest; });
+      postNotice({
+        slot: "global", id: "diff-edit", tone: "error", summary: "줄을 고치지 못했어요.",
+        detail: EDIT_FAILED[String(error)] ?? "파일을 저장하지 못했어요.",
+        action: { label: "내용 복사", run: () => void navigator.clipboard?.writeText(next).catch(() => {}) },
+      });
+    });
+  }
   const [folded,setFolded] = createSignal<number[]>([]);
   const [numsOpen,setNumsOpen] = createSignal(false);
   const fold = (i:number) => setFolded(list=>list.includes(i) ? list.filter(x=>x!==i) : [...list,i]);
@@ -132,15 +209,29 @@ export function Diff(props:{patch:GitPatch; path:string}) {
           <span class={css.section}>{h().section}</span>
         </button>
         <Show when={open()}>
-          <For each={lines()} keyed={false}>{d=>
-            <div class={css.row} data-kind={d().line.kind}>
+          <For each={lines()} keyed={false}>{(d,n)=>{
+            const key = i + ":" + n;
+            const mine = () => typed()[key];
+            const shown = ():Drawn => { const t = mine(); return t ? { line:{ ...d().line, text:t.text }, spans:null } : d(); };
+            const isEditing = () => { const at = editing(); return at?.hunk === i && at.index === n; };
+            const editable = () => {
+              const { kind, new:line } = d().line;
+              return !!props.edit && line !== null && (kind === "context" || kind === "added") && (!!mine() || !stale(line));
+            };
+            return <div class={css.row} data-kind={d().line.kind}
+              data-editable={editable() && !isEditing() ? "" : undefined} data-editing={isEditing() ? "" : undefined}
+              onClick={e => { if (editable() && !isEditing()) begin(e, i, n); }}>
               <span class={css.gutter} data-diff-gutter="">
                 <span class={css.number}>{d().line.old ?? ""}</span>
                 <span class={css.number}>{d().line.new ?? ""}</span>
               </span>
               <span class={css.sign}>{SIGN[d().line.kind]}</span>
-              <Code drawn={d()}/>
-            </div>}
+              <Show when={isEditing() ? editing() : null} fallback={<Code drawn={shown()}/>}>{at =>
+                <LineEdit text={shown().line.text} caret={at().caret}
+                  onDone={next => finish(key, d().line.new!, shown().line.text, next)} />}
+              </Show>
+            </div>;
+          }}
           </For>
         </Show>
       </>;

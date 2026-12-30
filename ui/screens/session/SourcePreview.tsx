@@ -5,6 +5,7 @@ import FileX from "@lucide/solid/icons/file-x";
 import ImageIcon from "@lucide/solid/icons/image";
 import { createEffect, createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import type { GitPatch } from "../../services/git";
+import { can } from "../../services/host";
 import type { SourcePreview } from "../../services/terminal";
 import { Diff } from "../../shared/components/Diff";
 import { gitChangeForFile, gitOverviews } from "../../shared/state/gitOverviews";
@@ -12,6 +13,7 @@ import { CodePreview } from "./preview/CodePreview";
 import { isMarkdown } from "./preview/markdownFile";
 import { MarkdownView } from "./preview/MarkdownView";
 import { ModelViewport } from "./preview/ModelViewport";
+import { TextEditor } from "./preview/TextEditor";
 import { homeState, setHomeBackground } from "./state/bookmarks";
 import {
   fileDocument,
@@ -65,13 +67,25 @@ function SourceContent(props: {
   const file = props.source;
   const kind = file.kind ?? "text";
   const isText = kind === "text";
-  const lines = isText ? file.text.split(/\r?\n/) : [];
+  const [text, setText] = createSignal(file.text);
+  const lines = createMemo(() => isText ? text().split(/\r?\n/) : [], { name: "SourceContent.lines" });
 
-  const start = Math.min(lines.length, file.line);
-  const [range, setRange] = createSignal([Math.max(0, start - 101), Math.min(lines.length, start + 100)] as const);
+  const start = Math.min(lines().length, file.line);
+  const [range, setRange] = createSignal([Math.max(0, start - 101), Math.min(lines().length, start + 100)] as const);
+  const shown = createMemo(() => { const [a, b] = range(), n = lines().length; return [Math.min(a, n), Math.min(b, n)] as const; },
+    { name: "SourceContent.shown" });
   const [pdfUrl, setPdfUrl] = createSignal<string | null>(null);
   const markdown = isText && isMarkdown(file.path);
   const [reading, setReading] = createSignal(markdown && file.line <= 1 && !markdownSource());
+  /** Text is edited where it is shown, unless this device may not or the host would not write it back as read. */
+  const editable = () => isText && file.revision !== undefined && can("manage");
+
+  /** Kept on the loaded source as well, so this file opened again here shows and edits from what was saved. */
+  function saved(next: string, revision: string) {
+    file.text = next;
+    file.revision = revision;
+    setText(() => next);
+  }
 
   function toggleReading() {
     const next = !reading();
@@ -92,9 +106,9 @@ function SourceContent(props: {
   function grow() {
     if (!body) return;
     const pane = body;
-    const [a, b] = range();
-    if (b < lines.length && pane.scrollTop + pane.clientHeight > pane.scrollHeight - EDGE) {
-      setRange(() => [a, Math.min(lines.length, b + STEP)] as const);
+    const [a, b] = shown(), total = lines().length;
+    if (b < total && pane.scrollTop + pane.clientHeight > pane.scrollHeight - EDGE) {
+      setRange(() => [a, Math.min(total, b + STEP)] as const);
     } else if (a > 0 && pane.scrollTop < EDGE) {
       const before = pane.scrollHeight;
       setRange(() => [Math.max(0, a - STEP), b] as const);
@@ -143,13 +157,16 @@ function SourceContent(props: {
         <iframe class={css.pdfFrame} src={url()} title={fileName(file.path)} />}
       </Match>
       <Match when={reading()}>
-        <MarkdownView path={file.path} text={file.text} onOpen={target => props.onOpen(target)} />
+        <MarkdownView path={file.path} text={text()} onOpen={target => props.onOpen(target)} />
+      </Match>
+      <Match when={editable()}>
+        <TextEditor path={file.path} text={text()} revision={file.revision!} line={file.line} onSaved={saved} />
       </Match>
       <Match when={isText}>
         <CodePreview
           path={file.path}
-          lines={lines}
-          shown={range()}
+          lines={lines()}
+          shown={shown()}
           patch={props.patch}
           currentLine={file.line}
           currentColumn={file.column}

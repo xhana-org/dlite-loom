@@ -32,6 +32,9 @@ pub struct SourcePreview {
     mime: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     sheet: Option<SpreadsheetData>,
+    /// Names the text read, for writing an edit of it; absent when it can only be shown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    revision: Option<String>,
 }
 
 static POSITION: LazyLock<Regex> = LazyLock::new(|| {
@@ -201,6 +204,7 @@ pub fn terminal_link_in(raw: &str, base: Option<&Path>) -> super::Result<Option<
             text: String::new(),
             mime: None,
             sheet: None,
+            revision: None,
         }));
     }
     if !info.is_file() {
@@ -228,6 +232,7 @@ pub fn terminal_link_in(raw: &str, base: Option<&Path>) -> super::Result<Option<
                 text: base64::engine::general_purpose::STANDARD.encode(meshbin),
                 mime: None,
                 sheet: None,
+                revision: None,
             }))
         }
         FormatStrategy::Spreadsheet => {
@@ -244,6 +249,7 @@ pub fn terminal_link_in(raw: &str, base: Option<&Path>) -> super::Result<Option<
                 text: String::new(),
                 mime: None,
                 sheet: Some(sheet),
+                revision: None,
             }))
         }
         FormatStrategy::Pdf => {
@@ -263,6 +269,7 @@ pub fn terminal_link_in(raw: &str, base: Option<&Path>) -> super::Result<Option<
                 text: base64::engine::general_purpose::STANDARD.encode(bytes),
                 mime: Some("application/pdf".to_owned()),
                 sheet: None,
+                revision: None,
             }))
         }
         FormatStrategy::Psd
@@ -286,6 +293,7 @@ pub fn terminal_link_in(raw: &str, base: Option<&Path>) -> super::Result<Option<
                 text: base64::engine::general_purpose::STANDARD.encode(img_bytes),
                 mime: Some(mime.to_owned()),
                 sheet: None,
+                revision: None,
             }))
         }
         FormatStrategy::NativeImage(mime) => {
@@ -310,10 +318,11 @@ pub fn terminal_link_in(raw: &str, base: Option<&Path>) -> super::Result<Option<
                 text: base64::engine::general_purpose::STANDARD.encode(bytes),
                 mime: Some(mime.to_owned()),
                 sheet: None,
+                revision: None,
             }))
         }
         FormatStrategy::Text => {
-            const LIMIT: u64 = 2 * 1024 * 1024;
+            use crate::write::LIMIT;
             if info.len() > LIMIT {
                 return Err("large");
             }
@@ -334,6 +343,7 @@ pub fn terminal_link_in(raw: &str, base: Option<&Path>) -> super::Result<Option<
                 path: display_path,
                 line,
                 column,
+                revision: crate::write::revision(&text),
                 text,
                 mime: None,
                 sheet: None,

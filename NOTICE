@@ -90,3 +90,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+--------------------------------------------------------------------------------
+Tree-sitter grammars (languages/, built from infra/languages/pins.json)
+
+Each language folder carries the grammar it was built from as WebAssembly, with its queries, and that
+grammar's own licence in the folder's LICENSE file.

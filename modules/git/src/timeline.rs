@@ -38,6 +38,8 @@ struct Entry {
 
 #[derive(Default, Serialize)]
 pub struct Page {
+    /// The repository the entries' paths start at.
+    root: PathBuf,
     ready: bool,
     /// This reader's place was lost: it missed entries.
     gap: bool,
@@ -65,6 +67,7 @@ struct Feed {
     ready: bool,
     lost: u64,
     error: Option<Problem>,
+    root: PathBuf,
 }
 
 impl Feed {
@@ -111,6 +114,7 @@ impl Feed {
             .collect();
         let after = start + entries.len() as u64;
         Page {
+            root: self.root.clone(),
             ready: self.ready,
             initial: self.initial,
             gap: cursor != start,
@@ -141,6 +145,7 @@ where
                 }
                 let root = self.root(folder)?;
                 let feed = Shared::default();
+                feed.lock().unwrap().root = root.clone();
                 feed.lock().unwrap().read(client, 0);
                 let worker = feed.clone();
                 let repo = self.repo.clone();

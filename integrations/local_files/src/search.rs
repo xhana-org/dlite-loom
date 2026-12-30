@@ -142,7 +142,7 @@ fn build_regex(query: &str, is_regex: bool, case_sensitive: bool) -> Result<Rege
         .map_err(|_| "REGEX")
 }
 
-fn build_walker(root: &Path, respect_gitignore: bool) -> WalkBuilder {
+pub(crate) fn build_walker(root: &Path, respect_gitignore: bool) -> WalkBuilder {
     let threads = std::thread::available_parallelism()
         .map(|n| n.get().clamp(2, 8))
         .unwrap_or(4);
@@ -160,7 +160,7 @@ fn build_walker(root: &Path, respect_gitignore: bool) -> WalkBuilder {
     builder
 }
 
-fn read_text_file(path: &Path) -> Option<String> {
+pub(crate) fn read_text_file(path: &Path) -> Option<String> {
     let meta = fs::metadata(path).ok()?;
     if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
         return None;

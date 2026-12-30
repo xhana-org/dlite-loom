@@ -2,7 +2,9 @@ import ChevronRight from "@lucide/solid/icons/chevron-right";
 import Eraser from "@lucide/solid/icons/eraser";
 import FileDiff from "@lucide/solid/icons/file-diff";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { editLines } from "../../../services/files";
 import { gitTimeline, type GitPatch, type TimelineEntry } from "../../../services/git";
+import { can } from "../../../services/host";
 import { Diff } from "../../../shared/components/Diff";
 import { asProblem, CHANGE, problemText } from "../../../shared/gitFormat";
 import { openRows, TimelineWindow } from "../state/timelineWindow";
@@ -14,6 +16,8 @@ interface SharedFeed {
   /** How many times changes may have been missed. */
   gaps: () => number;
   initial: () => number;
+  /** The repository the entries' paths start at; empty until the first page. */
+  root: () => string;
   refresh: () => void;
   /** Polls while at least one view holds the feed; the result lets go. */
   hold: () => () => void;
@@ -30,6 +34,7 @@ function feedOf(path: string): SharedFeed {
   const [status, setStatus] = createSignal("작업 폴더 확인 중…");
   const [gaps, setGaps] = createSignal(0);
   const [initial, setInitial] = createSignal(0);
+  const [root, setRoot] = createSignal("");
   const window_ = new TimelineWindow();
   let refs = 0;
   let poll = () => {};
@@ -52,6 +57,7 @@ function feedOf(path: string): SharedFeed {
         if (page.gap || lost !== null && page.lost > lost) setGaps(n => n + 1);
         lost = page.lost;
         setInitial(() => page.initial);
+        setRoot(() => page.root);
         cursor = page.after;
         if (page.more) delay = 50;
         if (page.entries.length) {
@@ -87,6 +93,7 @@ function feedOf(path: string): SharedFeed {
     status,
     gaps,
     initial,
+    root,
     refresh: () => poll(),
     hold() {
       // Another view may have let go in this same flush: polling starts again.
@@ -128,6 +135,7 @@ export function createTimeline(source: () => string | null) {
   const status = () => !folder() ? "작업 폴더가 없어요." : feed()?.status() ?? "";
   const gap = () => (feed()?.gaps() ?? 0) > clearedGaps();
   const initial = () => feed()?.initial() ?? 0;
+  const root = () => feed()?.root() ?? "";
 
   function clear() {
     const last = feed()?.entries().at(-1)?.id;
@@ -136,7 +144,7 @@ export function createTimeline(source: () => string | null) {
     setClearedGaps(() => seen);
     history = new TimelineWindow();
   }
-  return { folder, entries, status, gap, initial, get history() { return history; }, refresh: () => feed()?.refresh(), clear };
+  return { folder, entries, status, gap, initial, root, get history() { return history; }, refresh: () => feed()?.refresh(), clear };
 }
 
 export type Timeline = ReturnType<typeof createTimeline>;
@@ -278,7 +286,8 @@ export function DiffTimeline(props: {timeline: Timeline; shown: boolean}) {
               </button>
               <Show when={open()}>
                 <Show when={row.patch} fallback={<p class={css.note}>파일이 크거나 텍스트를 비교할 수 없어요.</p>}>
-                  {patch => <Diff patch={patch()} path={row.path} />}
+                  {patch => <Diff patch={patch()} path={row.path}
+                    edit={feed.root() && can("manage") ? (line, old, next) => editLines(`${feed.root()}/${row.path}`, line, old, next) : undefined} />}
                 </Show>
               </Show>
             </article>;

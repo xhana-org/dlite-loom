@@ -52,7 +52,6 @@ export const OPEN_SOURCE_LIBRARIES: readonly LibraryLicenseEntry[] = [
   { name: "@tauri-apps/api", license: "Apache-2.0 OR MIT", source: "https://github.com/tauri-apps/tauri" },
   { name: "@vanilla-extract/css & recipes", license: "MIT", source: "https://github.com/vanilla-extract-css/vanilla-extract" },
   { name: "@lucide/solid", license: "ISC", source: "https://lucide.dev" },
-  { name: "shiki", license: "MIT", source: "https://github.com/shikijs/shiki" },
   { name: "markdown-it", license: "MIT", source: "https://github.com/markdown-it/markdown-it" },
   { name: "katex", license: "MIT", source: "https://katex.org" },
   { name: "mermaid", license: "MIT", source: "https://github.com/mermaid-js/mermaid" },

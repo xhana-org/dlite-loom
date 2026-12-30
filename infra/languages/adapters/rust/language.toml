@@ -5,3 +5,4 @@ grammar = "grammar.wasm.zst"
 aliases = ["rs", "rust"]
 extensions = ["rs"]
 files = []
+index_names = ["mod"]

@@ -79,6 +79,38 @@ struct TabTarget {
     target: String,
 }
 
+/// Text to highlight in the language of `lang`, a path or a language name; lines `from..to` of it (all when absent).
+#[derive(Deserialize)]
+struct SyntaxAsk {
+    lang: String,
+    text: String,
+    from: Option<usize>,
+    to: Option<usize>,
+}
+
+/// A symbol to find in the code under `root`: the one at `line` (and `column`, both from 0) of `path`, or `name`
+/// (ranked from `path` when given).
+#[derive(Deserialize)]
+struct CodeAsk {
+    root: std::path::PathBuf,
+    name: Option<String>,
+    path: Option<String>,
+    line: Option<u32>,
+    column: Option<u32>,
+    limit: Option<usize>,
+}
+
+impl CodeAsk {
+    fn ask(self) -> Result<(std::path::PathBuf, loom_code_nav::Ask, usize), Value> {
+        let ask = match (self.path, self.line, self.name) {
+            (Some(file), Some(line), _) => loom_code_nav::Ask::At { file, line, column: self.column },
+            (from, _, Some(name)) => loom_code_nav::Ask::Name { name, from },
+            _ => return Err(json!("ARGS")),
+        };
+        Ok((self.root, ask, self.limit.unwrap_or(50).min(500)))
+    }
+}
+
 /// A path the user picked or typed in a preview tab; a relative one is read from `base`.
 #[derive(Deserialize)]
 struct PreviewPath {
@@ -681,6 +713,21 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         "fs_search" => done(local_files::search_in_dir(args(a)?)),
         "fs_search_cancel" => { local_files::cancel_search(args(a)?); ok(()) }
         "fs_replace" => done(local_files::replace_in_dir(args(a)?)),
+        "fs_write" => done(local_files::write_text(args(a)?)),
+        "fs_edit_lines" => done(local_files::edit_lines(args(a)?)),
+        "code_definition" | "code_references" | "code_implementations" => {
+            let (root, ask, limit) = args::<CodeAsk>(a)?.ask()?;
+            let nav = &core.code_nav;
+            done(match name {
+                "code_definition" => nav.definition(&root, ask, limit),
+                "code_references" => nav.references(&root, ask, limit),
+                _ => nav.implementations(&root, ask, limit),
+            })
+        }
+        "syntax_spans" => {
+            let SyntaxAsk { lang, text, from, to } = args(a)?;
+            done(core.languages.highlight(&lang, &text, from.unwrap_or(0)..to.unwrap_or(usize::MAX)))
+        }
         "fs_rename" => done(local_files::rename_entry(args(a)?)),
         "fs_delete" => done(local_files::delete_entry(args(a)?)),
         "fs_paste" => done(local_files::paste_entry(args(a)?)),
@@ -1390,10 +1437,14 @@ mod tests {
         for name in ["plugin_list", "plugin_view", "plugin_follow", "plugin_unfollow", "plugin_data", "plugin_save", "plugin_state", "plugin_open", "plugin_run", "plugin_stop", "plugin_close", "plugin_review"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)));
         }
-        for name in ["command_history", "save_command_history", "desktop_directory", "host_folders", "fs_search", "fs_search_cancel", "fs_replace", "fs_rename", "fs_delete", "fs_paste", "file_preview", "save_workspace_layout", "save_bookmarks", "save_preset", "create_preset", "apply_preset", "save_pins"] {
+        for name in ["command_history", "save_command_history", "desktop_directory", "host_folders", "fs_search", "fs_search_cancel", "fs_replace", "fs_write", "fs_edit_lines", "fs_rename", "fs_delete", "fs_paste", "file_preview", "save_workspace_layout", "save_bookmarks", "save_preset", "create_preset", "apply_preset", "save_pins"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)));
         }
         assert_eq!(crate::access("terminal_frame"), Some(Access::Device(Scope::View)));
+        assert_eq!(crate::access("syntax_spans"), Some(Access::Device(Scope::View)));
+        for name in ["code_definition", "code_references", "code_implementations"] {
+            assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)));
+        }
         assert_eq!(crate::access("terminal_identities"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("terminal_input"), Some(Access::Device(Scope::Manage)));
         assert_eq!(crate::access("app_update"), Some(Access::Device(Scope::Manage)));

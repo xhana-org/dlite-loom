@@ -50,3 +50,7 @@
 
 (function_declaration
     name: (simple_identifier) @name) @definition.function
+
+; swift/tags.scm (ours)
+; A type's superclass and protocols.
+(inheritance_specifier inherits_from: (user_type (type_identifier) @name)) @reference.implementation

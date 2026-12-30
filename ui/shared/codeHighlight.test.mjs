@@ -1,41 +1,19 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { tokensToSpans } from "./codeHighlight.ts";
+import { decodeSpans } from "./syntaxKinds.ts";
 import { paintSyntaxBlock, paintSyntaxLine } from "./syntaxHighlightDom.ts";
 
-describe("tokensToSpans", () => {
-  it("drops default foreground/punctuation and merges adjacent spans of the same kind", () => {
-    const result = tokensToSpans([
-      [
-        { content: "const", color: "var(--shiki-token-keyword)" },
-        { content: " ", color: "var(--shiki-foreground)" },
-        { content: "msg", color: "var(--shiki-foreground)" },
-        { content: " = ", color: "var(--shiki-token-punctuation)" },
-        { content: "\"hi", color: "var(--shiki-token-string)" },
-        { content: " there\"", color: "var(--shiki-token-string-expression)" },
-        { content: ";", color: "var(--shiki-token-punctuation)" },
-      ],
-    ]);
-    assert.deepEqual(result, [
-      [
-        { start: 0, end: 5, kind: "keyword" },
-        { start: 12, end: 22, kind: "string" },
-      ],
+describe("decodeSpans", () => {
+  it("reads the host's flat [start, end, kind] triples per line, the kind by its place in SYNTAX_KINDS", () => {
+    assert.deepEqual(decodeSpans([[0, 5, 4, 12, 22, 1], [], [3, 15, 2]]), [
+      [{ start: 0, end: 5, kind: "keyword" }, { start: 12, end: 22, kind: "string" }],
+      [],
+      [{ start: 3, end: 15, kind: "comment" }],
     ]);
   });
 
-  it("drops whitespace-only tokens unless continuing an active span", () => {
-    const result = tokensToSpans([
-      [
-        { content: "   ", color: "var(--shiki-token-comment)" },
-        { content: "// note", color: "var(--shiki-token-comment)" },
-        { content: " ", color: "var(--shiki-token-comment)" },
-        { content: "more", color: "var(--shiki-token-comment)" },
-      ],
-    ]);
-    assert.deepEqual(result, [
-      [{ start: 3, end: 15, kind: "comment" }],
-    ]);
+  it("leaves out a kind it does not know", () => {
+    assert.deepEqual(decodeSpans([[0, 1, 99, 1, 2, 6]]), [[{ start: 1, end: 2, kind: "function" }]]);
   });
 });
 

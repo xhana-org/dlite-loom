@@ -70,6 +70,8 @@ export const row = style({
   selectors: {
     '&[data-kind="added"]': { background: git.addedBg },
     '&[data-kind="removed"]': { background: git.removedBg },
+    "&[data-editable]": { cursor: "text" },
+    "&[data-editing]": { boxShadow: `inset ${stroke[2]} 0 0 ${color.accent}` },
   },
   "@media": {
     [compact]: {
@@ -137,6 +139,22 @@ export const text = style({
   overflowWrap: "anywhere",
   color: color.text,
 });
+/** A line being edited: the text's own box, typed into. */
+export const edit = style([text, {
+  display: "block",
+  width: "100%",
+  margin: 0,
+  padding: 0,
+  paddingRight: space[2],
+  border: 0,
+  outline: "none",
+  resize: "none",
+  overflow: "hidden",
+  background: "transparent",
+  font: "inherit",
+  lineHeight: "inherit",
+  caretColor: color.text,
+}]);
 export const muted = style({ color: color.textMuted, fontStyle: "italic" });
 export const note = style({
   color: color.textMuted,

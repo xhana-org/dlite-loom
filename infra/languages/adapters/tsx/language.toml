@@ -5,3 +5,4 @@ grammar = "grammar.wasm.zst"
 aliases = ["tsx"]
 extensions = ["tsx"]
 files = []
+index_names = ["index"]
