@@ -4,7 +4,7 @@ import { registerHooks } from "node:module";
 
 registerHooks({ resolve(specifier, context, next) {
   if (specifier === "./InstallGuide.css") {
-    const names = ["page", "brand", "icon", "brandName", "head", "title", "subtitle", "how", "install", "fold", "more", "steps", "step", "stepBody", "text", "label", "key", "glyph", "sep", "hint", "done", "animUp", "animDown", "animPlus", "animDot1", "animDot2", "animDot3"];
+    const names = ["page", "brand", "icon", "brandName", "head", "title", "subtitle", "how", "install", "fold", "more", "already", "steps", "step", "stepBody", "text", "label", "key", "glyph", "sep", "hint", "done", "animUp", "animDown", "animPlus", "animDot1", "animDot2", "animDot3"];
     return next("data:text/javascript," + names.map(n => `export const ${n}='${n}';`).join(""), context);
   }
   return next(/^\.\.?\//.test(specifier) && !/\.\w+$/.test(specifier) ? specifier + ".ts" : specifier, context);
@@ -39,6 +39,17 @@ test("the button has the browser ask once for each time it offers to, and unfold
 test("an iPhone has no button, and its steps are open with Lucide icons", () => {
   phone("iPhone");
   const page = installGuide();
-  assert.deepEqual([all(page, "button").length, all(page, "details").length, all(page, "li").length], [0, 0, 2]);
+  assert.deepEqual([all(page, "button").length, all(page, "li").length], [0, 2]);
+  assert.deepEqual(all(page, "details").flatMap(fold => all(fold, "li")), [], "no step is in a fold");
   assert.deepEqual(all(page, "svg").map(s => s.attrs["data-icon"]), ["square-arrow-up-exit", "ellipsis", "square-plus", "chevron-right"]);
+});
+
+test("who has the app already unfolds where to scan in it, on either phone", () => {
+  for (const agent of ["iPhone", "Android"]) {
+    phone(agent);
+    const fold = all(installGuide(), "details").at(-1);
+    assert.ok(!fold.open);
+    assert.deepEqual([all(fold, "summary"), all(fold, "p")].map(parts => parts.map(part => part.textContent ?? part.inside.join(""))),
+      [["이미 설치되어 있다면"], ["기본 카메라 대신 앱 사이드바 하단의", "QR 촬영으로 등록해 주세요"]]);
+  }
 });

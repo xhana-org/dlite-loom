@@ -53,7 +53,7 @@ document.documentElement.classList.add(themeClass);
 /** Only a new link helps. */
 const NEED_LINK = "이 QR로는 연결할 수 없어요. 데스크톱 원격 접근 창에서 새 QR을 받아 주세요.";
 
-const ADD_HOST = "추가할 데스크톱의 원격 접근 창에 있는 QR이나 링크로 연결해요.";
+const ADD_HOST = "PC앱의 모바일 버튼에서 QR이나 링크로 연결하세요.";
 
 /** Only a page that knows other desktops, or reaches its own from afar, says which one it is. */
 const Splash = (props: { caption?: string; onRetry?: () => void }) =>

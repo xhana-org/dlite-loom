@@ -128,6 +128,8 @@ export const more = style({
   },
 });
 
+export const already = style([more, { textDecoration: "underline", textUnderlineOffset: "3px" }]);
+
 export const steps = style({
   margin: 0,
   padding: 0,

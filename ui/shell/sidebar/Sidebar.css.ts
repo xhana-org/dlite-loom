@@ -162,6 +162,10 @@ export const footer = style({
   padding: `${space[12]} ${space[3]} ${space[2]}`,
   background: `linear-gradient(to bottom, transparent 0%, ${tint(surface.sidebar, 80)} 38%, ${surface.sidebar} 58%, ${surface.sidebar} 100%)`,
   pointerEvents: "none",
+  "@media": {
+    // In the drawer the screen pager comes last, nearest the middle of the screen.
+    [responsive.drawer]: { flexDirection: "row-reverse" },
+  },
   selectors: {
     "&[data-plain]": {
       paddingTop: space[2],
