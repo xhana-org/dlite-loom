@@ -153,6 +153,9 @@ mod symbols {
         assert!(!languages.navigable(Path::new("a.json")) && !languages.navigable(Path::new("Makefile")));
         assert_eq!(languages.index_names(Path::new("a/b.py")), ["__init__"]);
         assert!(languages.index_names(Path::new("a.java")).is_empty());
+        let family = |path: &str| languages.family(Path::new(path));
+        assert_eq!([family("a.ts"), family("a.tsx"), family("a.mjs")], [Some("javascript".into()), Some("javascript".into()), Some("javascript".into())]);
+        assert_eq!((family("a.h"), family("a.cpp"), family("a.rs")), (Some("c".into()), Some("c".into()), Some("rust".into())), "else its own name");
         assert_ne!(languages.generation(), Languages::new(&[shipped()]).generation(), "another set is another generation");
     }
 }
@@ -222,6 +225,27 @@ mod beyond_typescript {
         check("a.kt", "val limit = 1\nfun f(c: Config) = c.size + limit\n", &["limit", "f"], &[], &["size", "limit", "Config"], &[]);
         check("a.swift", "typealias ID = Int\nlet limit = 1\nfunc f(c: Config) -> Int { return c.size + limit }\n",
             &["ID", "limit", "f"], &[], &["size", "limit", "Config"], &[]);
+    }
+
+    #[test]
+    fn what_a_string_interpolates_is_used_and_its_text_and_comments_are_not() {
+        check("a.ts", "const s = `${user.name} plain words ${count}`; // noted\nconst t = \"quoted text\";\n",
+            &[], &[], &["user", "name", "count"], &["plain", "words", "noted", "quoted", "text"]);
+        check("a.tsx", "const s = <a title={`${label} words`} />;\n", &[], &[], &["label"], &["words"]);
+        check("a.py", "def f(count):\n    return f\"{count} plain {cfg.limit!r:>10}\" + 'quoted'  # noted\n",
+            &[], &[], &["count", "cfg", "limit"], &["plain", "quoted", "noted"]);
+        check("a.rb", "def f(total)\n  \"#{total} plain\" + 'quoted' # noted\nend\n", &[], &[], &["total"], &["plain", "quoted", "noted"]);
+        check("a.kt", "fun f(size: Int, c: Config) = \"$size plain ${c.limit}\" // noted\n", &[], &[], &["size", "c", "limit"], &["plain", "noted"]);
+        check("a.swift", "func f(total: Int) -> String { return \"\\(total) plain\" }\n", &[], &[], &["total"], &["plain"]);
+        check("a.cs", "class A { string F(int total) => $\"{total} plain\" + \"quoted\"; }\n", &[], &[], &["total"], &["plain", "quoted"]);
+        check("a.php", "<?php\nfunction f($total) { return \"{$total->count} plain\" . 'quoted'; } // noted\n", &[], &[], &["total", "count"], &["plain", "quoted", "noted"]);
+    }
+
+    #[test]
+    fn a_literal_that_holds_code_has_its_names_used() {
+        // A Go composite literal and function literal: their types, keys' values and bodies are code.
+        check("a.go", "package a\nfunc f() { p := Point{X: start}; g := func() { run(p) }; _ = g }\n",
+            &[], &[], &["Point", "start", "run"], &[]);
     }
 }
 

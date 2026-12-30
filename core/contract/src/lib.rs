@@ -79,8 +79,9 @@ pub trait CodeSyntax<P: ?Sized> {
     type Names: IntoIterator<Item = Self::Text>;
     /// Whether symbols can be read from files at `path`, decided without loading a grammar.
     fn navigable(&self, path: &P) -> bool;
-    /// The name of the language of files at `path`, as its adapter gives it.
-    fn language(&self, path: &P) -> Option<Self::Text>;
+    /// The language family of files at `path`: files of one family can name each other's symbols (TypeScript and
+    /// JavaScript). As its adapter gives it; a language of no family is one of its own.
+    fn family(&self, path: &P) -> Option<Self::Text>;
     /// None when the file's language has no grammar that loads, or its text does not parse.
     fn symbols(&self, path: &P, text: &str) -> Option<FileSymbols<Self::Tags, Self::Imports>>;
     /// Where the local definition of the name at `at` is, by the language's scopes; None when it has none there.
@@ -958,6 +959,8 @@ pub enum ArgForm {
     Many(&'static str),
     /// `--flag N`, a whole number.
     Count(&'static str),
+    /// `--flag` alone, at most once: `true` when given, left out when not.
+    Switch(&'static str),
     /// `--flag VALUE VALUE …`: the words up to the command's next flag, none or more, into a list.
     List(&'static str),
     /// The words left, or stdin when the only one is `-`. With none it is empty: a command that
@@ -1100,6 +1103,7 @@ pub const XHANA: &[XhanaVerb] = &[
             arg(ArgForm::Word, "target", true),
             arg(ArgForm::Word, "context", false),
             arg(ArgForm::Count("-n"), "limit", false),
+            arg(ArgForm::Switch("--all"), "all", false),
             arg(ArgForm::Cwd, "root", true),
         ],
     },

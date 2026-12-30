@@ -1,6 +1,6 @@
 //! Definitions and implementations by the adapter's `tags.scm`, imports by its `imports.scm`, local scopes by its
-//! `locals.scm`, and references by the syntax tree itself: every name in it outside comments, strings and literals,
-//! where nothing is defined. Nothing here knows a language.
+//! `locals.scm`, and references by the syntax tree itself: every name in it outside comments, strings and literals
+//! (but inside what a string interpolates), where nothing is defined. Nothing here knows a language.
 
 use super::{Adapter, Grammar, Languages, LIMIT};
 use loom_contract::{CodeSyntax, FileSymbols, Point, Tag, TagRole};
@@ -59,9 +59,14 @@ impl<'a> Lines<'a> {
     }
 }
 
-/// Subtrees whose words are not the program's names, by the words tree-sitter grammars name them with.
+/// Subtrees with no names of the program in them, by the words tree-sitter grammars name them with.
+fn closed(kind: &str) -> bool {
+    ["comment", "char", "regex", "number", "integer", "float"].iter().any(|w| kind.contains(w))
+}
+
+/// Subtrees whose own words are text, not names, but whose inner nodes may be code again (`${x}`, `{x}`, `#{x}`).
 fn quoted(kind: &str) -> bool {
-    ["comment", "string", "literal", "char", "regex", "heredoc", "number", "integer", "float"].iter().any(|w| kind.contains(w))
+    ["string", "literal", "heredoc"].iter().any(|w| kind.contains(w))
 }
 
 /// Whether a leaf's text is a name: a letter, `_` or `$`, then those or digits.
@@ -71,24 +76,34 @@ fn is_name(text: &str) -> bool {
         && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '$')
 }
 
-/// Every named leaf of the tree that is a name, outside comments, strings and literals, with the byte it starts at.
-/// A leaf named for its own text (`self`, `true`, `None`) is a word of the language, not a name.
+/// Every named leaf of the tree that is a name, outside comments and literals, with the byte it starts at. In a
+/// string a leaf is text, except one the grammar names an identifier (Kotlin's `$name`); a named inner node of a
+/// string that is no string itself (an interpolation) is code. A leaf named for its own text (`self`, `true`,
+/// `None`) is a word of the language, not a name.
 fn names(tree: &Tree, bytes: &[u8], mut each: impl FnMut(&str, usize)) {
     let mut cursor = tree.walk();
+    // Per node walked down through: whether its words are text.
+    let mut text_above: Vec<bool> = Vec::new();
     'walk: loop {
         let node = cursor.node();
-        if !node.is_extra() && !quoted(node.kind()) {
+        let kind = node.kind();
+        if !node.is_extra() && !closed(kind) {
+            let above = text_above.last().copied().unwrap_or(false);
+            let text = quoted(kind) || (above && (node.child_count() == 0 || !node.is_named()));
             if node.child_count() == 0 {
-                if let Ok(text) = node.utf8_text(bytes) {
-                    if node.is_named() && is_name(text) && !text.eq_ignore_ascii_case(node.kind()) { each(text, node.start_byte()); }
+                if let Ok(word) = node.utf8_text(bytes) {
+                    let named = node.is_named() && (!text || kind.contains("identifier"));
+                    if named && is_name(word) && !word.eq_ignore_ascii_case(kind) { each(word, node.start_byte()); }
                 }
             } else if cursor.goto_first_child() {
+                text_above.push(text);
                 continue;
             }
         }
         loop {
             if cursor.goto_next_sibling() { continue 'walk; }
             if !cursor.goto_parent() { break 'walk; }
+            text_above.pop();
         }
     }
 }
@@ -121,8 +136,8 @@ impl CodeSyntax<Path> for Languages {
         self.adapter_of(path).is_some_and(|a| a.navigable)
     }
 
-    fn language(&self, path: &Path) -> Option<String> {
-        self.adapter_of(path).map(|a| a.manifest.name.clone())
+    fn family(&self, path: &Path) -> Option<String> {
+        self.adapter_of(path).map(|a| a.manifest.family.clone().unwrap_or_else(|| a.manifest.name.clone()))
     }
 
     fn symbols(&self, path: &Path, text: &str) -> Option<FileSymbols<Vec<Tag<String>>, Vec<String>>> {

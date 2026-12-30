@@ -80,6 +80,9 @@ struct Manifest {
     /// File names without extension that stand for their folder when it is imported (`index`, `mod`); `*` for all.
     #[serde(default)]
     index_names: Vec<String>,
+    /// Languages whose files name each other's symbols share one (`javascript` for TypeScript and TSX); else `name`.
+    #[serde(default)]
+    family: Option<String>,
 }
 
 struct Adapter {

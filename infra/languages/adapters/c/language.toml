@@ -5,3 +5,4 @@ grammar = "grammar.wasm.zst"
 aliases = ["c", "h"]
 extensions = ["c", "h"]
 files = []
+family = "c"

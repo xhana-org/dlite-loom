@@ -48,7 +48,7 @@ impl Send {
 }
 
 /// `xhana code`: what to find (`def`, `ref`, `impl`), a name or `path:line[:column]`, the file a name is asked
-/// from, how many, and the folder the agent works in.
+/// from, how many, whether references unlinked to the definitions are shown too, and the folder the agent works in.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Code {
@@ -56,6 +56,8 @@ struct Code {
     target: String,
     context: Option<String>,
     limit: Option<usize>,
+    #[serde(default)]
+    all: bool,
     root: std::path::PathBuf,
 }
 
@@ -263,7 +265,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         "agent_quota" => Ok(Value::String(core.quota.for_agents(core.agents.metered()))),
         "agent_place_plugin" | "agent_unplace_plugin" => place(core, tab, &args(a)?),
         "agent_code" => {
-            let Code { query, target, context, limit, root: here } = args(a)?;
+            let Code { query, target, context, limit, all, root: here } = args(a)?;
             // One index for the whole repository, wherever in it the agent is; what it writes is read from where it is.
             let root = loom_code_nav::tree_root(&here);
             let from_here = |file: &str| here.join(file).to_string_lossy().into_owned();
@@ -273,16 +275,20 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             };
             let limit = limit.unwrap_or(CODE_PLACES).clamp(1, 100);
             let nav = &core.code_nav;
+            let place = match &ask { loom_code_nav::Ask::At { file, line, .. } => Some((file.clone(), *line)), _ => None };
             let found = match query.as_str() {
                 "def" => nav.definition(&root, ask, limit),
-                "ref" => nav.references(&root, ask, limit),
+                "ref" => nav.references(&root, ask, limit, all),
                 "impl" => nav.implementations(&root, ask, limit),
                 _ => return Err(code("ARGS")),
             };
             // What cannot be found is an answer too, said in the words an agent reads.
             Ok(Value::String(match found {
                 Ok(found) => found.for_agents(&query),
-                Err("NO_SYMBOL") => format!("{query} {target}: no name there"),
+                Err("NO_SYMBOL") => {
+                    let hint = place.and_then(|(file, line)| nav.hint(&root, &file, line));
+                    format!("{query} {target}: no name there{}", hint.map(|h| format!("\n{h}")).unwrap_or_default())
+                }
                 // Not the same as `none`: nothing can be read from such a file at all.
                 Err("UNSUPPORTED") => format!("{query} {target}: unsupported (no language adapter reads this file)"),
                 Err("NO_FILE") => format!("{query} {target}: no such file"),
@@ -303,6 +309,7 @@ mod tests {
     fn sample(verb: &loom_contract::XhanaVerb) -> Value {
         let value = |form| match form {
             ArgForm::Count(_) => json!(3),
+            ArgForm::Switch(_) => json!(true),
             ArgForm::Many(_) | ArgForm::List(_) | ArgForm::Words => json!(["a.txt"]),
             ArgForm::Word | ArgForm::Flag(_) | ArgForm::Message | ArgForm::Group(..) | ArgForm::Cwd => json!("x"),
         };

@@ -205,8 +205,8 @@ impl Index {
         }
         let Some(entry) = self.files.get(file) else { return };
         let index_names: Vec<String> = syntax.index_names(Path::new(file)).into_iter().collect();
-        let language = syntax.language(Path::new(file));
-        let same = |other: &str| language.is_some() && syntax.language(Path::new(other)) == language;
+        let family = syntax.family(Path::new(file));
+        let same = |other: &str| family.is_some() && syntax.family(Path::new(other)) == family;
         let targets: HashSet<String> = entry.specs.iter().flat_map(|spec| self.paths.resolve(file, spec, &index_names, &same)).collect();
         for target in &targets {
             self.importers.entry(target.clone()).or_default().insert(file.to_owned());
@@ -220,6 +220,25 @@ impl Index {
         self.importers.clear();
         let files: Vec<String> = self.files.keys().cloned().collect();
         for file in files { self.link(syntax, &file); }
+    }
+
+    /// The names `file` has places of on `line`, with their roles and places; None for a file not in the index.
+    fn tags_on(&self, file: &str, line: u32) -> Option<Vec<(TagRole, String, Point)>> {
+        let entry = self.files.get(file)?;
+        let mut found = Vec::new();
+        for &(role, name) in &entry.names {
+            let on = |spot: &Spot| spot.file == entry.id && spot.at.line == line;
+            let points: Vec<Point> = match role {
+                TagRole::Reference => self.refs.get(&name).into_iter().flatten().filter(|s| on(s)).map(|s| s.at).collect(),
+                TagRole::Definition => self.defs.get(&name).into_iter().flatten().filter(|r| on(&r.spot)).map(|r| r.spot.at).collect(),
+                TagRole::Implementation => self.impls.get(&name).into_iter().flatten().filter(|r| on(&r.spot)).map(|r| r.spot.at).collect(),
+            };
+            found.extend(points.into_iter().map(|at| (role, name, at)));
+        }
+        // Names are kept by text: the few on the line are looked up in one pass.
+        let wanted: HashSet<u32> = found.iter().map(|&(_, name, _)| name).collect();
+        let texts: HashMap<u32, &str> = self.names.iter().filter(|(_, id)| wanted.contains(id)).map(|(text, &id)| (id, &**text)).collect();
+        Some(found.into_iter().map(|(role, name, at)| (role, texts[&name].to_owned(), at)).collect())
     }
 
     fn imports(&self, from: &str, to: &str) -> bool {
@@ -256,6 +275,14 @@ pub struct CodeNav<S, F, W: FileWatch<Path>> {
 struct Ranked {
     name: String,
     hits: Vec<(Tier, Site)>,
+    /// References left out for not being linked to the definitions or of another family.
+    other: usize,
+}
+
+/// The items `keep` keeps, or all when it keeps none.
+fn kept_else_all<T>(mut items: Vec<T>, keep: impl Fn(&T) -> bool) -> Vec<T> {
+    if items.iter().any(&keep) { items.retain(keep); }
+    items
 }
 
 impl<S, F, W> CodeNav<S, F, W>
@@ -377,21 +404,44 @@ where
         rel.trim_start_matches("./").to_owned()
     }
 
-    /// The name asked about, the file it is asked from and the place in it.
-    fn subject(&self, root: &Path, ask: Ask) -> Result<(String, Option<String>, Option<Point>)> {
+    /// The tags on `line` of `file`: the index's, or for a file the tree does not list (one its ignore files leave
+    /// out), its adapter's.
+    fn tags_on(&self, root: &Path, index: &Index, file: &str, line: u32) -> Vec<(TagRole, String, Point)> {
+        index.tags_on(file, line).unwrap_or_else(|| {
+            let tags = self.read(root, file).map(|read| read.tags).unwrap_or_default();
+            tags.into_iter().filter(|t| t.at.line == line).map(|t| (t.role, t.name, t.at)).collect()
+        })
+    }
+
+    /// The name asked about, the file it is asked from and the place in it. At a place, a name the index has there:
+    /// without a column the line's first definition, else its first implementation, else its first reference; with
+    /// one, the name under it or just before it (a cursor at a name's end), and no other.
+    fn subject(&self, root: &Path, index: &Index, ask: Ask) -> Result<(String, Option<String>, Option<Point>)> {
         match ask {
             Ask::Name { name, from } => Ok((name, from.map(|f| Self::relative(root, &f)), None)),
             Ask::At { file, line, column } => {
                 let file = Self::relative(root, &file);
-                let text = self.files.read(&root.join(&file)).ok_or("NO_FILE")?;
-                let row = text.lines().nth(line as usize).ok_or("NO_SYMBOL")?;
+                if !root.join(&file).is_file() { return Err("NO_FILE"); }
                 if !self.syntax.navigable(Path::new(&file)) { return Err("UNSUPPORTED"); }
-                // Without a column, the line's first name.
-                let column = column.or_else(|| answer::first_name(row));
-                let (name, start) = answer::word_at(row, column.unwrap_or(0)).ok_or("NO_SYMBOL")?;
-                Ok((name, Some(file), Some(Point { line, column: start })))
+                let tags = self.tags_on(root, index, &file, line);
+                let rank = |role: TagRole| match role { TagRole::Definition => 0, TagRole::Implementation => 1, TagRole::Reference => 2 };
+                let under = |column: u32| tags.iter().filter(|(_, name, at)| {
+                    at.column <= column && column < at.column + name.encode_utf16().count() as u32
+                }).min_by_key(|(role, ..)| rank(*role));
+                let tag = match column {
+                    None => tags.iter().min_by_key(|(role, _, at)| (rank(*role), at.column)),
+                    Some(column) => under(column).or_else(|| column.checked_sub(1).and_then(under)),
+                };
+                let (_, name, at) = tag.ok_or("NO_SYMBOL")?;
+                Ok((name.clone(), Some(file), Some(*at)))
             }
         }
+    }
+
+    /// Whether a file is of the family of the file asked from; every file is when none is.
+    fn kin<'a>(&'a self, from: Option<&str>) -> impl Fn(&str) -> bool + 'a {
+        let family = from.and_then(|f| self.syntax.family(Path::new(f)));
+        move |file: &str| family.is_none() || self.syntax.family(Path::new(file)) == family
     }
 
     fn definitions(&self, root: &Path, index: &Index, name: &str, from: Option<&str>, at: Option<Point>) -> Vec<(Tier, Site)> {
@@ -411,9 +461,15 @@ where
             };
             hits.push((tier, site));
         }
-        // What the asking file reaches is the answer when there is any: others of the name are noise.
-        if hits.iter().any(|(t, _)| *t <= Tier::Imported) { hits.retain(|(t, _)| *t <= Tier::Imported); }
-        hits
+        // The asking file's own scopes and file are the answer when they have it: others of the name are noise.
+        if hits.iter().any(|(t, _)| *t <= Tier::File) {
+            hits.retain(|(t, _)| *t <= Tier::File);
+            return hits;
+        }
+        // Else what it imports comes first, but an import read by its name may be the wrong file: the others of its
+        // family stay after it.
+        let kin = self.kin(from);
+        kept_else_all(hits, |(t, s)| *t == Tier::Imported || kin(&s.file))
     }
 
     /// Sites of `role` for the name, the files that import a definition's file first, then the definitions' own
@@ -428,12 +484,23 @@ where
         }).collect()
     }
 
-    fn ask(&self, root: &Path, ask: Ask, role: TagRole, limit: usize) -> Result<Found> {
+    /// The references shown unless all are asked for: when some are in files linked to the definitions, only
+    /// those; else those in the asking file's family; and when that family has none (a name used across a foreign
+    /// function interface), all. How many are left out.
+    fn screen(&self, hits: &mut Vec<(Tier, Site)>, from: Option<&str>) -> usize {
+        let (before, kin) = (hits.len(), self.kin(from));
+        if !hits.iter().any(|(_, s)| kin(&s.file)) { return 0; }
+        if hits.iter().any(|(t, _)| *t < Tier::Other) { hits.retain(|(t, _)| *t < Tier::Other); }
+        else { hits.retain(|(_, s)| kin(&s.file)); }
+        before - hits.len()
+    }
+
+    fn ask(&self, root: &Path, ask: Ask, role: TagRole, limit: usize, all: bool) -> Result<Found> {
         if !root.is_dir() { return Err("NO_FOLDER"); }
         let tree = self.tree(root);
         self.refresh(&tree);
         let index = tree.index.read().unwrap_or_else(PoisonError::into_inner);
-        let (name, from, at) = self.subject(root, ask)?;
+        let (name, from, at) = self.subject(root, &index, ask)?;
         let defs = self.definitions(root, &index, &name, from.as_deref(), at);
         let hits = match role {
             TagRole::Definition => defs,
@@ -441,21 +508,35 @@ where
         };
         drop(index);
         let near = from.as_deref().or_else(|| hits.first().map(|(_, s)| s.file.as_str())).unwrap_or("").to_owned();
-        let mut ranked = Ranked { name, hits };
+        let mut ranked = Ranked { name, hits, other: 0 };
         ranked.hits.sort_by(|(ta, a), (tb, b)| (ta, std::cmp::Reverse(nearness(&near, &a.file)), &a.file, a.at)
             .cmp(&(tb, std::cmp::Reverse(nearness(&near, &b.file)), &b.file, b.at)));
         ranked.hits.dedup_by(|a, b| a.1.file == b.1.file && a.1.at == b.1.at);
+        if role == TagRole::Reference && !all { ranked.other = self.screen(&mut ranked.hits, from.as_deref()); }
         Ok(answer::found(&self.files, root, ranked, limit, role != TagRole::Reference))
     }
 
     /// Where the name is defined, nearest scope first.
     pub fn definition(&self, root: &Path, ask: Ask, limit: usize) -> Result<Found> {
-        self.ask(root, ask, TagRole::Definition, limit)
+        self.ask(root, ask, TagRole::Definition, limit, true)
     }
 
-    /// Where the name is used.
-    pub fn references(&self, root: &Path, ask: Ask, limit: usize) -> Result<Found> {
-        self.ask(root, ask, TagRole::Reference, limit)
+    /// Where the name is used; unless `all`, only those [`CodeNav::screen`] keeps, the rest counted.
+    pub fn references(&self, root: &Path, ask: Ask, limit: usize, all: bool) -> Result<Found> {
+        self.ask(root, ask, TagRole::Reference, limit, all)
+    }
+
+    /// What a place with no name under it could have meant: the names the index has on `line` (from 0) of `file`,
+    /// in the line's order, as one line for an agent; None when it has none there.
+    pub fn hint(&self, root: &Path, file: &str, line: u32) -> Option<String> {
+        let file = Self::relative(root, file);
+        let tree = self.tree(root);
+        let index = tree.index.read().unwrap_or_else(PoisonError::into_inner);
+        let mut tags = self.tags_on(root, &index, &file, line);
+        tags.sort_by_key(|(_, _, at)| at.column);
+        let mut names: Vec<String> = Vec::new();
+        for (_, name, _) in tags { if !names.contains(&name) { names.push(name); } }
+        (!names.is_empty()).then(|| format!("hint: names on line {}: {}", line + 1, names.join(", ")))
     }
 
     /// How big the tree's index is: files, then sites of definitions, references and implementations.
@@ -468,6 +549,6 @@ where
 
     /// Where the name is implemented (`impl Trait for`, and what each language's tags mark so).
     pub fn implementations(&self, root: &Path, ask: Ask, limit: usize) -> Result<Found> {
-        self.ask(root, ask, TagRole::Implementation, limit)
+        self.ask(root, ask, TagRole::Implementation, limit, true)
     }
 }

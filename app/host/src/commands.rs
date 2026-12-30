@@ -722,7 +722,8 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             let nav = &core.code_nav;
             let found = match name {
                 "code_definition" => nav.definition(&root, ask, limit),
-                "code_references" => nav.references(&root, ask, limit),
+                // The screen lists every reference by its tier: none is left out.
+                "code_references" => nav.references(&root, ask, limit, true),
                 _ => nav.implementations(&root, ask, limit),
             };
             // The places are relative to the root it chose.
@@ -1374,7 +1375,7 @@ mod tests {
 
     #[test]
     fn the_builders_guides_say_what_the_app_takes() {
-        use loom_contract::{ArgForm::{Count, Flag, Group, List, Many}, SeatPresets};
+        use loom_contract::{ArgForm::{Count, Flag, Group, List, Many, Switch}, SeatPresets};
         let dir = tempfile::tempdir().unwrap();
         let data = loom_storage_io::AppData(dir.path().to_path_buf());
         let presets = skill_bake::ServedPresets::new(crate::preset_files(loom_storage_io::AppData(dir.path().to_path_buf())), |_, _| {});
@@ -1402,6 +1403,9 @@ mod tests {
             for arg in verb.args {
                 if let Flag(flag) | Many(flag) | Count(flag) | List(flag) | Group(flag, _) = arg.form {
                     assert!(skill.contains(&format!("{flag} ")), "{} {flag} is not told: {line}", verb.word);
+                }
+                if let Switch(flag) = arg.form {
+                    assert!(line.contains(&format!("[{flag}]")), "{} {flag} is not told: {line}", verb.word);
                 }
             }
         }

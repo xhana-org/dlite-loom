@@ -6,3 +6,4 @@ aliases = ["tsx"]
 extensions = ["tsx"]
 files = []
 index_names = ["index"]
+family = "javascript"

@@ -6,3 +6,4 @@ aliases = ["js", "javascript", "mjs", "cjs", "jsx", "node"]
 extensions = ["js", "mjs", "cjs", "jsx"]
 files = []
 index_names = ["index"]
+family = "javascript"

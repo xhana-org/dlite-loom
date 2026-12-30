@@ -6,3 +6,4 @@ aliases = ["ts", "typescript", "mts", "cts"]
 extensions = ["ts", "mts", "cts"]
 files = []
 index_names = ["index"]
+family = "javascript"

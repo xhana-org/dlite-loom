@@ -162,12 +162,14 @@ inline = true
 description = { text = "작업 폴더의 코드에서 심볼의 정의, 참조, 구현 위치를 앞뒤 줄과 함께 찾는다." }
 blocks = [
     { title = { text = "사용법" }, body = { text = """
-xhana code def|ref|impl <name | path:line[:column]> [context file] [-n N]
-  def: 정의. 그 자리의 지역 정의, 같은 파일, 그 파일이 import한 파일이 있으면 그것만 나온다
+xhana code def|ref|impl <name | path:line[:column]> [context file] [-n N] [--all]
+  def: 정의. 그 자리의 지역 정의나 같은 파일에 있으면 그것만, 아니면 그 파일이 import한 파일이 먼저, 같은 언어 계열의 나머지 순
   ref: 참조. 정의 파일을 import하는 파일의 참조가 먼저, 같은 파일, 나머지 순
   impl: 구현 (`impl Trait for` 처럼 언어가 구현으로 표시하는 것)
-  <name>만 주면 이름으로 찾고, [context file]을 주면 그 파일 기준으로 순위를 매긴다
+  <name>만 주면 이름으로 찾고, [context file]을 주면 그 파일 기준으로 순위를 매기고 다른 언어 계열은 뺀다
+  path:line만 주면 그 줄의 정의, 구현, 참조 순으로 첫 이름을, :column까지 주면 그 열의 이름만 찾는다. 없으면 그 줄의 이름들을 알려준다
   -n: 보여줄 개수, 없으면 20. 넘치면 마지막 줄에 남은 수가 나온다
+  --all: ref에서 정의와 이어지지 않거나 다른 언어 계열의 참조도 보여준다. 없으면 마지막 줄에 뺀 수가 나온다
 결과 한 줄은 `파일:줄:열 종류 순위`이고, 여러 줄인 정의·구현은 `파일:시작-끝`이다. 그 아래 줄들 중 `>`가 이름의 자리다.
 정의·구현은 6줄 이하면 선언 전체가, 더 길면 첫 4줄만 나온다. 나머지는 그 범위만 열어 본다.
 """ } },

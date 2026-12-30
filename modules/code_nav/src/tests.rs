@@ -1,5 +1,6 @@
 //! Against a toy language whose lines say `def X`, `ref X`, `impl X`, `import spec` or `local X`, through the
-//! contracts alone: what is checked is the ranking and the index, not any real language.
+//! contracts alone: what is checked is the ranking and the index, not any real language. Its files are `.t` and
+//! `.tt`, of one family, and `.u`, of another.
 use super::*;
 use loom_contract::FileSymbols;
 use std::{fs, sync::atomic::{AtomicU64, Ordering}};
@@ -14,26 +15,33 @@ impl CodeSyntax<Path> for Toy {
     type Tags = Vec<Tag<String>>;
     type Imports = Vec<String>;
     type Names = Vec<String>;
-    fn navigable(&self, path: &Path) -> bool { path.extension().is_some_and(|e| e == "t") }
-    fn language(&self, path: &Path) -> Option<String> { self.navigable(path).then(|| "toy".into()) }
+    fn navigable(&self, path: &Path) -> bool { path.extension().is_some_and(|e| e == "t" || e == "tt" || e == "u") }
+    fn family(&self, path: &Path) -> Option<String> {
+        self.navigable(path).then(|| if path.extension().is_some_and(|e| e == "u") { "ufo" } else { "toy" }.into())
+    }
     fn symbols(&self, _: &Path, text: &str) -> Option<FileSymbols<Vec<Tag<String>>, Vec<String>>> {
         assert!(!text.contains("boom"), "an adapter that panics");
         let (mut tags, mut imports) = (Vec::new(), Vec::new());
         for (line, row) in text.lines().enumerate() {
-            let Some((word, name)) = row.trim().split_once(' ') else { continue };
-            let role = match word { "def" => TagRole::Definition, "ref" => TagRole::Reference, "impl" => TagRole::Implementation,
-                "import" => { imports.push(name.to_owned()); continue } _ => continue };
-            let column = row.find(name).unwrap() as u32;
-            // `def X ... end` spans to the line `end`.
-            let end = text.lines().enumerate().skip(line).find(|(_, r)| r.trim() == "end").map_or(line, |(n, _)| n) as u32;
-            let end = if role == TagRole::Reference { line as u32 } else { end };
-            tags.push(Tag { role, kind: word.to_owned(), name: name.to_owned(), at: Point { line: line as u32, column }, end });
+            // Words with where they start; each `word name` pair is one tag.
+            let words: Vec<(usize, &str)> = row.split(' ').scan(0, |at, w| { let start = *at; *at += w.len() + 1; Some((start, w)) })
+                .filter(|(_, w)| !w.is_empty()).collect();
+            for pair in words.windows(2) {
+                let [(_, word), (column, name)] = [pair[0], pair[1]];
+                let role = match word { "def" => TagRole::Definition, "ref" => TagRole::Reference, "impl" => TagRole::Implementation,
+                    "import" => { imports.push(name.to_owned()); continue } _ => continue };
+                // `def X ... end` spans to the line `end`.
+                let end = text.lines().enumerate().skip(line).find(|(_, r)| r.trim() == "end").map_or(line, |(n, _)| n) as u32;
+                let end = if role == TagRole::Reference { line as u32 } else { end };
+                tags.push(Tag { role, kind: word.to_owned(), name: name.to_owned(), at: Point { line: line as u32, column: column as u32 }, end });
+            }
         }
         Some(FileSymbols { tags, imports })
     }
     fn local_definition(&self, _: &Path, text: &str, at: Point) -> Option<Point> {
         let rows: Vec<&str> = text.lines().collect();
-        let (name, _) = answer::word_at(rows.get(at.line as usize)?, at.column)?;
+        let row = rows.get(at.line as usize)?;
+        let name = row.get(at.column as usize..)?.split(' ').next()?;
         (0..at.line as usize).rev().find(|&l| rows[l].trim() == format!("local {name}"))
             .map(|l| Point { line: l as u32, column: rows[l].find(&name).unwrap() as u32 })
     }
@@ -113,12 +121,12 @@ const STORE: [(&str, &str); 6] = [
 ];
 
 #[test]
-fn a_definition_the_asking_file_reaches_hides_others_of_the_name() {
+fn a_definition_the_asking_file_imports_comes_first_and_its_own_file_hides_the_rest() {
     let dir = tree(&STORE);
     let (nav, ..) = nav();
     let root = dir.path();
     let from_main = nav.definition(root, name("Store", Some("app/main.t")), 20).unwrap();
-    assert_eq!(places(&from_main), [("lib/store.t".into(), 1, Tier::Imported)], "old/store.t is noise");
+    assert_eq!(places(&from_main), [("lib/store.t".into(), 1, Tier::Imported), ("old/store.t".into(), 1, Tier::Workspace)]);
     let anywhere = nav.definition(root, name("Store", None), 20).unwrap();
     assert_eq!(places(&anywhere).len(), 2);
     assert!(anywhere.hits.iter().all(|h| h.tier == Tier::Workspace));
@@ -133,9 +141,9 @@ fn a_local_in_scope_comes_before_anything_by_name() {
     let (nav, ..) = nav();
     let found = nav.definition(dir.path(), Ask::At { file: "a.t".into(), line: 2, column: Some(4) }, 20).unwrap();
     assert_eq!(places(&found), [("a.t".into(), 2, Tier::Local), ("a.t".into(), 1, Tier::File)]);
-    // An absolute path in the tree, and a line without a column: the first name on it.
+    // An absolute path in the tree, and a line without a column: the name the index has on it.
     let file = dir.path().join("a.t").to_string_lossy().into_owned();
-    let found = nav.definition(dir.path(), Ask::At { file, line: 3, column: None }, 20).unwrap();
+    let found = nav.definition(dir.path(), Ask::At { file, line: 2, column: None }, 20).unwrap();
     assert_eq!(found.name, "x");
 }
 
@@ -143,7 +151,7 @@ fn a_local_in_scope_comes_before_anything_by_name() {
 fn uses_in_files_importing_the_definition_come_first_then_its_own_file_then_the_rest() {
     let dir = tree(&STORE);
     let (nav, ..) = nav();
-    let refs = nav.references(dir.path(), name("Store", Some("app/main.t")), 20).unwrap();
+    let refs = nav.references(dir.path(), name("Store", Some("app/main.t")), 20, true).unwrap();
     assert_eq!(places(&refs), [
         ("app/main.t".into(), 2, Tier::Importer),
         ("app/user.t".into(), 2, Tier::Importer),
@@ -152,7 +160,7 @@ fn uses_in_files_importing_the_definition_come_first_then_its_own_file_then_the_
     ]);
     let impls = nav.implementations(dir.path(), name("Store", Some("app/main.t")), 20).unwrap();
     assert_eq!(places(&impls), [("lib/memory.t".into(), 2, Tier::Importer)]);
-    let cut = nav.references(dir.path(), name("Store", Some("app/main.t")), 2).unwrap();
+    let cut = nav.references(dir.path(), name("Store", Some("app/main.t")), 2, true).unwrap();
     assert_eq!((cut.hits.len(), cut.total), (2, 4));
     let text = cut.for_agents("ref");
     assert!(text.starts_with("ref Store (2 of 4)\n") && text.ends_with("\n... (+2 more, pass -n)"), "{text}");
@@ -170,7 +178,7 @@ fn a_declaration_shows_whole_when_short_and_by_its_head_and_range_when_long() {
     // Longer: by its range, its first four lines.
     assert_eq!(def("Long"), "def Long (1)\nlib/store.t:4-10 def workspace\n> 4 def Long\n  5   1\n  6   2\n  7   3");
     // A reference as before: its line with one around it.
-    let refs = nav.references(dir.path(), name("x", None), 20).unwrap().for_agents("ref");
+    let refs = nav.references(dir.path(), name("x", None), 20, false).unwrap().for_agents("ref");
     assert_eq!(refs, "ref x (1)\nlib/store.t:13:5 ref other\n  12 def Store\n> 13 ref x");
 }
 
@@ -229,8 +237,6 @@ fn an_agent_s_target_is_a_place_when_its_file_is_in_the_tree() {
     assert!(matches!(Ask::read(root, "src/a.t:3", None), Ask::At { line: 2, column: None, .. }));
     assert!(matches!(Ask::read(root, "Store", Some("src/a.t")), Ask::Name { from: Some(_), .. }));
     assert!(matches!(Ask::read(root, "missing.t:3", None), Ask::Name { .. }));
-    assert_eq!(answer::word_at("  let café_1 = x;", 7), Some(("café_1".into(), 6)));
-    assert_eq!(answer::word_at("foo(", 3), Some(("foo".into(), 0)), "just after a name");
 }
 
 #[test]
@@ -240,4 +246,90 @@ fn a_file_no_adapter_reads_is_unsupported_not_empty() {
     let asked = nav.definition(dir.path(), Ask::At { file: "notes.md".into(), line: 0, column: Some(4) }, 20);
     assert_eq!(asked.err(), Some("UNSUPPORTED"));
     assert_eq!(nav.definition(dir.path(), name("Store", None), 20).unwrap().total, 1, "a name is still found in what is read");
+}
+
+#[test]
+fn references_unlinked_to_the_definitions_are_counted_not_shown_unless_all_are_asked_for() {
+    let dir = tree(&STORE);
+    let (nav, ..) = nav();
+    let refs = |limit, all| nav.references(dir.path(), name("Store", Some("app/main.t")), limit, all).unwrap();
+    let screened = refs(20, false);
+    assert_eq!(places(&screened), [
+        ("app/main.t".into(), 2, Tier::Importer),
+        ("app/user.t".into(), 2, Tier::Importer),
+        ("lib/store.t".into(), 2, Tier::File),
+    ]);
+    assert_eq!((screened.total, screened.other), (3, 1));
+    assert!(screened.for_agents("ref").ends_with("\n> 2 ref Store\n... (+1 other, pass --all)"), "{}", screened.for_agents("ref"));
+    // `-n` only cuts what is shown: the one left out stays out.
+    let cut = refs(2, false);
+    assert_eq!((cut.hits.len(), cut.total, cut.other), (2, 3, 1));
+    assert!(cut.for_agents("ref").ends_with("\n... (+1 more, pass -n; +1 other, pass --all)"), "{}", cut.for_agents("ref"));
+    assert!(refs(100, false).hits.iter().all(|h| h.tier != Tier::Other));
+    let all = refs(20, true);
+    assert_eq!((all.total, all.other, all.hits[3].file.as_str()), (4, 0, "misc/other.t"));
+    assert!(!all.for_agents("ref").contains("..."));
+}
+
+#[test]
+fn a_name_only_another_family_uses_shows_its_uses_there() {
+    let dir = tree(&[("core/f.t", "def F\n"), ("ffi/a.u", "ref F\n"), ("ffi/b.u", "ref F\n")]);
+    let (nav, ..) = nav();
+    let refs = nav.references(dir.path(), name("F", Some("core/f.t")), 20, false).unwrap();
+    assert_eq!(places(&refs), [("ffi/a.u".into(), 1, Tier::Other), ("ffi/b.u".into(), 1, Tier::Other)]);
+    assert_eq!(refs.other, 0);
+    // Uses in the family come before: the others are left out.
+    let dir = tree(&[("core/f.t", "def F\n"), ("core/g.tt", "ref F\n"), ("ffi/a.u", "ref F\n")]);
+    let refs = nav.references(dir.path(), name("F", Some("core/f.t")), 20, false).unwrap();
+    assert_eq!((places(&refs), refs.other), (vec![("core/g.tt".into(), 1, Tier::Other)], 1));
+}
+
+#[test]
+fn a_definition_of_another_family_neither_answers_nor_ranks_the_references() {
+    let dir = tree(&[
+        ("app/main.t", "import ../lib/store\nref Store\n"),
+        ("lib/store.t", "def Store\n"),
+        ("web/store.u", "def Store\n"),
+        ("web/view.u", "import ./store\nref Store\n"),
+    ]);
+    let (nav, ..) = nav();
+    let defs = nav.definition(dir.path(), name("Store", Some("app/main.t")), 20).unwrap();
+    assert_eq!(places(&defs), [("lib/store.t".into(), 1, Tier::Imported)]);
+    // web/view.u imports web/store.u, a definition app/main.t does not reach: it is no importer of this Store.
+    let refs = nav.references(dir.path(), name("Store", Some("app/main.t")), 20, true).unwrap();
+    assert_eq!(places(&refs), [("app/main.t".into(), 2, Tier::Importer), ("web/view.u".into(), 2, Tier::Other)]);
+    // Asked from nowhere, every definition counts.
+    let anywhere = nav.references(dir.path(), name("Store", None), 20, true).unwrap();
+    assert!(anywhere.hits.iter().all(|h| h.tier == Tier::Importer), "{:?}", places(&anywhere));
+}
+
+#[test]
+fn an_import_read_by_its_name_does_not_hide_the_definition_elsewhere() {
+    // `import tests` names the test file beside it; the definition meant may be the one in the rest of the tree.
+    let dir = tree(&[("src/lib.t", "import tests\nref Run\n"), ("src/tests.t", "def Run\n"), ("core/run.t", "def Run\n"), ("web/run.u", "def Run\n")]);
+    let (nav, ..) = nav();
+    let defs = nav.definition(dir.path(), name("Run", Some("src/lib.t")), 20).unwrap();
+    assert_eq!(places(&defs), [("src/tests.t".into(), 1, Tier::Imported), ("core/run.t".into(), 1, Tier::Workspace)]);
+}
+
+#[test]
+fn a_place_is_the_name_the_index_has_there_and_never_a_nearby_one() {
+    let dir = tree(&[("a.t", "def Store\nimpl Store\n  ref Rows impl Store\nnothing here\n"), ("b.t", "def Rows\n")]);
+    let (nav, ..) = nav();
+    let at = |line, column| nav.definition(dir.path(), Ask::At { file: "a.t".into(), line, column }, 20).map(|f| f.name);
+    // A line alone: its definition before anything, never the word before it.
+    assert_eq!(at(0, None), Ok("Store".into()));
+    assert_eq!(at(1, None), Ok("Store".into()));
+    assert_eq!(at(2, None), Ok("Store".into()), "an implementation before a reference before it");
+    assert_eq!(at(3, None), Err("NO_SYMBOL"), "no name the index has");
+    // A column: the name under it, or one ending just before it.
+    assert_eq!(at(0, Some(4)), Ok("Store".into()));
+    assert_eq!(at(0, Some(9)), Ok("Store".into()), "a cursor at its end");
+    assert_eq!(at(2, Some(16)), Ok("Store".into()));
+    assert_eq!(at(0, Some(1)), Err("NO_SYMBOL"), "the language's word");
+    assert_eq!(at(0, Some(10)), Err("NO_SYMBOL"), "past the end by more than one");
+    assert_eq!(at(2, Some(6)), Ok("Rows".into()));
+    assert_eq!(at(2, Some(11)), Err("NO_SYMBOL"), "between names: none is snapped to");
+    assert_eq!(nav.hint(dir.path(), "a.t", 2).as_deref(), Some("hint: names on line 3: Rows, Store"));
+    assert_eq!(nav.hint(dir.path(), "a.t", 3), None);
 }

@@ -52,7 +52,7 @@ fn parse(verb: &XhanaVerb, words: &[String], stdin: &mut impl Read) -> Option<Va
     let group = verb.args.iter().position(|a| matches!(a.form, ArgForm::Group(..)));
     let mut message: Option<Vec<String>> = None;
     let flag = |word: &str| verb.args.iter().position(|a| matches!(a.form,
-        ArgForm::Flag(f) | ArgForm::Many(f) | ArgForm::Count(f) | ArgForm::List(f) | ArgForm::Group(f, _) if f == word));
+        ArgForm::Flag(f) | ArgForm::Many(f) | ArgForm::Count(f) | ArgForm::Switch(f) | ArgForm::List(f) | ArgForm::Group(f, _) if f == word));
     let mut rest = words.iter().peekable();
     while let Some(word) = rest.next() {
         if let Some(text) = &mut message {
@@ -62,15 +62,18 @@ fn parse(verb: &XhanaVerb, words: &[String], stdin: &mut impl Read) -> Option<Va
         if let Some(at) = flag(word) {
             let arg = &verb.args[at];
             if let ArgForm::List(_) = arg.form {
-                let into = match group.filter(|&g| at > g) {
-                    Some(g) => args.get_mut(verb.args[g].key)?.as_array_mut()?.last_mut()?.as_object_mut()?,
-                    None => &mut args,
-                };
+                let into = entry(&mut args, verb, group, at)?;
                 let mut list = Vec::new();
                 while let Some(more) = rest.next_if(|w| flag(w).is_none()) {
                     list.push(Value::from(more.as_str()));
                 }
                 if into.insert(arg.key.into(), list.into()).is_some() {
+                    return None;
+                }
+                continue;
+            }
+            if let ArgForm::Switch(_) = arg.form {
+                if entry(&mut args, verb, group, at)?.insert(arg.key.into(), true.into()).is_some() {
                     return None;
                 }
                 continue;
@@ -82,11 +85,7 @@ fn parse(verb: &XhanaVerb, words: &[String], stdin: &mut impl Read) -> Option<Va
                 args.entry(arg.key).or_insert_with(|| Value::Array(Vec::new())).as_array_mut()?.push(entry.into());
                 continue;
             }
-            // An argument after a group in the table goes in the group's last entry, which must be open.
-            let into = match group.filter(|&g| at > g) {
-                Some(g) => args.get_mut(verb.args[g].key)?.as_array_mut()?.last_mut()?.as_object_mut()?,
-                None => &mut args,
-            };
+            let into = entry(&mut args, verb, group, at)?;
             match arg.form {
                 ArgForm::Many(_) => into.entry(arg.key).or_insert_with(|| Value::Array(Vec::new())).as_array_mut()?.push(value.clone().into()),
                 ArgForm::Count(_) => { into.insert(arg.key.into(), value.parse::<u64>().ok()?.into()); }
@@ -119,6 +118,15 @@ fn parse(verb: &XhanaVerb, words: &[String], stdin: &mut impl Read) -> Option<Va
     }
     verb.args.iter().filter(|a| a.required).all(|a| args.get(a.key).is_some_and(|v| v.as_str().is_none_or(|s| !s.trim().is_empty())))
         .then_some(Value::Object(args))
+}
+
+/// Where the argument at `at` of the table goes: one after a group goes in the group's last entry, which must be
+/// open; any other at the top.
+fn entry<'a>(args: &'a mut Map<String, Value>, verb: &XhanaVerb, group: Option<usize>, at: usize) -> Option<&'a mut Map<String, Value>> {
+    match group.filter(|&g| at > g) {
+        Some(g) => args.get_mut(verb.args[g].key)?.as_array_mut()?.last_mut()?.as_object_mut(),
+        None => Some(args),
+    }
 }
 
 /// The answer as the host's module wrote it for agents, as it is: a value the next command takes
@@ -182,6 +190,9 @@ mod tests {
             Some(json!({"query": "def", "target": "src/a.rs:3:7", "limit": 5, "root": here})), "the folder it runs in goes along");
         assert_eq!(parse(verb("code"), &words("ref Store src/b.rs"), &mut stdin),
             Some(json!({"query": "ref", "target": "Store", "context": "src/b.rs", "root": here})));
+        assert_eq!(parse(verb("code"), &words("ref Store src/b.rs --all -n 5"), &mut stdin),
+            Some(json!({"query": "ref", "target": "Store", "context": "src/b.rs", "all": true, "limit": 5, "root": here})), "a switch takes no value");
+        assert_eq!(parse(verb("code"), &words("ref Store --all --all"), &mut stdin), None, "a switch at most once");
         assert_eq!(parse(verb("code"), &words("def"), &mut stdin), None, "what to look for is required");
     }
 

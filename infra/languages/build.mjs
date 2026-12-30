@@ -121,6 +121,7 @@ for (const pin of pins.languages) {
     `extensions = ${toml(pin.extensions ?? [])}`,
     `files = ${toml(pin.files ?? [])}`,
     ...pin.index_names ? [`index_names = ${toml(pin.index_names)}`] : [],
+    ...pin.family ? [`family = ${toml(pin.family)}`] : [],
     "",
   ].join("\n"));
   sizes.push([pin.name, bytes.length, packed.length]);

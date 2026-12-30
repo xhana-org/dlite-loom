@@ -64,6 +64,8 @@ pub struct Found {
     /// Places there are; `hits` holds the first of them.
     pub total: usize,
     pub hits: Vec<Hit>,
+    /// References left out of `total`: not linked to the definitions, or of another language family.
+    pub other: usize,
 }
 
 /// The places with their lines. `whole` (definitions, implementations): a short declaration whole, a long one by its
@@ -80,41 +82,13 @@ pub(crate) fn found<F: SourceFiles<Path, Text = String>>(files: &F, root: &Path,
             .map(|l| l.trim_end().chars().take(WIDE).collect()).collect()).unwrap_or_default();
         Hit { file, line: at.line, column: at.column, end, kind, tier, first, lines }
     }).collect();
-    Found { name: ranked.name, total, hits }
-}
-
-/// The UTF-16 column of the first name in `row`.
-pub(crate) fn first_name(row: &str) -> Option<u32> {
-    let mut units = 0;
-    for c in row.chars() {
-        if c.is_alphabetic() || c == '_' || c == '$' { return Some(units); }
-        units += c.len_utf16() as u32;
-    }
-    None
-}
-
-/// The name at UTF-16 `column` of `row` (or just before it), and the column it starts at.
-pub(crate) fn word_at(row: &str, column: u32) -> Option<(String, u32)> {
-    let part = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
-    let mut chars = Vec::new();
-    let mut units = 0;
-    for c in row.chars() {
-        chars.push((units, c));
-        units += c.len_utf16() as u32;
-    }
-    let mut i = chars.iter().position(|&(start, c)| column < start + c.len_utf16() as u32).unwrap_or(chars.len());
-    if !chars.get(i).is_some_and(|&(_, c)| part(c)) {
-        i = i.checked_sub(1).filter(|&j| part(chars[j].1))?;
-    }
-    let start = (0..=i).rev().take_while(|&j| part(chars[j].1)).last()?;
-    let end = (i..chars.len()).take_while(|&j| part(chars[j].1)).last()?;
-    Some((chars[start..=end].iter().map(|&(_, c)| c).collect(), chars[start].0))
+    Found { name: ranked.name, total, hits, other: ranked.other }
 }
 
 impl Found {
     /// The answer as an agent reads it, `word` being what was asked (`def`, `ref`, `impl`): a head line, then per
     /// place `file:line:column kind tier` (from 1), or `file:start-end` for a declaration over more lines, and its
-    /// lines, the name's marked `>`; a last line counts the places left out.
+    /// lines, the name's marked `>`; a last line counts the places cut by the limit and the references left out.
     pub fn for_agents(&self, word: &str) -> String {
         if self.hits.is_empty() { return format!("{word} {}: none", self.name); }
         let count = if self.total > self.hits.len() { format!("{} of {}", self.hits.len(), self.total) } else { self.total.to_string() };
@@ -129,7 +103,10 @@ impl Found {
                 out += &format!("\n{mark} {:>width$} {line}", number + 1);
             }
         }
-        if self.total > self.hits.len() { out += &format!("\n... (+{} more, pass -n)", self.total - self.hits.len()); }
+        let more = (self.total > self.hits.len()).then(|| format!("+{} more, pass -n", self.total - self.hits.len()));
+        let other = (self.other > 0).then(|| format!("+{} other, pass --all", self.other));
+        let left: Vec<String> = more.into_iter().chain(other).collect();
+        if !left.is_empty() { out += &format!("\n... ({})", left.join("; ")); }
         out
     }
 }
