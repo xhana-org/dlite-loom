@@ -12,6 +12,7 @@ pub(crate) fn engine(cols: u16) -> Engine {
         dirty: false,
         ended: false,
         wake: None,
+        changed: Default::default(),
     }
 }
 
@@ -141,6 +142,29 @@ fn terminal_updates_reuse_only_a_readers_exact_screen() {
 }
 
 #[test]
+fn a_full_scrollback_sends_only_the_lines_a_scroll_changed() {
+    let console = Console::<QuietShell>::default();
+    console.start("t", None, 40, 6, None, &[]).unwrap();
+    let session = console.session("t").unwrap();
+    let feed = |bytes: &[u8]| session.lock().unwrap().engine.lock().unwrap().feed(bytes);
+    let rows = |update: &TerminalUpdate| serde_json::to_value(&update.frame).unwrap()["rows"].as_array().unwrap().clone();
+    let first = |update: &TerminalUpdate| serde_json::to_value(&update.frame).unwrap()["first"].as_u64().unwrap() as usize;
+    for i in 0..HISTORY_LIMIT + 50 {
+        feed(format!("line {i}\r\n").as_bytes());
+    }
+    let held = console.terminal_update("t", 0).unwrap();
+    feed(b"one more\r\n");
+    let next = console.terminal_update("t", held.revision).unwrap();
+    let shift = first(&next) - first(&held);
+    assert_eq!(shift, 1);
+    // Every line the reader holds is left out but the few the new output changed.
+    assert!(next.prefix + 3 >= rows(&held).len() - shift, "prefix {}", next.prefix);
+    let mut kept = rows(&held)[shift..shift + next.prefix].to_vec();
+    kept.extend(rows(&next));
+    assert_eq!(serde_json::json!(kept), serde_json::json!(rows(&console.terminal_update("t", 0).unwrap())));
+}
+
+#[test]
 fn the_prompt_shows_until_a_command_is_entered_and_links_open_only_when_shown() {
     let console = Console::<QuietShell>::default();
     console.start("t", None, 60, 6, None, &[]).unwrap();
@@ -167,6 +191,34 @@ fn another_writer_waits_while_one_types_and_clicks_stay_on_the_screen() {
     // A resize is nobody's typing.
     assert!(console.input("t", DESK, Input::Resize { cols: 30, rows: 5 }).is_ok());
     assert_eq!(console.input("t", &phone, Input::Click { x: 31, y: 1 }), Err("mouse"));
+}
+
+#[test]
+fn a_waiting_read_answers_at_the_next_output_or_when_its_wait_ends() {
+    let _turn = FAKE_TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let console = Console::<FakeShell>::default();
+    assert_eq!(console.next_update("none", 0, Duration::ZERO).err(), Some("closed"));
+    console.start("t1", None, 60, 8, None, &[]).unwrap();
+    let (mut out, _written) = FAKE.lock().unwrap().take().unwrap();
+    out.write_all(b"$ ").unwrap();
+    thread::sleep(Duration::from_millis(150));
+    // A screen the reader lacks comes at once.
+    let held = console.next_update("t1", 0, Duration::from_secs(5)).unwrap().unwrap().revision;
+    // Nothing printed: the wait ends empty.
+    let started = Instant::now();
+    assert!(console.next_update("t1", held, Duration::from_millis(100)).unwrap().is_none());
+    assert!(started.elapsed() >= Duration::from_millis(100));
+    // Output during the wait answers it, with only what changed.
+    let printer = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(100));
+        out.write_all(b"ls\r\n").unwrap();
+        out
+    });
+    let started = Instant::now();
+    let update = console.next_update("t1", held, Duration::from_secs(5)).unwrap().unwrap();
+    assert!(started.elapsed() < Duration::from_secs(2));
+    assert!(update.revision != held);
+    drop(printer.join().unwrap());
 }
 
 #[test]

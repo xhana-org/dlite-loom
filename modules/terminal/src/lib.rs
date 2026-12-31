@@ -24,16 +24,18 @@ use std::{
     collections::HashMap,
     io::{Read, Write},
     sync::{
-        Arc, Mutex,
+        Arc, Condvar, Mutex,
         atomic::{AtomicU64, Ordering},
         mpsc::{SyncSender, sync_channel},
     },
     thread,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 type Result<T> = std::result::Result<T, &'static str>;
 const HISTORY_LIMIT: usize = 512;
+/// Output a waiting reader is woken by is gathered this long, so a burst goes out as one update.
+const GATHER: Duration = Duration::from_millis(16);
 /// Live sessions at once, one per terminal tab. Starting one more is refused.
 pub const MAX_SESSIONS: usize = 64;
 
@@ -109,6 +111,8 @@ struct Engine {
     ended: bool,
     /// Set by `Console::rest`; runs once at the next output.
     wake: Option<Box<dyn FnOnce() + Send>>,
+    /// Notified whenever the screen may have changed, for readers waiting on it (`Console::next_update`).
+    changed: Arc<Condvar>,
 }
 impl Engine {
     fn feed(&mut self, bytes: &[u8]) {
@@ -133,7 +137,12 @@ impl Engine {
             }
             Piece::Mark(Mark::Directory(path)) => shell.directory = Some(path),
         });
+        self.touch();
+    }
+    /// The screen may have changed: the next capture takes it, and waiting readers wake.
+    fn touch(&mut self) {
         self.dirty = true;
+        self.changed.notify_all();
     }
     /// Ends a synchronized update (`?2026h`) the program never closed in time.
     fn flush_sync(&mut self) {
@@ -237,6 +246,7 @@ where
             dirty: true,
             ended: false,
             wake: None,
+            changed: Default::default(),
         }));
         // One writer thread: user input and the terminal's replies never interleave mid-write.
         thread::spawn(move || {
@@ -269,7 +279,7 @@ where
             let wake = {
                 let mut e = output.lock().unwrap();
                 e.ended = true;
-                e.dirty = true;
+                e.touch();
                 e.wake.take()
             };
             if let Some(wake) = wake {
@@ -352,7 +362,7 @@ where
             }
             *s.size.lock().unwrap() = next;
             e.term.resize(next);
-            e.dirty = true;
+            e.touch();
             return Ok(false);
         }
         if !s.hold.take(by, Instant::now()) {
@@ -407,7 +417,7 @@ where
         if entered {
             e.shell.at_prompt = false;
             e.shell.typed = None;
-            e.dirty = true;
+            e.touch();
         } else if e.shell.at_prompt {
             e.shell.typed = next_typed;
         }
@@ -441,6 +451,34 @@ where
         }
         let frame = Frame::clone(s.frame.as_deref()?);
         Some(frame.terminal_update(s.revision, base.as_deref()))
+    }
+
+    /// As `terminal_update`, but while the screen is still the one of `revision`, waits up to `wait` for
+    /// it to change before answering (None when it did not). `closed` when the tab has no shell.
+    pub fn next_update(&self, tab: &str, revision: u64, wait: Duration) -> Result<Option<TerminalUpdate>> {
+        let engine = self.session(tab)?.lock().unwrap().engine.clone();
+        if let Some(update) = self.terminal_update(tab, revision) {
+            return Ok(Some(update));
+        }
+        let changed = {
+            let deadline = Instant::now() + wait;
+            let mut e = engine.lock().unwrap();
+            let signal = e.changed.clone();
+            // An unclosed synchronized update ends by time, not by output.
+            while !e.dirty && e.parser.sync_timeout().sync_timeout().is_none() {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    break;
+                }
+                e = signal.wait_timeout(e, left).unwrap().0;
+            }
+            e.dirty || e.parser.sync_timeout().sync_timeout().is_some()
+        };
+        if !changed {
+            return Ok(None);
+        }
+        thread::sleep(GATHER);
+        Ok(self.terminal_update(tab, revision))
     }
 
     /// Captures the screen when it changed since the last capture.

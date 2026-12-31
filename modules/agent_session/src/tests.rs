@@ -2931,6 +2931,51 @@ async fn window_reads_page_history_and_patch_only_changed_live_entries() {
 }
 
 #[tokio::test]
+async fn each_publish_is_the_step_a_caught_up_reader_would_read() {
+    use loom_contract::ChatWindow;
+    let (script, data) = (script(false), folder("chat-step"));
+    let s = sessions(&script, &data);
+    s.start("tab", "claude", Some(Path::new("/work")), vec![], None).unwrap();
+    idle_with(&s, 0).await;
+    let shared = s.get("tab").unwrap();
+    let publish = |f: &dyn Fn(&mut History)| {
+        f(&mut shared.lock().history);
+        shared.publish();
+    };
+    publish(&|h| { h.begin("ask", &[], &Origin::User); h.chunk(Speaker::Agent, None, Content::Text("한")); });
+    // What a reader caught up with the snapshot before the step would read: the same, in the same words.
+    let check = |held: &Reading| {
+        let (base, step) = s.step("tab").unwrap();
+        assert_eq!(base, held.chat.seq);
+        let live = held.chat.tail.clone();
+        let cursor = ChatCursor { epoch: held.chat.history.epoch, turn: held.chat.history.turns.last().map(|t| t.id), tail: held.chat.seq };
+        let text = live.as_ref().and_then(|t| match t.entries.last() {
+            Some(AgentEntry::Message { text }) => Some(loom_contract::ChatTextCursor { index: t.entries.len() - 1, kind: loom_contract::ChatTextKind::Message, bytes: text.len() }),
+            _ => None,
+        });
+        let read = s.read_window("tab", cursor, Some(ChatWindow { live: live.as_ref().map(|t| t.id), text, before: None })).unwrap();
+        assert_eq!(serde_json::to_value(&step).unwrap()["patch"], serde_json::to_value(&read).unwrap()["patch"]);
+        assert_eq!(serde_json::to_value(&step).unwrap()["history"]["turns"], serde_json::to_value(&read).unwrap()["history"]["turns"]);
+        assert_eq!(serde_json::to_value(&step).unwrap()["tail"], serde_json::to_value(&read).unwrap()["tail"]);
+        s.read("tab", ChatCursor::default()).unwrap()
+    };
+    let held = s.read("tab", ChatCursor::default()).unwrap();
+    publish(&|h| h.chunk(Speaker::Agent, None, Content::Text("글")));
+    let held = check(&held);
+    assert!(s.step("tab").unwrap().1.patch.unwrap().append.is_some());
+    // The turn freezes: it comes as a frozen turn, with no turn in progress.
+    publish(&|h| { h.freeze(None); });
+    let held = check(&held);
+    let (_, step) = s.step("tab").unwrap();
+    assert_eq!(step.chat.history.turns.len(), 1);
+    assert!(step.chat.tail.is_none() && step.patch.is_none());
+    // A new turn comes whole.
+    publish(&|h| h.begin("next", &[], &Origin::User));
+    check(&held);
+    assert!(s.step("tab").unwrap().1.chat.tail.is_some());
+}
+
+#[tokio::test]
 async fn readers_append_from_independent_utf8_boundaries_and_recover_without_a_cursor() {
     use loom_contract::{ChatTextCursor, ChatTextKind, ChatWindow};
     let (script, data) = (script(false), folder("chat-append"));

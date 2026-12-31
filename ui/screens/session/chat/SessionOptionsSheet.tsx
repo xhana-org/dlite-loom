@@ -2,6 +2,7 @@ import Check from "@lucide/solid/icons/check";
 import SlidersHorizontal from "@lucide/solid/icons/sliders-horizontal";
 import X from "@lucide/solid/icons/x";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { claimGesture, suppressNextClick, type GestureClaim } from "../../../shared/interactions/gesture";
 import { placeSheet } from "../../../shared/interactions/sheetPlace";
 import { attachSheetPull, type SheetPullHandle } from "../../../shared/interactions/sheetPull";
 import { shouldReduceMotion } from "../../../shared/state/settings";
@@ -97,6 +98,7 @@ export function SessionOptionsSheet(props: {
   // Horizontal touch swipe between option tabs.
   let touchId: number | null = null;
   let swipeState: "idle" | "undecided" | "swiping" | "vertical" = "idle";
+  let swipeClaim: GestureClaim | null = null;
   let startX = 0, startY = 0, startAt = 0, lastDx = 0;
 
   function onTouchStart(e: TouchEvent) {
@@ -122,6 +124,11 @@ export function SessionOptionsSheet(props: {
         swipeState = "vertical";
         return;
       }
+      swipeClaim = claimGesture();
+      if (!swipeClaim) {
+        swipeState = "vertical";
+        return;
+      }
       swipeState = "swiping";
       setDragging(() => true);
     }
@@ -142,10 +149,13 @@ export function SessionOptionsSheet(props: {
           target = lastDx < 0 ? active() + 1 : active() - 1;
         }
       }
+      suppressNextClick();
       setDragging(() => false);
       setDragPx(0);
       if (target !== active()) go(target);
     }
+    swipeClaim?.release();
+    swipeClaim = null;
     touchId = null;
     swipeState = "idle";
   }

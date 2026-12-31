@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import { claimGesture, isBlockedControl, suppressNextClick, type GestureClaim } from "./gesture.ts";
 
 // 위→아래 당겨서 새로고침/재시도 기계장치 — 앱 전역에 오버레이 하나(PullRefresh.tsx)만 두고,
 // 활성 화면이나 상태가 registerPullRefresh(handler)로 동작을 꽂는다.
@@ -27,15 +28,8 @@ export function canPullDownFrom(e: TouchEvent, surface: Element | null | undefin
   for (const node of e.composedPath()) {
     if (node === surface) return true;
     if (!(node instanceof Element)) continue;
-    if (node.hasAttribute?.("data-pull-through")) {
-      if ("selectionStart" in node && "selectionEnd" in node
-        && typeof node.selectionStart === "number" && typeof node.selectionEnd === "number"
-        && node.selectionStart !== node.selectionEnd) return false;
-      if (node instanceof HTMLElement && node.scrollTop > 0) return false;
-      continue;
-    }
-    if (node.matches("dialog,[role=dialog],[role=menu],input,textarea,select,canvas,[data-gesture]")) return false;
-    if (node instanceof HTMLElement && (node.isContentEditable || node.scrollTop > 0)) return false;
+    if (isBlockedControl(node, true)) return false;
+    if (node instanceof HTMLElement && node.scrollTop > 0) return false;
   }
   return false;
 }
@@ -52,6 +46,7 @@ export interface PullDownCallbacks {
 export function followPullDown(start: TouchEvent, pull: PullDownCallbacks) {
   const origin = start.touches[0]!;
   let state: "waiting" | "pulling" | "ignored" = "waiting";
+  let claim: GestureClaim | null = null;
   let ready = false;
 
   return {
@@ -59,7 +54,11 @@ export function followPullDown(start: TouchEvent, pull: PullDownCallbacks) {
       if (state === "ignored") return;
       const touch = Array.from(e.touches).find(t => t.identifier === origin.identifier);
       if (!touch || e.touches.length !== 1) {
-        if (state === "pulling") pull.release(false);
+        if (state === "pulling") {
+          claim?.release();
+          claim = null;
+          pull.release(false);
+        }
         state = "ignored";
         return;
       }
@@ -67,8 +66,10 @@ export function followPullDown(start: TouchEvent, pull: PullDownCallbacks) {
       const dy = touch.clientY - origin.clientY;
       if (state === "waiting") {
         if (Math.hypot(dx, dy) < SLOP) return;
-        state = dy > 0 && dy >= Math.abs(dx) * 1.5 ? "pulling" : "ignored";
-        if (state === "ignored") return;
+        if (dy <= 0 || dy < Math.abs(dx) * 1.5) { state = "ignored"; return; }
+        claim = claimGesture();
+        if (!claim) { state = "ignored"; return; }
+        state = "pulling";
       }
       const offset = dampPull(dy - SLOP);
       ready = offset >= PULL_THRESHOLD;
@@ -76,8 +77,15 @@ export function followPullDown(start: TouchEvent, pull: PullDownCallbacks) {
     },
     /** True when the drag consumed the touch. */
     end(e: TouchEvent) {
-      if (state !== "pulling") return false;
+      if (state !== "pulling") {
+        claim?.release();
+        claim = null;
+        return false;
+      }
       state = "ignored";
+      claim?.release();
+      claim = null;
+      suppressNextClick();
       pull.release(e.type === "touchend" && ready);
       return true;
     },

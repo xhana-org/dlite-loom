@@ -31,9 +31,10 @@ export type Input = { Text:string } | { Paste:string } | { Submit:string } |
 export const start = (tab:string, size:Size, directory:string|null, account?:string|null, shell?:string) =>
   call<void>("terminal_start",{tab,...size,directory,account:account??undefined,shell});
 type TerminalUpdate = { revision:number; prefix:number; frame:Frame };
-/** What a reader holding the frame of `revision` (0: none) lacks; null when it is still the screen. */
-export const readFrame = (tab:string, revision:number) =>
-  call<TerminalUpdate|null>("terminal_frame",{tab,revision});
+/** What a reader holding the frame of `revision` (0: none) lacks; null when it is still the screen. With `wait`,
+ * a screen still the reader's is answered at the shell's next output, or null after a while without any. */
+export const readFrame = (tab:string, revision:number, wait = false) =>
+  call<TerminalUpdate|null>("terminal_frame",{tab,revision,wait});
 /** True when the screen is still the one of `revision`: the tab may stop reading until `onWake` names it. */
 export const rest = (tab:string, revision:number) => call<boolean>("terminal_rest",{tab,revision});
 /** Calls `wake` with a resting tab's id at its shell's next output. Resolves to the unsubscribe. */

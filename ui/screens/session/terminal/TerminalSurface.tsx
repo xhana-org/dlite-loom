@@ -46,8 +46,14 @@ export function TerminalSurface() {
     }
   });
 
-  createEffect(session.terminalFrame, next => {
-    if (next && pinned) requestAnimationFrame(() => scrollToActive(next));
+  // Only a shown tab has its rows in the document; a hidden one keeps the frame they come from. Shown again,
+  // it is where the user left it: at the end, or on the same line.
+  const shownFrame = () => session.active() ? session.terminalFrame() : undefined;
+  let top = 0, topFirst = 0;
+  createEffect(shownFrame, (next, before) => {
+    if (!next) return;
+    if (pinned) requestAnimationFrame(() => scrollToActive(next));
+    else if (!before) surface.scrollTop = top - (next.first - topFirst) * measure.getBoundingClientRect().height;
   });
 
   // A phone opens its keyboard at the next press of anything while a text field has the focus, so there only
@@ -175,7 +181,12 @@ export function TerminalSurface() {
   onSettled(() => {
     surface.addEventListener("click", activate, true);
     surface.addEventListener("keydown", activate, true);
-    const noteEnd = () => { pinned = atEnd(); };
+    const noteEnd = () => {
+      if (!surface.clientHeight) return;
+      pinned = atEnd();
+      top = surface.scrollTop;
+      topFirst = session.terminalFrame()?.first ?? 0;
+    };
     let lastHeight = 0;
     // The shell is as many columns wide as the view holds; the cell changes with the font size.
     const shrink = new ResizeObserver(() => {
@@ -201,8 +212,9 @@ export function TerminalSurface() {
     onClick={clickSurface} onWheel={wheelSurface} onMouseOver={hoverLink} onMouseLeave={clearLinkHover}>
     <div class={css.sheet}>
       <span class={css.measure} ref={measure}>M</span>
-      <For each={session.terminalFrame()?.rows ?? []} keyed={false}>{row =>
-        <div class={css.row}><Line row={row()} fixed /></div>}
+      {/* By row: a row held unchanged keeps its element as the lines above it scroll away. */}
+      <For each={shownFrame()?.rows ?? []}>{row =>
+        <div class={css.row}><Line row={row} fixed /></div>}
       </For>
       <span ref={caret} class={css.cursor} hidden={!session.terminalFrame()?.cursor} />
       {/* The syllable being composed is drawn at the cursor; the shell only gets it on commit. */}

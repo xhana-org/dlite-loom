@@ -15,7 +15,8 @@ import { SessionHeading } from "./SessionHeading";
 import * as css from "./Session.css";
 
 /** A terminal tab: a shell in the workspace's folder, for running commands. A hidden tab keeps
- * its shell and screen; it stops reading until shown or its shell prints. */
+ * its shell and the screen it read last, with no rows drawn; it reads again once shown, and its
+ * shell's output meanwhile lights the tab's LED. */
 export function Session(props: {
   compact: boolean;
   tab: string;
@@ -29,6 +30,8 @@ export function Session(props: {
   account?: string | null;
   /** The command is done: the shell shows its prompt again (`ok` unless it said the command failed), or has ended. */
   onCommandDone?: (ok: boolean) => void;
+  /** The shell printed while the tab is not shown. */
+  onUnseen?: () => void;
 }) {
   let root!: HTMLElement;
   let output!: HTMLDivElement;
@@ -41,6 +44,7 @@ export function Session(props: {
     command: () => props.command ?? null,
     account: () => props.account ?? null,
     onCommandDone: ok => props.onCommandDone?.(ok),
+    onUnseen: () => props.onUnseen?.(),
     previews: props.previews,
   });
 

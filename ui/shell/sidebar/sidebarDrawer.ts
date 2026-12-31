@@ -1,5 +1,4 @@
 import { createSignal, onSettled } from "solid-js";
-import { lifted } from "../../shared/interactions/drag";
 import { canPullFrom, framePull, followHorizontalDrag, settlesOpen } from "../../shared/interactions/horizontalPull";
 
 /** One drawer for the shell. Screens opt in with data-drawer-surface. */
@@ -55,14 +54,7 @@ export function createSidebarDrawer(mobile: () => boolean) {
 
   return {
     open, pulling, begin, end,
-    move: (e: TouchEvent) => {
-      if (lifted()) {
-        if (pulling()) settle(open());
-        else drag = undefined;
-        return;
-      }
-      drag?.move(e);
-    },
+    move: (e: TouchEvent) => drag?.move(e),
     show: () => settle(true),
     dismiss: () => settle(false),
     shadeRef: (el: HTMLElement) => { shade = el; },

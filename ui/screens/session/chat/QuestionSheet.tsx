@@ -12,6 +12,7 @@ import { modelPick, type QuestionStep } from "../../../services/agents";
 import { can } from "../../../services/host";
 import { ModelPicker } from "../../../shared/components/ModelPicker";
 import { stepFocus } from "../../../shared/interactions/arrows";
+import { claimGesture, suppressNextClick, type GestureClaim } from "../../../shared/interactions/gesture";
 import { placeSheet } from "../../../shared/interactions/sheetPlace";
 import { attachSheetPull, type SheetPullHandle } from "../../../shared/interactions/sheetPull";
 import { ensureRegistry, modelKey, pickedOf, readModelKeys, refreshOptions, registry } from "../../../shared/state/agentRegistry";
@@ -151,7 +152,6 @@ function QuestionForm(props: { key: string; waiting: () => Extract<Ask, { questi
       }
       void modelPick(s.models ?? []).then(k => { if (k) setModels(all => ({ ...all, [i]: k.key })); }, console.error);
     });
-    viewport.addEventListener("click", onClickCapture, true);
     window.addEventListener("resize", place);
     compactMedia.addEventListener("change", place);
     pullHandle = attachSheetPull(sheet, {
@@ -167,7 +167,6 @@ function QuestionForm(props: { key: string; waiting: () => Extract<Ask, { questi
       pullHandle = undefined;
       window.removeEventListener("resize", place);
       compactMedia.removeEventListener("change", place);
-      viewport.removeEventListener("click", onClickCapture, true);
       if (sheet.open) sheet.close();
     };
   });
@@ -292,7 +291,7 @@ function QuestionForm(props: { key: string; waiting: () => Extract<Ask, { questi
   let touchId: number | null = null;
   let startX = 0, startY = 0, lastX = 0, lastTime = 0, velocity = 0, offset = 0;
   let swipeState: "idle" | "waiting" | "swiping" | "ignored" = "idle";
-  let swallowClick = false;
+  let swipeClaim: GestureClaim | null = null;
 
   function setDragPx(px: number) {
     offset = px;
@@ -325,6 +324,8 @@ function QuestionForm(props: { key: string; waiting: () => Extract<Ask, { questi
     if (swipeState === "waiting") {
       if (Math.hypot(dx, dy) < SWIPE_SLOP) return;
       if (Math.abs(dx) >= Math.abs(dy) * 1.3) {
+        swipeClaim = claimGesture();
+        if (!swipeClaim) { swipeState = "ignored"; return; }
         swipeState = "swiping";
         clearAdvance();
         setDragging(() => true);
@@ -351,21 +352,15 @@ function QuestionForm(props: { key: string; waiting: () => Extract<Ask, { questi
       let target = step();
       if ((fling < -SWIPE_VELOCITY || offset < -threshold) && !last()) target = step() + 1;
       else if ((fling > SWIPE_VELOCITY || offset > threshold) && step() > 0) target = step() - 1;
-      swallowClick = true;
-      window.setTimeout(() => { swallowClick = false; }, 0);
+      suppressNextClick();
       setDragging(() => false);
       setDragPx(0);
       if (target !== step()) go(target);
     }
+    swipeClaim?.release();
+    swipeClaim = null;
     touchId = null;
     swipeState = "idle";
-  }
-
-  function onClickCapture(e: MouseEvent) {
-    if (swallowClick) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
   }
 
   return <dialog ref={el => { sheet = el; }} class={css.sheet} aria-label="선택"

@@ -16,6 +16,8 @@ import {
   type PermissionAsk,
   type Questionnaire,
   type Status,
+  type ChatChange,
+  type Reading,
   type Turn,
   type Waiting,
 } from "../../../services/agents";
@@ -163,6 +165,26 @@ export function useAgentChat(options: AgentChatOptions) {
     }
   }
 
+  /** Holds what `result` brought, `live` being the turn in progress it leaves (`mergeLive`). */
+  function take(result: Reading, live: Turn | null) {
+    const received = keep(holding, result);
+    const next = options.active() ? received : trimHistory(received, received.turns.length);
+    if (next.turns !== holding.turns || next.first !== holding.first) setHeld(() => next);
+    holding = next;
+    latestTail = live;
+    if (options.active()) setLive(() => live);
+    if (result.status) applyStatus(result.status);
+  }
+
+  /** Takes a change the host sent along when it starts where this reader stands; false leaves it to a read. */
+  function takeStep({ base, step }: ChatChange): boolean {
+    if (!step || reading || base !== holding.cursor.tail || step.history.epoch !== holding.cursor.epoch) return false;
+    const live = mergeLive(holding, latestTail, step);
+    if (live === undefined) return false;
+    take(step, live);
+    return true;
+  }
+
   /** One outstanding read and one wakeup. Inactive tabs get activity through the sidebar. */
   async function read() {
     if (following === null || disposed) return;
@@ -195,13 +217,7 @@ export function useAgentChat(options: AgentChatOptions) {
           again = true;
           continue;
         }
-        const received = keep(holding, result);
-        const next = options.active() ? received : trimHistory(received, received.turns.length);
-        if (next.turns !== holding.turns || next.first !== holding.first) setHeld(() => next);
-        holding = next;
-        latestTail = live;
-        if (options.active()) setLive(() => live);
-        if (result.status) applyStatus(result.status);
+        take(result, live);
       } while (again && !disposed && options.active());
       setLoaded(() => true);
     } catch (e) {
@@ -408,7 +424,10 @@ export function useAgentChat(options: AgentChatOptions) {
     setLive(() => latestTail);
     const release = observeChat(tab, {
       invalidate,
-      refresh() { following = tab; void read(); },
+      refresh(change) {
+        following = tab;
+        if (!change || !takeStep(change)) void read();
+      },
       failed(reason) {
         invalidate();
         // A restarted host can reuse an old sequence number. Request a full live turn.

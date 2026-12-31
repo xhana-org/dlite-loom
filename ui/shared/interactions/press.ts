@@ -1,3 +1,4 @@
+import { claimGesture, suppressNextClick, type GestureClaim } from "./gesture.ts";
 import "./press.css";
 
 // 누르기 제스처 기계장치 하나 — 끌기와 길게 누르기가 같은 길로 시작하고 끝난다.
@@ -34,9 +35,12 @@ export function press(e: PointerEvent, h: PressHandlers): () => void {
   const { pointerId, clientX: x, clientY: y } = e;
   let phase: "waiting" | "held" | "dragging" | "done" = "waiting";
   let started = false;
+  let claim: GestureClaim | null = null;
   let timer = touch ? window.setTimeout(onHold, PRESS.holdMs) : undefined;
 
   function begin() {
+    claim = claimGesture();
+    if (!claim) { finish(false); return false; }
     if (h.start?.() === false) { finish(false); return false; }
     started = Boolean(h.start);
     window.getSelection()?.removeAllRanges();
@@ -69,7 +73,7 @@ export function press(e: PointerEvent, h: PressHandlers): () => void {
     const held = phase === "held", dragged = phase === "dragging";
     finish(dragged);
     // 끌었거나 길게 누른 손은 탭이 아니다 — 뒤따르는 click이 행을 열거나 막 뜬 메뉴 항목을 누르지 않게 삼킨다.
-    if (dragged || held) swallowClick(touch ? 400 : 0);
+    if (dragged || held) suppressNextClick(touch ? 400 : 0);
     if (held) h.hold?.(x, y);
   }
   function onCancel(ev: PointerEvent) {
@@ -99,6 +103,8 @@ export function press(e: PointerEvent, h: PressHandlers): () => void {
   function finish(commit: boolean) {
     if (phase === "done") return;
     phase = "done";
+    claim?.release();
+    claim = null;
     delete document.documentElement.dataset.pressing;
     if (timer !== undefined) window.clearTimeout(timer);
     window.removeEventListener("pointermove", onMove, true);
@@ -122,19 +128,4 @@ export function press(e: PointerEvent, h: PressHandlers): () => void {
   window.addEventListener("selectstart", onSelect, true);
   if (touch) window.addEventListener("contextmenu", onMenu, true);
   return () => finish(false);
-}
-
-/** 브라우저가 손을 뗀 뒤 만드는 click 하나를 삼킨다. 마우스의 click은 같은 차례에 오고 터치의 click은 조금 늦게 오니, 그만큼만 기다린다. */
-function swallowClick(wait: number) {
-  const swallow = (ev: Event) => { ev.preventDefault(); ev.stopPropagation(); done(); };
-  const done = () => {
-    window.clearTimeout(timer);
-    window.removeEventListener("click", swallow, true);
-    window.removeEventListener("pointerdown", done, true);
-    window.removeEventListener("touchstart", done, true);
-  };
-  const timer = window.setTimeout(done, wait);
-  window.addEventListener("click", swallow, true);
-  window.addEventListener("pointerdown", done, true);
-  window.addEventListener("touchstart", done, true);
 }

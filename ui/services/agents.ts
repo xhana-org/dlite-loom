@@ -164,7 +164,9 @@ export const answerQuestions = (tab:string, question:string, answers:string[]|nu
 export const setOption = (tab:string, id:string, value:OptionValue) => call<void>("agent_set_config",{tab,id,value});
 export const followAgent = (tab:string) => call<void>("agent_follow", { tab });
 export const unfollowAgent = (tab:string) => call<void>("agent_unfollow", { tab });
-export const onChatChanged = (changed:(tab:string)=>void) => listen<string>("agent-chat-changed", changed);
+/** A tab's session published a change; `step` is what a reader that read up to `seq` `base` lacks, when the host has it. */
+export type ChatChange = { tab:string; base?:number; step?:Reading };
+export const onChatChanged = (changed:(change:ChatChange)=>void) => listen<ChatChange>("agent-chat-changed", changed);
 export const readAgent = (tab:string, cursor:ChatCursor, window: {
   live?: number; text?: ChatTextCursor; before?: number;
 }) => call<Reading|null>("agent_chat", { tab, cursor, window });

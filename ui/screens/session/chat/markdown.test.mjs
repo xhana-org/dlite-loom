@@ -119,9 +119,25 @@ test("a stray dollar cannot claim the contents of a code span", () => {
 test("renderBlocks gives the HTML of renderMarkdown at every length of a growing reply", () => {
   const reply = "# T\n\npara $x^2$, [ref] and `a/b.ts`\n\n- a\n\n- b\n  1. c\n\n> quote\n> more\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n" +
     "```ts\nconst a = 1;\n\nconst b = 2;\n```\n\n$$\na\n\nb\n$$\n\nSetext\n===\n\n[link](ui/x.ts) **b**\n\n    indented\n\n---\n\n<b>raw</b>\n\n[ref]: https://e.com\n\nend";
+  let grown;
   for (let n = 0; n <= reply.length; n++) {
     const text = reply.slice(0, n);
-    assert.equal(renderBlocks(text).join(""), renderMarkdown(text));
+    assert.equal(renderBlocks(text).html.join(""), renderMarkdown(text));
+    // Going on from the blocks of the shorter text parses only its end, to the same HTML.
+    grown = renderBlocks(text, grown);
+    assert.equal(grown.html.join(""), renderMarkdown(text), `at ${n}`);
   }
-  assert.deepEqual(renderBlocks("one\n\ntwo").slice(0, 1), renderBlocks("one\n\ntwo more").slice(0, 1));
+  for (const step of [3, 7, 40]) {
+    let blocks;
+    for (let n = 0; n <= reply.length; n += step) blocks = renderBlocks(reply.slice(0, n), blocks);
+    blocks = renderBlocks(reply, blocks);
+    assert.equal(blocks.html.join(""), renderMarkdown(reply));
+  }
+  // Only the last block, or an open display from where it opens, is left to parse again.
+  assert.deepEqual((({ last, kept }) => [last, kept])(renderBlocks("a\n\nb\n\nc")), [6, 2]);
+  assert.deepEqual((({ last, kept }) => [last, kept])(renderBlocks("x\n\n$$\na\n\nb")), [3, 1]);
+  assert.equal(renderBlocks("[r]\n\n[r]: /a").kept, 0);
+  const one = renderBlocks("one\n\ntwo");
+  assert.deepEqual(one.html.slice(0, 1), renderBlocks("one\n\ntwo more", one).html.slice(0, 1));
+  assert.equal(renderBlocks("one\r\n\r\ntwo\r\nthree", renderBlocks("one\r\n\r\ntwo")).html.join(""), renderMarkdown("one\r\n\r\ntwo\r\nthree"));
 });

@@ -21,6 +21,7 @@ import { createRolePreview, showsIdentity } from "./rolePreview";
 import { animation } from "../../shared/tokens/theme.css";
 import { responsive } from "../../shared/tokens/responsive";
 import { openMenu } from "../../shared/interactions/contextMenu";
+import { isGestureClaimed } from "../../shared/interactions/gesture";
 import { postNotice } from "../../shared/interactions/notices";
 import { shellNotices } from "../notices";
 import { dragSource, dropZone, type DragItem } from "../../shared/interactions/drag";
@@ -180,7 +181,6 @@ export function Sidebar(props:{
     el.style.setProperty("--sidebar-row-order", String(revealIndex++));
   }
   let swipe: ReturnType<typeof roles.swipe> | undefined;
-  let handled = false;
   type RowKind = "workspace" | "tab";
   function rowMenu(x:number, y:number, kind:RowKind, id:string) {
     if (!activeHost.canNow("manage")) return;
@@ -192,9 +192,8 @@ export function Sidebar(props:{
   function contextMenu(e:MouseEvent, kind:RowKind, id:string) {
     e.stopPropagation();
     e.preventDefault();
-    if(handled)return;
+    if (isGestureClaimed()) return;
     swipe = undefined;
-    handled = true;
     rowMenu(e.clientX,e.clientY,kind,id);
   }
   function beginSwipe(e: TouchEvent, workspaceId: string, item: Tab, track: HTMLElement, actions: HTMLElement, label: HTMLElement | null) {
@@ -208,7 +207,6 @@ export function Sidebar(props:{
     const preview = roles.swipe(e, item, travel, progress => {
       if (!active) {
         active = true;
-        handled = true;
         if (actionsWidth > 0 && preview.target === item.id) {
           track.style.setProperty("--actions-width", `${actionsWidth}px`);
           track.dataset.swiping = "";
@@ -467,10 +465,9 @@ export function Sidebar(props:{
         const managing = () => isManaging(w().id);
         return <li class={css.workspace} data-drag-id={w().id} data-active={w().id === props.layout.active ? "" : undefined}>
           <div class={css.row} data-kind="workspace" data-active={w().id === props.layout.active ? "" : undefined}
-            onPointerDown={e => { handled = false; beginDrag(e, { kind: "workspace", id: w().id }, "workspace"); }}
+            onPointerDown={e => beginDrag(e, { kind: "workspace", id: w().id }, "workspace")}
             onContextMenu={e => contextMenu(e,"workspace",w().id)}
-            onClick={e => {
-              if(handled && e.detail)return;
+            onClick={() => {
               roles.dismiss();
               const workspace = w();
               if (props.layout.active === workspace.id && !workspace.collapsed) {
@@ -527,16 +524,14 @@ export function Sidebar(props:{
                   data-branch={foldedActive() && w().id === props.layout.active ? "" : undefined}
                   onPointerDown={e => {
                     const tab = t();
-                    handled = false;
                     beginDrag(e, { kind: tab.parent ? "worker" : "tab", id: tab.id }, "tab");
                   }}
                   onTouchStart={e => beginSwipe(e, w().id, t(), track, actions, canPeek() ? label : null)}
                   onTouchMove={e => swipe?.move(e)}
                   onTouchEnd={endSwipe} onTouchCancel={endSwipe}
                   onContextMenu={e => contextMenu(e,"tab",t().id)}
-                  onClick={e => {
+                  onClick={() => {
                     const tab = t();
-                    if(handled && e.detail)return;
                     roles.dismiss();
                     if (shown() && children().length) {
                       props.change(l => ops.toggleWorkers(l, tab.id));

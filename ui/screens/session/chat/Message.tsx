@@ -14,7 +14,7 @@ import { originLabel } from "../labels";
 import { CodePreview } from "../preview/CodePreview";
 import { lineDiff } from "./diff";
 import { Prose } from "./Prose";
-import { renderBlocks, renderMarkdown } from "./markdown";
+import { renderBlocks, renderMarkdown, type Blocks } from "./markdown";
 import {
   foldSettingKeyForToolKind,
   foldSettingKeysForGroup,
@@ -179,10 +179,11 @@ export function Message(props: {
       </div>}
     </Match>
     <Match when={props.entry.kind === "message" && props.entry}>{entry =>
-      <Reply text={entry().text} live={props.live} copyItemIndex={props.copyItemIndex} copyItem={props.copyItem} />}
+      <Reply entry={entry()} live={props.live} copyItemIndex={props.copyItemIndex} copyItem={props.copyItem} />}
     </Match>
-    <Match when={props.entry.kind === "thought" && setting("chat.foldThought") !== "hide" && props.entry}>{entry =>
-      <Fold
+    <Match when={props.entry.kind === "thought" && setting("chat.foldThought") !== "hide" && props.entry}>{entry => {
+      const html = createMarkdown(entry, () => props.live);
+      return <Fold
         folds={props.folds}
         identity={entry()}
         kind="thought"
@@ -192,8 +193,9 @@ export function Message(props: {
         copyItem={props.copyItem}
         summary={<span class={css.toolTitle}>생각</span>}
       >
-        <Prose html={renderMarkdown(entry().text)} plain />
-      </Fold>}
+        <Prose html={html()} plain />
+      </Fold>;
+    }}
     </Match>
     <Match when={props.entry.kind === "tool" && props.entry}>{entry =>
       <Tool
@@ -305,9 +307,29 @@ export function Message(props: {
   </Switch>;
 }
 
+/** Finished entries' Markdown, by entry: rendered once for as long as the entry is held, however often its turn
+ * scrolls out of the page and back. */
+const finished = new WeakMap<object, string>();
+
+/** An entry's Markdown as HTML: a finished one's once, a growing one's in blocks, parsing again only what may still
+ * change. */
+function createMarkdown(entry: () => { text: string }, live: () => boolean) {
+  const rendered = createMemo<Blocks | string>(before => {
+    const source = entry();
+    if (live()) return renderBlocks(source.text, typeof before === "object" ? before : undefined);
+    let html = finished.get(source);
+    if (html === undefined) finished.set(source, html = renderMarkdown(source.text));
+    return html;
+  }, { name: "Message.markdown" });
+  return () => {
+    const value = rendered();
+    return typeof value === "string" ? value : value.html;
+  };
+}
+
 /** The agent's reply as Markdown. */
-function Reply(props: { text: string; live: boolean; copyItemIndex?: number; copyItem?: CopyItemState | null }) {
-  const html = createMemo(() => props.live ? renderBlocks(props.text) : renderMarkdown(props.text), { name: "Message.reply" });
+function Reply(props: { entry: { text: string }; live: boolean; copyItemIndex?: number; copyItem?: CopyItemState | null }) {
+  const html = createMarkdown(() => props.entry, () => props.live);
   return <article
     class={css.message}
     data-kind="message"

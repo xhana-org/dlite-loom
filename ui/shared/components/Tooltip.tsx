@@ -1,5 +1,6 @@
 import Info from "@lucide/solid/icons/info";
 import { createEffect, createSignal, onSettled, Show, type Component } from "solid-js";
+import { isGestureClaimed } from "../interactions/gesture";
 import * as css from "./Tooltip.css";
 
 export interface TooltipAction {
@@ -129,14 +130,20 @@ export function Tooltip() {
         hide();
         press = { x:event.clientX, y:event.clientY, tap:true };
         anchor = next;
-        timer = window.setTimeout(() => { pressed = true; pinned = true; press = null; reveal(next); }, HOLD_MS);
+        timer = window.setTimeout(() => {
+          if (isGestureClaimed()) { hide(); return; }
+          pressed = true; pinned = true; press = null; reveal(next);
+        }, HOLD_MS);
         return;
       }
       hide();
       if (!next || !read(next)) return;
       press = { x:event.clientX, y:event.clientY, tap:false };
       anchor = next;
-      timer = window.setTimeout(() => { pressed = true; press = null; reveal(next); }, HOLD_MS);
+      timer = window.setTimeout(() => {
+        if (isGestureClaimed()) { hide(); return; }
+        pressed = true; press = null; reveal(next);
+      }, HOLD_MS);
     }
     function move(event: PointerEvent) {
       if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) {
@@ -145,6 +152,11 @@ export function Tooltip() {
       }
     }
     function up() {
+      if (isGestureClaimed()) {
+        press = null;
+        hide();
+        return;
+      }
       if (press?.tap && anchor) {
         const target = anchor;
         press = null;

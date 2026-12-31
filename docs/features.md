@@ -62,8 +62,8 @@
 | 명령 | 권한 | 인자 → 결과 | 설명 |
 | --- | --- | --- | --- |
 | `terminal_start` | Manage | `{tab, shell?, cols, rows, directory, account?}` → — | 탭의 셸을 폴더에서 시작(이미 실행 중이면 그대로). `shell`은 그 탭만의 셸 이름이나 경로(`""`이면 이 컴퓨터가 고른 셸), 없으면 설정 `terminal.shell`. 그런 셸이 없으면 `shell`. `account`면 그 계정 에이전트 CLI로 로그인되는 환경으로(에이전트 자기 계정은 셸 그대로, 없는 계정 `NO_ACCOUNT`). 세션 최대 64 |
-| `terminal_frame` | View | `{tab, revision}` → `{revision, prefix, frame}` \| null | 리더가 가진 리비전 이후의 화면. 앞쪽 같은 행은 `prefix`만큼 생략, 그대로면 `null`. `frame.command_line`은 프롬프트에 입력된 줄 `{text, cursor}`, 프롬프트가 아니거나 알 수 없으면 `null` |
-| `terminal_rest` | View | `{tab, revision}` → bool | 화면이 그대로면 `true`, 다음 셸 출력에 `terminal-wake` 1회 |
+| `terminal_frame` | View | `{tab, revision, wait?}` → `{revision, prefix, frame}` \| null | 리더가 가진 리비전 이후의 화면. 앞쪽 같은 행은 `prefix`만큼 생략(줄 번호 `frame.first + i`로 맞춘 행), 그대로면 `null`. `wait`이면 그대로인 화면은 다음 셸 출력(16ms 모아서)까지 최대 20초 기다렸다 답하고, 셸이 없으면 `closed`. `frame.command_line`은 프롬프트에 입력된 줄 `{text, cursor}`, 프롬프트가 아니거나 알 수 없으면 `null` |
+| `terminal_rest` | View | `{tab, revision}` → bool | 화면이 그대로면 `true`, 다음 셸 출력에 `terminal-wake` 1회. 숨은 탭이 새 출력을 LED로 알리는 데 쓴다 |
 | `terminal_input` | Manage | `{tab, input}` → — | `Text`·`Paste`·`Submit`·`Edit`(셸 커서 이동·지우기·넣기를 한 번에)·`Key`·`Click`·`Wheel`·`Resize`. 다른 기기가 5초 내 입력 중이면 `held` |
 | `terminal_link` | Manage | `{tab, target}` → 미리보기 \| null | 현재 화면에 링크로 보이는 대상만 열기 |
 | `command_history` | Manage | — → `[revision, [명령어]]` | 터미널 프롬프트에서 실행한 명령어, 오래된 순 |
@@ -87,7 +87,7 @@
 | `fs_paste` | Manage | `{source, dest_dir, cut}` → 새 경로 | 붙여넣기(복사, `cut`이면 이동). 같은 이름이 있으면 `이름 (2)`처럼 비어 있는 이름으로, 폴더를 자기 안으로는 `CYCLE` |
 | `file_preview` | Manage | `{path, base}` → 미리보기 | 폴더 탭·주소창·북마크에서 고른 경로 읽기. 대화·터미널 언급 여부를 묻지 않음(링크는 `agent_link`·`terminal_link`가 언급된 대상만). 상대 경로는 `base` 기준, `base`가 없으면 절대 경로만. 웹 주소는 거절 |
 | `code_definition` · `code_references` · `code_implementations` | Manage | `{root?, name?, path?, line?, column?, limit?}` → `{root, name, total, other, hits: [{file, line, column, end, kind, tier, first, lines}]}` | `root`(없으면 `path`가 든 저장소: 가장 가까운 `.git` 폴더, 없으면 그 폴더, `file`은 그 기준) 폴더 코드에서 정의·참조·구현 찾기. `path`와 `line`(0부터)이 있으면 인덱스가 그 자리에 가진 이름(`column` 없으면 그 줄의 정의 → 구현 → 참조 순 첫 이름, 있으면 그 열이나 바로 앞 열에 선 이름만. 가까운 이름으로 옮기지 않는다), 아니면 `name`(`path`가 있으면 그 파일 기준 순위, import로 이어지지 않은 후보는 그 파일의 언어 계열(`language.toml`의 `family`)만. 계열 안에 없으면 전부). `tier`는 정의 `local`·`file`·`imported`·`folder`·`workspace`(`local`·`file`이 있으면 그것만, 없으면 `imported`가 먼저고 나머지도 남긴다), 참조·구현 `importer`·`file`·`other`. 이 명령들은 참조를 빼지 않으므로 `other`(뺀 참조 수)는 0. `end`는 정의·구현이면 선언 전체(`@definition.*`·`@reference.implementation`이 감싼 노드)의 마지막 줄, 참조면 `line`. `lines`는 `first`줄부터: 정의·구현은 6줄 이하면 선언 전체, 더 길면 첫 4줄, 참조는 앞뒤 한 줄씩. `limit` 기본 50, 최대 500. 처음 묻는 폴더는 인덱싱이 끝나야 답한다. 폴더가 아니면 `NO_FOLDER`, 파일이 없으면 `NO_FILE`, 자리에 이름이 없으면 `NO_SYMBOL`, 어댑터가 읽지 못하는 파일의 자리면 `UNSUPPORTED` |
-| `syntax_spans` | View | `{lang, text, from?, to?}` → 줄별 `[시작, 끝, 종류, …]` 또는 null | 구문 강조. `lang`은 경로나 언어 이름(별칭·파일명·확장자로 어댑터를 찾음). 파싱은 처음부터, 돌려주는 것은 `from..to`줄(없으면 전부). 오프셋은 UTF-16, 종류는 `SYNTAX_KINDS`의 자리. 모르는 언어는 null, 2 MiB 초과는 `large` |
+| `syntax_spans` | View | `{asks: [{lang, text, from?, to?}]}` → 물음마다 줄별 `[시작, 끝, 종류, …]` 또는 null | 구문 강조. 한 화면이 같이 칠할 것을 한 번에 묻는다(최대 32개, 넘으면 `SIZE`). `lang`은 경로나 언어 이름(별칭·파일명·확장자로 어댑터를 찾음). 파싱은 처음부터, 돌려주는 것은 `from..to`줄(없으면 전부). 오프셋은 UTF-16, 종류는 `SYNTAX_KINDS`의 자리. 모르는 언어와 2 MiB 초과는 null |
 
 ### 3.4 Git — `ui/services/git.ts`
 
@@ -149,7 +149,7 @@
 
 | 이벤트 | data | 권한 | 의미 |
 | --- | --- | --- | --- |
-| `agent-chat-changed` | 탭 id | View | 구독한 탭의 상세 스냅샷 게시. 리더는 `agent_chat`으로 읽음 |
+| `agent-chat-changed` | `{tab, base?, step?}` | View | 구독한 탭의 상세 스냅샷 게시. `step`은 `seq`가 `base`인 스냅샷까지 읽은 리더가 받을 `agent_chat` 답과 같은 꼴이라 그대로 적용하고, 그 자리가 아닌 리더나 `step`이 없을 때(새 epoch)는 `agent_chat`으로 읽음 |
 | `agent-activity-changed` | `{tab, activity}` | View | 첫 발행·활동 변경·세션 해제 시 전달. `activity` `{busy, waiting, answered_ms}`는 사이드바 점·응답 시각용으로, 열지 않은 탭도 받는다(`waiting`은 그룹 워커의 대기 포함). 처음 보는 탭은 `agent_activities`로 읽음 |
 | `terminal-wake` | 탭 | View | 휴면 중인 터미널 탭에 새 출력 |
 | `command-history-changed` | 리비전 | View | 명령어 히스토리가 바뀜 |

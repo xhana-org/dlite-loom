@@ -155,6 +155,10 @@ export function MainShell(props: { splash: JSX.Element }) {
     const shown = screen() === "session" && tab === (latest && tabs.current(latest)?.tab?.id);
     dot(tab, tabs.nextActivity(dots[tab], state, shown));
   }
+  // A tab on screen has nothing new left to tell.
+  createEffect(() => screen() === "session" ? shownTab() : null, tab => {
+    if (tab && dots[tab] === "done") dot(tab, undefined);
+  });
 
   const [answeredAt, setAnsweredAt] = createSignal<Record<string, number>>({});
   let answeredMap: Record<string, number> = {};
@@ -187,7 +191,6 @@ export function MainShell(props: { splash: JSX.Element }) {
       dot(id, undefined);
       noteAnswered(id, null);
     }
-    if (tab && dots[tab] === "done") dot(tab, undefined);
     setOpened(list => {
       const kept = removed.length ? list.filter(id => !removed.includes(id)) : list;
       return tab && !kept.includes(tab) ? [...kept, tab] : kept;
@@ -294,7 +297,6 @@ export function MainShell(props: { splash: JSX.Element }) {
   function openTab(tab: string, drawerAction: "keep" | "close" = "keep") {
     if (drawerAction === "close") dismiss();
     change(l => tabs.selectTab(l, tab));
-    if (dots[tab] === "done") dot(tab, undefined);
     setScreen(() => "session");
   }
 
@@ -493,7 +495,8 @@ export function MainShell(props: { splash: JSX.Element }) {
                   compact={mobile()} previews={previews}
                   command={commands()[tab]?.command ?? null}
                   account={commands()[tab]?.account ?? null}
-                  onCommandDone={ok => commandDone(tab, ok)} /></Firewall>
+                  onCommandDone={ok => commandDone(tab, ok)}
+                  onUnseen={() => dot(tab, "done")} /></Firewall>
               </Show>;
             }}
           </SessionStage>

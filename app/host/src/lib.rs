@@ -575,14 +575,18 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     let core = Arc::new_cyclic(|weak: &std::sync::Weak<Core>| Core {
         poll: poll.clone(),
         activity: loom_user_activity::UserActivity::new(move || poll.notify_one()),
-        // Each published change of a tab's agent session wakes its readers; what happened in one
-        // goes to the notifications.
+        // Each published change of a tab's agent session goes to its readers, as the step from the
+        // snapshot before it when there is one; what happened in one goes to the notifications.
         agents: Arc::new(Agents::new(acp.clone(), agents_data, scheduler.clone(), {
             let weak = weak.clone();
             move |tab, change: loom_agent_session::Change| {
                 if let Some(core) = weak.upgrade() {
                     if let Some(host) = core.host.get() {
-                        host.publish_where(Event { name: "agent-chat-changed", access: Access::Device(Scope::View), data: json!(tab) },
+                        let data = match core.agents.step(tab) {
+                            Some((base, step)) => json!({ "tab": tab, "base": base, "step": step }),
+                            None => json!({ "tab": tab }),
+                        };
+                        host.publish_where(Event { name: "agent-chat-changed", access: Access::Device(Scope::View), data },
                             |subscriber| subscriber.chats.follows(tab));
                     }
                     if let Some(activity) = change.activity {

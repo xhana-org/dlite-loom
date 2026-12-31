@@ -28,7 +28,7 @@ test("subscribe before first read, refresh after reconnect and release only afte
       return new Promise((resolve, reject) => openings.push({ resolve, reject }));
     },
     watchStatus(fn) { link = fn; fn({link:"open"}); },
-    onChatChanged(fn) { wake = fn; },
+    onChatChanged(fn) { wake = tab => fn({ tab }); },
     followAgent(tab) { log.push("follow " + tab); return new Promise(resolve => replies.push(resolve)); },
     async unfollowAgent(tab) { log.push("release " + tab); },
   };

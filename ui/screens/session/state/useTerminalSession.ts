@@ -25,10 +25,13 @@ const FALLBACK_COLUMNS = 80;
 const MIN_COLUMNS = 10;
 const MAX_COLUMNS = 320;
 
-/** How often a hidden tab with a command to run reads its frame (it waits for the shell's prompt). */
+/** How often a hidden tab with a command to run reads its frame (it waits for the shell's prompt). Any other
+ * hidden tab reads nothing: it keeps the screen it has, and its shell's next output only lights its LED. */
 const HIDDEN_READ_MS = 1000;
 /** A shell has drawn what it was sent after this long; an earlier screen may still show the line before it. */
 const ECHO_MS = 250;
+/** A read the link was too busy for is asked again after this long. */
+const RETRY_MS = 250;
 const NO_KEYS = { ctrl: false, alt: false };
 
 export interface TerminalSessionOptions {
@@ -42,6 +45,8 @@ export interface TerminalSessionOptions {
   account?: () => string | null;
   /** The command is done: the shell shows its prompt again (`ok` unless it said the command failed), or has ended. */
   onCommandDone?: (ok: boolean) => void;
+  /** The shell printed while the tab is not shown. */
+  onUnseen?: () => void;
   previews?: SessionPreviews;
 }
 
@@ -80,7 +85,6 @@ export function useTerminalSession(options: TerminalSessionOptions) {
   let openingLink = false;
   let fastUntil = 0;
   let polling = false;
-  let hiddenRead = 0;
   let resting = false;
   let listening = false;
   let woken = false;
@@ -91,12 +95,12 @@ export function useTerminalSession(options: TerminalSessionOptions) {
   /** The tab's first command: typed, running in the shell, done. */
   let command: "typed" | "running" | "done" | undefined;
 
+  /** Reads on from rest: `now`, or after `HIDDEN_READ_MS` for a hidden tab its shell's output woke. */
   function wake(now = false) {
-    if (now) hiddenRead = 0;
     if (!resting || disposed) return;
     resting = false;
     clearTimeout(timer);
-    timer = window.setTimeout(poll, 0);
+    timer = window.setTimeout(poll, now || options.active() ? 0 : HIDDEN_READ_MS);
   }
 
   function navigate() {
@@ -279,17 +283,28 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     if (disposed || polling) return;
     polling = true;
     try {
-      const root = options.anchor();
-      const shown = !!root.clientHeight;
-      if ((shown || performance.now() - hiddenRead >= HIDDEN_READ_MS) && (!isSelectingOutput() || !revision)) {
-        if (!shown) hiddenRead = performance.now();
+      const shown = options.active();
+      // Hidden with a screen and no command to see through: hear the next output once, then wait to be shown.
+      if (!shown && revision && !(options.command?.() && command !== "done")) {
+        resting = true;
+        if (listening && !await rest(options.tab(), revision).catch(() => true) && !disposed) options.onUnseen?.();
+        return;
+      }
+      let wait = false;
+      if (!isSelectingOutput() || !revision) {
         const base = terminalFrame();
         const asked = revision, askedAt = performance.now(), ran = command === "running";
-        const update = await readFrame(options.tab(), asked);
+        // Caught up with nothing typed on its way and no command to type: the read waits for the shell's next output.
+        wait = shown && !!asked && !sentAt && (ran || !options.command?.());
+        const update = await readFrame(options.tab(), asked, wait);
         if (disposed) return;
         if (update && asked === revision) {
           const next = update.frame;
-          if (update.prefix) next.rows = base!.rows.slice(0, update.prefix).concat(next.rows);
+          // The rows held unchanged, line for line: the update starts where they end.
+          if (update.prefix) {
+            const from = next.first - base!.first;
+            next.rows = base!.rows.slice(from, from + update.prefix).concat(next.rows);
+          }
           revision = update.revision;
           setTerminalFrame(() => next);
           readLine(next, askedAt);
@@ -303,9 +318,9 @@ export function useTerminalSession(options: TerminalSessionOptions) {
           readLine(base, askedAt);
           runCommand(base, ran);
         }
-        // Caught up (a shown tab whose read brought nothing new, a hidden tab after any read) with no command
-        // to type or just typed: rest until the shell prints again; `terminal-wake`, input and showing the tab read on.
-        if (listening && !sentAt && (!shown || !update) && (ran || !options.command?.())) {
+        // A hidden tab seeing its command through rests until the shell prints again; `terminal-wake` and
+        // showing the tab read on.
+        if (!shown && ran && listening && !sentAt) {
           woken = false;
           if (await rest(options.tab(), revision).catch(() => false)) {
             if (disposed) return;
@@ -316,9 +331,12 @@ export function useTerminalSession(options: TerminalSessionOptions) {
           }
         }
       }
-      timer = window.setTimeout(poll, !root.clientHeight ? 300 : performance.now() < fastUntil ? 16 : 50);
+      timer = window.setTimeout(poll, !shown ? HIDDEN_READ_MS : wait ? 0 : performance.now() < fastUntil ? 16 : 50);
     } catch (reason) {
-      fail(reason);
+      if (disposed) return;
+      // A call the link could not take or confirm says nothing of the shell: read again.
+      if (reason === "BUSY" || reason === "UNCONFIRMED") timer = window.setTimeout(poll, RETRY_MS);
+      else fail(reason);
     } finally {
       polling = false;
     }

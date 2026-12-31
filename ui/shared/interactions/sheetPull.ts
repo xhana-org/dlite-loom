@@ -1,3 +1,5 @@
+import { claimGesture, suppressNextClick, type GestureClaim } from "./gesture.ts";
+
 /** CSS custom property driven during pull-down gestures on bottom sheets. */
 export const SHEET_PULL_VAR = "--sheet-pull";
 
@@ -52,6 +54,7 @@ function hasScrolledAncestor(target: EventTarget | null, boundary: HTMLElement):
 export function attachSheetPull(element: HTMLElement, options: SheetPullOptions): SheetPullHandle {
   let startX = 0, startY = 0, startAt = 0, pull = 0;
   let state: "idle" | "undecided" | "pulling" | "scrolling" = "idle";
+  let claim: GestureClaim | null = null;
   let leaving = false;
   let leaveTimer: number | undefined;
   let leaveListener: ((e: TransitionEvent) => void) | undefined;
@@ -69,6 +72,8 @@ export function attachSheetPull(element: HTMLElement, options: SheetPullOptions)
 
   function reset() {
     clearLeaveWait();
+    claim?.release();
+    claim = null;
     leaving = false;
     state = "idle";
     pull = 0;
@@ -129,6 +134,11 @@ export function attachSheetPull(element: HTMLElement, options: SheetPullOptions)
         state = "scrolling";
         return;
       }
+      claim = claimGesture();
+      if (!claim) {
+        state = "scrolling";
+        return;
+      }
       state = "pulling";
       startY = touch.clientY;
       startAt = event.timeStamp;
@@ -141,10 +151,15 @@ export function attachSheetPull(element: HTMLElement, options: SheetPullOptions)
 
   const end = (event: TouchEvent) => {
     if (state !== "pulling") {
+      claim?.release();
+      claim = null;
       state = "idle";
       return;
     }
     state = "idle";
+    claim?.release();
+    claim = null;
+    suppressNextClick();
     delete element.dataset.pulling;
     const speed = pull / Math.max(1, event.timeStamp - startAt);
     if (event.type === "touchend" && shouldDismissSheet(pull, element.offsetHeight, speed)) {
@@ -164,6 +179,8 @@ export function attachSheetPull(element: HTMLElement, options: SheetPullOptions)
     reset,
     stop() {
       clearLeaveWait();
+      claim?.release();
+      claim = null;
       element.removeEventListener("touchstart", begin);
       element.removeEventListener("touchmove", move);
       element.removeEventListener("touchend", end);

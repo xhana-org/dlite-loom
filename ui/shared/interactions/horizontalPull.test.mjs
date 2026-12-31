@@ -211,3 +211,18 @@ test("swallowClick drops a trailing synthetic click but releases on the next tap
   dispatch("touchstart");
   assert.equal(dispatch("click"), false);
 });
+
+test("competing horizontal pulls yield to whichever claims ownership first", () => {
+  const touch = (clientX, timeStamp) => ({
+    touches: [{ identifier: 1, clientX, clientY: 0 }], timeStamp,
+  });
+  const aMoves = [], bMoves = [];
+  const inner = followHorizontalDrag(touch(0, 0), 1, { move: x => aMoves.push(x), release() {} });
+  const outer = followHorizontalDrag(touch(0, 0), 1, { move: x => bMoves.push(x), release() {} });
+  inner.move(touch(24, 20));
+  outer.move(touch(24, 20));
+  assert.deepEqual(aMoves, [12]);
+  assert.deepEqual(bMoves, []);
+  assert.equal(inner.end({ type: "touchend", timeStamp: 30 }), true);
+  assert.equal(outer.end({ type: "touchend", timeStamp: 30 }), false);
+});

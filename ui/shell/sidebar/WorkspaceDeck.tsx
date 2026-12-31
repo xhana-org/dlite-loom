@@ -10,6 +10,7 @@ import type { WorkspaceEntry } from "../../services/workspaces";
 import { activeHost } from "../../services/host";
 import { WheelPicker, type WheelColumn } from "../../shared/components/WheelPicker";
 import { dragSource, dropArea, dropZone } from "../../shared/interactions/drag";
+import { claimGesture, isGestureClaimed, suppressNextClick, type GestureClaim } from "../../shared/interactions/gesture";
 import { PRESS } from "../../shared/interactions/press";
 import * as ops from "./workspaces";
 import * as css from "./WorkspaceDeck.css";
@@ -145,6 +146,7 @@ export function WorkspaceDeck(props: {
     setInstantDOM(false);
   }
 
+  let swipeClaim: GestureClaim | null = null;
   function onTouchStart(e: TouchEvent) {
     if (e.touches.length !== 1 || props.workspaces.length <= 1) return;
     if (pendingStep) commitPendingSlide();
@@ -167,6 +169,8 @@ export function WorkspaceDeck(props: {
     if (axis === "none") {
       if (Math.hypot(dx, dy) < SWIPE_SLOP) return;
       if (Math.abs(dx) > Math.abs(dy) * 1.2) {
+        swipeClaim = claimGesture();
+        if (!swipeClaim) { axis = "y"; return; }
         axis = "x";
         swiped = true;
         setInstantDOM(true);
@@ -192,7 +196,10 @@ export function WorkspaceDeck(props: {
     const wasHorizontal = axis === "x";
     touchId = null;
     axis = "none";
+    swipeClaim?.release();
+    swipeClaim = null;
     if (!wasHorizontal) return;
+    suppressNextClick();
     const width = mobileTrackEl?.clientWidth || 240;
     const delta: 1 | -1 | 0 = cancelled
       ? 0
@@ -228,13 +235,11 @@ export function WorkspaceDeck(props: {
     const isTouch = pointerType === "touch";
     const timer = window.setTimeout(() => {
       cleanup();
+      if (isGestureClaimed()) return;
       finishSwipe(true);
       swiped = true;
       // Swallow the release click so lifting the finger doesn't select a newly expanded row underneath.
-      const swallow = (ev: Event) => { ev.preventDefault(); ev.stopPropagation(); stopSwallow(); };
-      const stopSwallow = () => { window.clearTimeout(swallowTimer); window.removeEventListener("click", swallow, true); };
-      const swallowTimer = window.setTimeout(stopSwallow, isTouch ? 400 : 80);
-      window.addEventListener("click", swallow, true);
+      suppressNextClick(isTouch ? 400 : 80);
       navigator.vibrate?.(PRESS.hapticMs);
       setMobileReorder(() => true);
     }, PRESS.holdMs);

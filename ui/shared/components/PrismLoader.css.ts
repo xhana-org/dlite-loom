@@ -18,7 +18,7 @@ const prismDepth = keyframes({
   "0%, 100%": { scale: "0.68", opacity: 0.36 },
   "50%": { scale: "1.12", opacity: 1 },
 });
-const whip = "cubic-bezier(0.76, 0, 0.24, 1)";
+const sine = "cubic-bezier(0.37, 0, 0.63, 1)";
 
 export const stage = style({
   position: "relative",
@@ -38,7 +38,7 @@ export const track = style({
   left: "50%",
   top: "50%",
   willChange: "translate",
-  animation: `${orbitX} 3.1s ${whip} infinite`,
+  animation: `${orbitX} 3.1s ${sine} infinite`,
   selectors: {
     "&:nth-child(2)": { animationDuration: "3.7s", animationDelay: "-1.1s" },
     "&:nth-child(3)": { animationDuration: "4.3s", animationDelay: "-2.3s" },
@@ -54,7 +54,7 @@ export const prism = style({
   clipPath: "polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)",
   background: neutral.text,
   willChange: "translate, scale, opacity",
-  animation: `${orbitY} 1.55s ${whip} -0.38s infinite, ${prismDepth} 1.55s ${whip} 0s infinite`,
+  animation: `${orbitY} 1.55s ${sine} -0.38s infinite, ${prismDepth} 1.55s ${sine} 0s infinite`,
   selectors: {
     [`${track}:nth-child(2) > &`]: {
       background: mix(neutral.text, 55, neutral.muted),

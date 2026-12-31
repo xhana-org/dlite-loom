@@ -74,7 +74,8 @@ pub struct Frame {
 }
 
 /// A frame for a reader that holds the frame of `revision`: the rows it already has at the top
-/// are left out (`prefix`).
+/// are left out (`prefix`). Rows are matched by line (`first + i`), so a scroll that drops the
+/// oldest line still leaves out every line the reader holds unchanged.
 #[derive(Serialize)]
 pub struct TerminalUpdate {
     pub revision: u64,
@@ -84,7 +85,8 @@ pub struct TerminalUpdate {
 
 impl Frame {
     pub(super) fn terminal_update(mut self, revision: u64, base: Option<&Frame>) -> TerminalUpdate {
-        let prefix = base.map_or(0, |old| old.rows.iter().zip(&self.rows).take_while(|(a, b)| a == b).count());
+        let held = base.and_then(|old| old.rows.get(self.first.checked_sub(old.first)?..));
+        let prefix = held.map_or(0, |old| old.iter().zip(&self.rows).take_while(|(a, b)| a == b).count());
         self.rows.drain(..prefix);
         TerminalUpdate { revision, prefix, frame: self }
     }

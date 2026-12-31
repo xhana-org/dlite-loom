@@ -1,3 +1,5 @@
+import { claimGesture, isBlockedControl, suppressNextClick, type GestureClaim } from "./gesture.ts";
+
 /** Offset in px and release speed in px/ms, positive to the right or down. */
 export type HorizontalPull = { move: (offset: number) => void; release: (speed: number) => void };
 
@@ -23,12 +25,6 @@ export function settlesOpen(progress: number, speed: number) {
   return speed > 0.3 || (speed > -0.3 && progress > 0.5);
 }
 
-function hasTextSelection(node: Element) {
-  return "selectionStart" in node && "selectionEnd" in node
-    && typeof node.selectionStart === "number" && typeof node.selectionEnd === "number"
-    && node.selectionStart !== node.selectionEnd;
-}
-
 function blurPullThrough() {
   const active = typeof document !== "undefined" ? document.activeElement : null;
   if (active && typeof HTMLElement !== "undefined" && active instanceof HTMLElement
@@ -38,36 +34,15 @@ function blurPullThrough() {
 /** A surface owns the pull only if no control or horizontal scroller inside it owns the touch. */
 export function canPullFrom(e: TouchEvent, surface: Element | null | undefined, options?: { allowButtons?: boolean }) {
   if (!surface || e.touches.length !== 1 || !window.getSelection()?.isCollapsed) return false;
-  const blocked = options?.allowButtons === false
-    ? "dialog,[role=dialog],[role=menu],input,textarea,select,button,canvas,[data-gesture]"
-    : "dialog,[role=dialog],[role=menu],input,textarea,select,canvas,[data-gesture]";
+  const allowButtons = options?.allowButtons !== false;
   for (const node of e.composedPath()) {
     if (node === surface) return true;
     if (!(node instanceof Element)) continue;
-    if (node.hasAttribute?.("data-pull-through")) {
-      if (hasTextSelection(node)) return false;
-      continue;
-    }
-    if (node.matches(blocked)) return false;
-    if (node instanceof HTMLElement && (node.isContentEditable ||
-        (node.scrollWidth > node.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(node).overflowX)))) return false;
+    if (isBlockedControl(node, allowButtons)) return false;
+    if (node instanceof HTMLElement && node.scrollWidth > node.clientWidth + 2
+        && /auto|scroll/.test(getComputedStyle(node).overflowX)) return false;
   }
   return false;
-}
-
-/** Swallows the synthetic click fired right after a horizontal drag ends on a button. */
-function swallowClick() {
-  const stop = (ev: Event) => { ev.preventDefault(); ev.stopPropagation(); done(); };
-  const done = () => {
-    window.clearTimeout(timer);
-    window.removeEventListener("click", stop, true);
-    window.removeEventListener("pointerdown", done, true);
-    window.removeEventListener("touchstart", done, true);
-  };
-  const timer = window.setTimeout(done, 400);
-  window.addEventListener("click", stop, true);
-  window.addEventListener("pointerdown", done, true);
-  window.addEventListener("touchstart", done, true);
 }
 
 const SLOP = 12;
@@ -123,9 +98,12 @@ function followDrag(start: TouchEvent, direction: 1 | -1, pull: HorizontalPull,
   const axis = atEdge ? "clientY" : "clientX";
   let edge = !atEdge || atEdge(start) ? origin[axis] : undefined;
   let state: "waiting" | "pulling" | "ignored" = "waiting";
+  let claim: GestureClaim | null = null;
   let last = origin[axis], lastTime = start.timeStamp, speed = 0;
   function settle(fling: number) {
     state = "ignored";
+    claim?.release();
+    claim = null;
     pull.release(fling);
   }
   return {
@@ -145,6 +123,8 @@ function followDrag(start: TouchEvent, direction: 1 | -1, pull: HorizontalPull,
         if (atEdge && !atEdge(e)) { edge = undefined; return; }
         edge ??= touch[axis];
         if ((touch[axis] - edge) * direction < threshold) return;
+        claim = claimGesture();
+        if (!claim) { state = "ignored"; return; }
         state = "pulling";
         blurPullThrough();
       } else if (e.timeStamp > lastTime) {
@@ -156,8 +136,12 @@ function followDrag(start: TouchEvent, direction: 1 | -1, pull: HorizontalPull,
     },
     /** True when the drag consumed the touch. */
     end(e: TouchEvent) {
-      if (state !== "pulling") return false;
-      swallowClick();
+      if (state !== "pulling") {
+        claim?.release();
+        claim = null;
+        return false;
+      }
+      suppressNextClick();
       blurPullThrough();
       settle(e.type === "touchend" && e.timeStamp - lastTime <= REST_MS ? speed : 0);
       return true;

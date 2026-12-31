@@ -1,17 +1,18 @@
-import { followAgent, unfollowAgent, onChatChanged, openAgentHistory } from "../../../services/agents";
+import { followAgent, unfollowAgent, onChatChanged, openAgentHistory, type ChatChange } from "../../../services/agents";
 import { activeHost, watchStatus } from "../../../services/host";
 import { createHolds } from "./hostHolds";
 
-type Reader = { refresh: () => void; invalidate: () => void; failed: (reason:unknown) => void };
+/** `refresh`: something changed; `change` carries it when the host sent it along. */
+type Reader = { refresh: (change?: ChatChange) => void; invalidate: () => void; failed: (reason:unknown) => void };
 const readers = new Map<string, Set<Reader>>();
 const following = new Map<string, "ready" | "retry" | Promise<boolean>>();
 let manage = false;
 
-function wake(tab:string) {
+function wake(tab:string, change?:ChatChange) {
   const state = following.get(tab);
   if (state === "retry") return attach(tab);
   if (state !== "ready") return;
-  for (const reader of readers.get(tab) ?? []) reader.refresh();
+  for (const reader of readers.get(tab) ?? []) reader.refresh(change);
 }
 
 // Follow first. Changes during the open are covered by the first read. A released
@@ -39,7 +40,7 @@ function attach(tab:string, retry = true) {
 // Register before reading. An event racing the acknowledgement is covered by the first read.
 const holds = createHolds({
   link(changed) {
-    void onChatChanged(wake);
+    void onChatChanged(change => wake(change.tab, change));
     watchStatus(status => {
       const online = status.link === "open";
       const allowed = online && activeHost.canNow("manage");

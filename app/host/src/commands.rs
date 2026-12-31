@@ -95,6 +95,13 @@ struct SyntaxAsk {
     to: Option<usize>,
 }
 
+/// Texts to highlight at once: what one view has to draw together goes as one call.
+#[derive(Deserialize)]
+struct SyntaxAsks {
+    asks: Vec<SyntaxAsk>,
+}
+const MAX_SYNTAX_ASKS: usize = 32;
+
 /// A symbol to find in the code under `root` (by default the repository `path` is in): the one at `line` (and
 /// `column`, both from 0) of `path`, or `name` (ranked from `path` when given).
 #[derive(Deserialize)]
@@ -131,7 +138,13 @@ struct PreviewPath {
 struct FrameArgs {
     tab: String,
     revision: u64,
+    /// While the screen is still the reader's, wait for it to change (up to `FRAME_WAIT`).
+    #[serde(default)]
+    wait: bool,
 }
+
+/// How long a waiting `terminal_frame` holds its answer; well within the client's reply wait.
+const FRAME_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 
 #[derive(Deserialize)]
 struct SavePreset {
@@ -751,9 +764,15 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
                 answer
             }))
         }
+        // One answer per ask, in order: its spans, or null for a language no adapter knows or a text it refused.
         "syntax_spans" => {
-            let SyntaxAsk { lang, text, from, to } = args(a)?;
-            done(core.languages.highlight(&lang, &text, from.unwrap_or(0)..to.unwrap_or(usize::MAX)))
+            let SyntaxAsks { asks } = args(a)?;
+            if asks.len() > MAX_SYNTAX_ASKS {
+                return Err(json!("SIZE"));
+            }
+            ok(asks.iter().map(|SyntaxAsk { lang, text, from, to }| {
+                core.languages.highlight(lang, text, from.unwrap_or(0)..to.unwrap_or(usize::MAX)).ok().flatten()
+            }).collect::<Vec<_>>())
         }
         "fs_rename" => done(local_files::rename_entry(args(a)?)),
         "fs_delete" => done(local_files::delete_entry(args(a)?)),
@@ -862,9 +881,13 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             let a: TabTarget = args(a)?;
             done(core.terminal.open_link(&a.tab, &a.target, local_files::terminal_link))
         }
-        // The rows a reader holding `revision` lacks; null when that is still the screen.
+        // The rows a reader holding `revision` lacks; null when that is still the screen (with `wait`: still
+        // after waiting for the shell's next output).
         "terminal_frame" => {
             let a: FrameArgs = args(a)?;
+            if a.wait {
+                return done(core.terminal.next_update(&a.tab, a.revision, FRAME_WAIT));
+            }
             ok(core.terminal.terminal_update(&a.tab, a.revision))
         }
         "terminal_identities" => {

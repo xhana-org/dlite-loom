@@ -303,6 +303,18 @@ pub(crate) struct Published {
     pub seq: u64,
     pub live: Option<Arc<Turn>>,
     pub status: Arc<Status>,
+    /// Where the snapshot this one replaced stood, for `ChatStore::step`; set by `ChatStore::publish`.
+    pub base: Option<Base>,
+}
+
+/// What a reader caught up with a snapshot holds of it.
+#[derive(Clone, Copy)]
+pub(crate) struct Base {
+    epoch: u64,
+    seq: u64,
+    /// The newest frozen turn.
+    turn: Option<u64>,
+    live: Option<(u64, Option<ChatTextCursor>)>,
 }
 
 /// The readers' side of a session.
@@ -320,6 +332,10 @@ impl ChatStore {
     /// The session lock serializes writers. Reuse an unobserved live turn with the same
     /// delta as a remote reader. Never edit a turn still held by a reader.
     pub fn publish(&self, mut next: Published, live: Option<&Turn>) {
+        next.base = {
+            let p = self.snapshot();
+            Some(Base { epoch: p.epoch, seq: p.seq, turn: p.turns.back().map(|t| t.id), live: p.live.as_ref().map(|t| (t.id, text_cursor(t))) })
+        };
         if let Some(source) = live {
             let previous = self.snapshot();
             let prior = previous.live.as_ref().filter(|t| previous.epoch == next.epoch && t.id == source.id);
@@ -352,6 +368,32 @@ impl ChatStore {
 
     pub fn status(&self) -> Arc<Status> {
         self.snapshot().status.clone()
+    }
+
+    /// The last publish as a step: what a reader caught up with the snapshot before it lacks, and that
+    /// snapshot's `seq`. None when the conversation started over (a new epoch), which only a read can bring.
+    pub fn step(&self) -> Option<(u64, Reading)> {
+        let p = self.snapshot();
+        let base = p.base.filter(|b| b.epoch == p.epoch)?;
+        let first = p.turns.front().map_or(p.next_id, |t| t.id);
+        let start = base.turn.map_or(0, |id| p.turns.partition_point(|t| t.id <= id));
+        let mut tail = p.live.clone();
+        let mut patch = None;
+        if let (Some(live), Some((id, text))) = (&tail, base.live)
+            && live.id == id
+        {
+            patch = Some(LivePatch::since(live, &p.versions, base.seq, text));
+            tail = None;
+        }
+        Some((base.seq, Reading {
+            chat: ChatUpdate {
+                history: ChatHistory { epoch: p.epoch, first, turns: p.turns.range(start..).cloned().collect() },
+                seq: p.seq,
+                tail,
+            },
+            patch,
+            status: Some(p.status.clone()),
+        }))
     }
 
     /// What a reader holding `cursor` lacks.

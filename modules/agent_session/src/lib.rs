@@ -966,6 +966,11 @@ where
         self.get(tab).map(|s| s.store.read_window(cursor, window))
     }
 
+    /// The tab's last publish as a step from the snapshot before it (`ChatStore::step`), with that snapshot's `seq`.
+    pub fn step(&self, tab: &str) -> Option<(u64, Reading)> {
+        self.get(tab).and_then(|s| s.store.step())
+    }
+
     /// Whether `target` (a link or a path) is in the tab's conversation: only what the agent or the
     /// user wrote there may be opened from it.
     pub fn mentions(&self, tab: &str, target: &str) -> bool {
@@ -1777,6 +1782,7 @@ impl<H: AgentHandle<Text = String, Directory = Path>> Shared<H> {
             seq: 1,
             live: None,
             status: Arc::new(inner.status()),
+            base: None,
         };
         // A new tab's session starts saving at once; a restored one gets the files it came from.
         inner.saved.get_or_insert_with(|| Saved::new(AppData(ties.root.clone()).session_dir(tab)));
@@ -1901,6 +1907,7 @@ impl<H: AgentHandle<Text = String, Directory = Path>> Shared<H> {
             seq: inner.seq,
             live: None,
             status: status.clone(),
+            base: None,
         }, inner.history.live.as_ref());
         if let Some(a) = &inner.assignment && (a.following || change.identity || update) {
             let agent = change.identity.then(|| (inner.meta.agent.clone(), inner.meta.title.clone()));

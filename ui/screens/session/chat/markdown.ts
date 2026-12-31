@@ -198,19 +198,58 @@ md.renderer.rules.code_inline = (tokens, idx, options, env, self) => {
   return defaultCodeInline(tokens, idx, options, env, self);
 };
 
-/** `renderMarkdown` in pieces, one for each top-level block: joined they are the same HTML. */
-export function renderBlocks(text: string): string[] {
-  const env = { linkDepth: 0 };
-  const tokens = md.parse(text, env);
-  const blocks: string[] = [];
-  let depth = 0, start = 0;
+/** A growing text rendered in blocks: `html` joined is `renderMarkdown(text)`. */
+export interface Blocks {
+  text: string;
+  html: readonly string[];
+  /** Where the blocks that may still change start in `text`: the last one, or an earlier display math opener not
+   * closed yet (it becomes one block only once closed). Everything above is final once the text goes on. */
+  last: number;
+  /** How many blocks of `html` are above `last`; none while the text defines link references. */
+  kept: number;
+}
+
+const LINE = /\r\n?|\n/g;
+/** Where line `line` (from 0, as markdown-it counts them) starts in `text`. */
+function lineStart(text: string, line: number) {
+  LINE.lastIndex = 0;
+  let at = 0;
+  for (let n = 0; n < line; n++) {
+    if (!LINE.exec(text)) return text.length;
+    at = LINE.lastIndex;
+  }
+  return at;
+}
+
+const OPENS_DISPLAY = /^ {0,3}(?:\$\$|\\\[)/;
+
+/** `renderMarkdown` in pieces, one for each top-level block. Given the blocks of a text this one goes on from,
+ * only the blocks that may still change are parsed again. A link reference definition can change any block that
+ * uses it, above it too: a text with one is parsed whole. */
+export function renderBlocks(text: string, before?: Blocks): Blocks {
+  const reuse = before && before.kept > 0 && text.startsWith(before.text) ? before : undefined;
+  const from = reuse ? reuse.last : 0;
+  const env: { linkDepth: number; references?: Record<string, { href: string; title: string }> } = { linkDepth: 0 };
+  const tail = from ? text.slice(from) : text;
+  const tokens = md.parse(tail, env);
+  const local = !Object.keys(env.references ?? {}).length;
+  if (reuse && !local) return renderBlocks(text);
+  const html = reuse ? reuse.html.slice(0, reuse.kept) : [];
+  let depth = 0, start = 0, last = from, kept = html.length, pinned = false;
   tokens.forEach((token, i) => {
+    if (!depth && !pinned) {
+      const line = token.map?.[0];
+      // A block with no line to start from cannot be the start of a later parse.
+      last = line === undefined ? 0 : from + lineStart(tail, line);
+      kept = line === undefined ? 0 : html.length;
+      pinned = token.type !== "math" && OPENS_DISPLAY.test(text.slice(last, last + 8));
+    }
     depth += token.nesting;
     if (depth) return;
-    blocks.push(md.renderer.render(tokens.slice(start, i + 1), md.options, env));
+    html.push(md.renderer.render(tokens.slice(start, i + 1), md.options, env));
     start = i + 1;
   });
-  return blocks;
+  return { text, html, last, kept: local ? kept : 0 };
 }
 
 export const renderMarkdown = (text: string) => md.render(text, { linkDepth: 0 });
