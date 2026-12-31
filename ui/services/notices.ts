@@ -1,24 +1,30 @@
 import { call, listen } from "./host";
 
-// Notifications (Web Push) on this device: the browser's subscription, kept by the host under
-// the caller's device. The service worker (public/sw.js) shows what arrives.
+// Notifications: every one the host keeps until its time (whoever raised it), and this device's
+// Web Push subscription, kept by the host under the caller's device. The service worker
+// (public/sw.js) shows what arrives.
 
 export type PushReport = { delivered:number; gone:number; failed:number };
 /** Where this page stands: can subscribe, or why not. */
 export type PushSupport = "ok"|"unsupported"|"denied";
+export type NoticeKind = "test"|"quota_reset"|"task_complete"|"waiting"|"agent";
+/** Who wanted it: the system on its own, the user by asking, or an agent (`xhana notify`). */
+export type NoticeGrade = "ambient"|"asked"|"agent";
+/** A notification waiting for its time (Unix seconds); an agent's carries its words. */
+export type PendingNotice = { id:number; kind:NoticeKind; grade:NoticeGrade; at_s:number; text?:string };
 
 /** The host's public key, made the first time: asked only to subscribe. */
-const pushKey = () => call<string>("push_key");
+const pushKey = () => call<string>("notice_key");
 /** Whether `endpoint` is subscribed for this caller. */
-const pushSubscribedAt = (endpoint:string) => call<boolean>("push_subscribed",{endpoint});
+const pushSubscribedAt = (endpoint:string) => call<boolean>("notice_subscribed",{endpoint});
 /** A test notification: to this device's subscriptions, or from the desktop to every device. */
-export const pushTest = () => call<PushReport>("push_test");
-/** Quota resets (Unix seconds) the user asked to hear about. Each goes once at its time, even with the
- * automatic ones (`notifications.quotaReset`) off; the host keeps them across restarts. */
-export const readResetAlerts = () => call<number[]>("push_resets");
-export const askResetAlert = (at_s:number) => call<number[]>("push_schedule_reset",{at_s});
-export const forgetResetAlert = (at_s:number) => call<number[]>("push_forget_reset",{at_s});
-export const onResetAlertsChanged = (heard:(resets:number[])=>void) => listen<number[]>("push-resets-changed",heard);
+export const pushTest = () => call<PushReport>("notice_test");
+/** The notifications waiting for their time. What the user asks for goes once at its time, whatever the
+ * toggles and quiet hours say; the host keeps them across restarts. Each answer is the list as it is then. */
+export const readPending = () => call<PendingNotice[]>("notice_pending");
+export const askNotice = (kind:"quota_reset", at_s:number) => call<PendingNotice[]>("notice_schedule",{kind,at_s});
+export const cancelNotice = (id:number) => call<PendingNotice[]>("notice_cancel",{id});
+export const onPendingChanged = (heard:(pending:PendingNotice[])=>void) => listen<PendingNotice[]>("notice-pending-changed",heard);
 
 export function pushSupport(): PushSupport {
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return "unsupported";
@@ -62,13 +68,13 @@ export async function subscribePush(): Promise<void> {
   }
   subscription ??= await registration.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:key });
   const keys = subscription.toJSON().keys ?? {};
-  await call<void>("push_subscribe",{ endpoint:subscription.endpoint, p256dh:keys.p256dh ?? "", auth:keys.auth ?? "" });
+  await call<void>("notice_subscribe",{ endpoint:subscription.endpoint, p256dh:keys.p256dh ?? "", auth:keys.auth ?? "" });
 }
 
 /** Turns notifications off for this device. */
 export async function unsubscribePush(): Promise<void> {
   const subscription = await (await worker())?.pushManager.getSubscription();
   if (!subscription) return;
-  await call<boolean>("push_unsubscribe",{ endpoint:subscription.endpoint });
+  await call<boolean>("notice_unsubscribe",{ endpoint:subscription.endpoint });
   await subscription.unsubscribe();
 }

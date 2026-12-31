@@ -6,7 +6,7 @@
 //! (`SPECS` and a place in `GROUPS`, `ui/shared/settingsCatalog.ts`). A per-agent setting
 //! ([`Kind::PerAgent`]) and a text ([`Kind::Text`]) are not in `Settings`: modules ask the store for them.
 
-use loom_contract::{AppSettings, AppearanceSettings, ChatSettings, GitSettings, LinkSettings, NotificationSettings, Settings, TerminalSettings, UsageSettings};
+use loom_contract::{AppSettings, AppearanceSettings, ChatSettings, GitSettings, LinkSettings, NoticeGrade, NoticeKind, NotificationSettings, Settings, TerminalSettings, UsageSettings};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::sync::Mutex;
@@ -33,6 +33,12 @@ pub const USER_ACTIVE_WINDOW: std::time::Duration = std::time::Duration::from_se
 pub const LANGUAGE: &str = "language";
 /// Start in the tray when the user signs in to the computer (default true).
 pub const APP_AUTOSTART: &str = "app.autostart";
+/// What a desktop that is behind updates to when the user syncs it: `latest`, the latest published
+/// release, or `highest`, the release of the highest version any of the user's desktops runs.
+pub const APP_SYNC_TO: &str = "app.syncTo";
+/// The words of [`APP_SYNC_TO`].
+pub const SYNC_LATEST: &str = "latest";
+pub const SYNC_HIGHEST: &str = "highest";
 /// Lines an agent session's chat history keeps (default 20000).
 pub const CHAT_HISTORY_LINES: &str = "chat.historyLines";
 /// Show input token count under each agent response (default true).
@@ -163,6 +169,7 @@ pub const NOTIFICATIONS_WAITING_ON_USER: &str = "notifications.waitingOnUser";
 pub const NOTIFICATIONS_QUIET_HOURS: &str = "notifications.quietHours";
 pub const NOTIFICATIONS_QUIET_START: &str = "notifications.quietStart";
 pub const NOTIFICATIONS_QUIET_END: &str = "notifications.quietEnd";
+pub const NOTIFICATIONS_AGENT_IGNORES_QUIET: &str = "notifications.agentIgnoresQuiet";
 
 const FOLD_CHOICES: &[&str] = &["show", "fold", "hide"];
 const CHAT_FOLD_KEYS: &[&str] = &[
@@ -177,6 +184,7 @@ const CHAT_FOLD_KEYS: &[&str] = &[
 pub const KEYS: &[Key] = &[
     Key { key: LANGUAGE, kind: Kind::Choice { choices: &["ko", "en"], default: "ko" } },
     Key { key: APP_AUTOSTART, kind: Kind::Toggle { default: true } },
+    Key { key: APP_SYNC_TO, kind: Kind::Choice { choices: &[SYNC_LATEST, SYNC_HIGHEST], default: SYNC_LATEST } },
     Key { key: THEME, kind: Kind::Choice { choices: &["dark", "light"], default: "dark" } },
     Key { key: TEXT_SIZE, kind: Kind::Count { min: 0, max: 3, default: 1 } },
     Key { key: HIGH_CONTRAST, kind: Kind::Toggle { default: false } },
@@ -222,6 +230,7 @@ pub const KEYS: &[Key] = &[
     Key { key: NOTIFICATIONS_QUIET_HOURS, kind: Kind::Toggle { default: false } },
     Key { key: NOTIFICATIONS_QUIET_START, kind: Kind::Count { min: 0, max: 1439, default: 1320 } },
     Key { key: NOTIFICATIONS_QUIET_END, kind: Kind::Count { min: 0, max: 1439, default: 480 } },
+    Key { key: NOTIFICATIONS_AGENT_IGNORES_QUIET, kind: Kind::Toggle { default: false } },
 ];
 
 /// True when `minute` (from midnight on the host's clock) falls inside the user's quiet hours.
@@ -233,6 +242,27 @@ pub fn is_quiet(settings: NotificationSettings, minute: u32) -> bool {
         minute >= settings.quiet_start && minute < settings.quiet_end
     } else {
         minute >= settings.quiet_start || minute < settings.quiet_end
+    }
+}
+
+/// Whether a notification goes out now, by who wanted it: what the user asked for always goes; an
+/// agent's goes unless it is quiet hours and the user keeps agents to them; what the system sends on
+/// its own goes when its kind's toggle is on, outside quiet hours, and, for a finished turn, only to
+/// a user who is not at a screen (`user_active`). `minute` is from midnight on the host's clock.
+pub fn admits(settings: NotificationSettings, kind: NoticeKind, grade: NoticeGrade, minute: u32, user_active: bool) -> bool {
+    let quiet = is_quiet(settings, minute);
+    match grade {
+        NoticeGrade::Asked => true,
+        NoticeGrade::Agent => !quiet || settings.agent_ignores_quiet,
+        NoticeGrade::Ambient => {
+            let on = match kind {
+                NoticeKind::QuotaReset => settings.quota_reset,
+                NoticeKind::TaskComplete => settings.task_complete && !user_active,
+                NoticeKind::Waiting => settings.waiting_on_user,
+                NoticeKind::Test | NoticeKind::Agent => true,
+            };
+            on && !quiet
+        }
     }
 }
 
@@ -388,6 +418,7 @@ fn typed(values: &Map<String, Value>) -> Settings {
             quiet_hours: toggle(values, NOTIFICATIONS_QUIET_HOURS),
             quiet_start: count(values, NOTIFICATIONS_QUIET_START),
             quiet_end: count(values, NOTIFICATIONS_QUIET_END),
+            agent_ignores_quiet: toggle(values, NOTIFICATIONS_AGENT_IGNORES_QUIET),
         },
     }
 }
@@ -744,6 +775,22 @@ mod tests {
         let day = NotificationSettings { quiet_start: 9 * 60, quiet_end: 17 * 60, ..night };
         assert!(is_quiet(day, 12 * 60) && !is_quiet(day, 17 * 60));
         assert!(!is_quiet(NotificationSettings { quiet_hours: false, ..day }, 12 * 60));
+    }
+
+    #[test]
+    fn quiet_hours_hold_what_the_system_sends_on_its_own_and_what_was_asked_goes_through() {
+        use loom_contract::{NoticeGrade::{Ambient, Asked}, NoticeKind::{Agent, QuotaReset, TaskComplete, Test, Waiting}};
+        let night = NotificationSettings { quiet_hours: true, task_complete: true, ..defaults().notifications };
+        let (midnight, noon) = (0, 12 * 60);
+        assert!(admits(night, Waiting, Ambient, noon, false) && !admits(night, Waiting, Ambient, midnight, false));
+        assert!(admits(night, QuotaReset, Asked, midnight, false) && admits(night, Test, Asked, midnight, true));
+        assert!(!admits(night, Agent, NoticeGrade::Agent, midnight, false));
+        assert!(admits(NotificationSettings { agent_ignores_quiet: true, ..night }, Agent, NoticeGrade::Agent, midnight, false));
+        // A kind switched off stops only what the system sends on its own.
+        let off = NotificationSettings { quota_reset: false, ..night };
+        assert!(!admits(off, QuotaReset, Ambient, noon, false) && admits(off, QuotaReset, Asked, noon, false));
+        // A finished turn waits for a user away from every screen.
+        assert!(!admits(night, TaskComplete, Ambient, noon, true) && admits(night, TaskComplete, Ambient, noon, false));
     }
 
     #[test]

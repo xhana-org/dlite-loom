@@ -55,6 +55,8 @@ impl Write for Written {
 }
 type FakeEnds = (std::io::PipeWriter, Arc<Mutex<Vec<u8>>>);
 static FAKE: Mutex<Option<FakeEnds>> = Mutex::new(None);
+/// What `FakeShell::hides_input` answers.
+static FAKE_HIDES: Mutex<Option<bool>> = Mutex::new(None);
 impl Shell for FakeShell {
     type Reader = std::io::PipeReader;
     type Writer = Written;
@@ -70,6 +72,9 @@ impl Shell for FakeShell {
     }
     fn name(&self) -> &str {
         "bash"
+    }
+    fn hides_input(&self) -> Option<bool> {
+        *FAKE_HIDES.lock().unwrap()
     }
 }
 static FAKE_TURN: Mutex<()> = Mutex::new(());
@@ -273,4 +278,58 @@ fn identities_report_shell_name_and_last_entered_command() {
     settle();
     assert!(console.input("t1", DESK, Input::Submit("npm test".into())).unwrap());
     assert_eq!(id(&console).last_command.as_deref(), Some("npm test"));
+}
+
+#[test]
+fn a_prompt_for_a_secret_is_read_left_of_the_cursor() {
+    let asks = |cols: u16, bytes: &[u8]| {
+        let mut e = engine(cols);
+        e.feed(bytes);
+        secret_input(None, &e)
+    };
+    assert!(asks(40, b"$ sudo ls\r\n[sudo] password for me: "));
+    assert!(asks(40, b"Enter Passphrase for key: "));
+    assert!(asks(40, "\u{c554}\u{d638}: ".as_bytes()));
+    // A long prompt wraps onto the cursor's row.
+    assert!(asks(20, b"Enter passphrase for key '/home/me/.ssh/id_ed25519': "));
+    // The word without a colon at the cursor, or output after it, is not a prompt.
+    assert!(!asks(40, b"password changed\r\n$ "));
+    assert!(!asks(40, b"password: hunter2\r\n"));
+    assert!(!asks(40, b"Username: "));
+    // At the shell's own prompt the line is the shell's.
+    assert!(!asks(40, b"\x1b]133;A\x07password: \x1b]133;B\x07"));
+    // The terminal saying so is enough; a shell that ended takes nothing.
+    let mut e = engine(40);
+    assert!(secret_input(Some(true), &e) && !secret_input(Some(false), &e));
+    e.ended = true;
+    assert!(!secret_input(Some(true), &e));
+}
+
+#[test]
+fn hidden_input_is_shown_as_secret_and_never_names_the_tab() {
+    let _turn = FAKE_TURN.lock().unwrap();
+    *FAKE_HIDES.lock().unwrap() = Some(false);
+    let console = Console::<FakeShell>::default();
+    assert!(console.start("t", None, 60, 8, None, &[]).unwrap());
+    let (mut out, _) = FAKE.lock().unwrap().take().unwrap();
+    let settle = || thread::sleep(Duration::from_millis(80));
+    let secret = |c: &Console<FakeShell>| serde_json::to_value(c.terminal_update("t", 0).unwrap().frame).unwrap()["secret_input"].as_bool().unwrap();
+    out.write_all(b"\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
+    settle();
+    assert!(!secret(&console));
+    let revision = console.terminal_update("t", 0).unwrap().revision;
+    assert!(console.rest("t", revision, || {}));
+
+    // A program run from the prompt without Enter (a key binding) turns echo off: no output tells of
+    // it, yet the reader does not rest on the old frame, and what is entered names nothing.
+    *FAKE_HIDES.lock().unwrap() = Some(true);
+    assert!(!console.rest("t", revision, || {}));
+    assert!(secret(&console));
+    assert!(!console.input("t", DESK, Input::Text("hunter2".into())).unwrap());
+    assert!(!console.input("t", DESK, Input::Key { key: "Enter".into(), shift: false, ctrl: false, alt: false }).unwrap());
+    assert_eq!(console.identities(&["t".into()])["t"].last_command, None);
+
+    *FAKE_HIDES.lock().unwrap() = Some(false);
+    assert!(!secret(&console));
+    *FAKE_HIDES.lock().unwrap() = None;
 }

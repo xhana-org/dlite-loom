@@ -24,18 +24,22 @@ export interface HostRow {
 
 export interface HostsDialogContext {
   hosts: readonly HostRow[];
+  /** 동기화가 설치할 버전(`app.syncTo`): `latest` 최신 배포 버전, `highest` 설치된 최고 버전. */
+  syncTo: string;
+  chooseSyncTo: (value: string) => void;
   /** 방금 누른 것이 되지 않은 까닭. */
   failure: string | null;
   close: () => void;
 }
 
-export type HostsDialogItemId = "close" | "failure";
+export type HostsDialogItemId = "close" | "sync-to" | "failure";
 export type HostsDialogSectionId = "hosts";
 
 const FAILURES: Record<string, string> = {
   ...UPDATE_FAILURES,
   UNSAVED: "변경 사항을 저장하지 못해 전환을 중단했어요.",
-  NONE: "아직 공개된 새 버전이 없어요.",
+  NONE: "그 버전으로 받을 공개 릴리스가 없어요.",
+  VERSION: "설치할 버전을 알 수 없어요.",
   UNSUPPORTED: "이 앱은 스스로 업데이트할 수 없어요. 그 기기에서 직접 설치해 주세요.",
   DENIED: "이 기기에는 완전 권한이 없어 업데이트할 수 없어요.",
   OFFLINE: "연결이 끊겼어요. 다시 연결되면 시도해 주세요.",
@@ -63,6 +67,17 @@ const hostRow = (host: HostRow): DialogItem => ({
 export const HOSTS_DIALOG_SPECS: DialogSpecs<HostsDialogItemId, HostsDialogSectionId, HostsDialogContext> = {
   items: {
     close: (ctx) => closeButton(ctx.close),
+    "sync-to": (ctx) => ({
+      kind: "cycle",
+      id: "sync-to",
+      label: "동기화 버전",
+      options: [
+        { value: "latest", label: "최신 배포 버전", hint: "공개된 최신 릴리스로 맞춰요" },
+        { value: "highest", label: "설치된 최고 버전", hint: "내 데스크톱 중 가장 높은 버전으로 맞춰요" },
+      ],
+      value: ctx.syncTo,
+      pick: ctx.chooseSyncTo,
+    }),
     failure: (ctx) => ctx.failure === null ? null : {
       kind: "note",
       id: "failure",

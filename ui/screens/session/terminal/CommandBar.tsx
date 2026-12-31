@@ -3,6 +3,7 @@ import ChevronsLeftRightEllipsis from "@lucide/solid/icons/chevrons-left-right-e
 import Keyboard from "@lucide/solid/icons/keyboard";
 import X from "@lucide/solid/icons/x";
 import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { can } from "../../../services/host";
 import { dropArea } from "../../../shared/interactions/drag";
 import { responsive } from "../../../shared/tokens/responsive";
@@ -24,8 +25,15 @@ const FIELD_CHORDS = ["KeyA", "KeyV", "KeyX", "KeyY", "KeyZ"];
 
 /** The input bar under the terminal: the keys a phone lacks, and a field that is the shell's command line.
  * What is typed here is typed in the shell, and what the shell's line becomes shows here. */
-export function CommandBar(props: { tab: string }) {
+export function CommandBar(props: {
+  tab: string;
+  placement?: "up" | "down";
+  variant?: "bar" | "capsule";
+  leading?: JSX.Element;
+  class?: string;
+}) {
   const session = useTerminal();
+  const isCapsule = () => props.variant === "capsule";
   let bar!: HTMLDivElement, field!: HTMLInputElement;
   const ime = createImeGuard();
   /** The key panel is up; only its button changes that. The list, when asked for, stands in its place. */
@@ -158,13 +166,17 @@ export function CommandBar(props: { tab: string }) {
     };
   });
 
-  return <div ref={bar} class={css.bar}>
+  return <div ref={bar} class={`${isCapsule() ? css.capsule : css.bar}${props.class ? " " + props.class : ""}`}>
     <Show when={listed().length}>
-      <CommandList commands={listed()} picked={picked()} onEdited={() => field.focus()}
+      <CommandList commands={listed()} picked={picked()} placement={props.placement} capsule={isCapsule()}
+        onEdited={() => field.focus()}
         onPick={command => { fill(command); setOpen(() => false); }} />
     </Show>
-    <Show when={keys() && !listed().length}><KeyPanel id={props.tab + "-keys"} /></Show>
+    <Show when={keys() && !listed().length}>
+      <KeyPanel id={props.tab + "-keys"} placement={props.placement} capsule={isCapsule()} />
+    </Show>
     <form class={css.form} onSubmit={e => { e.preventDefault(); submit(); }}>
+      {props.leading}
       <button type="button" class={css.toggle} aria-label="터미널 키" data-tip="터미널 키" disabled={!usable()}
         aria-expanded={keys() ? "true" : "false"} aria-controls={props.tab + "-keys"}
         onPointerDown={e => e.preventDefault()}
@@ -181,7 +193,7 @@ export function CommandBar(props: { tab: string }) {
         },
       })}>
         <input ref={field} class={css.field} type="text" aria-label="명령어 입력" placeholder=">"
-          disabled={!usable()} maxlength={4096} spellcheck={false}
+          disabled={!usable()} maxlength={4096} spellcheck={false} data-secret={session.secretInput() ? "" : undefined}
           autocapitalize="none" autocomplete="off" autocorrect="off" enterkeyhint="send"
           onClick={() => setOpen(() => !!field.value && !keys())}
           onKeyDown={keydown} onInput={input}

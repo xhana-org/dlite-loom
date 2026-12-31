@@ -107,6 +107,17 @@ xhana quota
 ]
 
 [[commands]]
+id = "notify"
+description = { text = "사용자의 기기로 알림을 보낸다. 지금, 또는 몇 분 뒤." }
+blocks = [
+    { title = { text = "notify" }, body = { text = """
+xhana notify [--in <분>] <메시지>
+  --in: 지금부터 몇 분 뒤(최대 7일). 없으면 바로
+  메시지: 알림에 보이는 한 줄(300자 이내)
+""" } },
+]
+
+[[commands]]
 id = "plugin"
 inline = true
 description = { text = "플러그인으로 할 수 있는 일을 알고, 자리에 놓거나(place-plugin) 끈다(unplace-plugin)." }

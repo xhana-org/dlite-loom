@@ -3914,6 +3914,7 @@ dependencies = [
 name = "local_shell"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "loom_contract",
  "portable-pty",
 ]
@@ -3951,6 +3952,7 @@ dependencies = [
  "getrandom 0.3.4",
  "loom_contract",
  "loom_policy",
+ "loom_scheduler",
  "loom_storage_io",
  "serde",
  "serde_json",
@@ -4014,11 +4016,12 @@ dependencies = [
  "loom_contract",
  "loom_git",
  "loom_known_desktops",
+ "loom_notice",
  "loom_plugins",
  "loom_policy",
- "loom_push",
  "loom_quota",
  "loom_remote",
+ "loom_scheduler",
  "loom_storage_io",
  "loom_terminal",
  "loom_tree_sitter",
@@ -4049,6 +4052,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "loom_notice"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "loom_contract",
+ "loom_policy",
+ "loom_scheduler",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "loom_plugins"
 version = "0.1.0"
 dependencies = [
@@ -4070,19 +4087,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "loom_push"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "chrono",
- "loom_contract",
- "loom_policy",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "loom_quota"
 version = "0.1.0"
 dependencies = [
@@ -4101,6 +4105,13 @@ dependencies = [
  "ring",
  "serde",
  "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "loom_scheduler"
+version = "0.1.0"
+dependencies = [
  "tokio",
 ]
 

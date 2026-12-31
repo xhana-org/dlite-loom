@@ -56,40 +56,66 @@ impl KeyStore for Keys {
     }
 }
 
-fn push(answers: &[(&'static str, PushSent)]) -> (Push<Fake>, RefCell<Saved>) {
-    let fake = Fake { answers: answers.iter().copied().collect(), ..Fake::default() };
-    (Push::new(fake, "https://app.example/".into(), Saved::default(), Arc::new(Keys::default())), RefCell::new(Saved::default()))
-}
-
 macro_rules! saver {
     ($saved:expr) => {
         |s: &Saved| { *$saved.borrow_mut() = s.clone(); Ok(()) }
     };
 }
 
-#[test]
-fn the_key_is_made_once_and_kept_in_the_key_store() {
+fn clock() -> impl Fn() -> i64 + Send + Sync + 'static {
+    let begun = tokio::time::Instant::now();
+    move || 1_000_000 + begun.elapsed().as_secs() as i64
+}
+
+fn notices_with(fake: Fake, saved: Saved, keys: Arc<dyn KeyStore + Send + Sync>) -> Notices<Fake> {
+    Notices::new(fake, "https://app.example/".into(), saved, keys, Scheduler::with_clock(clock()), || false)
+}
+
+fn push(answers: &[(&'static str, PushSent)]) -> (Notices<Fake>, RefCell<Saved>) {
+    let fake = Fake { answers: answers.iter().copied().collect(), ..Fake::default() };
+    (notices_with(fake, Saved::default(), Arc::new(Keys::default())), RefCell::new(Saved::default()))
+}
+
+/// Subscribed on one device, as most tests start.
+fn subscribed() -> (Notices<Fake>, RefCell<Saved>) {
+    let (notices, saved) = push(&[]);
+    notices.public_key().unwrap();
+    notices.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)).unwrap();
+    (notices, saved)
+}
+
+fn sent(notices: &Notices<Fake>) -> Vec<String> {
+    lock(&notices.transport.sent).iter().map(|s| s.2.clone()).collect()
+}
+
+fn raise(kind: NoticeKind, grade: NoticeGrade, at_s: i64) -> Raise {
+    Raise { kind, grade, at_s, text: None }
+}
+
+#[tokio::test]
+async fn the_key_is_made_once_and_kept_in_the_key_store() {
     let keys = Arc::new(Keys::default());
-    let push = Push::new(Fake::default(), "https://app.example/".into(), Saved::default(), keys.clone());
+    let push = notices_with(Fake::default(), Saved::default(), keys.clone());
     let saved = RefCell::new(Saved::default());
     // No key yet: nothing can subscribe.
     assert_eq!(push.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)), Err("PUSH_KEY"));
     let public = push.public_key().unwrap();
     assert_eq!(B64.decode(&public).unwrap()[0], 4);
     assert_eq!(keys.get(VAPID_KEY), Ok(Some([7; 32])));
-    // A restart reads the same key; push.json never holds it.
-    let restarted = Push::new(Fake::default(), "https://app.example/".into(), Saved::default(), keys);
+    // A restart reads the same key; notices.json never holds it.
+    let restarted = notices_with(Fake::default(), Saved::default(), keys);
     assert_eq!(restarted.public_key().unwrap(), public);
     push.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)).unwrap();
     assert!(!serde_json::to_string(&*saved.borrow()).unwrap().contains("vapid"));
     // A key that could not be kept is not used.
-    let full = Push::new(Fake::default(), "https://app.example/".into(), Saved::default(), Arc::new(Keys { full: true, ..Keys::default() }));
+    let full = notices_with(Fake::default(), Saved::default(), Arc::new(Keys { full: true, ..Keys::default() }));
     assert_eq!(full.public_key(), Err("KEY_STORE"));
     assert_eq!(full.subscribe("d1", target("https://push.example/1"), 0, |_| Ok(())), Err("PUSH_KEY"));
 }
 
-#[test]
-fn subscriptions_are_checked_bounded_and_dropped_with_their_device() {
+
+#[tokio::test]
+async fn subscriptions_are_checked_bounded_and_dropped_with_their_device() {
     let (push, saved) = push(&[]);
     push.public_key().unwrap();
     assert_eq!(push.subscribe("d1", target("http://10.0.0.1/"), 0, saver!(saved)), Err("PUSH_ENDPOINT"));
@@ -115,6 +141,7 @@ fn subscriptions_are_checked_bounded_and_dropped_with_their_device() {
     assert!(!push.retain_owners(|_| true, |_| Err("nothing to save")).unwrap());
 }
 
+
 #[tokio::test]
 async fn a_test_reaches_its_owner_and_drops_gone_subscriptions() {
     let (push, saved) = push(&[("https://push.example/gone", PushSent::Gone), ("https://push.example/down", PushSent::Failed)]);
@@ -135,81 +162,6 @@ async fn a_test_reaches_its_owner_and_drops_gone_subscriptions() {
     assert!(push.subscribed("d2", "https://push.example/down"));
 }
 
-#[tokio::test]
-async fn a_notification_due_already_goes_out_at_once() {
-    let (push, saved) = push(&[]);
-    push.public_key().unwrap();
-    push.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)).unwrap();
-    let report = push.hear(SessionFact::Limited { resets_at: 0 }, false, saver!(saved)).await.unwrap();
-    assert_eq!(report, Report { delivered: 1, gone: 0, failed: 0 });
-    assert_eq!(lock(&push.transport.sent)[0].2, r#"{"kind":"quota_reset"}"#);
-    // An ask is for a time ahead, within a week and a day.
-    assert_eq!(push.ask_reset(now_s(), saver!(saved)), Err("PUSH_TIME"));
-    assert_eq!(push.ask_reset(now_s() + RESET_AHEAD_S + 60, saver!(saved)), Err("PUSH_TIME"));
-}
-
-#[test]
-fn asks_whose_time_passed_while_closed_are_dropped() {
-    let saved = Saved { resets: vec![1, now_s() + 600], ..Saved::default() };
-    let push = Push::new(Fake::default(), "https://app.example/".into(), saved, Arc::new(Keys::default()));
-    assert_eq!(push.resets(), vec![now_s() + 600]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn one_note_for_one_time_goes_once_however_often_it_is_asked() {
-    let (push, saved) = push(&[]);
-    push.public_key().unwrap();
-    push.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)).unwrap();
-    let at = now_s() + 60;
-    push.ask_reset(at, saver!(saved)).unwrap();
-    push.ask_reset(at, saver!(saved)).unwrap();
-    assert_eq!(push.resets(), vec![at]);
-    let (first, again) = tokio::join!(push.reset_at(at, saver!(saved)), push.reset_at(at, saver!(saved)));
-    assert_eq!((first.unwrap().delivered, again.unwrap().delivered), (1, 0));
-    assert_eq!(lock(&push.transport.sent).len(), 1);
-}
-
-#[tokio::test(start_paused = true)]
-async fn an_asked_reset_goes_once_and_a_forgotten_one_not_at_all() {
-    let (push, saved) = push(&[]);
-    push.public_key().unwrap();
-    push.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)).unwrap();
-    let heard = std::sync::Arc::new(Mutex::new(Vec::new()));
-    let sink = heard.clone();
-    push.watch_resets(move |list| lock(&sink).push(list.to_vec()));
-    let (sent, forgotten) = (now_s() + 60, now_s() + 120);
-    push.ask_reset(sent, saver!(saved)).unwrap();
-    push.ask_reset(forgotten, saver!(saved)).unwrap();
-    assert_eq!(saved.borrow().resets, vec![sent, forgotten]);
-    let forget = async {
-        tokio::task::yield_now().await;
-        assert!(push.forget_reset(forgotten, saver!(saved)).unwrap());
-        assert!(!push.forget_reset(forgotten, saver!(saved)).unwrap());
-    };
-    let (one, two, ()) = tokio::join!(push.reset_at(sent, saver!(saved)), push.reset_at(forgotten, saver!(saved)), forget);
-    // The automatic toggle is on, but no session hit its limit then: only the ask counts.
-    assert_eq!((one.unwrap().delivered, two.unwrap().delivered), (1, 0));
-    assert!(saved.borrow().resets.is_empty());
-    // Every change to the list is told: two asks, the forget, the send.
-    assert_eq!(*lock(&heard), vec![vec![sent], vec![sent, forgotten], vec![sent], vec![]]);
-    // Asks are bounded.
-    for n in 0..MAX_RESETS as i64 {
-        lock(&push.saved).resets.push(sent + 1_000 + n);
-    }
-    assert_eq!(push.ask_reset(sent + 10_000, saver!(saved)), Err("PUSH_FULL"));
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_limit_goes_by_the_setting_and_an_ask_at_the_same_time_shares_its_wait() {
-    let (push, saved) = push(&[]);
-    push.public_key().unwrap();
-    push.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)).unwrap();
-    let at = now_s() + 60;
-    push.ask_reset(at, saver!(saved)).unwrap();
-    let (limit, ask) = tokio::join!(push.hear(SessionFact::Limited { resets_at: at }, false, saver!(saved)), push.reset_at(at, saver!(saved)));
-    assert_eq!((limit.unwrap().delivered, ask.unwrap().delivered), (1, 0));
-    assert!(push.resets().is_empty());
-}
 
 #[tokio::test]
 async fn tests_are_rate_limited() {
@@ -221,30 +173,12 @@ async fn tests_are_rate_limited() {
     assert!(push.test(None, 60_000, saver!(saved)).await.is_ok());
 }
 
-#[tokio::test]
-async fn turns_and_waits_notify_by_the_users_settings() {
-    let (push, saved) = push(&[]);
-    push.public_key().unwrap();
-    push.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)).unwrap();
-    // A wait on the user goes by default; a finished turn only when its role (if any) asks and the toggle is on (off by default).
-    assert_eq!(push.hear(SessionFact::WaitingOnUser, true, saver!(saved)).await.unwrap().delivered, 1);
-    assert_eq!(lock(&push.transport.sent)[0].2, r#"{"kind":"waiting"}"#);
-    for role_notify in [Some(false), Some(true), None] {
-        assert_eq!(push.hear(SessionFact::TurnDone { role_notify }, false, saver!(saved)).await.unwrap(), Report::default());
-    }
-    assert_eq!(lock(&push.transport.sent).len(), 1);
-    loom_policy::store().load(Ok(serde_json::json!({"notifications":{"taskComplete":true}})));
-    let done = || SessionFact::TurnDone { role_notify: Some(true) };
-    assert_eq!(push.hear(done(), true, saver!(saved)).await.unwrap().delivered, 0);
-    assert_eq!(push.hear(done(), false, saver!(saved)).await.unwrap().delivered, 1);
-    loom_policy::store().load(Ok(serde_json::Value::Null));
-}
 
 #[tokio::test]
 async fn a_refused_signature_drops_only_subscriptions_made_for_another_key() {
     let fake = Fake { answers: [("https://push.example/old", PushSent::Rejected), ("https://push.example/now", PushSent::Rejected)].into_iter().collect(), ..Fake::default() };
     let old = Subscription { owner: "d1".into(), endpoint: "https://push.example/old".into(), p256dh: "p".into(), auth: "a".into(), added_ms: 0, key: "an older key".into() };
-    let push = Push::new(fake, "https://app.example/".into(), Saved { subscriptions: vec![old], ..Saved::default() }, Arc::new(Keys::default()));
+    let push = notices_with(fake, Saved { subscriptions: vec![old], ..Saved::default() }, Arc::new(Keys::default()));
     let saved = RefCell::new(Saved::default());
     push.public_key().unwrap();
     push.subscribe("d1", target("https://push.example/now"), 0, saver!(saved)).unwrap();
@@ -255,6 +189,7 @@ async fn a_refused_signature_drops_only_subscriptions_made_for_another_key() {
     assert!(push.subscribed("d1", "https://push.example/now"));
 }
 
+
 #[tokio::test]
 async fn nothing_to_send_never_reads_the_key() {
     struct Untouched;
@@ -263,7 +198,105 @@ async fn nothing_to_send_never_reads_the_key() {
         fn set(&self, _: &str, _: &[u8; 32]) -> Result<()> { panic!("made with nobody to send to") }
         fn protection(&self) -> Option<loom_contract::KeyProtection> { None }
     }
-    let push = Push::new(Fake::default(), "https://app.example/".into(), Saved::default(), Arc::new(Untouched));
+    let push = notices_with(Fake::default(), Saved::default(), Arc::new(Untouched));
     assert_eq!(push.test(None, 0, |_| Ok(())).await.unwrap(), Report::default());
     assert!(!push.subscribed("d1", "https://push.example/1"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_is_due_already_goes_at_once_and_an_ask_is_for_a_time_ahead() {
+    let (notices, saved) = subscribed();
+    let now = notices.scheduler.now();
+    let limited = notices.hear(SessionFact::Limited { resets_at: 0 }, saver!(saved)).unwrap().unwrap();
+    assert_eq!(limited.at_s, now, "a past reset goes now");
+    assert_eq!(notices.wait(limited.at_s, saver!(saved)).await.unwrap().delivered, 1);
+    assert_eq!(sent(&notices), [r#"{"kind":"quota_reset"}"#]);
+    assert!(notices.pending().is_empty() && saved.borrow().pending.is_empty());
+    assert_eq!(notices.post(raise(NoticeKind::QuotaReset, NoticeGrade::Asked, now), saver!(saved)), Err("NOTICE_TIME"));
+    assert_eq!(notices.post(raise(NoticeKind::QuotaReset, NoticeGrade::Asked, now + AHEAD_S + 60), saver!(saved)), Err("NOTICE_TIME"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_same_ask_is_kept_once_and_waits_with_everything_due_then() {
+    let (notices, saved) = subscribed();
+    let at = notices.scheduler.now() + 60;
+    let ask = notices.post(raise(NoticeKind::QuotaReset, NoticeGrade::Asked, at), saver!(saved)).unwrap();
+    assert_eq!(notices.post(raise(NoticeKind::QuotaReset, NoticeGrade::Asked, at), saver!(saved)).unwrap(), ask);
+    // A session hits its limit until the same time: one notification, however many wanted it.
+    notices.hear(SessionFact::Limited { resets_at: at }, saver!(saved)).unwrap();
+    assert_eq!(notices.times(), vec![at]);
+    let (first, again) = tokio::join!(notices.wait(at, saver!(saved)), notices.wait(at, saver!(saved)));
+    assert_eq!((first.unwrap().delivered, again.unwrap().delivered), (1, 0));
+    assert_eq!(sent(&notices).len(), 1);
+    assert!(notices.pending().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_called_off_notification_never_goes_and_every_change_is_told() {
+    let (notices, saved) = subscribed();
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let sink = heard.clone();
+    notices.watch_pending(move |list| lock(&sink).push(list.iter().map(|p| p.id).collect::<Vec<_>>()));
+    let at = notices.scheduler.now() + 60;
+    let ask = notices.post(raise(NoticeKind::QuotaReset, NoticeGrade::Asked, at), saver!(saved)).unwrap();
+    assert!(notices.cancel(ask.id, saver!(saved)).unwrap());
+    assert!(!notices.cancel(ask.id, saver!(saved)).unwrap());
+    assert_eq!(notices.wait(at, saver!(saved)).await.unwrap(), Report::default());
+    assert!(sent(&notices).is_empty());
+    assert_eq!(*lock(&heard), vec![vec![ask.id], vec![]]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reservation_still_ahead_survives_a_restart_and_a_past_one_is_dropped() {
+    let (notices, saved) = subscribed();
+    let now = notices.scheduler.now();
+    notices.post(raise(NoticeKind::QuotaReset, NoticeGrade::Asked, now + 600), saver!(saved)).unwrap();
+    let mut kept = saved.borrow().clone();
+    kept.pending.push(Pending { id: 9, kind: NoticeKind::QuotaReset, grade: NoticeGrade::Asked, at_s: now - 60, text: None });
+    let restarted = notices_with(Fake::default(), kept, Arc::new(Keys::default()));
+    assert_eq!(restarted.times(), vec![now + 600]);
+    // Waited for again at start, it goes at its time.
+    restarted.public_key().unwrap();
+    restarted.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)).unwrap();
+    assert_eq!(restarted.wait(now + 600, saver!(saved)).await.unwrap().delivered, 1);
+    assert!(restarted.pending().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn turns_and_waits_go_by_the_users_settings() {
+    let (notices, saved) = subscribed();
+    let now = notices.scheduler.now();
+    // A wait on the user goes by default; a finished turn only when its role (if any) asks and the toggle is on (off by default).
+    notices.hear(SessionFact::WaitingOnUser, saver!(saved)).unwrap();
+    assert_eq!(notices.hear(SessionFact::TurnDone { role_notify: Some(false) }, saver!(saved)), Ok(None));
+    notices.hear(SessionFact::TurnDone { role_notify: Some(true) }, saver!(saved)).unwrap();
+    assert_eq!(notices.wait(now, saver!(saved)).await.unwrap().delivered, 1);
+    assert_eq!(sent(&notices), [r#"{"kind":"waiting"}"#]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_agents_notification_carries_its_words_and_is_bounded() {
+    let (notices, saved) = subscribed();
+    let now = notices.scheduler.now();
+    let agent = |text: &str| Raise { kind: NoticeKind::Agent, grade: NoticeGrade::Agent, at_s: now, text: Some(text.into()) };
+    assert_eq!(notices.post(agent("  "), saver!(saved)), Err("NOTICE_TEXT"));
+    assert_eq!(notices.post(agent(&"x".repeat(TEXT_CHARS + 1)), saver!(saved)), Err("NOTICE_TEXT"));
+    let posted = notices.post(agent("build\n  done"), saver!(saved)).unwrap();
+    assert_eq!(posted.text.as_deref(), Some("build done"), "one line");
+    assert_eq!(notices.wait(now, saver!(saved)).await.unwrap().delivered, 1);
+    assert_eq!(sent(&notices), [r#"{"kind":"agent","text":"build done"}"#]);
+    for _ in 1..AGENT_PER_MINUTE {
+        notices.post(agent("again"), saver!(saved)).unwrap();
+    }
+    assert_eq!(notices.post(agent("again"), saver!(saved)), Err("NOTICE_BUSY"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn waiting_notifications_are_bounded() {
+    let (notices, saved) = subscribed();
+    let at = notices.scheduler.now() + 60;
+    for n in 0..MAX_PENDING as i64 {
+        notices.post(raise(NoticeKind::QuotaReset, NoticeGrade::Asked, at + n), saver!(saved)).unwrap();
+    }
+    assert_eq!(notices.post(raise(NoticeKind::QuotaReset, NoticeGrade::Asked, at + 1_000), saver!(saved)), Err("NOTICE_FULL"));
 }

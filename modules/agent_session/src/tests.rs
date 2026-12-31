@@ -427,7 +427,7 @@ fn sessions(script: &Arc<Script>, data: &Path) -> Sessions<Fake> {
 
 fn wired_sessions(script: &Arc<Script>, data: &Path, wiring: Option<talk::Wired>) -> Sessions<Fake> {
     let heard = script.clone();
-    let s = Sessions::new(Fake(script.clone()), AppData(data.to_path_buf()), |_, _: Change| {}, move |tab, fact| lock(&heard.facts).push((tab.to_owned(), fact)));
+    let s = Sessions::new(Fake(script.clone()), AppData(data.to_path_buf()), test_scheduler(), |_, _: Change| {}, move |tab, fact| lock(&heard.facts).push((tab.to_owned(), fact)));
     let mut hash = std::collections::hash_map::DefaultHasher::new();
     std::hash::Hash::hash(data, &mut hash);
     let id = format!("{:032x}", std::hash::Hasher::finish(&hash));
@@ -438,6 +438,12 @@ fn wired_sessions(script: &Arc<Script>, data: &Path, wiring: Option<talk::Wired>
 /// Peers by role, each with its turnarounds.
 fn peers(pairs: &[(&str, &[(&str, u8)])]) -> BTreeMap<String, BTreeMap<String, u8>> {
     pairs.iter().map(|(role, with)| (role.to_string(), with.iter().map(|(r, n)| (r.to_string(), *n)).collect())).collect()
+}
+
+/// A scheduler on the wall clock as Tokio's (paused) time moves it: a test that advances time reaches the moments it waits for.
+fn test_scheduler() -> loom_scheduler::Scheduler {
+    let (start, begun) = ((now_ms() / 1000) as i64, tokio::time::Instant::now());
+    loom_scheduler::Scheduler::with_clock(move || start + begun.elapsed().as_secs() as i64)
 }
 
 fn script(load: bool) -> Arc<Script> {
@@ -2380,10 +2386,8 @@ async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
     assert_eq!(s.ask_user("w1", binding(&s, "w1"), vec![step("  ")]), Err(refused("ARGS")));
     assert_eq!(s.ask_user("w1", binding(&s, "w1"), vec![step("q"); crate::ask::MAX_STEPS + 1]), Err(refused("ARGS")));
     assert_eq!(s.ask_user("w1", binding(&s, "w1"), vec![AskStep::Question(AskQuestion { suggest: words(&["a"; 9]), ..asking("q") })]), Err(refused("ARGS")));
-    // A model question says its role and nothing else.
-    for more in ["why", "suggest", "question"] {
-        assert!(serde_json::from_value::<AskStep>(serde_json::json!({"model": "worker", more: "x"})).is_err(), "{more}");
-    }
+    // A model question says its role, and may say which model and why; never a question.
+    assert!(serde_json::from_value::<AskStep>(serde_json::json!({"model": "worker", "question": "x"})).is_err());
 
     assert_eq!(s.ask_user("w1", binding(&s, "w1"), asked), Ok("q1".to_owned()));
     assert_eq!(s.ask_user("w1", binding(&s, "w1"), vec![step("And this?")]), Ok("q2".to_owned()));

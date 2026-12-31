@@ -2,6 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { canPullFrom, framePull, followHorizontalDrag, followVerticalDrag, settlesOpen } from "./horizontalPull.ts";
 
+// A drag that consumed the touch swallows the click after it (horizontalPull.ts `swallowClick`): enough of `window` for that.
+globalThis.window ??= {
+  setTimeout: (...a) => setTimeout(...a), clearTimeout: id => clearTimeout(id),
+  addEventListener() {}, removeEventListener() {},
+};
+
 test("vertical pulls hand off mid-scroll in both directions without carrying scroll distance or velocity", () => {
   for (const sign of [-1, 1]) {
     const touch = (y, timeStamp, edge = true) => ({
@@ -58,13 +64,15 @@ test("a nested gesture surface owns the touch up to its own boundary", t => {
     matches(selectors) { return selectors.split(",").includes(this.selector); }
   }
   let selected = false;
+  const { window } = globalThis;
   Object.assign(globalThis, {
     Element: Node, HTMLElement: Node,
     getComputedStyle: node => node,
-    window: { getSelection: () => ({ isCollapsed: !selected }) },
+    window: { ...window, getSelection: () => ({ isCollapsed: !selected }) },
   });
   t.after(() => {
-    for (const key of ["Element", "HTMLElement", "getComputedStyle", "window"]) delete globalThis[key];
+    for (const key of ["Element", "HTMLElement", "getComputedStyle"]) delete globalThis[key];
+    globalThis.window = window;
   });
   const screen = new Node(), pane = new Node("[data-gesture]");
   const touch = (...path) => ({ touches: [{}], composedPath: () => path });
@@ -72,10 +80,12 @@ test("a nested gesture surface owns the touch up to its own boundary", t => {
   assert.equal(canPullFrom(inside, screen), false);
   assert.equal(canPullFrom(inside, pane), true);
   assert.equal(canPullFrom(touch(new Node()), screen), false);
-  for (const selector of ["dialog", "[role=dialog]", "button", "textarea", "canvas"]) {
+  for (const selector of ["dialog", "[role=dialog]", "textarea", "canvas"]) {
     assert.equal(canPullFrom(touch(new Node(), new Node(selector), screen), screen), false);
   }
-  assert.equal(canPullFrom(touch(new Node(), new Node("button"), screen), screen, { allowButtons: true }), true);
+  // A button lets the pull through unless the surface says otherwise.
+  assert.equal(canPullFrom(touch(new Node(), new Node("button"), screen), screen), true);
+  assert.equal(canPullFrom(touch(new Node(), new Node("button"), screen), screen, { allowButtons: false }), false);
   assert.equal(canPullFrom(touch(new Node(), new Node("[data-gesture]"), screen), screen, { allowButtons: true }), false);
   const scroll = Object.assign(new Node(), { scrollWidth: 400, clientWidth: 300, overflowX: "auto" });
   const content = touch(scroll, screen);

@@ -8,6 +8,12 @@ import {
   moveTab, moveWorkspace,
   visibleTabs, toggleWorkers, nextActivity, planClose, removedTabs, selectTab, setFolder, strongest, toggleCollapsed, kindOf, tabOf, terminalName, workspaceName } from "./workspaces.ts";
 
+// A drag that consumed the touch swallows the click after it (horizontalPull.ts `swallowClick`): enough of `window` for that.
+globalThis.window ??= {
+  setTimeout: (...a) => setTimeout(...a), clearTimeout: id => clearTimeout(id),
+  addEventListener() {}, removeEventListener() {},
+};
+
 test("identity preview follows one parent group or just the selected worker", () => {
   const tabs = [{ id: "a" }, { id: "x", parent: "a" }, { id: "y", parent: "a" },
     { id: "b" }, { id: "z", parent: "b" }];

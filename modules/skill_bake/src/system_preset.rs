@@ -1,5 +1,5 @@
-//! Embedded documents shipped with the app:
-//! - `embedded/commands.toml`: the single canonical definition of all shipped `xhana` commands.
+//! Documents shipped with the app outside any preset's graph:
+//! - `system_context/default_preset.ko/commands.toml`: the single canonical definition of all shipped `xhana` commands.
 //! - `embedded/security-review.toml`: the standalone read-only security-review role document.
 use crate::files::{NodeFile, Placed};
 use crate::model::{Doc, Preset};
@@ -27,7 +27,7 @@ pub(crate) fn embedded(commands: NodeFile, security_review: NodeFile) -> Result<
 }
 
 impl Preset {
-    /// Every command the app comes with and all it takes to use each, told in `embedded/commands.toml` alone.
+    /// Every command the app comes with and all it takes to use each, told in [`SHIPPED_COMMANDS`] alone.
     pub(crate) fn told_commands(&self) -> &IndexMap<String, Doc> {
         static NONE: std::sync::LazyLock<IndexMap<String, Doc>> = std::sync::LazyLock::new(IndexMap::new);
         self.commands.get("commands").map_or(&NONE, |list| &list.commands)

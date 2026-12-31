@@ -14,7 +14,7 @@ export interface QuotaDialogContext {
   used: boolean;
   /** 다시 조회 중인 에이전트("*"는 전체). 하나가 도는 동안 다른 조회 버튼은 잠긴다. */
   busy: string | null;
-  /** 초기화 알림을 받기로 한 시각(Unix 초) 집합. 호스트(push)가 가진 목록. */
+  /** 초기화 알림을 받기로 한 시각(Unix 초) 집합. 호스트(notice)가 가진 목록. */
   alerts?: ReadonlySet<number>;
   /** 디바운스 안내 등 상단 경고 배너 글. */
   notice?: string;

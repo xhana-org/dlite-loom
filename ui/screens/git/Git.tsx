@@ -2,18 +2,25 @@ import Check from "@lucide/solid/icons/check";
 import GitBranch from "@lucide/solid/icons/git-branch";
 import GitBranchPlus from "@lucide/solid/icons/git-branch-plus";
 import RotateCw from "@lucide/solid/icons/rotate-cw";
+import SquareTerminal from "@lucide/solid/icons/square-terminal";
 import X from "@lucide/solid/icons/x";
-import { createEffect, createMemo, createSignal, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
 import { CompactDropdown } from "../../shared/components/CompactDropdown";
 import { NoticeSlot } from "../../shared/components/NoticeSlot";
 import { can, currentStatus } from "../../services/host";
 import { clearNotice, postNotice } from "../../shared/interactions/notices";
 import { registerPullRefresh } from "../../shared/interactions/pullRefresh";
+import { setting } from "../../shared/state/settings";
 import { runInNewTerminal } from "../../shared/state/terminalRun";
 import {
   checkoutCommit, commitStaged, createBranch, gitFetch, ignorePath, removeWorktree, setGitBase, stageFiles, switchBranch, unstageFiles,
   type GitOverview,
 } from "../../services/git";
+import { takeBack } from "../session/state/terminalBack";
+import { TerminalContext } from "../session/state/terminalContext";
+import { useTerminalSession, type TerminalSession } from "../session/state/useTerminalSession";
+import { CommandBar } from "../session/terminal/CommandBar";
+import { TerminalSurface } from "../session/terminal/TerminalSurface";
 import {
   branchFromRequest, cancelHistoryPage, gitCommitAction, gitOverviews, hasGitOverview,
   historyScopeOf, publishGitOverview, readGitOverview,
@@ -35,9 +42,67 @@ const EMPTY:GitOverview = {
   base:null, history_base:null, base_chosen:false, base_problem:null, layers:[], more_commits:false, incoming:[],
 };
 
+function GitTerminalLifecycle(props: {
+  tab: string;
+  directory: () => string | null;
+  active: () => boolean;
+  anchor: () => HTMLElement;
+  onSession: (session: TerminalSession | null) => void;
+  onPromptReturn: () => void;
+}) {
+  const session = useTerminalSession({
+    tab: () => props.tab,
+    directory: props.directory,
+    active: props.active,
+    anchor: props.anchor,
+  });
+  let wasAtPrompt = false;
+  createEffect(session.atPrompt, now => {
+    if (now && !wasAtPrompt) props.onPromptReturn();
+    wasAtPrompt = now;
+  });
+  onSettled(() => {
+    props.onSession(session);
+    return () => props.onSession(null);
+  });
+  return null;
+}
+
+function GitTerminalView(props: {
+  tab: string;
+  session: TerminalSession;
+  onAnchor: (el: HTMLElement | undefined) => void;
+}) {
+  let output: HTMLDivElement | undefined;
+  const fontSize = () => setting("terminal.fontSize");
+  const lineHeight = () => Math.round(fontSize() * setting("terminal.lineHeight") / 100);
+  createEffect(() => [fontSize(), lineHeight()] as const, ([font, line]) => {
+    if (!output) return;
+    output.style.setProperty(css.terminalFontVar, font + "px");
+    output.style.setProperty(css.terminalLineVar, line + "px");
+  });
+  onSettled(() => () => props.onAnchor(undefined));
+  return <TerminalContext value={props.session}>
+    <section class={css.terminalPane} aria-label="Git 터미널" ref={el => { props.onAnchor(el); }}>
+      <NoticeSlot slot="terminal" scope={props.tab} />
+      <div class={css.terminalOutput} ref={el => { output = el; }}>
+        <TerminalSurface />
+      </div>
+    </section>
+  </TerminalContext>;
+}
+
 /** Local git of the workspace picked in the sidebar: the user switches or creates the working
  * branch and picks the base the stack is measured against. */
-export function Git(props:{active:boolean; folder:string|null; compact:boolean; bindBack:(back:()=>boolean)=>void}) {
+export function Git(props:{
+  active:boolean;
+  workspaceId:string|null;
+  folder:string|null;
+  terminalTab:string|null;
+  ensureTerminal:()=>string|null;
+  compact:boolean;
+  bindBack:(back:()=>boolean)=>void;
+}) {
   const folder = createMemo(() => props.folder, { name: "Git.folder" });
   const overview = createMemo(() => {
     const path = folder();
@@ -52,6 +117,11 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
   const [name,setName] = createSignal("");
   const [start,setStart] = createSignal("");
   const [message,setMessage] = createSignal("");
+  const [terminalOpen,setTerminalOpen] = createSignal(false);
+  const [terminalSession,setTerminalSession] = createSignal<TerminalSession|null>(null);
+  let screenRoot!: HTMLDivElement;
+  let terminalAnchor: HTMLElement | undefined;
+  let stackBack: (() => boolean) | undefined;
   // A latch read in the same tick as it is set, so it lives outside signals (SUI 1.1).
   let working = false;
   /** The quiet read in flight, which a user's request waits for instead of being dropped. */
@@ -85,6 +155,37 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
   }, { name: "Git.startOptions" });
   const root = createMemo(() => overview()?.root ?? "", { name: "Git.root" });
   const manage = () => can("manage");
+  const terminalLiveTab = createMemo(() =>
+    props.active && manage() && terminalOpen() && props.terminalTab ? props.terminalTab : null,
+    { name: "Git.terminalLiveTab" },
+  );
+
+  createEffect(() => props.workspaceId, () => {
+    setTerminalOpen(() => false);
+  });
+  createEffect(() => [terminalOpen(), props.terminalTab] as const, ([open, tab]) => {
+    if (open && !tab) setTerminalOpen(() => false);
+  });
+
+  props.bindBack(() => {
+    if (!props.active) return false;
+    if (terminalOpen()) {
+      if (takeBack()) return true;
+      setTerminalOpen(() => false);
+      return true;
+    }
+    return stackBack?.() ?? false;
+  });
+
+  function toggleTerminal() {
+    if (terminalOpen()) {
+      setTerminalOpen(() => false);
+      return;
+    }
+    const id = props.terminalTab ?? props.ensureTerminal();
+    if (!id) return;
+    setTerminalOpen(() => true);
+  }
 
   /** Serialize writes and refreshes. A queued refresh always reads the latest folder. */
   async function act(request: () => Promise<GitOverview | null>, quiet = false): Promise<"ok"|"err"|"busy"> {
@@ -290,16 +391,69 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
     if (h.behind) parts.push(`${h.behind}개 뒤처짐 (pull 필요)`);
     return `${h.upstream} · ${parts.join(", ")}`;
   };
-  const CommitForm = () => (
-    <form class={css.commit} onSubmit={e=>{ e.preventDefault(); void commit(); }}>
-      <input class={css.message} aria-label="커밋 메시지" spellcheck={false} autocomplete="off"
-        placeholder={staged() ? "커밋 메시지" : "스테이징된 변경이 없어요"} value={message()}
-        onInput={e=>setMessage(()=>e.currentTarget.value)}/>
-      <button type="submit" class={css.commitButton} disabled={busy() || !staged() || !message().trim()}>Commit</button>
-    </form>
+  const TerminalToggle = () => (
+    <button
+      type="button"
+      class={css.modeToggle}
+      aria-label={terminalOpen() ? "커밋 입력으로 돌아가기" : "터미널 열기"}
+      data-tip={terminalOpen() ? "커밋 입력으로 돌아가기" : "터미널"}
+      aria-pressed={terminalOpen() ? "true" : "false"}
+      onPointerDown={e => e.preventDefault()}
+      onClick={toggleTerminal}
+    >
+      <SquareTerminal aria-hidden="true" />
+    </button>
   );
 
-  return <div class={css.screen}>
+  const liveTerminal = createMemo(() => {
+    const tab = terminalLiveTab();
+    const session = terminalSession();
+    return tab && session ? { tab, session } : null;
+  }, { name: "Git.liveTerminal" });
+
+  const InputBar = () => (
+    <Show
+      when={liveTerminal()}
+      fallback={
+        <form class={css.commit} onSubmit={e=>{ e.preventDefault(); void commit(); }}>
+          <TerminalToggle />
+          <input class={css.message} aria-label="커밋 메시지" spellcheck={false} autocomplete="off"
+            placeholder={staged() ? "커밋 메시지" : "스테이징된 변경이 없어요"} value={message()}
+            onInput={e=>setMessage(()=>e.currentTarget.value)}/>
+          <button type="submit" class={css.commitButton} disabled={busy() || !staged() || !message().trim()}>Commit</button>
+        </form>
+      }
+    >
+      {live => (
+        <TerminalContext value={live().session}>
+          <CommandBar
+            tab={live().tab}
+            variant="capsule"
+            placement={props.compact ? "up" : "down"}
+            leading={<TerminalToggle />}
+          />
+        </TerminalContext>
+      )}
+    </Show>
+  );
+
+  function renderTerminalPanel() {
+    const live = liveTerminal();
+    if (!live) return null;
+    return <GitTerminalView tab={live.tab} session={live.session} onAnchor={el => { terminalAnchor = el; }} />;
+  }
+
+  return <div ref={screenRoot} class={css.screen}>
+    <Show when={terminalLiveTab()} keyed>{tab =>
+      <GitTerminalLifecycle
+        tab={tab}
+        directory={folder}
+        active={() => props.active && terminalOpen()}
+        anchor={() => terminalAnchor ?? screenRoot}
+        onSession={next => setTerminalSession(() => next)}
+        onPromptReturn={() => { void refresh(true); }}
+      />
+    }</Show>
     <Show when={can("view")} fallback={<p class={css.empty}>이 기기에는 Git 화면을 볼 권한이 없어요.</p>}>
      <div class={css.body}>
       <div class={css.headerWrap}>
@@ -317,7 +471,7 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
                 </span>
               </Show>
               <Show when={manage() && !props.compact}>
-                <CommitForm />
+                <InputBar />
               </Show>
               <div class={css.tools}>
                 <Show when={manage()}>
@@ -360,12 +514,20 @@ export function Git(props:{active:boolean; folder:string|null; compact:boolean; 
       <Show when={overview()} fallback={
         <p class={css.empty}>{props.folder ? unread() ? "" : "Git 저장소가 아니에요" : "사이드바에서 워크스페이스를 고르세요"}</p>}>
         {/* Not keyed: a refresh keeps the open floors and selected diff. */}
-        {_ => <Stack overview={overview() ?? EMPTY} revision={revision()} compact={props.compact} active={props.active}
-          bindBack={props.bindBack} moving={moving()} move={manage() ? move : undefined} ignore={manage() ? ignore : undefined} />}
+        {_ => <>
+          <div class={css.stackWrap} hidden={props.compact && terminalOpen()}>
+            <Stack overview={overview() ?? EMPTY} revision={revision()} compact={props.compact} active={props.active && !(props.compact && terminalOpen())}
+              bindBack={back => { stackBack = back; }} moving={moving()} move={manage() ? move : undefined} ignore={manage() ? ignore : undefined}
+              terminalOpen={!!liveTerminal()} renderTerminal={renderTerminalPanel} />
+          </div>
+          <Show when={props.compact ? liveTerminal() : null}>
+            {live => <GitTerminalView tab={live().tab} session={live().session} onAnchor={el => { terminalAnchor = el; }} />}
+          </Show>
+        </>}
       </Show>
       <Show when={overview() && manage() && props.compact}>
         <footer class={css.mobileCommitBar}>
-          <CommitForm />
+          <InputBar />
         </footer>
       </Show>
      </div>

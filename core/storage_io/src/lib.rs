@@ -19,7 +19,8 @@ pub enum Record {
     Remote,
     /// The other desktops this computer reaches.
     KnownDesktops,
-    Push,
+    /// Notifications waiting for their time, and the devices they go to.
+    Notices,
     /// The plugins the user was told of and let run.
     KnownPlugins,
     /// The plugins the app came with that it has installed once.
@@ -72,7 +73,7 @@ impl AppData {
             Record::Settings => "settings.json",
             Record::Remote => "remote.json",
             Record::KnownDesktops => "known-desktops.json",
-            Record::Push => "push.json",
+            Record::Notices => "notices.json",
             Record::KnownPlugins => "known-plugins.json",
             Record::BundledPlugins => "bundled-plugins.json",
             Record::Pins => "pins.json",

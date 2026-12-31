@@ -13,6 +13,8 @@ export type Frame = {
   shell_prompt:boolean;
   /** The last command ended with an error, as the shell said (OSC 133). */
   command_failed:boolean;
+  /** What is typed now is hidden, as at a password prompt: not shown, not remembered, names nothing. */
+  secret_input:boolean;
   /** What is typed at the prompt; null while no prompt shows or the line cannot be told. `cursor` counts characters. */
   command_line:{ text:string; cursor:number }|null;
   mouse_start:number|null; rows:Row[]; cursor:[number,number]|null; ended:boolean;

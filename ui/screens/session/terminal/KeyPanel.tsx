@@ -32,7 +32,7 @@ const KEYS: readonly TerminalKeyDef[] = [
 ];
 
 /** The keys a phone's keyboard lacks, over the input bar. A press leaves the focus, and so the keyboard, where it is. */
-export function KeyPanel(props: { id: string }) {
+export function KeyPanel(props: { id: string; placement?: "up" | "down"; capsule?: boolean }) {
   const session = useTerminal();
 
   function press(item: TerminalKeyDef) {
@@ -49,7 +49,9 @@ export function KeyPanel(props: { id: string }) {
     } });
   }
 
-  return <div id={props.id} class={css.panel} role="group" aria-label="터미널 키" data-gesture="">
+  return <div id={props.id} class={css.panel} role="group" aria-label="터미널 키" data-gesture=""
+    data-placement={props.placement === "down" ? "down" : undefined}
+    data-capsule={props.capsule ? "" : undefined}>
     <For each={KEYS}>{item =>
       <button type="button" class={css.key} tabindex={-1} aria-label={item.aria}
         aria-pressed={item.kind === "held" ? (session.held()[item.key] ? "true" : "false") : undefined}

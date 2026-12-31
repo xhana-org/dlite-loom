@@ -26,7 +26,8 @@ import {
   subscribePush,
   unsubscribePush,
   type PushReport,
-} from "../../services/push";
+} from "../../services/notices";
+import { pendingNotices } from "../../shared/state/notices";
 
 const [failure, setFailure] = createSignal("");
 const [subscribed, setSubscribed] = createSignal<boolean | null>(null);
@@ -284,6 +285,7 @@ export function openSettings(section?: string) {
         subscribed: subscribed(),
         busy: busy(),
         result: result(),
+        waiting: pendingNotices().filter((p) => p.grade !== "ambient").length,
         toggle: (on) => void togglePush(on),
         test: () => void testPush(desktop),
       },

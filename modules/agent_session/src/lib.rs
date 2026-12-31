@@ -431,6 +431,8 @@ pub struct Sessions<R: AgentRuntime> {
     wake: Wake,
     hear: Hear,
     rt: Handle,
+    /// Grants the moments sessions wait for (a retry after a usage limit).
+    scheduler: loom_scheduler::Scheduler,
     /// Where the tabs sessions open go in the sidebar ([`Sessions::set_places`]).
     places: PlacesCell,
     /// Where a seat opened on a branch works ([`Sessions::set_worktrees`]).
@@ -473,6 +475,7 @@ where
     pub fn new(
         runtime: R,
         data: AppData,
+        scheduler: loom_scheduler::Scheduler,
         wake: impl Fn(&str, Change) + Send + Sync + 'static,
         hear: impl Fn(&str, SessionFact) + Send + Sync + 'static,
     ) -> Self {
@@ -489,6 +492,7 @@ where
             wake: Arc::new(wake),
             hear: Arc::new(hear),
             rt: Handle::current(),
+            scheduler,
             places: PlacesCell::default(),
             worktrees: Mutex::default(),
             groups: GroupsCell::default(),
@@ -1057,10 +1061,10 @@ where
             }
             inner.scheduled_at = Some(at_s);
             let target = shared.clone();
+            // A moment past the reset, so the agent's own clock has it reset too.
+            let lease = self.scheduler.at(at_s + 2);
             inner.retry_task = Some(self.rt.spawn(async move {
-                let now_s = (now_ms() / 1000) as i64;
-                let wait_s = (at_s.saturating_sub(now_s)).max(0) as u64 + 2;
-                tokio::time::sleep(Duration::from_secs(wait_s)).await;
+                lease.await;
                 let ready = {
                     let mut inner = target.lock();
                     if inner.closed || inner.state == State::Ended || inner.scheduled_at != Some(at_s) {

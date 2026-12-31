@@ -71,10 +71,10 @@ const REMOTE_DIALOG: DialogBlueprint<RemoteDialogItemId, RemoteDialogSectionId> 
   header: ["close"], banner: ["problem", "copy-link"], sections: ["easy", "access", "address", "code", "devices"], footer: ["keys"],
 };
 
-/** 기기 전환(사이드바의 기기 이름). 데스크톱마다 상태·이름·버전 한 줄. 조건부: failure(동기화나 전환이 되지 않았을 때). */
+/** 기기 전환(사이드바의 기기 이름). 동기화 버전 고르기, 데스크톱마다 상태·이름·버전 한 줄. 조건부: failure(동기화나 전환이 되지 않았을 때). */
 const HOSTS_DIALOG: DialogBlueprint<HostsDialogItemId, HostsDialogSectionId> = {
   title: "기기 전환", size: "narrow", nav: false,
-  header: ["close"], banner: ["failure"], sections: ["hosts"], footer: [],
+  header: ["close"], banner: ["sync-to", "failure"], sections: ["hosts"], footer: [],
 };
 
 /** xhana 허용(설치된 에이전트의 규칙 파일에 xhana 규칙이 없을 때 실행마다 한 번, "허용 안 함"을 고른 에이전트는 다시 묻지 않음). */

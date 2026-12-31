@@ -19,6 +19,18 @@ export const panel = style({
   borderRadius: radius.xl,
   boxShadow: shadow.float,
   userSelect: "none",
+  selectors: {
+    "&[data-placement=down]": {
+      bottom: "auto",
+      top: `calc(100% + ${space[1.5]})`,
+      left: 0,
+      right: 0,
+    },
+    "&[data-capsule]": {
+      left: 0,
+      right: 0,
+    },
+  },
 });
 
 export const key = style({});

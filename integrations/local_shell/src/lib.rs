@@ -54,6 +54,13 @@ impl loom_contract::Shell for LocalShell {
     fn name(&self) -> &str {
         &self.name
     }
+    #[cfg(unix)]
+    fn hides_input(&self) -> Option<bool> {
+        let fd = self.master.as_raw_fd()?;
+        // SAFETY: termios is plain data, filled in by tcgetattr on a descriptor the master keeps open.
+        let mut t: libc::termios = unsafe { std::mem::zeroed() };
+        (unsafe { libc::tcgetattr(fd, &mut t) } == 0).then_some(t.c_lflag & libc::ECHO == 0 && t.c_lflag & libc::ICANON != 0)
+    }
 }
 impl Drop for LocalShell {
     fn drop(&mut self) {

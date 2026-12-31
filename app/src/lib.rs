@@ -194,10 +194,7 @@ pub fn run() {
                     let app = app.handle().clone();
                     move || ask_attention(&app)
                 })),
-                update: Some(Arc::new({
-                    let app = app.handle().clone();
-                    move || update::requested(&app)
-                })),
+                update: Some(Arc::new(update::Releases(app.handle().clone()))),
                 keys: None,
                 // The bundle carries the shipped language adapters (`resources`).
                 languages: app.path().resource_dir().map(|dir| vec![dir.join("languages")]).unwrap_or_default(),

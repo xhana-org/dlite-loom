@@ -132,10 +132,10 @@ export const commit = style({
   flex: "1 1 14em",
   display: "flex",
   alignItems: "center",
-  gap: space[1.5],
+  gap: space[1],
   minWidth: 0,
   height: size[9],
-  padding: `${space[1]} ${space[1]} ${space[1]} ${space[3.5]}`,
+  padding: space[1],
   border: "none",
   borderRadius: radius.full,
   background: color.surface,
@@ -153,6 +153,33 @@ export const commit = style({
   },
 });
 
+export const modeToggle = style({});
+globalStyle(`button.${modeToggle}${modeToggle}`, {
+  display: "grid",
+  placeItems: "center",
+  flex: "none",
+  alignSelf: "stretch",
+  width: "auto",
+  height: "auto",
+  aspectRatio: "1 / 1",
+  padding: 0,
+  border: "none",
+  borderRadius: radius.full,
+  background: "transparent",
+  color: color.textMuted,
+  cursor: "pointer",
+  touchAction: "manipulation",
+  transition: `background ${ease}, color ${ease}`,
+});
+globalStyle(`button.${modeToggle}${modeToggle}:hover:enabled`, { background: color.hover, color: color.text });
+globalStyle(`button.${modeToggle}${modeToggle}[aria-pressed=true]`, { background: tint(color.accent, 16), color: color.accent });
+globalStyle(`button.${modeToggle}${modeToggle}:disabled`, { opacity: 0.35, cursor: "default" });
+globalStyle(`button.${modeToggle}${modeToggle} > svg.lucide`, {
+  width: icon.md,
+  height: icon.md,
+  "@media": { [compact]: { width: icon.lg, height: icon.lg } },
+});
+
 export const mobileCommitBar = style({
   position: "absolute",
   insetInline: 0,
@@ -160,7 +187,7 @@ export const mobileCommitBar = style({
   zIndex: vars.zIndex.above,
   display: "flex",
   alignItems: "center",
-  padding: `${space[2]} ${space[3]} calc(${space[3]} + env(safe-area-inset-bottom, 0px))`,
+  padding: `${space[2]} ${space[3]} ${space[2.5]}`,
   borderTop: "none",
   background: "transparent",
   pointerEvents: "none",
@@ -171,7 +198,7 @@ globalStyle(`input.${message}${message}`, {
   flex: 1,
   minWidth: 0,
   height: "100%",
-  padding: 0,
+  padding: `0 ${space[1]} 0 ${space[1.5]}`,
   border: "none",
   borderRadius: 0,
   background: "transparent",
@@ -309,3 +336,40 @@ export const notice = style({
 });
 export const empty = style({ color: color.textMuted, padding: space[3], textAlign: "center", marginBlock: "auto" });
 export const problem = style({ flex: 1 });
+
+export const stackWrap = style({
+  flex: "1 1 0",
+  minHeight: 0,
+  display: "flex",
+  flexDirection: "column",
+  selectors: {
+    "&[hidden]": { display: "none" },
+  },
+});
+
+export const terminalPane = style({
+  flex: "1 1 0",
+  minWidth: 0,
+  minHeight: 0,
+  display: "flex",
+  flexDirection: "column",
+  background: color.bg,
+  paddingInline: space[3],
+  paddingTop: space[2],
+  "@media": {
+    [compact]: {
+      paddingInline: space[2.5],
+      paddingBottom: `calc(${size[12]} + ${space[6]})`,
+    },
+  },
+});
+
+export { terminalFontVar, terminalLineVar } from "../session/Session.css";
+
+export const terminalOutput = style({
+  position: "relative",
+  flex: "1 1 0",
+  minWidth: 0,
+  minHeight: 0,
+  overflow: "clip",
+});

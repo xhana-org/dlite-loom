@@ -12,6 +12,7 @@ import Minus from "@lucide/solid/icons/minus";
 import Plus from "@lucide/solid/icons/plus";
 import Undo2 from "@lucide/solid/icons/undo-2";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { Diff } from "../../shared/components/Diff";
 import { editLines } from "../../services/files";
 import { activeHost, can } from "../../services/host";
@@ -87,6 +88,9 @@ export function Stack(props: {
   move?: (to: "stage" | "unstage", paths: string[]) => Promise<void>;
   /** Adds an untracked folder to `.gitignore`; absent where this device may not change the repository. */
   ignore?: (path: string) => Promise<void>;
+  /** Replaces the desktop right diff pane with the workspace terminal when open. */
+  terminalOpen?: boolean;
+  renderTerminal?: () => JSX.Element;
 }) {
   const [open, setOpen] = createSignal<string[]>(["staged", "unstaged"]);
   const [collapsedDirs, setCollapsedDirs] = createSignal<Record<string, boolean>>({});
@@ -882,8 +886,9 @@ export function Stack(props: {
         class={css.diffPane}
         data-gesture=""
         inert={props.compact && !diffOpen()}
-        aria-label="변경 내역 비교"
+        aria-label={!props.compact && props.terminalOpen ? "터미널" : "변경 내역 비교"}
       >
+        <Show when={!props.compact && props.terminalOpen && props.renderTerminal ? props.renderTerminal : null} fallback={
         <Show when={selected()} fallback={
           <div class={css.diffEmpty}>
             {props.compact
@@ -936,6 +941,9 @@ export function Stack(props: {
               </div>
             </>;
           }}
+        </Show>
+        }>
+          {render => render()()}
         </Show>
       </div>
     </div>

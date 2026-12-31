@@ -42,7 +42,7 @@ export interface TerminalSessionOptions {
   account?: () => string | null;
   /** The command is done: the shell shows its prompt again (`ok` unless it said the command failed), or has ended. */
   onCommandDone?: (ok: boolean) => void;
-  previews: SessionPreviews;
+  previews?: SessionPreviews;
 }
 
 /** A terminal tab's shell: its screen, read by revision deltas, and what is typed into it. */
@@ -57,6 +57,8 @@ export function useTerminalSession(options: TerminalSessionOptions) {
 
   const [terminalFrame, setTerminalFrame] = createSignal<Frame>();
   const [live, setLive] = createSignal(false);
+  /** What is typed now goes to a program that hides it (a password prompt), as the shell's screen says. */
+  const secretInput = () => live() && !!terminalFrame()?.secret_input;
   const [columns, setColumns] = createSignal(FALLBACK_COLUMNS);
   const size = () => ({ cols: columns(), rows: setting("terminal.rows") });
   let sentSize: ReturnType<typeof size> | undefined;
@@ -65,10 +67,12 @@ export function useTerminalSession(options: TerminalSessionOptions) {
   const { previews } = options;
   // The last preview tab closed: back to typing.
   let previewed = 0;
-  createEffect(() => [previews.tabs().length, options.active()] as const, ([count, active]) => {
-    if (previewed && !count && active) requestAnimationFrame(requestFocus);
-    previewed = count;
-  });
+  if (previews) {
+    createEffect(() => [previews.tabs().length, options.active()] as const, ([count, active]) => {
+      if (previewed && !count && active) requestAnimationFrame(requestFocus);
+      previewed = count;
+    });
+  }
 
   let timer = 0;
   let disposed = false;
@@ -159,9 +163,8 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     if ("Resize" in input || "Wheel" in input || "Click" in input) return;
     const enter = isEnter(input), command = line.text;
     if (enter) {
-      // Only what the user enters at the shell's own prompt: a program may be asking for a password, and a
-      // Submit is the app's own typing.
-      if ("Key" in input && prompting && known) void sent.then(ok => { if (ok) rememberCommand(command); });
+      // Only what the user enters at the shell's own prompt, never hidden typing; a Submit is the app's own.
+      if ("Key" in input && prompting && known && !secretInput()) void sent.then(ok => { if (ok) rememberCommand(command); });
       showPrompt(false);
       enteredAt = Infinity;
     }
@@ -216,7 +219,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
 
   /** As in the chat: `flip` (a Ctrl+click) swaps where a web address opens. */
   async function openLink(target: string, flip = false) {
-    if (openingLink) return;
+    if (!previews || openingLink) return;
     openingLink = true;
     try {
       if (!(await previews.go(target, { browser: setting("links.webInBrowser") !== flip }))) requestFocus();
@@ -399,6 +402,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     takeHeld,
     terminalFrame,
     live,
+    secretInput,
     size,
     pending: () => pending,
     focusSeq,

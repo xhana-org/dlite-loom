@@ -32,11 +32,30 @@ export const list = style({
   borderRadius: radius.md,
   boxShadow: shadow.float,
   userSelect: "none",
+  selectors: {
+    "&[data-placement=down]": {
+      bottom: "auto",
+      top: `calc(100% + ${space[1.5]})`,
+      left: 0,
+      right: 0,
+      flexDirection: "column",
+    },
+    "&[data-capsule]": {
+      left: 0,
+      right: 0,
+    },
+  },
   "@media": {
     [responsive.compact]: {
       left: space[2],
       right: space[2],
       maxHeight: `min(calc(${compactRowHeight} * 8 + 2 * ${space[1]}), 60dvh)`,
+      selectors: {
+        "&[data-capsule]": {
+          left: 0,
+          right: 0,
+        },
+      },
     },
   },
 });

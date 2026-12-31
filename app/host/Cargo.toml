@@ -34,7 +34,8 @@ tailscale = { path = "../../integrations/tailscale" }
 nostr_signal = { path = "../../integrations/nostr_signal" }
 rtc_host = { path = "../../integrations/rtc_host" }
 loom_known_desktops = { path = "../../modules/known_desktops" }
-loom_push = { path = "../../modules/push" }
+loom_notice = { path = "../../modules/notice" }
+loom_scheduler = { path = "../../core/scheduler" }
 web_push = { path = "../../integrations/web_push" }
 os_keystore = { path = "../../integrations/os_keystore" }
 serde.workspace = true

@@ -23,5 +23,8 @@ id = "resume"
 id = "quota"
 
 [[commands]]
+id = "notify"
+
+[[commands]]
 id = "plugin"
 inline = true

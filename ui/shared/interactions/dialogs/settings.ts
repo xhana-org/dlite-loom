@@ -382,6 +382,8 @@ export interface NotifyContext {
   busy: boolean;
   /** 마지막 동작의 결과 글(없으면 ""). */
   result: string;
+  /** 사용자나 에이전트가 걸어 둔, 시간을 기다리는 알림 수. */
+  waiting: number;
   toggle: (on: boolean) => void;
   test: () => void;
 }
@@ -426,6 +428,8 @@ function notifyItems(n: NotifyContext): DialogItem[] {
   });
   if (n.result)
     items.push({ kind: "note", id: "notify-result", text: n.result });
+  if (n.waiting)
+    items.push({ kind: "note", id: "notify-waiting", tone: "muted", text: `예약된 알림 ${n.waiting}개가 시간이 되면 가요.` });
   return items;
 }
 

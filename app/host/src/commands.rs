@@ -49,6 +49,13 @@ struct Start {
     account: Option<String>,
 }
 
+/// `app_update`: the release to get; none, the latest. A client of another version sends `{}`.
+#[derive(Deserialize)]
+struct AppUpdate {
+    #[serde(default)]
+    version: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct AccountKey {
     account: String,
@@ -396,9 +403,16 @@ struct AgentScheduleRetry {
     at_s: i64,
 }
 
+/// A notification the user asks for at a time: for now, a quota window's reset.
 #[derive(Deserialize)]
-struct PushReset {
+struct NoticeAsk {
+    kind: loom_contract::NoticeKind,
     at_s: i64,
+}
+
+#[derive(Deserialize)]
+struct NoticeId {
+    id: u64,
 }
 
 /// An agent the user typed in: its key, and the command line that starts its ACP adapter.
@@ -516,7 +530,7 @@ fn forget_device(core: &Core, device: &str) -> Answer {
     core.remote.revoke(device, core.save_remote()).map_err(|e| json!(e))?;
     core.disconnect(|_, principal| matches!(principal, Principal::Device { id, .. } if id == device));
     // Not saved now is dropped at the next send, which keeps only devices still paired.
-    let _ = core.push.retain_owners(|owner| owner != device, core.save_push());
+    let _ = core.notices.retain_owners(|owner| owner != device, core.save_notices());
     remote_changed(core);
     ok(())
 }
@@ -526,7 +540,7 @@ fn remote_changed(core: &Core) {
 }
 
 /// Whose notifications a caller manages: its device, or the desktop.
-fn push_owner(caller: &Principal<String>) -> &str {
+fn notice_owner(caller: &Principal<String>) -> &str {
     match caller {
         Principal::Device { id, .. } => id,
         Principal::Local | Principal::Anonymous | Principal::Agent { .. } | Principal::Plugin { .. } => DESKTOP,
@@ -659,31 +673,35 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             attach_runtime(core, opening, signal.runtime, None);
             ok(())
         }
-        "app_update" => done(core.update.as_ref().ok_or("UNSUPPORTED").and_then(|update| update())),
-        // Only subscribing makes the VAPID key; asking whether this device is subscribed reads none.
-        "push_key" => done(core.push.public_key()),
-        "push_subscribed" => {
-            let a: PushEndpoint = args(a)?;
-            ok(core.push.subscribed(push_owner(caller), &a.endpoint))
+        "app_update" => {
+            let a: AppUpdate = args(a)?;
+            done(core.update.as_ref().ok_or("UNSUPPORTED").and_then(|update| update.install(a.version.as_deref())))
         }
-        "push_subscribe" => {
+        "app_latest" => done(core.update.as_ref().ok_or("UNSUPPORTED").and_then(|update| update.latest())),
+        // Only subscribing makes the VAPID key; asking whether this device is subscribed reads none.
+        "notice_key" => done(core.notices.public_key()),
+        "notice_subscribed" => {
+            let a: PushEndpoint = args(a)?;
+            ok(core.notices.subscribed(notice_owner(caller), &a.endpoint))
+        }
+        "notice_subscribe" => {
             let a: PushSubscribe = args(a)?;
             let target = loom_contract::PushTarget { endpoint: a.endpoint.as_str(), p256dh: &a.p256dh, auth: &a.auth };
-            done(core.push.subscribe(push_owner(caller), target, now_ms(), core.save_push()))
+            done(core.notices.subscribe(notice_owner(caller), target, now_ms(), core.save_notices()))
         }
-        "push_unsubscribe" => {
+        "notice_unsubscribe" => {
             let a: PushEndpoint = args(a)?;
-            done(core.push.unsubscribe(push_owner(caller), &a.endpoint, core.save_push()))
+            done(core.notices.unsubscribe(notice_owner(caller), &a.endpoint, core.save_notices()))
         }
-        "push_test" => {
+        "notice_test" => {
             // Devices that expired since they subscribed get nothing more.
             let devices: Vec<String> = core.remote.devices(now_ms()).into_iter().map(|d| d.id).collect();
-            core.push.retain_owners(|o| o == DESKTOP || devices.iter().any(|d| d == o), core.save_push()).map_err(|e| json!(e))?;
+            core.notices.retain_owners(|o| o == DESKTOP || devices.iter().any(|d| d == o), core.save_notices()).map_err(|e| json!(e))?;
             let to = match caller {
                 Principal::Local => None,
-                _ => Some(push_owner(caller)),
+                _ => Some(notice_owner(caller)),
             };
-            done(core.runtime.block_on(core.push.test(to, now_ms(), core.save_push())))
+            done(core.runtime.block_on(core.notices.test(to, now_ms(), core.save_notices())))
         }
         "templates" => ok(skill_bake::templates()),
         "graph_rules" => ok(skill_bake::graph_rules()),
@@ -1022,17 +1040,20 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             let a: AgentScheduleRetry = args(a)?;
             done(core.agents.schedule_retry(&a.tab, a.at_s))
         }
-        // Quota resets the user asked to hear about, whatever the automatic toggle says.
-        "push_resets" => ok(core.push.resets()),
-        "push_schedule_reset" => {
-            let at_s = args::<PushReset>(a)?.at_s;
-            core.push.ask_reset(at_s, core.save_push())?;
-            core.wait_reset(at_s);
-            ok(core.push.resets())
+        // Notifications waiting for their time; the user asks for one (it goes whatever the toggles and quiet hours
+        // say) or calls one off. The answer is the list as it is then.
+        "notice_pending" => ok(core.notices.pending()),
+        "notice_schedule" => {
+            let NoticeAsk { kind, at_s } = args(a)?;
+            if kind != loom_contract::NoticeKind::QuotaReset {
+                return Err(json!("ARGS"));
+            }
+            core.notify(loom_notice::Raise { kind, grade: loom_contract::NoticeGrade::Asked, at_s, text: None })?;
+            ok(core.notices.pending())
         }
-        "push_forget_reset" => {
-            core.push.forget_reset(args::<PushReset>(a)?.at_s, core.save_push())?;
-            ok(core.push.resets())
+        "notice_cancel" => {
+            core.notices.cancel(args::<NoticeId>(a)?.id, core.save_notices())?;
+            ok(core.notices.pending())
         }
 
         "workspace_layout" => done(core.workspaces.read(|| {
@@ -1470,6 +1491,7 @@ mod tests {
         assert_eq!(crate::access("terminal_identities"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("terminal_input"), Some(Access::Device(Scope::Manage)));
         assert_eq!(crate::access("app_update"), Some(Access::Device(Scope::Manage)));
+        assert_eq!(crate::access("app_latest"), Some(Access::Device(Scope::View)));
         // Reading an agent session is viewing; starting, prompting or answering it is managing.
         assert_eq!(crate::access("agent_follow"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("user_activity"), Some(Access::Device(Scope::View)));
@@ -1489,7 +1511,7 @@ mod tests {
         assert_eq!(crate::access("remote_revoke"), Some(Access::Local));
         assert_eq!(crate::access("remote_set_scope"), Some(Access::Local));
         assert_eq!(crate::access("pair_claim"), Some(Access::Public));
-        assert_eq!(crate::access("push_test"), Some(Access::Device(Scope::View)));
+        assert_eq!(crate::access("notice_test"), Some(Access::Device(Scope::View)));
         // A view-only device may still see itself and unpair itself.
         assert_eq!(crate::access("remote_leave"), Some(Access::Device(Scope::View)));
         // Native features never go over the network.

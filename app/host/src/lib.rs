@@ -46,7 +46,7 @@ type Agents = loom_agent_session::Sessions<acp_runtime::AcpRuntime>;
 type Quota = loom_quota::Meter<QuotaWire>;
 type Git = loom_git::Workbench<git_cli::GitCli>;
 type Remote = loom_remote::Remote<Exposure>;
-type Push = loom_push::Push<web_push::WebPush>;
+type Notices = loom_notice::Notices<web_push::WebPush>;
 
 /// Reads quota over ACP (`quota/status`) first, falling back to CLI/local quota when an adapter
 /// does not advertise the ACP `quota` capability.
@@ -145,13 +145,20 @@ pub struct Config {
     pub cli_dir: Option<PathBuf>,
     /// Draws the user's eye to the app when an agent starts waiting on them; None without a window.
     pub attention: Option<Arc<dyn Fn() + Send + Sync>>,
-    /// Gets the app's latest release and has the window put it in the app's place. Errors are codes the device
-    /// that asked shows. None without the app.
-    pub update: Option<Arc<dyn Fn() -> Result<(), &'static str> + Send + Sync>>,
+    /// The app's own releases. None without the app.
+    pub update: Option<Arc<dyn Releases>>,
     /// Where signing keys rest; None for this computer's key store, under [`APP_ID`].
     pub keys: Option<Arc<dyn loom_contract::KeyStore + Send + Sync>>,
     /// Folders of language adapters; where two have a language of one name, the later folder's is used.
     pub languages: Vec<PathBuf>,
+}
+
+/// The app's own published releases. Errors are codes the device that asked shows.
+pub trait Releases: Send + Sync {
+    /// The version of the latest published release.
+    fn latest(&self) -> Result<String, &'static str>;
+    /// Gets the release of `version`, the latest when None, and has the window put it in the app's place.
+    fn install(&self, version: Option<&str>) -> Result<(), &'static str>;
 }
 
 pub(crate) type CodeNav = loom_code_nav::CodeNav<loom_tree_sitter::Languages, local_files::SourceTree, file_watch::NativeWatch>;
@@ -180,14 +187,15 @@ pub(crate) struct Core {
     /// Hears of plugin folders coming, going and changing.
     plugin_folders: OnceLock<file_watch::Guard>,
     remote: Remote,
-    push: Push,
+    /// Every notification, whoever raised it: kept until its time, let through by the settings, sent to the devices.
+    notices: Notices,
     /// The desktops this one reaches; only its own window asks (IPC).
     known_desktops: Arc<loom_known_desktops::KnownDesktops>,
     /// Where the signing keys rest; Settings shows how well it guards them.
     keys: Arc<dyn loom_contract::KeyStore + Send + Sync>,
     host: OnceLock<Host<Hub>>,
     device_name: Option<String>,
-    update: Option<Arc<dyn Fn() -> Result<(), &'static str> + Send + Sync>>,
+    update: Option<Arc<dyn Releases>>,
     easy: easy::Slot,
     runtime_links: rtc_host::Negotiations,
     easy_site: String,
@@ -227,16 +235,23 @@ impl Core {
         Ok(())
     }
 
-    pub(crate) fn save_push(&self) -> impl Fn(&loom_push::Saved) -> loom_push::Result<()> + '_ {
-        move |saved| self.data().access(Record::Push, |path| local_files::write_app_json(path, saved))
+    pub(crate) fn save_notices(&self) -> impl Fn(&loom_notice::Saved) -> loom_notice::Result<()> + '_ {
+        move |saved| self.data().access(Record::Notices, |path| local_files::write_app_json(path, saved))
     }
 
-    /// Waits for the quota reset at `at_s` in the background.
-    pub(crate) fn wait_reset(self: &Arc<Self>, at_s: i64) {
+    /// Waits in the background for notifications due at `at_s`, and sends them then.
+    pub(crate) fn wait_notice(self: &Arc<Self>, at_s: i64) {
         let core = self.clone();
         self.runtime.spawn(async move {
-            let _ = core.push.reset_at(at_s, core.save_push()).await;
+            let _ = core.notices.wait(at_s, core.save_notices()).await;
         });
+    }
+
+    /// Posts a notification and waits for its time in the background.
+    pub(crate) fn notify(self: &Arc<Self>, raise: loom_notice::Raise) -> loom_notice::Result<loom_notice::Pending> {
+        let pending = self.notices.post(raise, self.save_notices())?;
+        self.wait_notice(pending.at_s);
+        Ok(pending)
     }
 
     pub(crate) fn save_remote(&self) -> impl Fn(&loom_remote::Saved) -> loom_remote::Result<()> + '_ {
@@ -290,7 +305,7 @@ pub fn access(name: &str) -> Option<Access> {
         | "agent_registry" | "model_keys" | "model_pick" | "agent_chat" | "agent_follow" | "agent_unfollow" | "agent_identities" | "agent_activities"
         | "git_overview" | "git_files" | "git_folder" | "git_commits" | "git_patch" | "git_timeline" | "syntax_spans" => Access::Device(View),
         // Notifications to the caller's own device (the desktop's test goes to every device).
-        "push_key" | "push_subscribed" | "push_subscribe" | "push_unsubscribe" | "push_test" | "push_resets" | "push_schedule_reset" | "push_forget_reset" => Access::Device(View),
+        "notice_key" | "notice_subscribed" | "notice_subscribe" | "notice_unsubscribe" | "notice_test" | "notice_pending" | "notice_schedule" | "notice_cancel" => Access::Device(View),
         // A paired device about itself: what the desktop knows of it, and unpairing itself.
         "remote_device" | "remote_leave" => Access::Device(View),
         "terminal_start" | "terminal_input" | "terminal_link"
@@ -306,6 +321,7 @@ pub fn access(name: &str) -> Option<Access> {
         | "agent_forget_choice" | "agent_add" | "agent_remove" | "agent_try_model" | "agent_allow_xhana" | "agent_attach" | "agent_link" | "agent_refresh_options" | "agent_schedule_retry"
         | "agent_switch_account" | "account_add" | "account_remove" => Access::Device(Manage),
         "runtime_identity" | "runtime_answer" | "app_update" => Access::Device(Manage),
+        "app_latest" => Access::Device(View),
         "runtime_targets" | "runtime_offer" | "runtime_finish" => Access::Local,
         "remote_status" | "remote_enable" | "remote_disable" | "remote_code" | "remote_requests" | "remote_approve"
         | "remote_deny" | "remote_devices" | "remote_set_scope" | "remote_revoke" | "remote_easy_enable" | "remote_easy_disable"
@@ -508,7 +524,7 @@ pub(crate) fn preset_files(data: AppData) -> skill_bake::PresetFiles {
             Ok(())
         }),
         decode: Box::new(|files| local_files::decode_bundle(files, skill_bake::Preset::open_files)),
-        commands: local_files::decode_project(skill_bake::SHIPPED_COMMANDS, Ok).expect("embedded/commands.toml"),
+        commands: local_files::decode_project(skill_bake::SHIPPED_COMMANDS, Ok).expect("default_preset.ko/commands.toml"),
         security_review: local_files::decode_project(skill_bake::SECURITY_REVIEW, Ok).expect("embedded/security-review.toml"),
         read_matched: Box::new(move |key: &str| local_files::read_app_json(&english.preset_english(key))),
         write_matched: Box::new(move |key: &str, matched: &skill_bake::Matched| local_files::write_app_json(&kept.preset_english(key), matched)),
@@ -544,7 +560,9 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     let secret = loom_remote::secret::<32>().map_err(|_| std::io::Error::other("random"))?;
     let data = AppData(config.data.clone());
     let saved: loom_remote::Saved = data.access(Record::Remote, local_files::read_app_json).unwrap_or_default();
-    let pushes: loom_push::Saved = data.access(Record::Push, local_files::read_app_json).unwrap_or_default();
+    let notices: loom_notice::Saved = data.access(Record::Notices, local_files::read_app_json).unwrap_or_default();
+    // The one timer: notifications and sessions wait on it for their moments.
+    let scheduler = loom_scheduler::Scheduler::new();
     let keys: Arc<dyn loom_contract::KeyStore + Send + Sync> = config.keys.unwrap_or_else(|| Arc::new(os_keystore::OsKeystore::new(APP_ID, data.keys())));
     let known = data.access(Record::KnownDesktops, local_files::read_app_json).unwrap_or_default();
     let known_data = AppData(config.data.clone());
@@ -559,7 +577,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         activity: loom_user_activity::UserActivity::new(move || poll.notify_one()),
         // Each published change of a tab's agent session wakes its readers; what happened in one
         // goes to the notifications.
-        agents: Arc::new(Agents::new(acp.clone(), agents_data, {
+        agents: Arc::new(Agents::new(acp.clone(), agents_data, scheduler.clone(), {
             let weak = weak.clone();
             move |tab, change: loom_agent_session::Change| {
                 if let Some(core) = weak.upgrade() {
@@ -583,9 +601,10 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
                 if let (SessionFact::WaitingOnUser, Some(attention)) = (&fact, &attention) {
                     attention();
                 }
-                if let Some(core) = weak.upgrade() {
-                    let active = core.activity.active();
-                    core.runtime.clone().spawn(async move { let _ = core.push.hear(fact, active, core.save_push()).await; });
+                if let Some(core) = weak.upgrade()
+                    && let Ok(Some(pending)) = core.notices.hear(fact, core.save_notices())
+                {
+                    core.wait_notice(pending.at_s);
                 }
             }
         })),
@@ -617,7 +636,10 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         plugin_folders: OnceLock::new(),
         remote: Remote::new(config.exposure, saved, keys.clone()),
         // The push services see the web app's address as the contact, never a person's.
-        push: Push::new(web_push::WebPush, OFFICIAL_SITE.to_owned(), pushes, keys.clone()),
+        notices: Notices::new(web_push::WebPush, OFFICIAL_SITE.to_owned(), notices, keys.clone(), scheduler, {
+            let weak = weak.clone();
+            move || weak.upgrade().is_some_and(|core| core.activity.active())
+        }),
         known_desktops: Arc::new(loom_known_desktops::KnownDesktops::new(known, keys.clone(), Box::new(move |list| {
             known_data.access(Record::KnownDesktops, |path| local_files::write_app_json(path, &list))
         }))),
@@ -645,16 +667,15 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     if let Ok(guard) = folders {
         let _ = core.plugin_folders.set(guard);
     }
-    // Clients hear the asked quota resets whenever push changes them, and the asks wait again
-    // across a restart.
+    // Clients hear the waiting notifications whenever they change, and they wait again across a restart.
     let weak = Arc::downgrade(&core);
-    core.push.watch_resets(move |resets| {
+    core.notices.watch_pending(move |pending| {
         if let Some(core) = weak.upgrade() {
-            core.publish("push-resets-changed", Access::Device(Scope::View), json!(resets));
+            core.publish("notice-pending-changed", Access::Device(Scope::View), json!(pending));
         }
     });
-    for at_s in core.push.resets() {
-        core.wait_reset(at_s);
+    for at_s in core.notices.times() {
+        core.wait_notice(at_s);
     }
     // A session stopped on its usage limit without saying until when: its account's used-up window tells.
     let weak = Arc::downgrade(&core);

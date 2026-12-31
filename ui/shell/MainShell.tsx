@@ -315,6 +315,29 @@ export function MainShell(props: { splash: JSX.Element }) {
   const groupOf = (tab: string) => { const l = layout(); return (l && tabs.tabOf(l, tab)?.parent) || tab; };
   const kindOf = (tab: string) => { const l = layout(); return tabs.kindOf(l ? tabs.tabOf(l, tab) : undefined); };
 
+  const gitTerminalTab = createMemo(() => {
+    const ws = picked()?.workspace;
+    return ws?.tabs.find(t => tabs.kindOf(t) === "terminal")?.id ?? null;
+  }, { name: "MainShell.gitTerminalTab" });
+
+  function ensureWorkspaceTerminal(): string | null {
+    const ws = picked()?.workspace;
+    if (!ws) return null;
+    const existing = ws.tabs.find(t => tabs.kindOf(t) === "terminal");
+    if (existing) return existing.id;
+    if (ws.tabs.length >= tabs.MAX_TABS) {
+      postNotice(shellNotices.tabLimit(tabs.MAX_TABS));
+      return null;
+    }
+    const id = tabs.newId();
+    const prevTab = ws.active;
+    change(l => {
+      const added = tabs.addTab(l, ws.id, id, undefined, "terminal");
+      return prevTab ? tabs.selectTab(added, prevTab) : added;
+    });
+    return id;
+  }
+
   // Commands new terminal tabs type once their shell is ready, until each is done.
   const [commands, setCommands] = createSignal<Record<string, TerminalRun>>({});
   function commandDone(tab: string, ok: boolean) {
@@ -476,7 +499,9 @@ export function MainShell(props: { splash: JSX.Element }) {
           </SessionStage>
         </div>
         <div hidden={screen() !== "git"} class={css.sessionPane} data-drawer-surface="">
-          <Firewall label="Git"><Git active={screen() === "git"} folder={picked()?.workspace.folder ?? null}
+          <Firewall label="Git"><Git active={screen() === "git"} workspaceId={picked()?.workspace.id ?? null}
+            folder={picked()?.workspace.folder ?? null} terminalTab={gitTerminalTab()}
+            ensureTerminal={ensureWorkspaceTerminal}
             compact={mobile()} bindBack={back => { gitBack = back; }} /></Firewall>
         </div>
         <Show when={editing()}>

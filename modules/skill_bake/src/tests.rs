@@ -116,8 +116,8 @@ fn bakes_markdown_from_blocks() {
     let role = bake(&p, "roles.r");
     assert!(role.issues.is_empty());
     let (docs, instructions) = (slot(AutoSlot::Docs), slot(AutoSlot::Instructions));
-    assert_eq!(role.text, format!("# roles.r\n\n## 역할\n\n요청을 수행한다.\n\n## {}\n\n{}\n\n- `xhana read skills.t`\n\n## {}\n\n{}\n\n- `xhana read docs.d`\n\n## {}\n\n{}\n\n- Think in English.\n", skills.title, skills.description, docs.title, docs.description, instructions.title, instructions.description),
-        "what is injected follows the node's own blocks, each type under its own title, and an empty slot is left out");
+    assert_eq!(role.text, format!("# roles.r\n\n## 역할\n\n요청을 수행한다.\n\n## {}\n\n{}\n\n- `xhana read skills.t`\n- `xhana read skills.s`: 위임 절차\n\n## {}\n\n{}\n\n- `xhana read docs.d`\n\n## {}\n\n{}\n\n- Think in English.\n", skills.title, skills.description, docs.title, docs.description, instructions.title, instructions.description),
+        "what is injected follows the node's own blocks, each type under its own title, and an empty slot is left out; what the entry joins is every role's too");
 }
 
 #[test]
@@ -397,12 +397,12 @@ fn a_seat_reads_only_what_its_role_is_attached_to_from_the_save_that_passed() {
     presets.serve("p", &project("docs.more", "Guide")).unwrap();
     assert!(untranslated.contains(&"roles.lead".to_owned()) && !untranslated.contains(&"skills.guide".to_owned()), "{untranslated:?}");
     assert_eq!(heard.lock().unwrap().as_slice(), [("p".to_owned(), vec![])], "the same documents again change nothing a seat read");
-    // A save that bakes a document otherwise names it, and the entry that lists it.
+    // A save that bakes a document otherwise names it, the entry that lists it, and every role, which lists the entry's too.
     presets.serve("p", &project("docs.more", "Guidance")).unwrap();
     let latest = documents().versions;
     assert_ne!(initial["skills.guide"], latest["skills.guide"]);
     assert_eq!(initial["skills.s"], latest["skills.s"]);
-    assert_eq!(heard.lock().unwrap().last(), Some(&("p".to_owned(), vec!["entry".to_owned(), "skills.guide".to_owned()])));
+    assert_eq!(heard.lock().unwrap().last(), Some(&("p".to_owned(), vec!["entry".to_owned(), "roles.lead".to_owned(), "roles.worker".to_owned(), "skills.guide".to_owned()])));
 }
 
 #[test]
@@ -588,7 +588,7 @@ fn a_role_reads_the_commands_of_the_list_stacked_on_it_and_no_other() {
     presets.serve("p", &p).unwrap();
     let ids = |role: &str| presets.list("p", role, "tab").unwrap();
     assert_eq!(ids("roles.a"), ["entry", "roles.a", "commands.open", "commands.send"]);
-    assert_eq!(ids("roles.b"), ["roles.b", "commands.send"]);
+    assert_eq!(ids("roles.b"), ["entry", "roles.b", "commands.send"], "the entry is every role's, entered or not");
     for id in ["commands.unused", "roles.a.commands", "roles.a.commands.open"] {
         assert_eq!(presets.read("p", "roles.a", "tab", id), Err("UNKNOWN_ID"), "{id}");
     }
@@ -689,7 +689,7 @@ fn the_preset_passes_between_the_editor_and_the_host_as_it_is_written() {
             "zeta": {"stack": ["modelPref"]},
             "alpha": {}
         },
-        "skills": {}, "docs": {}, "commands": {}, "plugins": {}, "models": {"modelPref": {"modelPref": ["z/a", "a/z"]}}
+        "skills": {}, "docs": {}, "commands": {}, "plugins": {}, "models": {"modelPref": {"modelPref": [{"key": "z/a"}, {"key": "a/z", "note": "for reviews"}]}}
     });
     let sent = serde_json::to_value(serde_json::from_value::<Preset>(written.clone()).unwrap()).unwrap();
     assert_eq!(sent, written, "the same keys, nesting and order: no conversion stands between them");

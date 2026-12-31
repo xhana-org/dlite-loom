@@ -5,13 +5,14 @@
 /app : Tauri 실행 크레이트 — 창·트레이·네이티브 IPC (tauri.conf.json, icons; IPC 권한은 기동 시 `lib.rs`가 부여), build.rs가 `xhana`를 소스에서 빌드해 `app/binaries/xhana-<타깃 트리플>`로 넘김(`bundle.externalBin`)
 /app/host : 컴포지션 루트(Tauri 없음) — 코어 조립, 호스트 명령 표면과 권한 표, src/xhana.rs 에이전트용 `xhana` 명령 배선, src/pins.rs 고정한 화면을 세션과 좌석에 잇기, 내장 UI 서빙, examples/serve.rs 창 없는 개발 러너
 /app/xhana : 에이전트가 셸에서 실행하는 `xhana` CLI(계약 명령 표로 인자 해석 → 호스트 호출 1회 → 출력). Tauri 사이드카로 번들
-/core/contract : ACP 에이전트 런타임 계약(AgentRuntime·AgentHandle·AgentSink·AgentUpdate), 탭 자리 TabPlaces·브랜치 폴더 BranchWorktrees 계약과 세션 사실 SessionFact, `xhana` 명령·거절 표(XHANA·XHANA_ERRORS), git Repository 계약(worktree 포함), 호스트 권한(Scope·Principal·Access), RemoteExposure 계약, 연결 경로 Reach와 연결 Link 계약, Web Push 전송 PushTransport 계약
-/core/policy : 사용자 설정 키 표(기본값·한도), settings.json 읽기·쓰기, 모듈이 구독하는 설정 스토어
+/core/contract : ACP 에이전트 런타임 계약(AgentRuntime·AgentHandle·AgentSink·AgentUpdate), 탭 자리 TabPlaces·브랜치 폴더 BranchWorktrees 계약과 세션 사실 SessionFact, `xhana` 명령·거절 표(XHANA·XHANA_ERRORS), git Repository 계약(worktree 포함), 호스트 권한(Scope·Principal·Access), RemoteExposure 계약, 연결 경로 Reach와 연결 Link 계약, Web Push 전송 PushTransport 계약, 알림 종류·등급 NoticeKind·NoticeGrade
+/core/policy : 사용자 설정 키 표(기본값·한도), settings.json 읽기·쓰기, 모듈이 구독하는 설정 스토어, 알림을 보낼지 판정(admits)
+/core/scheduler : 모듈이 묻는 시각에 허가(Lease)를 내는 앱 공용 타이머 하나 — 벽시계 기준, 저장하지 않음
 /core/storage_io : 앱 데이터 레코드(Record)별 경로와 낙관적 잠금 리비전, 에이전트 계정 폴더(accounts/<agent>-<n>: 목록·추가·삭제)
 /modules/remote_access : 원격 접근 켬/끔, 페어링 코드·요청·승인, 기기 공개키 등록부와 챌린지 서명 인증·철회·마지막으로 들어온 길(remote.json), 주소 QR, Easy Connect 키·티켓·협상 수락
 /modules/known_desktops : 이 컴퓨터가 접속하는 다른 데스크톱 목록(known-desktops.json)과 데스크톱별 협상 키·로그인 키, 챌린지 서명
 /modules/agent_session : 탭별 ACP 에이전트 세션(src/lib.rs 세션·워커·큐·권한·취소·생명주기), 대화 턴과 업데이트 투영(src/entry.rs), 리더용 스냅샷·세션 상태 타입(src/store.rs), 세션 폴더 저장·복구와 좌석(역할·그룹·영단어 주소)(src/saved.rs), 좌석 간 요청·응답·조회(peek)·좌석 열기·닫기·압축·재개 예약·워커 왕복 한도·중단 이유·자격 정보(src/talk.rs), 사용자에게 묻는 질문지와 답 편지(src/ask.rs), 도구 호출 대상 경로 해석(src/target.rs), 가짜 런타임 테스트(src/tests.rs)
-/modules/push : 알림의 VAPID 키·기기별 구독(push.json), 세션 사실(SessionFact) → 알림(한도 해제·작업 완료·응답 대기), 방해 금지 시간, 시험 알림 전송과 사라진 구독 정리
+/modules/notice : 모든 알림이 지나는 한 길 — 올리기(세션 사실 SessionFact·사용자 요청·`xhana notify`) → 시각까지 기다리는 목록(notices.json) → policy 판정 → Web Push 전달, VAPID 키·기기별 구독, 시험 알림과 사라진 구독 정리
 /modules/quota : 에이전트별 마지막 사용량 답을 두고 다시 읽을 때를 정함
 /integrations/agent_quota : 각 에이전트 CLI가 이 PC에 둔 정보로 남은 구독 사용량 읽기(토큰은 읽기만)
 /integrations/acp_runtime : 공식 ACP Rust SDK로 에이전트 어댑터 시작·연결(src/lib.rs), 내장·사용자 어댑터와 PATHEXT 실행 파일 해석(src/adapters.rs), ACP 메시지 → 계약 업데이트 변환(src/updates.rs), 모의 에이전트 테스트(src/tests.rs)
@@ -30,7 +31,7 @@
 /modules/git : 작업 폴더 git의 층 스택 조립, 작업 폴더·기준 설정, 브랜치 전환·생성, 연결된 worktree 목록·제거와 브랜치 좌석 worktree 마련
 /integrations/git_cli : git 실행 파일의 기계용 출력(porcelain v2, -z, 통합 diff) 읽기와 스테이지·커밋·worktree 쓰기
 /integrations/local_files : 프리셋 폴더(`bundle.rs`)와 `.toml` 파일(`toml_text.rs`) 읽기·쓰기, 앱 데이터 JSON 읽기·쓰기, 대상 토큰 및 임시 파일 교체
-/modules/skill_bake : 프리셋 모델·검사·굽기·서빙 — src/model.rs `Preset`과 경로·종류 표, src/files.rs 노드별 `.toml`과 `.loom`으로 나누고 합치기, src/project_file.rs 스키마 검사, src/graph.rs 그래프 규칙(연결 뜻·쌓기 판정), src/slots.rs 한 노드의 슬롯 항목 수집(`attached`), src/render.rs Markdown 작성, src/communication.rs 통신 언어·포맷, src/english.rs 영어가 원문에서 어긋났는지, src/phrases.rs 지시 문구, src/seed.rs 기본 블록, src/output.rs 결과·진단, src/wiring.rs 역할 배선과 열 수 있는 역할, src/serve.rs 통과본(한 번 구운 문서·역할별 읽기·배선)과 바뀐 문서, src/plugins.rs 확인한 플러그인을 문서로 넣기와 역할의 플러그인 목록, system_context/default_preset.<언어>/ 사용자에게 주는 기본 프리셋(사용자는 사본을 고침), embedded/ 앱 안에서만 쓰는 글(system_preset/ 내장 역할 노드들, 기본 블록·자동 주입·지시 문구 JSON), src/system_preset.rs 내장 역할과 사용자 역할 잇기, src/tests.rs 검증
+/modules/skill_bake : 프리셋 모델·검사·굽기·서빙 — src/model.rs `Preset`과 경로·종류 표, src/files.rs 노드별 `.toml`과 `.loom`으로 나누고 합치기, src/project_file.rs 스키마 검사, src/graph.rs 그래프 규칙(연결 뜻·쌓기 판정), src/slots.rs 한 노드의 슬롯 항목 수집(`attached`), src/render.rs Markdown 작성, src/communication.rs 통신 언어·포맷, src/english.rs 영어가 원문에서 어긋났는지, src/phrases.rs 지시 문구, src/seed.rs 기본 블록, src/output.rs 결과·진단, src/wiring.rs 역할 배선과 열 수 있는 역할, src/serve.rs 통과본(한 번 구운 문서·역할별 읽기·배선)과 바뀐 문서, src/plugins.rs 확인한 플러그인을 문서로 넣기와 역할의 플러그인 목록, system_context/default_preset.<언어>/ 사용자에게 주는 기본 프리셋(사용자는 사본을 고침), embedded/ 앱 안에서만 쓰는 글(security-review.toml 앱만 여는 보안 검토 역할, 기본 블록·자동 주입·지시 문구 JSON), src/system_preset.rs 앱의 명령 명세 한 벌과 앱만 여는 역할, src/tests.rs 검증
 /ui : Solid.js 프론트엔드 (UI Constitution v1)
     /shell : 진입점(main.tsx)·전역 스타일(global.css.ts)·연결 상태 분기(App.tsx)·로그인 후 메인 프레임(MainShell.tsx)
         /titleBar : 상단 타이틀바 섹션(TitleBar.tsx — 화면 전환·설정·원격·창 조작)

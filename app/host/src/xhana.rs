@@ -116,6 +116,17 @@ struct Seat {
     address: String,
 }
 
+/// `xhana notify`: words for the user's devices, now or `minutes` from now.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Notify {
+    text: String,
+    minutes: Option<u64>,
+}
+
+/// How far ahead an agent's notification can be: a week.
+const NOTIFY_MINUTES: u64 = 7 * 24 * 60;
+
 /// A plugin to place, or with no place to turn off, and for whom.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -266,6 +277,20 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             core.runtime.block_on(agents.delete_seat(tab, &args::<Seat>(a)?.address)).map(Value::String).map_err(refused)
         }
         "agent_quota" => Ok(Value::String(core.quota.for_agents(core.agents.metered()))),
+        "agent_notify" => {
+            let Notify { text, minutes } = args(a)?;
+            let minutes = minutes.unwrap_or(0);
+            if minutes > NOTIFY_MINUTES {
+                return Err(code("NOTICE_TIME"));
+            }
+            let at_s = (crate::now_ms() / 1000) as i64 + (minutes * 60) as i64;
+            let raise = loom_notice::Raise { kind: loom_contract::NoticeKind::Agent, grade: loom_contract::NoticeGrade::Agent, at_s, text: Some(text) };
+            core.notify(raise).map_err(code)?;
+            Ok(Value::String(match minutes {
+                0 => "Notification sent to the user's devices.".to_owned(),
+                n => format!("Notification goes to the user's devices in {n} min."),
+            }))
+        }
         "agent_place_plugin" | "agent_unplace_plugin" => place(core, tab, &args(a)?),
         "agent_code" => {
             let Code { query, target, context, limit, all, root: here } = args(a)?;
@@ -347,6 +372,7 @@ mod tests {
             let a = sample(verb);
             let read = match verb.command {
                 "agent_peers" | "agent_quota" | "agent_receive" => true,
+                "agent_notify" => args::<Notify>(a).is_ok(),
                 "agent_read" => args::<Read>(a).is_ok(),
                 "agent_request" | "agent_respond" => Send::read(a).is_ok(),
                 "agent_peek" => args::<Peek>(a).is_ok(),

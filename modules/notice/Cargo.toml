@@ -1,17 +1,18 @@
 [package]
-name = "loom_push"
+name = "loom_notice"
 version.workspace = true
 license.workspace = true
 edition.workspace = true
 
 [dependencies]
-loom_contract = { path = "../../core/contract" }
+loom_contract = { path = "../../core/contract", features = ["serde"] }
+loom_scheduler = { path = "../../core/scheduler" }
 loom_policy = { path = "../../core/policy" }
 serde.workspace = true
 serde_json.workspace = true
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-tokio = { version = "1", features = ["rt", "time"] }
+tokio = { version = "1", features = ["rt", "time", "sync"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt", "test-util"] }

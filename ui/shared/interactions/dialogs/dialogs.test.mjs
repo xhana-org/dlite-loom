@@ -50,7 +50,7 @@ const settings = (over) => ({
   values: { "chat.historyLines": 5000, "usage.showUsed": false, "usage.autoPoll": true }, rules: [], problem: null,
   failure: "", save() {}, close() {}, agents: [], allowXhana() {}, accounts: { agents: [], add() {}, login() {}, arming: null, arm() {}, remove() {} }, notify: notify(), devices: { desktop: false, list: [], setScope() {}, release() {}, connect() {} }, cache: null, app: null, ...over,
 });
-const notify = (over) => ({ desktop: false, support: "ok", subscribed: false, busy: false, result: "", toggle() {}, test() {}, ...over });
+const notify = (over) => ({ desktop: false, support: "ok", subscribed: false, busy: false, result: "", waiting: 0, toggle() {}, test() {}, ...over });
 
 test("the cache is cleared with one button, which says what stays", () => {
   let cleared = 0;
@@ -125,7 +125,7 @@ test("the desktop manages paired devices in settings, while remote dialog lists 
 test("a desktop is one row: its state, name and version, picked by the row and brought up to date by its button", () => {
   const done = [];
   const host = (id, over) => ({ id, name: id, version: "0.9.1", led: "on", state: "연결됨", current: false, open: () => done.push("open " + id), sync: null, syncing: false, ...over });
-  const view = (over) => buildHostsDialog({ hosts: [host("pc", { current: true, open: null }), host("mac", { version: "0.9.0", sync: () => done.push("sync mac") }), host("new", { version: null, led: "wait" })], failure: null, close() {}, ...over });
+  const view = (over) => buildHostsDialog({ hosts: [host("pc", { current: true, open: null }), host("mac", { version: "0.9.0", sync: () => done.push("sync mac") }), host("new", { version: null, led: "wait" })], syncTo: "latest", chooseSyncTo: (v) => done.push("to " + v), failure: null, close() {}, ...over });
   const rows = view().sections[0].items;
   assert.deepEqual(rows.map((r) => [r.led, r.label, r.text, r.current, r.action.label, r.action.disabled]), [
     ["on", "pc", "0.9.1", true, "동기화", true],
@@ -136,8 +136,12 @@ test("a desktop is one row: its state, name and version, picked by the row and b
   rows[1].run();
   rows[1].action.run();
   assert.deepEqual(done, ["open mac", "sync mac"]);
-  assert.deepEqual(view().banner, []);
-  assert.equal(view({ failure: "NETWORK" }).banner[0].tone, "danger");
+  const [syncTo] = view().banner;
+  assert.deepEqual([syncTo.kind, syncTo.value, syncTo.options.map((o) => o.value)], ["cycle", "latest", ["latest", "highest"]]);
+  syncTo.pick("highest");
+  assert.deepEqual(done, ["open mac", "sync mac", "to highest"]);
+  assert.equal(view().banner.length, 1);
+  assert.equal(view({ failure: "NETWORK" }).banner[1].tone, "danger");
   const busy = view({ hosts: [host("mac", { sync() {}, syncing: true })] }).sections[0].items[0].action;
   assert.deepEqual([busy.label, busy.disabled], ["동기화 중…", true]);
 });
@@ -163,7 +167,7 @@ test("remote dialog shows QR countdown + copy button, hides healthy relays, and 
   assert.deepEqual(copiedUrls, ["https://app.dliteloom.com/#t=1"]);
   assert.equal(view.sections.find((s) => s.id === "keys"), undefined);
   assert.equal(view.footer[0].id, "keys");
-  assert.equal(view.footer[0].text, "서명 키는 디바이스 운영체제 암호화를 거쳐 저장됩니다.");
+  assert.equal(view.footer[0].text, "서명 키는 각 디바이스 운영체제 암호화를 거쳐 저장됩니다.");
   // When relays === 0, the warning note is shown.
   const noRelays = buildRemoteDialog({
     view: { status: { enabled: false, host: null, problem: null, detail: null }, url: null, qr: null, port: 7777, easy: { enabled: true, relays: 0 }, keys: "file" },
@@ -210,6 +214,9 @@ test("the notification section subscribes this device and sends a test", () => {
   assert.equal(section({ support: "unsupported" })[0].kind, "note");
   assert.deepEqual(section({ desktop: true, support: "unsupported" }).flatMap((i) => i.kind === "actions" ? i.buttons.map((b) => b.id) : [i.id]), ["notify-test"]);
   assert.ok(section({ busy: true }).find((i) => i.kind === "actions").buttons.find((b) => b.id === "notify-test").disabled);
+  // Notifications the user or an agent set wait counted; none, nothing said.
+  assert.equal(section({ waiting: 2 }).find((i) => i.id === "notify-waiting").text, "예약된 알림 2개가 시간이 되면 가요.");
+  assert.ok(!section({}).some((i) => i.id === "notify-waiting"));
   assert.equal(section({ result: "done" }).at(-1).text, "done");
 });
 
@@ -555,7 +562,7 @@ test("the settings window's device section installs the app, or says it is insta
   const ran = [];
   const group = (app) => buildSettingsDialog(settings({ app })).sections.find((s) => s.id === "devices")?.groups.find((g) => g.id === "app");
   assert.equal(group(null), undefined);
-  assert.equal(group({ way: "installed", steps: [], install() {} }).items[0].text, "홈 화면 앱으로 열려 있어요.");
+  assert.equal(group({ way: "installed", steps: [], install() {} }).items[0].text, "앱으로 원격 연결됨");
   group({ way: "prompt", steps: [], install: () => ran.push("install") }).items[0].buttons[0].run();
   assert.deepEqual(ran, ["install"]);
   assert.deepEqual(group({ way: "steps", steps: ["a"], install() {} }).items.map((i) => i.id), ["app", "app-step-0"]);

@@ -4,7 +4,7 @@ import { closeDialog, openDialog } from "../interactions/dialog";
 import { buildQuotaDialog } from "../interactions/dialogs";
 import { sortReports } from "../quotaFormat";
 import { accountLabel, ensureRegistry } from "./agentRegistry";
-import { resetAsked, toggleResetAlert } from "./resetAlerts";
+import { resetAsked, toggleResetAlert } from "./notices";
 import { changeSetting, setting } from "./settings";
 
 const ORDER_KEY = "loom.quotaOrder";

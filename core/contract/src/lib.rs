@@ -352,6 +352,11 @@ pub trait Shell: Sized {
     fn name(&self) -> &str {
         ""
     }
+    /// Whether the program reading the terminal now hides what is typed, as a password prompt does:
+    /// echo off with line input on (a line editor turns both off). None when the implementation cannot tell.
+    fn hides_input(&self) -> Option<bool> {
+        None
+    }
 }
 
 /// An agent the app can start, as this computer has it now: its row in the runtime's table, what the
@@ -860,8 +865,33 @@ pub trait RemoteExposure {
     fn served(&self, port: u16) -> Result<Self::Text, ExposeError<Self::Text>>;
 }
 
+/// What a notification is about: the code a device words it by (an agent's carries its own words).
+/// Owner: `notice`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "snake_case"))]
+pub enum NoticeKind {
+    Test,
+    QuotaReset,
+    TaskComplete,
+    /// An agent began waiting on the user's answer.
+    Waiting,
+    /// An agent's own message (`xhana notify`).
+    Agent,
+}
+
+/// Who wanted a notification, which decides what lets it through (`loom_policy::admits`): the
+/// system on its own (`Ambient`: the kind's toggle and quiet hours hold), the user by asking for
+/// it (`Asked`: it always goes), or an agent (`Agent`). Owner: `notice`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "snake_case"))]
+pub enum NoticeGrade {
+    Ambient,
+    Asked,
+    Agent,
+}
+
 /// A browser's Web Push subscription, as the browser reported it: the push service URL and its
-/// keys (unpadded base64url). Owner: `modules/push`.
+/// keys (unpadded base64url). Owner: `notice`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct PushTarget<S> {
     pub endpoint: S,
@@ -885,7 +915,7 @@ pub enum PushSent {
 }
 
 /// Sends Web Push messages (RFC 8291 encryption, RFC 8292 VAPID) to the browsers' push services,
-/// and only to them. Owner: `modules/push`.
+/// and only to them. Owner: `notice`.
 pub trait PushTransport {
     /// A new VAPID signing key (a P-256 private scalar).
     fn new_key(&self) -> Option<[u8; 32]>;
@@ -911,7 +941,7 @@ pub enum KeyProtection {
 
 /// Keeps this computer's 32-byte signing keys by name, out of the app's plain data files. The
 /// algorithms stay the protocols' own; only where the key rests changes. Each key's owner names
-/// it and reads it once. Owners: `remote_access` (Easy Connect's Nostr key), `push` (VAPID),
+/// it and reads it once. Owners: `remote_access` (Easy Connect's Nostr key), `notice` (VAPID),
 /// `known_desktops` (a link key and a sign-in key for each desktop this one reaches).
 pub trait KeyStore {
     /// The key kept under `name`; `None` when none is kept yet.
@@ -1084,6 +1114,11 @@ pub const XHANA: &[XhanaVerb] = &[
         word: "quota",
         command: "agent_quota",
         args: &[],
+    },
+    XhanaVerb {
+        word: "notify",
+        command: "agent_notify",
+        args: &[arg(ArgForm::Count("--in"), "minutes", false), arg(ArgForm::Message, "text", true)],
     },
     XhanaVerb {
         word: "askuser",
@@ -1376,6 +1411,8 @@ pub struct NotificationSettings {
     pub quiet_start: u32,
     /// `notifications.quietEnd`: quiet hours end, minutes from midnight (0..=1439) on the host's clock.
     pub quiet_end: u32,
+    /// `notifications.agentIgnoresQuiet`: what an agent sends with `xhana notify` goes in quiet hours too.
+    pub agent_ignores_quiet: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

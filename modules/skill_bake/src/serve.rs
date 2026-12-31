@@ -50,7 +50,7 @@ pub struct PresetFiles {
     pub stand_in: Box<dyn Fn() -> String + Send + Sync>,
     /// Where the file for docs node `id` is when it names none.
     pub document: Box<dyn Fn(&str) -> String + Send + Sync>,
-    /// The single canonical shipped commands document (`embedded/commands.toml`).
+    /// The single canonical shipped commands document ([`crate::SHIPPED_COMMANDS`]).
     pub commands: NodeFile,
     /// The standalone embedded security-review role document (`embedded/security-review.toml`).
     pub security_review: NodeFile,

@@ -75,11 +75,13 @@ const NOTES = {
   task_complete: "에이전트 작업이 완료되었어요.",
   waiting: "에이전트가 답을 기다리고 있어요.",
 };
+/** An agent's notification carries its own words (`xhana notify`); the codes above carry none. */
 
 self.addEventListener("push", (event) => {
-  let kind = null;
-  try { kind = event.data?.json()?.kind ?? null; } catch { kind = null; }
-  const body = NOTES[kind] ?? "데스크톱에서 알림이 왔어요.";
+  let data = null;
+  try { data = event.data?.json() ?? null; } catch { data = null; }
+  const kind = data?.kind ?? null;
+  const body = (kind === "agent" && typeof data.text === "string" && data.text) || NOTES[kind] || "데스크톱에서 알림이 왔어요.";
   event.waitUntil(self.registration.showNotification("DliteLoom", {
     body, tag: `loom-${kind ?? "note"}`, icon: `${BASE}icons/loom-192.png`, badge: `${BASE}icons/loom-badge.png`,
   }));

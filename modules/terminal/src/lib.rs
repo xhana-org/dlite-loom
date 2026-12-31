@@ -47,6 +47,14 @@ pub struct TerminalIdentity {
 
 const MAX_COMMAND_TITLE_CHARS: usize = 120;
 
+/// What is typed now goes to a program that hides it, as a password prompt does: the terminal says so
+/// (`hidden`, from `Shell::hides_input`), or, where it cannot tell (Windows, a program over ssh), the
+/// line asks for one. The one answer the tab's name, the app's command history and the command bar's
+/// mask go by.
+fn secret_input(hidden: Option<bool>, e: &Engine) -> bool {
+    !e.ended && (hidden == Some(true) || !e.shell.at_prompt && command_line::asks_secret(&e.term))
+}
+
 fn clean_command_title(raw: &str) -> Option<String> {
     if raw.starts_with(' ') {
         return None;
@@ -175,6 +183,8 @@ struct Session<P> {
     directory: display::Directory,
     /// The last command entered at the shell prompt.
     last_command: Option<String>,
+    /// `Shell::hides_input` at the last capture: it changes without output.
+    hidden: Option<bool>,
     /// The last capture and its revision; a capture that differs gets a new revision.
     frame: Option<Arc<Frame>>,
     revision: u64,
@@ -274,6 +284,7 @@ where
             hold: Hold::default(),
             directory: Default::default(),
             last_command: None,
+            hidden: None,
             frame: None,
             revision: 0,
         })));
@@ -359,7 +370,7 @@ where
         }
         let entered = matches!(&input, Input::Submit(_))
             || matches!(&input, Input::Key { key, ctrl: false, alt: false, .. } if key == "Enter");
-        let submitted = if entered && e.shell.at_prompt {
+        let submitted = if entered && e.shell.at_prompt && !secret_input(s.shell.hides_input(), &e) {
             match &input {
                 Input::Submit(text) => clean_command_title(text),
                 _ => e
@@ -410,7 +421,8 @@ where
         let Ok(session) = self.session(tab) else { return false };
         let s = session.lock().unwrap();
         let mut e = s.engine.lock().unwrap();
-        let quiet = !e.dirty && !e.ended && e.parser.sync_timeout().sync_timeout().is_none() && s.revision == revision;
+        let quiet = !e.dirty && !e.ended && e.parser.sync_timeout().sync_timeout().is_none() && s.revision == revision
+            && s.shell.hides_input() == s.hidden;
         if quiet {
             e.wake = Some(Box::new(wake));
         }
@@ -436,6 +448,11 @@ where
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let mut e = s.engine.lock().unwrap();
         e.flush_sync();
+        let hidden = s.shell.hides_input();
+        if hidden != s.hidden {
+            s.hidden = hidden;
+            e.dirty = true;
+        }
         if !e.dirty && s.frame.is_some() {
             return;
         }
@@ -447,6 +464,7 @@ where
         let mut frame = Frame::capture(&e.term, e.ended, s.frame.as_deref(), &mut s.directory);
         frame.shell_prompt = e.shell.seen && e.shell.at_prompt;
         frame.command_failed = e.shell.failed;
+        frame.secret_input = secret_input(hidden, &e);
         if frame.shell_prompt && !e.ended {
             frame.command_line = match &e.shell.line {
                 Some(start) => start.read(&e.term),

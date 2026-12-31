@@ -125,6 +125,25 @@ fn suggested(cell: &Cell, marked: bool) -> bool {
         || !marked && matches!(cell.fg, Color::Indexed(8) | Color::Named(NamedColor::BrightBlack))
 }
 
+/// Words a prompt for a secret ends with, before its colon.
+const SECRET_PROMPTS: [&str; 4] = ["password", "passphrase", "암호", "비밀번호"];
+/// Rows above the cursor's a wrapped prompt for a secret is read from.
+const SECRET_PROMPT_ROWS: i32 = 3;
+
+/// Whether what is drawn left of the cursor asks for a secret: a colon after one of `SECRET_PROMPTS`
+/// ("[sudo] password for me: ", "Enter passphrase for key '…': ").
+pub(crate) fn asks_secret<T: EventListener>(term: &Term<T>) -> bool {
+    let grid = term.grid();
+    let point = grid.cursor.point;
+    let top = (-(grid.history_size() as i32)).max(point.line.0 - SECRET_PROMPT_ROWS);
+    let first = (top..point.line.0).rev().take_while(|&y| goes_on(term, y)).last().unwrap_or(point.line.0);
+    let mut before: String = (first..point.line.0).map(|y| text(&cells(term, y, grid.columns()))).collect();
+    before += &text(&cells(term, point.line.0, point.column.0));
+    let Some(prompt) = before.trim_end().strip_suffix(':') else { return false };
+    let prompt = prompt.to_lowercase();
+    SECRET_PROMPTS.iter().any(|word| prompt.contains(word))
+}
+
 impl Start {
     /// The line starts at the cursor. None at the left edge, where no prompt tells the row.
     pub fn at_cursor<T: EventListener>(term: &Term<T>, marked: bool) -> Option<Self> {

@@ -5,9 +5,9 @@
 | 하려는 일 | 읽을 문서 |
 |---|---|
 | 앱의 플러그인 기능을 고친다 | 이 문서 |
-| 플러그인을 만든다. manifest, 화면 API, 스크립트 통신을 본다 | [`skills/system_plugin-authoring.toml`](../modules/skill_bake/embedded/system_preset/skills/system_plugin-authoring.toml) |
-| 프리셋(`.loom`과 노드 `.toml`)을 쓴다 | [`skills/system_skill-authoring.toml`](../modules/skill_bake/embedded/system_preset/skills/system_skill-authoring.toml) |
-| 받은 플러그인을 검토한다 | [`roles/system_security-review.toml`](../modules/skill_bake/embedded/system_preset/roles/system_security-review.toml) |
+| 플러그인을 만든다. manifest, 화면 API, 스크립트 통신을 본다 | [`skills/plugin-authoring.toml`](../modules/skill_bake/system_context/default_preset.ko/skills/plugin-authoring.toml) |
+| 프리셋(`.loom`과 노드 `.toml`)을 쓴다 | [`skills/skill-authoring.toml`](../modules/skill_bake/system_context/default_preset.ko/skills/skill-authoring.toml) |
+| 받은 플러그인을 검토한다 | [`security-review.toml`](../modules/skill_bake/embedded/security-review.toml) |
 
 작성자에게 보이는 규격이 바뀌면 위 문서를 같은 변경에서 고친다. 여기에는 옮겨 적지 않는다.
 

@@ -68,3 +68,7 @@ TOO_MANY = "This plugin wrote to its session too often since the user last wrote
 UNCONFIRMED = "No receipt. Check the result before retrying."
 WAIT_INTERRUPTED = "Delivered. Reply wait interrupted. Do not resend."
 NOT_CONNECTED = "The other computer is not connected to this one, so the command did not go through. Ask the user if you cannot go on without it."
+NOTICE_TEXT = "Say what the notification is about, in one line of up to 300 characters."
+NOTICE_TIME = "`--in` is at most 10080 minutes (7 days)."
+NOTICE_BUSY = "Too many notifications in the last minute. Try again in a minute."
+NOTICE_FULL = "Too many notifications are waiting to go out. Try again after some have gone."

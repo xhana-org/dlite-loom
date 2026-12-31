@@ -22,7 +22,7 @@ import {
 import { activeHost, can, currentStatus } from "../../../services/host";
 import { clearNotice, postNotice, type NoticeInput } from "../../../shared/interactions/notices";
 import { sessionNotices } from "../notices";
-import { toggleResetAlert, resetAsked } from "../../../shared/state/resetAlerts";
+import { toggleResetAlert, resetAsked } from "../../../shared/state/notices";
 import { setting } from "../../../shared/state/settings";
 import { errors } from "../labels";
 import { ensureRegistry, refreshRegistry, registry } from "../../../shared/state/agentRegistry";

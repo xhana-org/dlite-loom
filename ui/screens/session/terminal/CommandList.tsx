@@ -14,6 +14,8 @@ export function CommandList(props: {
   onPick: (command: string) => void;
   /** The user is done editing a command: the input field takes the keyboard again. */
   onEdited: () => void;
+  placement?: "up" | "down";
+  capsule?: boolean;
 }) {
   let list!: HTMLUListElement;
   const [editing, setEditing] = createSignal<string | null>(null);
@@ -28,7 +30,9 @@ export function CommandList(props: {
     if (next && next !== from) rewriteCommand(from, next);
   }
 
-  return <ul ref={list} class={css.list} aria-label="최근 명령어" data-gesture="">
+  return <ul ref={list} class={css.list} aria-label="최근 명령어" data-gesture=""
+    data-placement={props.placement === "down" ? "down" : undefined}
+    data-capsule={props.capsule ? "" : undefined}>
     <For each={props.commands}>{(command, index) =>
       <li class={css.row} data-picked={index() === props.picked ? "" : undefined}>
         <Show when={editing() !== command} fallback={

@@ -7,3 +7,6 @@ edition.workspace = true
 [dependencies]
 loom_contract = { path = "../../core/contract" }
 portable-pty = "0.9"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

@@ -34,6 +34,7 @@ const FOLD = ["펼치기", "접기", "숨기기"] as const;
 export const SPECS = {
   "language": { kind: "choice", dropdown: true, label: "언어", choices: ["한국어", "English"], hint: "사용 언어" },
   "app.autostart": { kind: "toggle", label: "컴퓨터 시작 시 실행", choices: OFF_ON, hint: "백그라운드에서 최소 리소스로\n 다른기기 연결을 대기합니다." },
+  "app.syncTo": { kind: "choice", cycle: true, hidden: true, label: "동기화 버전", choices: ["최신 배포 버전", "설치된 최고 버전"], hint: "뒤처진 데스크톱을 동기화할 때 설치할 버전" },
   "appearance.theme": { kind: "choice", switch: true, label: "테마", choices: ["다크", "라이트"], hint: "화면 테마" },
   "appearance.textSize": { kind: "count", cycle: true, label: "글자 크기", steps: ["작게", "보통", "크게", "매우 크게"], hint: "글자와 아이콘 크기 변경" },
   "appearance.highContrast": { kind: "toggle", cycle: true, label: "대비", choices: ["기본", "높게"], hint: "글자를 선명하게 표시" },
@@ -77,6 +78,7 @@ export const SPECS = {
   "notifications.quietHours": { kind: "toggle", label: "방해 금지 시간", choices: OFF_ON, hint: "설정 시간대에는 알림이 차단됩니다." },
   "notifications.quietStart": { kind: "count", label: "방해 금지 시작", time: true, hint: "데스크톱 시각으로 이 시간부터는 알림을 보내지 않아요.", when: "notifications.quietHours" },
   "notifications.quietEnd": { kind: "count", label: "방해 금지 종료", time: true, hint: "데스크톱 시각으로 이 시간부터 알림을 다시 보내요.", when: "notifications.quietHours" },
+  "notifications.agentIgnoresQuiet": { kind: "toggle", label: "에이전트 알림은 방해 금지 무시", choices: OFF_ON, hint: "에이전트가 xhana notify로 보낸 알림은 방해 금지 시간에도 보냅니다.", when: "notifications.quietHours" },
 } as const satisfies Record<string, Spec>;
 
 export type SettingKey = keyof typeof SPECS;
@@ -105,7 +107,7 @@ export const GROUPS = {
   relay: { title: "릴레이", icon: "agent", keys: ["agents.relay", "agents.relaySession", "agents.relayTurns"] },
   usage: { title: "사용량", icon: "usage", keys: ["usage.showUsed", "usage.autoPoll", "usage.activePollMinutes", "usage.idlePollMinutes"] },
   notifyKinds: { title: "알림 종류", icon: "notify", keys: ["notifications.quotaReset", "notifications.taskComplete", "notifications.waitingOnUser"] },
-  notifyQuiet: { title: "방해 금지 시간", icon: "notify", keys: ["notifications.quietHours", "notifications.quietStart", "notifications.quietEnd"] },
+  notifyQuiet: { title: "방해 금지 시간", icon: "notify", keys: ["notifications.quietHours", "notifications.quietStart", "notifications.quietEnd", "notifications.agentIgnoresQuiet"] },
 } as const satisfies Record<string, Group>;
 
 export type GroupId = keyof typeof GROUPS;
