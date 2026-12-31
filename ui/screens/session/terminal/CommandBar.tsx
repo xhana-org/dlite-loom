@@ -193,7 +193,7 @@ export function CommandBar(props: {
         },
       })}>
         <input ref={field} class={css.field} type="text" aria-label="명령어 입력" placeholder=">"
-          disabled={!usable()} maxlength={4096} spellcheck={false} data-secret={session.secretInput() ? "" : undefined}
+          disabled={!usable()} maxlength={4096} data-secret={session.secretInput() ? "" : undefined}
           autocapitalize="none" autocomplete="off" autocorrect="off" enterkeyhint="send"
           onClick={() => setOpen(() => !!field.value && !keys())}
           onKeyDown={keydown} onInput={input}

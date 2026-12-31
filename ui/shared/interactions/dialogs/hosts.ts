@@ -73,7 +73,7 @@ export const HOSTS_DIALOG_SPECS: DialogSpecs<HostsDialogItemId, HostsDialogSecti
       label: "동기화 버전",
       options: [
         { value: "latest", label: "최신 배포 버전", hint: "공개된 최신 릴리스로 맞춰요" },
-        { value: "highest", label: "설치된 최고 버전", hint: "내 데스크톱 중 가장 높은 버전으로 맞춰요" },
+        { value: "highest", label: "설치된 최고 버전", hint: "설치본 중 가장 높은 버전으로 맞춰요" },
       ],
       value: ctx.syncTo,
       pick: ctx.chooseSyncTo,

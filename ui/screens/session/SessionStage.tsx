@@ -41,6 +41,8 @@ const NEAR = 12;
 const COLUMN_PULL = 92;
 
 type Page = "chat" | "column" | "preview";
+/** Desktop right dock: one shared slot occupied by either the preview or the pinned right column. */
+type RightPane = "preview" | "sidebar_right";
 /** `tabs`: back among the preview's tabs. */
 type Landing = { side: PaneSide | "tabs"; at: number; box: DOMRect };
 
@@ -128,9 +130,21 @@ export function SessionStage(props: {
     return true;
   });
 
-  // Insets: top right bottom left. With a pinned right column, the preview overlays it instead of shifting the chat.
-  const chatRight = () => props.compact ? "0%" : column().length ? `${sizes().sidebar_right}%` : previewUp() ? `${sizes().preview}%` : "0%";
-  const dividerAt = () => previewUp() ? `${sizes().preview}%` : `${sizes().sidebar_right}%`;
+  // Insets: top right bottom left. On desktop, the preview and the right column share one right dock;
+  // the chat area (chat, header, composer) absorbs width deltas whenever the active dock occupant changes.
+  const rightPane = createMemo((): RightPane | null =>
+    props.compact ? null
+    : previewUp() ? "preview"
+    : column().length > 0 ? "sidebar_right"
+    : null,
+    { name: "SessionStage.rightPane" },
+  );
+  const rightWidth = createMemo(() => {
+    const pane = rightPane();
+    return pane ? sizes()[pane] : 0;
+  }, { name: "SessionStage.rightWidth" });
+  const chatRight = () => `${rightWidth()}%`;
+  const dividerAt = () => `${rightWidth()}%`;
   const chatInset = () => `${headerInset()} ${chatRight()} 0% 0%`;
   /** The line above the composer (px in the stage), when `x`, `y` is on it or a little off it. */
   function composerLine(x: number, y: number) {
@@ -208,7 +222,7 @@ export function SessionStage(props: {
     }
     const line = composerLine(x - box.left, y - box.top);
     if (line) return { side: "composer", at: 0, box: part(line.x, line.y, line.width, line.height) };
-    if (down < EDGE) return { side: "header", at: 0, box: part(0, 0, box.width * (1 - parseFloat(chatRight()) / 100), Math.min(sizes().header, box.height * 0.4)) };
+    if (down < EDGE) return { side: "header", at: 0, box: part(0, 0, box.width * (1 - rightWidth() / 100), Math.min(sizes().header, box.height * 0.4)) };
     return null;
   }
   const area = {
@@ -220,17 +234,17 @@ export function SessionStage(props: {
     },
   };
 
-  // The one line between the chat and what is right of it: the preview, or the column.
-  const wide = () => previewUp() ? "preview" as const : "sidebar_right" as const;
+  // The one line between the chat and the active right dock pane.
   const [resizing, setResizing] = createSignal(false);
-  let drag: { pointer: number; origin: number; width: number; key: "preview" | "sidebar_right"; start: number } | undefined;
+  let drag: { pointer: number; origin: number; width: number; key: RightPane; start: number } | undefined;
   function startResize(e: PointerEvent) {
-    if (drag || e.button !== 0) return;
-    drag = { pointer: e.pointerId, origin: e.clientX, width: Math.max(1, root.clientWidth), key: wide(), start: sizes()[wide()] };
+    const key = rightPane();
+    if (drag || !key || e.button !== 0) return;
+    drag = { pointer: e.pointerId, origin: e.clientX, width: Math.max(1, root.clientWidth), key, start: sizes()[key] };
     setResizing(() => true);
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   }
-  function snapWidth(key: "preview" | "sidebar_right", next: number) {
+  function snapWidth(key: RightPane, next: number) {
     const [min, max] = LIMITS[key];
     const targets = key === "preview" && column().length ? [50, sizes().sidebar_right] : [50];
     let best = next, gap = SNAP;
@@ -254,10 +268,11 @@ export function SessionStage(props: {
     setResizing(() => false);
   }
   function resizeKeyDown(e: KeyboardEvent) {
+    const key = rightPane();
     const way = e.key === "ArrowLeft" ? 2 : e.key === "ArrowRight" ? -2 : 0;
-    if (!way) return;
+    if (!key || !way) return;
     e.preventDefault();
-    resize(wide(), sizes()[wide()] + way);
+    resize(key, sizes()[key] + way);
     keepSizes();
   }
 
@@ -380,28 +395,29 @@ export function SessionStage(props: {
     <For each={panes()}>{id => {
       const side = createMemo((): StageSide => { const place = viewOf(id)?.place; return place && place !== "tab" && place.side !== "footer" ? place.side : "sidebar_right"; });
       const on = (): Page => side() === "sidebar_right" ? "column" : "chat";
-      const underPreview = () => !props.compact && previewUp() && (side() === "sidebar_right" || (column().length > 0 && sizes().preview > sizes().sidebar_right));
+      /** On desktop, the right column yields the shared right dock to the preview while it is open. */
+      const hiddenInDock = () => !props.compact && side() === "sidebar_right" && rightPane() === "preview";
       /** Pinned for another scene or under another view, or no chat on screen has the line it stands in. */
       const nowhere = () => !pinned(side()).some(v => v.id === id) || (side() === "composer" && !composerSlot());
-      const away = () => nowhere() || props.compact && page() !== on();
-      return <Box page={on()} compact={props.compact} inset={pinInset(id)} covered={nowhere()} away={away() || (side() === "sidebar_right" && underPreview())}>
+      const away = () => nowhere() || (props.compact && page() !== on()) || hiddenInDock();
+      return <Box page={on()} compact={props.compact} inset={pinInset(id)} covered={nowhere() || hiddenInDock()} away={away()}>
         <Firewall label="고정 패널">
-          <PinPane id={id} side={side()} shown={props.active && !underPreview() && !away()} home={home()}
+          <PinPane id={id} side={side()} shown={props.active && !away()} home={home()}
             previews={globalPreviews} onUnpin={id => unpinTo(id)} onAddWorkspace={props.onAddWorkspace} />
         </Firewall>
       </Box>;
     }}</For>
     <Show when={!props.compact}>
       <ReopenHandle
-        at={previewUp() ? `${sizes().preview}%` : "0%"}
+        at={rightPane() === "preview" ? `${rightWidth()}%` : "0%"}
         open={previewUp()}
         label={`미리보기 펼치기, 열린 탭 ${globalPreviews.tabs().length}개`}
         onToggle={() => { if (previewUp()) globalPreviews.hide(); else globalPreviews.show(); }} />
     </Show>
-    <Show when={!props.compact && (previewUp() || column().length)}>
-      <Divider at={dividerAt()} label={previewUp() ? "미리보기 너비 조정" : "오른쪽 패널 너비 조정"} value={sizes()[wide()]} limits={LIMITS[wide()]} resizing={resizing()}
+    <Show when={rightPane()}>{pane =>
+      <Divider at={dividerAt()} label={pane() === "preview" ? "미리보기 너비 조정" : "오른쪽 패널 너비 조정"} value={sizes()[pane()]} limits={LIMITS[pane()]} resizing={resizing()}
         onPointerDown={startResize} onPointerMove={moveResize} onPointerEnd={endResize}
-        onLevel={() => { resize(wide(), firstSize(wide())); keepSizes(); }} onKeyDown={resizeKeyDown} />
+        onLevel={() => { resize(pane(), firstSize(pane())); keepSizes(); }} onKeyDown={resizeKeyDown} />}
     </Show>
   </div>;
 }

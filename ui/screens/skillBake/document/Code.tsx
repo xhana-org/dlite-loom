@@ -42,7 +42,6 @@ export function Code(props: {
         <textarea
           aria-label="문서 본문"
           class={css.input}
-          spellcheck={false}
           wrap="off"
           value={props.text}
           ref={(el) => {

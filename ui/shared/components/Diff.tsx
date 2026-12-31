@@ -100,7 +100,7 @@ function LineEdit(props:{text:string; caret:number; onDone:(next:string)=>void})
     if (e.key === "Escape") { cancelled = true; input.blur(); }
     else if ((e.ctrlKey || e.metaKey) && e.code === "KeyS") { e.preventDefault(); input.blur(); }
   }
-  return <textarea ref={node => { input = node; }} class={css.edit} rows={1} spellcheck={false} autocapitalize="off"
+  return <textarea ref={node => { input = node; }} class={css.edit} rows={1} autocapitalize="off"
     aria-label="줄 고치기" onInput={fit} onKeyDown={key}
     onBlur={() => props.onDone(cancelled ? props.text : input.value)} />;
 }

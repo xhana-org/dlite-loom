@@ -82,7 +82,7 @@ export function RenameInput(props: {
     input.setSelectionRange(0, dot > 0 ? dot : props.initial.length);
   });
   return <input ref={input} class={css.renameInput} type="text" value={props.initial}
-    spellcheck={false} autocomplete="off" aria-label="새 이름"
+    autocomplete="off" aria-label="새 이름"
     onClick={e => e.stopPropagation()}
     onContextMenu={e => e.stopPropagation()}
     onBlur={() => finish(true)}

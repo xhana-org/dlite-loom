@@ -17,7 +17,7 @@ export const scroller = style({
 });
 
 /** The painted text and the textarea share one cell, so the cell is as tall as the text and neither scrolls. */
-export const stack = style({ position: "relative", display: "grid", minHeight: "100%" });
+export const stack = style({ position: "relative", display: "grid", minHeight: "100%", contain: "layout style" });
 
 const fade = keyframes({ from: { opacity: 1 }, to: { opacity: 0 } });
 

@@ -21,9 +21,32 @@ import * as css from "./FolderSearch.css";
 
 let nextSearchId = 0;
 
+const INITIAL_FILE_LIMIT = 30;
+const FILE_LIMIT_STEP = 30;
+const INITIAL_ROW_BUDGET = 80;
+const ROW_BUDGET_STEP = 80;
+const LOAD_AHEAD_PX = 280;
+
 function dirOf(rel: string): string {
   const slash = rel.lastIndexOf("/");
   return slash === -1 ? "" : rel.slice(0, slash);
+}
+
+function splitNameSegments(
+  name: string,
+  spans: readonly [number, number][] | undefined,
+): { text: string; hit: boolean }[] {
+  if (!spans || spans.length === 0) return [{ text: name, hit: false }];
+  const out: { text: string; hit: boolean }[] = [];
+  let pos = 0;
+  for (const [start, end] of spans) {
+    if (start < pos || end <= start || end > name.length) continue;
+    if (start > pos) out.push({ text: name.slice(pos, start), hit: false });
+    out.push({ text: name.slice(start, end), hit: true });
+    pos = end;
+  }
+  if (pos < name.length) out.push({ text: name.slice(pos), hit: false });
+  return out.length > 0 ? out : [{ text: name, hit: false }];
 }
 
 function errorLabel(err: unknown): string {
@@ -56,18 +79,39 @@ export function FolderSearch(props: {
   const [error, setError] = createSignal("");
   const [notice, setNotice] = createSignal("");
   const [collapsed, setCollapsed] = createSignal<ReadonlySet<string>>(new Set());
+  const [fileLimit, setFileLimit] = createSignal(INITIAL_FILE_LIMIT);
+  const [rowBudget, setRowBudget] = createSignal(INITIAL_ROW_BUDGET);
 
   const searchId = `fs-${++nextSearchId}`;
-  let queryInput: HTMLInputElement | undefined;
+  let resultsEl: HTMLDivElement | undefined;
+  let sentinelEl: HTMLDivElement | undefined;
+  let observer: IntersectionObserver | undefined;
+  let fillRaf: number | undefined;
+  let focusRaf: number | undefined;
   let seq = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let composing = false;
   let hasMatches = false;
   let inFlight = false;
 
+  function resetPagination() {
+    setFileLimit(() => INITIAL_FILE_LIMIT);
+    setRowBudget(() => INITIAL_ROW_BUDGET);
+    if (resultsEl) resultsEl.scrollTop = 0;
+  }
+
+  function loadMore() {
+    setFileLimit(n => n + FILE_LIMIT_STEP);
+    setRowBudget(n => n + ROW_BUDGET_STEP);
+  }
+
   onCleanup(() => {
     seq++;
     if (timer !== undefined) clearTimeout(timer);
+    if (fillRaf !== undefined) cancelAnimationFrame(fillRaf);
+    if (focusRaf !== undefined) cancelAnimationFrame(focusRaf);
+    observer?.disconnect();
+    observer = undefined;
     if (inFlight) {
       inFlight = false;
       void cancelSearch(searchId).catch(() => {});
@@ -120,6 +164,7 @@ export function FolderSearch(props: {
       // Keep previous hits while an IME is mid-composition (e.g. '선' -> '선ㅌ' -> '선택').
       if (composing && res.files.length === 0 && hasMatches) return;
       hasMatches = res.files.length > 0;
+      resetPagination();
       setResult(() => res);
     } catch (e) {
       if (mine !== seq) return;
@@ -134,11 +179,6 @@ export function FolderSearch(props: {
       }
     }
   }
-
-  // Focus the search input on mount.
-  createEffect(() => queryInput, el => {
-    if (el) requestAnimationFrame(() => el.focus());
-  });
 
   // Debounced reactive search whenever query, options, or current folder changes.
   createEffect(
@@ -251,16 +291,68 @@ export function FolderSearch(props: {
   }
 
   const files = createMemo<SearchFileMatch[]>(() => result()?.files ?? [], { name: "FolderSearch.files" });
-  const canReplaceAll = () => !!query() && !busy() && !replacing() && files().length > 0;
+  const visibleFiles = createMemo<SearchFileMatch[]>(() => {
+    const list = files();
+    const maxFiles = fileLimit();
+    const maxRows = rowBudget();
+    const collapsedSet = collapsed();
+    const out: SearchFileMatch[] = [];
+    let rows = 0;
+    for (let i = 0; i < list.length && out.length < maxFiles; i++) {
+      const f = list[i]!;
+      const fRows = 1 + (collapsedSet.has(f.path) ? 0 : f.matches.length);
+      if (out.length > 0 && rows + fRows > maxRows) break;
+      out.push(f);
+      rows += fRows;
+    }
+    return out;
+  }, { name: "FolderSearch.visibleFiles" });
+  const remainingFiles = () => files().length - visibleFiles().length;
+
+  function ensureObserver(): IntersectionObserver | undefined {
+    if (observer || !resultsEl || typeof IntersectionObserver === "undefined") return observer;
+    observer = new IntersectionObserver(
+      entries => {
+        if (entries.some(e => e.isIntersecting) && remainingFiles() > 0) {
+          loadMore();
+        }
+      },
+      { root: resultsEl, rootMargin: `0px 0px ${LOAD_AHEAD_PX}px 0px` },
+    );
+    return observer;
+  }
+
+  // If the current batch still leaves the sentinel inside the viewport + lookahead,
+  // step one batch per animation frame until the viewport is filled.
+  createEffect(() => ({ res: result(), len: visibleFiles().length }), () => {
+    if (fillRaf !== undefined) {
+      cancelAnimationFrame(fillRaf);
+      fillRaf = undefined;
+    }
+    if (remainingFiles() <= 0 || !resultsEl || !sentinelEl) return;
+    fillRaf = requestAnimationFrame(() => {
+      fillRaf = undefined;
+      if (remainingFiles() <= 0 || !resultsEl || !sentinelEl) return;
+      const rootRect = resultsEl.getBoundingClientRect();
+      const sentinelRect = sentinelEl.getBoundingClientRect();
+      if (sentinelRect.top <= rootRect.bottom + LOAD_AHEAD_PX) {
+        loadMore();
+      }
+    });
+  });
+
+  const canReplaceAll = () => !!query() && !busy() && !replacing() && (result()?.total_matches ?? 0) > 0;
   const summaryText = createMemo(() => {
     if (error()) return error();
     if (replacing()) return "바꾸는 중…";
-    if (busy()) return "검색 중…";
     const res = result();
-    if (!res) return notice();
+    if (!res) return busy() ? "검색 중…" : notice();
     const suffix = res.cancelled ? " (중지됨)" : res.truncated ? " (일부 생략)" : "";
-    const base = `${res.files.length}개 파일 · ${res.total_matches}개 결과${suffix}`;
-    return notice() ? `${base} · ${notice()}` : base;
+    const base = res.files.length > 0 && res.total_matches === 0
+      ? `${res.files.length}개 파일${suffix}`
+      : `${res.files.length}개 파일 · ${res.total_matches}개 결과${suffix}`;
+    const tail = busy() ? "검색 중…" : notice();
+    return tail ? `${base} · ${tail}` : base;
   }, { name: "FolderSearch.summaryText" });
 
   return <div class={css.panel}>
@@ -274,7 +366,18 @@ export function FolderSearch(props: {
           <ChevronRight aria-hidden="true" />
         </button>
         <div class={css.inputBox}>
-          <input ref={el => { queryInput = el; }}
+          <input ref={el => {
+            queueMicrotask(() => {
+              if (el.isConnected) {
+                el.focus({ preventScroll: true });
+                return;
+              }
+              focusRaf = requestAnimationFrame(() => {
+                focusRaf = undefined;
+                if (el.isConnected) el.focus({ preventScroll: true });
+              });
+            });
+          }}
             type="text" class={css.input}
             placeholder="검색…"
             value={query()}
@@ -337,7 +440,7 @@ export function FolderSearch(props: {
       </Show>
     </div>
 
-    <div class={css.results} aria-busy={busy() || replacing() ? "true" : "false"}>
+    <div ref={el => { resultsEl = el; }} class={css.results} aria-busy={busy() || replacing() ? "true" : "false"}>
       <Show when={summaryText()}>
         <div class={css.summary} data-error={error() ? "yes" : undefined} role="status">
           <Show when={busy()} fallback={
@@ -357,25 +460,28 @@ export function FolderSearch(props: {
         </div>
       </Show>
       <Show when={!query()}>
-        <p class={css.empty}>현재 폴더 내에서 텍스트/정규식을 검색합니다.</p>
+        <p class={css.empty}>현재 폴더 내에서 파일명과 텍스트/정규식을 검색합니다.</p>
       </Show>
       <Show when={query() && !busy() && !error() && files().length === 0}>
         <p class={css.empty}>일치하는 결과가 없습니다.</p>
       </Show>
-      <For each={files()} keyed={f => f.path}>{file => {
+      <For each={visibleFiles()} keyed={f => f.path}>{file => {
         const filePath = () => file().path;
         const fileName = () => file().name;
         const fileDir = () => dirOf(file().rel);
+        const hasLineMatches = () => file().matches.length > 0;
         const isOpen = () => !collapsed().has(filePath());
         const stats = () => props.statsOf(filePath());
         return <div class={css.fileGroup}>
           <div class={css.fileHeader}>
-            <button type="button" class={css.groupChevronBtn}
-              data-open={isOpen() ? "yes" : undefined}
-              aria-label={isOpen() ? "접기" : "펼치기"}
-              onClick={() => toggleGroup(filePath())}>
-              <ChevronRight aria-hidden="true" />
-            </button>
+            <Show when={hasLineMatches()} fallback={<span class={css.groupChevronSpacer} aria-hidden="true" />}>
+              <button type="button" class={css.groupChevronBtn}
+                data-open={isOpen() ? "yes" : undefined}
+                aria-label={isOpen() ? "접기" : "펼치기"}
+                onClick={() => toggleGroup(filePath())}>
+                <ChevronRight aria-hidden="true" />
+              </button>
+            </Show>
             <div role="button" tabindex={0} class={css.fileMain}
               onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); props.onOpenFile(filePath()); } }}
               onClick={() => props.onOpenFile(filePath())}
@@ -393,7 +499,11 @@ export function FolderSearch(props: {
                 props.onFileContextMenu(e.clientX, e.clientY, filePath(), fileName());
               }}>
               <FileIcon path={filePath()} class={css.fileIcon} />
-              <span class={css.fileName}>{fileName()}</span>
+              <span class={css.fileName}>
+                {splitNameSegments(fileName(), file().name_spans).map(seg =>
+                  seg.hit ? <mark class={css.matchMark}>{seg.text}</mark> : seg.text,
+                )}
+              </span>
               <Show when={fileDir()}><span class={css.fileDir}>{fileDir()}</span></Show>
               <Show when={stats()}>{s =>
                 <span class={css.diffMeta}>
@@ -401,8 +511,10 @@ export function FolderSearch(props: {
                 </span>}
               </Show>
             </div>
-            <span class={css.countBadge}>{file().matches.length}{file().more ? "+" : ""}</span>
-            <Show when={showReplace()}>
+            <Show when={hasLineMatches()}>
+              <span class={css.countBadge}>{file().matches.length}{file().more ? "+" : ""}</span>
+            </Show>
+            <Show when={showReplace() && hasLineMatches()}>
               <button type="button" class={css.fileReplaceBtn}
                 disabled={replacing() || busy()}
                 aria-label="이 파일에서 모두 바꾸기" data-tip="이 파일에서 모두 바꾸기"
@@ -411,7 +523,7 @@ export function FolderSearch(props: {
               </button>
             </Show>
           </div>
-          <Show when={isOpen()}>
+          <Show when={hasLineMatches() && isOpen()}>
             <div class={css.matchList}>
               <For each={file().matches} keyed={m => `${m.line}:${m.col}`}>{m =>
                 <button type="button" class={css.matchRow}
@@ -434,6 +546,20 @@ export function FolderSearch(props: {
           </Show>
         </div>;
       }}</For>
+      <Show when={remainingFiles() > 0}>
+        <div
+          ref={el => {
+            const obs = ensureObserver();
+            if (sentinelEl && sentinelEl !== el) obs?.unobserve(sentinelEl);
+            sentinelEl = el;
+            obs?.observe(el);
+          }}
+          class={css.loadMoreSentinel}>
+          <button type="button" class={css.loadMoreBtn} onClick={loadMore}>
+            더 보기 ({remainingFiles()}개 파일 남음)
+          </button>
+        </div>
+      </Show>
     </div>
   </div>;
 }

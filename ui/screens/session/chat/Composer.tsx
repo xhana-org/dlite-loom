@@ -24,6 +24,9 @@ import { choiceName, ModelPicker } from "../../../shared/components/ModelPicker"
 import { accountKey, accountParts } from "../../../shared/accounts";
 import { SessionOptionsSheet, type SessionOptionTab } from "./SessionOptionsSheet";
 import { StartPanel } from "./StartPanel";
+import { InlineGhost } from "../../../shared/components/InlineGhost";
+import { createPathCompleter, handleInlineCompleteKey, type InlineSuggestion } from "../../../shared/interactions/inlineComplete";
+import { matchSlashCommand } from "./slashComplete";
 import * as css from "./Composer.css";
 
 const FLAG = [{ value: "true", label: "켜짐" }, { value: "false", label: "꺼짐" }];
@@ -32,11 +35,14 @@ export function Composer() {
   const chat = useAgent();
 
   let composer!: HTMLTextAreaElement;
+  let ghostEl: HTMLDivElement | undefined;
   let picker!: HTMLInputElement;
   let attachMenu!: HTMLDivElement;
   let openStart = () => {}, openRunning = () => {}, openOptions = () => {};
 
   const [attached, setAttached] = createSignal<AttachedItem[]>([]);
+  const [draft, setDraft] = createSignal("");
+  const [isComposing, setIsComposing] = createSignal(false);
   const ime = createImeGuard();
   let composing = false;
   let sending = false;
@@ -46,6 +52,12 @@ export function Composer() {
   const status = () => chat.status();
   const options = () => status()?.options ?? [];
   const ready = () => !!status() && status()!.state !== "ended" && can("manage");
+  const pathCompleter = createPathCompleter(() => chat.directory());
+  const suggestion = createMemo<InlineSuggestion | null>(() => {
+    if (!ready() || isComposing()) return null;
+    const text = draft();
+    return matchSlashCommand(text, status()?.commands ?? []) ?? pathCompleter.match(text);
+  }, { name: "Composer.suggestion" });
 
   /** What a session's settings hold now, as the picker reads them. */
   const running = createMemo((): Picked => {
@@ -174,6 +186,7 @@ export function Composer() {
     try {
       if (await chat.submit(value, files) && composer.value === value) {
         composer.value = "";
+        setDraft("");
         fitComposer();
         for (const item of attached()) if (item.url) URL.revokeObjectURL(item.url);
         setAttached(() => []);
@@ -184,9 +197,22 @@ export function Composer() {
     }
   }
 
+  function acceptSuggestion(): boolean {
+    const hit = suggestion();
+    if (!hit?.accepted || !composer) return false;
+    composer.value = hit.accepted;
+    composer.setSelectionRange(hit.accepted.length, hit.accepted.length);
+    setDraft(hit.accepted);
+    fitComposer();
+    chat.prepareDraft();
+    composer.focus({ preventScroll: true });
+    return true;
+  }
+
   function keydown(e: KeyboardEvent) {
     e.stopPropagation();
     if (ime.beforeKeyDown(e)) return;
+    if (handleInlineCompleteKey(e, composer, suggestion(), acceptSuggestion)) return;
     if (e.key === "Enter" && !e.shiftKey && !touchTyping) {
       e.preventDefault();
       void submit();
@@ -198,11 +224,13 @@ export function Composer() {
 
   function endComposition() {
     composing = false;
+    setIsComposing(false);
     ime.end(
       () => {},
       key => {
         if (key.key === "Enter" && !key.shift && !touchTyping) {
           composer.value = composer.value.replace(/\r?\n$/, "");
+          setDraft(composer.value);
           void submit();
         }
       },
@@ -215,6 +243,7 @@ export function Composer() {
   createEffect(chat.draftEvent, ev => {
     if (!ev) return;
     composer.value += (composer.value ? "\n\n" : "") + ev.text;
+    setDraft(composer.value);
     fitComposer();
     focus();
   });
@@ -233,6 +262,7 @@ export function Composer() {
     if (kept !== null) {
       const { text, files } = JSON.parse(kept) as { text:string; files:{ text:string; name:string }[] };
       composer.value = text;
+      setDraft(text);
       fitComposer();
       setAttached(() => files.map(file => ({ ...file, url: null })));
       sessionStorage.removeItem(draftKey);
@@ -282,6 +312,7 @@ export function Composer() {
         drop: item => {
           if (!chat.active() || chat.preparing()) return;
           composer.value += (composer.value && !/\s$/.test(composer.value) ? " " : "") + item.id;
+          setDraft(composer.value);
           fitComposer();
           chat.prepareDraft();
           if (window.matchMedia(responsive.compact).matches) globalPreviews.hide();
@@ -300,20 +331,24 @@ export function Composer() {
             )}</For>
           </ul>
         </Show>
-        <textarea ref={composer} rows={1} disabled={!ready()} aria-label="에이전트에게 보낼 내용"
-          placeholder={touchTyping ? "에이전트에게 보낼 내용" : "에이전트에게 보낼 내용　·　Shift+Enter 줄바꿈"}
-          onKeyDown={keydown}
-          onInput={e => { fitComposer(); if (e.currentTarget.value) chat.prepareDraft(); }}
-          onCompositionStart={() => { ime.start(); composing = true; }}
-          onCompositionEnd={endComposition}
-          onPaste={e => {
-            // A pasted picture is attached like a picked one; text pastes as text.
-            const data = e.clipboardData;
-            const files = [...data?.files ?? []];
-            if (!files.length || data!.getData("text/plain") || !chat.directory()) return;
-            e.preventDefault();
-            void attachFiles(files);
-          }} />
+        <div class={css.inputWrap}>
+          <textarea ref={composer} rows={1} disabled={!ready()} aria-label="에이전트에게 보낼 내용"
+            placeholder={touchTyping ? "에이전트에게 보낼 내용" : "에이전트에게 보낼 내용　·　Shift+Enter 줄바꿈"}
+            onKeyDown={keydown}
+            onInput={e => { setDraft(e.currentTarget.value); fitComposer(); if (e.currentTarget.value) chat.prepareDraft(); }}
+            onScroll={e => { if (ghostEl) ghostEl.scrollTop = e.currentTarget.scrollTop; }}
+            onCompositionStart={() => { ime.start(); composing = true; setIsComposing(true); }}
+            onCompositionEnd={endComposition}
+            onPaste={e => {
+              // A pasted picture is attached like a picked one; text pastes as text.
+              const data = e.clipboardData;
+              const files = [...data?.files ?? []];
+              if (!files.length || data!.getData("text/plain") || !chat.directory()) return;
+              e.preventDefault();
+              void attachFiles(files);
+            }} />
+          <InlineGhost ref={el => { ghostEl = el; }} class={css.ghost} suggestion={suggestion()} onAccept={acceptSuggestion} />
+        </div>
         <button class={css.attach} aria-label="파일 첨부" disabled={!ready() || !chat.directory()}
           popovertarget={`attach-${chat.tab()}`} onClick={e => placeMenu(e.currentTarget)}><Plus /></button>
         <div class={css.tools}>

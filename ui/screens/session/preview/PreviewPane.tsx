@@ -177,7 +177,7 @@ export function PreviewPane(props: {
           </button>
           <form class={css.addressBar} data-invalid={invalid() ? "yes" : undefined} onSubmit={e => void submit(e)}>
             <Search class={css.addressIcon} aria-hidden="true" />
-            <input ref={el => { addressInput = el; }} class={css.address} type="text" spellcheck={false} autocomplete="off"
+            <input ref={el => { addressInput = el; }} class={css.address} type="text" autocomplete="off"
               aria-label="주소" placeholder="파일 경로|웹 주소|diff|plugin/" aria-invalid={invalid() ? "true" : undefined}
               value={draft()} onInput={e => { setDraft(() => e.currentTarget.value); setInvalid(() => false); }}
               onFocus={e => e.currentTarget.select()}

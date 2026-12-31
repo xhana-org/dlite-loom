@@ -6,6 +6,9 @@ import { desktop } from "../services/native";
 const root = document.getElementById("root");
 if (!root) throw new Error("#root not found");
 
+// 앱 전역 입력창·코드창에서 브라우저 맞춤법 검사를 끈다(문서 루트에서 모든 입력으로 상속된다).
+document.documentElement.spellcheck = false;
+
 if (import.meta.env.DEV) void import("./devDiagnostics");
 // 앱이 메뉴를 두지 않은 자리의 웹뷰 기본 메뉴(뒤로·새로고침·인쇄 등)는 막는다. 앱 메뉴는
 // screens/workspace/interactions/menus에 모여 있다. 글 입력칸은 잘라내기·붙여넣기가 쓸모 있어

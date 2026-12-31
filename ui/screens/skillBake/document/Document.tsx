@@ -76,7 +76,6 @@ function AutoTextarea(props: {
       class={props.class}
       aria-label={props.label}
       placeholder={props.placeholder}
-      spellcheck={false}
       rows={1}
       readonly={props.readonly}
       value={props.value}

@@ -14,6 +14,10 @@ const PAUSE_MS = 1000;
 const COLOR_MS = 120;
 /** A longer text stays plain. */
 const COLOR_LIMIT = 256 * 1024;
+/** Extra lines highlighted above and below the viewport on long files. */
+const HIGHLIGHT_BUFFER = 80;
+/** The page growing by more than this (px) is a phone's keyboard going down. */
+const KEYBOARD = 120;
 /** Definition tiers near enough to the place asked from that the only one of them is the answer. */
 const NEAR = new Set(["local", "file", "imported"]);
 
@@ -43,22 +47,53 @@ export function TextEditor(props: {
   /** Goes back to what was shown before the last jump. */
   onBack?: () => void;
 }) {
-  let input!: HTMLTextAreaElement, painted!: HTMLPreElement, stack!: HTMLDivElement;
+  let input!: HTMLTextAreaElement, painted!: HTMLPreElement, stack!: HTMLDivElement, scroller!: HTMLDivElement;
   let composing = false;
   const [list, setList] = createSignal<{ ask: JumpAsk; query: CodeQuery; found: CodeFound | null } | null>(null);
   const start = props.text.replace(/\r\n/g, "\n");
   let saved = start, revision = props.revision;
   let spans: readonly (readonly SyntaxSpan[])[] = [];
+  let paintedRange: readonly [number, number] | null = null;
   let unpaint: (() => void) | undefined;
-  let saveTimer = 0, colorTimer = 0, gone = false;
+  let saveTimer = 0, colorTimer = 0, scrollFrame = 0, gone = false;
   let saving: Promise<void> | null = null;
+  let stopKeyboardWatch: (() => void) | undefined;
 
   // ── Paint ───────────────────────────────────────────────────────────
 
+  /** Approximate 0-based line range visible in `scroller` (undefined for short files). */
+  function visibleBounds(): readonly [number, number] | undefined {
+    const total = spans.length;
+    if (total <= HIGHLIGHT_BUFFER * 3) return undefined;
+    const h = scroller.scrollHeight;
+    if (h <= 0) return [0, Math.min(total, HIGHLIGHT_BUFFER * 2)];
+    const top = Math.floor((scroller.scrollTop / h) * total);
+    const bottom = Math.ceil(((scroller.scrollTop + scroller.clientHeight) / h) * total);
+    return [Math.max(0, top), Math.min(total, bottom)];
+  }
   /** The trailing space gives a last empty line its height, as the textarea has it. */
   function paint() {
     unpaint?.();
-    unpaint = paintSyntaxBlock(painted, input.value + " ", spans);
+    const bounds = visibleBounds();
+    const range = bounds
+      ? [Math.max(0, bounds[0] - HIGHLIGHT_BUFFER), Math.min(spans.length, bounds[1] + HIGHLIGHT_BUFFER)] as const
+      : undefined;
+    paintedRange = range ?? null;
+    unpaint = paintSyntaxBlock(painted, input.value + " ", spans, range);
+  }
+  function onScroll() {
+    if (scrollFrame || spans.length <= HIGHLIGHT_BUFFER * 3) return;
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = 0;
+      if (gone) return;
+      const bounds = visibleBounds();
+      if (!bounds || !paintedRange) return;
+      const margin = HIGHLIGHT_BUFFER >> 1;
+      if (bounds[0] >= paintedRange[0] + margin && bounds[1] <= paintedRange[1] - margin) return;
+      if (bounds[0] === 0 && paintedRange[0] === 0 && bounds[1] <= paintedRange[1] - margin) return;
+      if (bounds[1] === spans.length && paintedRange[1] === spans.length && bounds[0] >= paintedRange[0] + margin) return;
+      paint();
+    });
   }
   async function color() {
     const text = input.value;
@@ -66,6 +101,28 @@ export function TextEditor(props: {
     if (gone || text !== input.value) return;
     spans = next ?? [];
     paint();
+  }
+
+  // ── Mobile keyboard dismiss ─────────────────────────────────────────
+
+  function watchKeyboard() {
+    stopKeyboardWatch?.();
+    const view = window.visualViewport;
+    if (!view) return;
+    let { width, height } = view;
+    const resized = () => {
+      if (view.width === width && view.height - height > KEYBOARD) input.blur();
+      ({ width, height } = view);
+    };
+    view.addEventListener("resize", resized);
+    stopKeyboardWatch = () => {
+      view.removeEventListener("resize", resized);
+      stopKeyboardWatch = undefined;
+    };
+  }
+  function blurred() {
+    stopKeyboardWatch?.();
+    save();
   }
 
   // ── Save ────────────────────────────────────────────────────────────
@@ -207,8 +264,12 @@ export function TextEditor(props: {
     paint();
     void color();
     goTo(props.line);
+    scroller.addEventListener("scroll", onScroll, { passive: true });
     const stopExit = beforePageExit(flush);
     return () => {
+      stopKeyboardWatch?.();
+      scroller.removeEventListener("scroll", onScroll);
+      if (scrollFrame) cancelAnimationFrame(scrollFrame);
       save();
       gone = true;
       clearTimeout(colorTimer);
@@ -217,12 +278,12 @@ export function TextEditor(props: {
     };
   });
 
-  return <div class={css.scroller} data-text-region="">
+  return <div ref={node => { scroller = node; }} class={css.scroller} data-text-region="">
     <div ref={node => { stack = node; }} class={css.stack}>
       <pre ref={node => { painted = node; }} class={css.painted} aria-hidden="true" />
-      <textarea ref={node => { input = node; }} class={css.input} aria-label="파일 내용"
-        spellcheck={false} autocapitalize="off" autocomplete="off" wrap="soft"
-        onInput={typed} onKeyDown={e => { key(e); navKey(e); }} onBlur={save}
+      <textarea ref={node => { input = node; }} class={css.input} aria-label="파일 내용" data-pull-through=""
+        autocapitalize="off" autocomplete="off" wrap="soft"
+        onInput={typed} onKeyDown={e => { key(e); navKey(e); }} onFocus={watchKeyboard} onBlur={blurred}
         onCompositionStart={() => { composing = true; }} onCompositionEnd={() => { composing = false; }}
         onClick={navClick} onAuxClick={navAux}
         onMouseMove={e => { if (e.ctrlKey || e.metaKey) stack.dataset.jump = ""; else delete stack.dataset.jump; }}

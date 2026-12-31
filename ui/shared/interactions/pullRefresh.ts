@@ -27,6 +27,13 @@ export function canPullDownFrom(e: TouchEvent, surface: Element | null | undefin
   for (const node of e.composedPath()) {
     if (node === surface) return true;
     if (!(node instanceof Element)) continue;
+    if (node.hasAttribute?.("data-pull-through")) {
+      if ("selectionStart" in node && "selectionEnd" in node
+        && typeof node.selectionStart === "number" && typeof node.selectionEnd === "number"
+        && node.selectionStart !== node.selectionEnd) return false;
+      if (node instanceof HTMLElement && node.scrollTop > 0) return false;
+      continue;
+    }
     if (node.matches("dialog,[role=dialog],[role=menu],input,textarea,select,canvas,[data-gesture]")) return false;
     if (node instanceof HTMLElement && (node.isContentEditable || node.scrollTop > 0)) return false;
   }

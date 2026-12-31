@@ -183,8 +183,8 @@ globalStyle(`button.${stopBtn}${stopBtn}`, {
   padding: 0,
   border: "none",
   borderRadius: radius.sm,
-  background: tint(color.text, 8),
-  color: color.text,
+  background: "transparent",
+  color: color.textMuted,
   cursor: "pointer",
   transition: `background ${ease}, color ${ease}`,
 });
@@ -233,6 +233,8 @@ export const fileGroup = style({
   display: "flex",
   flexDirection: "column",
   gap: space[0.5],
+  contentVisibility: "auto",
+  containIntrinsicBlockSize: `auto ${size[7]}`,
 });
 
 export const fileHeader = style({
@@ -268,6 +270,12 @@ globalStyle(`button.${groupChevronBtn}${groupChevronBtn} > svg.lucide`, {
 });
 globalStyle(`button.${groupChevronBtn}${groupChevronBtn}[data-open=yes] > svg.lucide`, {
   transform: "rotate(90deg)",
+});
+
+export const groupChevronSpacer = style({
+  width: size[5.5],
+  height: size[7],
+  flexShrink: 0,
 });
 
 export const fileMain = style({
@@ -465,4 +473,28 @@ export const empty = style({
   textAlign: "center",
   color: color.textMuted,
   fontSize: font.size.sm,
+});
+
+export const loadMoreSentinel = style({
+  display: "flex",
+  justifyContent: "center",
+  padding: `${space[1.5]} 0`,
+  flexShrink: 0,
+});
+
+export const loadMoreBtn = style({});
+globalStyle(`button.${loadMoreBtn}${loadMoreBtn}`, {
+  padding: `${space[1]} ${space[2.5]}`,
+  border: "none",
+  borderRadius: radius.md,
+  background: tint(color.text, 6),
+  color: color.textMuted,
+  fontSize: font.size.xs,
+  fontFamily: font.family.ui,
+  cursor: "pointer",
+  transition: `background ${ease}, color ${ease}`,
+});
+globalStyle(`button.${loadMoreBtn}${loadMoreBtn}:hover`, {
+  background: tint(color.text, 10),
+  color: color.text,
 });

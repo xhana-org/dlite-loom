@@ -497,7 +497,10 @@ export function choose(s: State, id: string) {
     return transition(s.session, { type: "cancel" });
   const [from, to] = orient(s.rules, s.preset, g.source, id);
   const edge = existing ?? { from, to };
-  if (!existing) s.preset.edges = [...(s.preset.edges ?? []), edge];
+  if (!existing) {
+    if (s.preset.edges) s.preset.edges.push(edge);
+    else s.preset.edges = [edge];
+  }
   transition(s.session, { type: "edge", id: edgeKey(edge), source: edge.from });
 }
 
@@ -527,15 +530,13 @@ function removeNodes(preset: Preset, paths: string[]) {
     ...Object.values(preset.skills),
   ])
     removeWhere(host.stack, (path) => gone.has(path));
-  preset.edges = preset.edges?.filter(
-    (e) => !gone.has(e.from) && !gone.has(e.to),
-  );
+  removeWhere(preset.edges, (e) => gone.has(e.from) || gone.has(e.to));
 }
 
 export function removeSelected(s: State) {
   const { preset, session } = s;
   if (session.edge) {
-    preset.edges = preset.edges?.filter((e) => edgeKey(e) !== session.edge);
+    removeWhere(preset.edges, (e) => edgeKey(e) === session.edge);
     return transition(session, { type: "select", id: session.document });
   }
   const paths = session.selected.filter((p) => deletable(p) && at(preset, p));
@@ -693,7 +694,7 @@ export function rewire(
 export function detach(s: State, id: string) {
   const edge = edgeOf(s.preset, id);
   if (!edge) return;
-  s.preset.edges = s.preset.edges?.filter((e) => edgeKey(e) !== id);
+  removeWhere(s.preset.edges, (e) => edgeKey(e) === id);
   transition(s.session, { type: "select", id: edge.from });
 }
 

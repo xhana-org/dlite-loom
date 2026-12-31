@@ -417,7 +417,7 @@ export function Git(props:{
       fallback={
         <form class={css.commit} onSubmit={e=>{ e.preventDefault(); void commit(); }}>
           <TerminalToggle />
-          <input class={css.message} aria-label="커밋 메시지" spellcheck={false} autocomplete="off"
+          <input class={css.message} aria-label="커밋 메시지" autocomplete="off"
             placeholder={staged() ? "커밋 메시지" : "스테이징된 변경이 없어요"} value={message()}
             onInput={e=>setMessage(()=>e.currentTarget.value)}/>
           <button type="submit" class={css.commitButton} disabled={busy() || !staged() || !message().trim()}>Commit</button>
@@ -492,7 +492,7 @@ export function Git(props:{
             <Show when={creating()}>
               <form class={css.create} onSubmit={e=>{ e.preventDefault(); void create(); }}>
                 <input ref={el=>{ nameInput = el; }} class={css.name} aria-label="새 브랜치 이름" placeholder="새 브랜치 이름"
-                  spellcheck={false} autocomplete="off" value={name()} onInput={e=>setName(()=>e.currentTarget.value)}
+                  autocomplete="off" value={name()} onInput={e=>setName(()=>e.currentTarget.value)}
                   onKeyDown={e=>{ if(e.key==="Escape")openCreate(false); }}/>
                 <CompactDropdown variant="quiet" label="시작점" sheetIcon={<GitBranch aria-hidden="true"/>}
                   options={startOptions()} value={start()}

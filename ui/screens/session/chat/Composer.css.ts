@@ -92,7 +92,7 @@ globalStyle(`${footer} ${tools} button`, {
 });
 
 globalStyle(`${footer} ${tools} button:first-child`, {
-  paddingInline: space[1.5],
+  paddingInline: space[3],
   flexShrink: 1,
   minWidth: 0,
   overflow: "hidden",
@@ -102,7 +102,7 @@ globalStyle(`${footer} ${tools} button:first-child`, {
 });
 
 globalStyle(`${footer} ${tools} button[data-dropdown]`, {
-  paddingInline: space[1.5],
+  paddingInline: space[3],
 });
 
 globalStyle(`${footer} ${tools} button[aria-label="세션 옵션"]`, {
@@ -125,7 +125,7 @@ globalStyle(`${footer} ${tools} select[data-dropdown]`, {
   flexShrink: 0,
   minHeight: inner,
   height: inner,
-  padding: `0 ${space[1.5]}`,
+  padding: `0 ${space[3]}`,
   fontSize: font.size.sm,
   fontWeight: font.weight.medium,
   color: color.textMuted,
@@ -195,8 +195,26 @@ globalStyle(`${footer} ${previews} button`, {
 globalStyle(`${footer} ${previews} button:enabled:hover`, { background: color.bg, color: color.text });
 globalStyle(`${previews} button > svg`, { width: "70%", height: "70%" });
 
-globalStyle(`${footer} ${compose} textarea`, {
+export const inputWrap = style({
   gridColumn: "1 / -1",
+  position: "relative",
+  display: "grid",
+  minWidth: 0,
+});
+
+export const ghost = style({
+  minHeight: inner,
+  maxHeight: `calc(${inner} + 5lh)`,
+  fontFamily: font.family.ui,
+  fontSize: font.size.sm,
+  lineHeight: 1.6,
+  paddingInline: textInset,
+  paddingBlock: `calc((${inner} - 1lh) / 2)`,
+});
+
+globalStyle(`${footer} ${compose} textarea`, {
+  gridArea: "1 / 1",
+  width: "100%",
   minWidth: 0,
   minHeight: inner,
   maxHeight: `calc(${inner} + 5lh)`,
@@ -204,6 +222,7 @@ globalStyle(`${footer} ${compose} textarea`, {
   overflowWrap: "anywhere",
   outline: "none",
   resize: "none",
+  fontFamily: font.family.ui,
   fontSize: font.size.sm,
   lineHeight: 1.6,
   background: "transparent",
@@ -319,8 +338,11 @@ globalStyle(`${ready} ${compose}:not([hidden])`, {
   boxShadow: shadow.float,
 });
 
-globalStyle(`${ready} ${compose} textarea`, {
+globalStyle(`${ready} ${compose} ${inputWrap}`, {
   gridArea: "1 / 1 / 2 / -1",
+});
+
+globalStyle(`${ready} ${compose} textarea`, {
   minHeight: "2lh",
   width: "100%",
   paddingInline: space[2],

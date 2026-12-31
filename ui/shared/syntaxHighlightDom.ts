@@ -110,19 +110,24 @@ export function paintSyntaxLine(
  * Paints a multi-line code block (e.g. Markdown `<pre><code>`) into `el`.
  * - With CSS Custom Highlight API: keeps a single Text node (zero `<span>` DOM nodes) and returns a cleanup function.
  * - Without CSS Custom Highlight API: falls back to minimal `<span data-syntax>` fragments.
+ * - When `range` (`[startLine, endLine)`, 0-based) is given, only lines inside that window receive syntax highlights.
  */
 export function paintSyntaxBlock(
   el: HTMLElement,
   source: string,
   lineSpans: readonly (readonly SyntaxSpan[])[],
+  range?: readonly [number, number],
 ): (() => void) | undefined {
+  const from = range ? Math.max(0, range[0]) : 0;
+  const to = range ? Math.min(lineSpans.length, range[1]) : lineSpans.length;
+
   if (!supportsCssHighlights()) {
     const lines = source.split("\n");
     const fragment = document.createDocumentFragment();
     for (let i = 0; i < lines.length; i++) {
       if (i > 0) fragment.append("\n");
       const line = lines[i] ?? "";
-      const spans = lineSpans[i];
+      const spans = i >= from && i < to ? lineSpans[i] : undefined;
       if (!spans || spans.length === 0) fragment.append(line);
       else fragment.append(buildSpanFragment(line, spans));
     }
@@ -138,7 +143,14 @@ export function paintSyntaxBlock(
   const limit = source.length;
   const registered: RegisteredRange[] = [];
   let lineStart = 0;
-  for (let i = 0; i < lineSpans.length && lineStart <= limit; i++) {
+  let lineIndex = 0;
+  while (lineIndex < from && lineStart <= limit) {
+    const nl = source.indexOf("\n", lineStart);
+    if (nl === -1) return undefined;
+    lineStart = nl + 1;
+    lineIndex++;
+  }
+  for (let i = lineIndex; i < to && lineStart <= limit; i++) {
     const nl = source.indexOf("\n", lineStart);
     const lineEnd = nl === -1 ? limit : nl;
     const spans = lineSpans[i];

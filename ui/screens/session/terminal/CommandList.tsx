@@ -90,7 +90,7 @@ function Editor(props: { command: string; onDone: (to: string | null, typed: boo
   });
   return <form class={css.edit} onSubmit={e => { e.preventDefault(); end(input.value, true); }}>
     <input ref={input} class={css.field} type="text" value={props.command} maxlength={4096} aria-label="명령어 편집"
-      spellcheck={false} autocapitalize="none" autocomplete="off" autocorrect="off" enterkeyhint="done"
+      autocapitalize="none" autocomplete="off" autocorrect="off" enterkeyhint="done"
       onBlur={() => end(input.value, false)}
       onKeyDown={e => {
         e.stopPropagation();

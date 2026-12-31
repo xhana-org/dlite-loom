@@ -536,7 +536,7 @@ function Text(props:{item:Accessor<TextField>}) {
   return (
     <Labeled id={props.item().id} label={props.item().label} hint={props.item().hint}>
       <input class={css.textInput} aria-labelledby={`field-${props.item().id}`} value={props.item().value}
-        placeholder={props.item().placeholder} spellcheck={false} autocomplete="off"
+        placeholder={props.item().placeholder} autocomplete="off"
         onBlur={e=>commit(e.currentTarget)}
         onKeyDown={e=>{
           if(e.key==="Enter" && !e.isComposing)commit(e.currentTarget);

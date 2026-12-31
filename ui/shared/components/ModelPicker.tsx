@@ -465,7 +465,7 @@ export function ModelPicker(props:{
       <For each={offers()} keyed={o=>o.label}>{offer=><button class={css.row} type="button" disabled={disabled()} onClick={()=>void run(offer().take)}>
         <span class={css.name}>{offer().label}</span></button>}</For>
       <input ref={input} aria-label={label()} placeholder={label()} disabled={props.disabled} readonly={!!asking()} value={typed()}
-        spellcheck={false} autocapitalize="none" autocomplete="off"
+        autocapitalize="none" autocomplete="off"
         onInput={e=>{const text=e.currentTarget.value;setTyped(()=>text);setProblem(()=>"")}}
         onKeyDown={e=>{
           if(e.isComposing)return;

@@ -208,7 +208,7 @@ export function TerminalSurface() {
       {/* The syllable being composed is drawn at the cursor; the shell only gets it on commit. */}
       <span ref={preeditBox} class={css.preedit} hidden={!preedit() || !session.terminalFrame()?.cursor}>{preedit()}</span>
       {/* Kept at the cursor so the IME candidate window opens there. */}
-      <textarea ref={keyboard} class={css.keyboard} aria-label="터미널 입력" spellcheck={false}
+      <textarea ref={keyboard} class={css.keyboard} aria-label="터미널 입력"
         onKeyDown={keydown} onInput={e => { if (!e.isComposing) type(); }}
         onCompositionStart={() => { ime.start(); session.compose(commit); }}
         onCompositionUpdate={e => setPreedit(() => e.data)}

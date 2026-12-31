@@ -96,6 +96,9 @@ pub struct SearchFileMatch {
     pub path: PathBuf,
     pub rel: String,
     pub name: String,
+    pub name_match: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub name_spans: Vec<[usize; 2]>,
     pub matches: Vec<SearchLineMatch>,
     pub more: bool,
 }
@@ -239,6 +242,20 @@ fn search_text(text: &str, re: &Regex, cancel: &AtomicBool) -> (Vec<SearchLineMa
     (matches, more)
 }
 
+fn name_match_spans(name: &str, re: &Regex) -> (bool, Vec<[usize; 2]>) {
+    let mut matched = false;
+    let mut spans = Vec::new();
+    for m in re.find_iter(name) {
+        matched = true;
+        if m.start() < m.end() {
+            let start = name[..m.start()].encode_utf16().count();
+            let end = start + name[m.start()..m.end()].encode_utf16().count();
+            spans.push([start, end]);
+        }
+    }
+    (matched, spans)
+}
+
 fn rel_display(root: &Path, path: &Path) -> String {
     let rel = path.strip_prefix(root).unwrap_or(path);
     rel.to_string_lossy().replace('\\', "/")
@@ -261,9 +278,11 @@ pub fn search_in_dir(query: SearchQuery) -> Result<SearchResult> {
     let root = query.path;
 
     let results: Mutex<Vec<SearchFileMatch>> = Mutex::new(Vec::new());
-    let file_count = AtomicUsize::new(0);
+    let name_file_count = AtomicUsize::new(0);
+    let content_file_count = AtomicUsize::new(0);
     let match_count = AtomicUsize::new(0);
-    let truncated = AtomicBool::new(false);
+    let name_truncated = AtomicBool::new(false);
+    let content_truncated = AtomicBool::new(false);
     let cancel = &slot.cancel;
 
     let walker = build_walker(&root, query.respect_gitignore).build_parallel();
@@ -271,13 +290,20 @@ pub fn search_in_dir(query: SearchQuery) -> Result<SearchResult> {
         let re = &re;
         let root = &root;
         let results = &results;
-        let file_count = &file_count;
+        let name_file_count = &name_file_count;
+        let content_file_count = &content_file_count;
         let match_count = &match_count;
-        let truncated = &truncated;
+        let name_truncated = &name_truncated;
+        let content_truncated = &content_truncated;
         let cancel = cancel;
 
         Box::new(move |entry| {
-            if cancel.load(Ordering::Relaxed) || truncated.load(Ordering::Relaxed) {
+            if cancel.load(Ordering::Relaxed) {
+                return WalkState::Quit;
+            }
+            let content_done = content_truncated.load(Ordering::Relaxed);
+            let name_done = name_truncated.load(Ordering::Relaxed);
+            if content_done && name_done {
                 return WalkState::Quit;
             }
             let Ok(entry) = entry else {
@@ -287,33 +313,51 @@ pub fn search_in_dir(query: SearchQuery) -> Result<SearchResult> {
                 return WalkState::Continue;
             }
             let path = entry.path();
-            let Some(text) = read_text_file(path) else {
-                return WalkState::Continue;
-            };
-            if cancel.load(Ordering::Relaxed) {
-                return WalkState::Quit;
-            }
-            let (matches, file_more) = search_text(&text, re, cancel);
-            if matches.is_empty() {
-                return WalkState::Continue;
-            }
-
-            let prev_files = file_count.fetch_add(1, Ordering::Relaxed);
-            if prev_files >= MAX_FILES {
-                truncated.store(true, Ordering::Relaxed);
-                return WalkState::Quit;
-            }
-            let prev_matches = match_count.fetch_add(matches.len(), Ordering::Relaxed);
-            if prev_matches >= MAX_TOTAL_MATCHES {
-                truncated.store(true, Ordering::Relaxed);
-                return WalkState::Quit;
-            }
-
             let name = path
                 .file_name()
                 .unwrap_or(path.as_os_str())
                 .to_string_lossy()
                 .into_owned();
+
+            let (mut name_match, mut name_spans) = if !name_done {
+                name_match_spans(&name, re)
+            } else {
+                (false, Vec::new())
+            };
+            if name_match && name_file_count.fetch_add(1, Ordering::Relaxed) >= MAX_FILES {
+                name_truncated.store(true, Ordering::Relaxed);
+                name_match = false;
+                name_spans.clear();
+            }
+
+            let mut matches = Vec::new();
+            let mut file_more = false;
+            if !content_done {
+                if let Some(text) = read_text_file(path) {
+                    if cancel.load(Ordering::Relaxed) {
+                        return WalkState::Quit;
+                    }
+                    let (found, more) = search_text(&text, re, cancel);
+                    if !found.is_empty() {
+                        let prev_matches = match_count.fetch_add(found.len(), Ordering::Relaxed);
+                        if prev_matches >= MAX_TOTAL_MATCHES {
+                            content_truncated.store(true, Ordering::Relaxed);
+                        } else if !name_match
+                            && content_file_count.fetch_add(1, Ordering::Relaxed) >= MAX_FILES
+                        {
+                            content_truncated.store(true, Ordering::Relaxed);
+                        } else {
+                            matches = found;
+                            file_more = more;
+                        }
+                    }
+                }
+            }
+
+            if !name_match && matches.is_empty() {
+                return WalkState::Continue;
+            }
+
             let rel = rel_display(root, path);
 
             if let Ok(mut guard) = results.lock() {
@@ -321,6 +365,8 @@ pub fn search_in_dir(query: SearchQuery) -> Result<SearchResult> {
                     path: path.to_path_buf(),
                     rel,
                     name,
+                    name_match,
+                    name_spans,
                     matches,
                     more: file_more,
                 });
@@ -330,13 +376,14 @@ pub fn search_in_dir(query: SearchQuery) -> Result<SearchResult> {
     });
 
     let mut files = results.into_inner().unwrap_or_default();
-    files.sort_by_cached_key(|f| f.rel.to_lowercase());
+    files.sort_by_cached_key(|f| (!f.name_match, f.rel.to_lowercase()));
     let total_matches: usize = files.iter().map(|f| f.matches.len()).sum();
 
     Ok(SearchResult {
         files,
         total_matches,
-        truncated: truncated.load(Ordering::Relaxed),
+        truncated: content_truncated.load(Ordering::Relaxed)
+            || name_truncated.load(Ordering::Relaxed),
         cancelled: cancel.load(Ordering::Relaxed),
     })
 }
@@ -492,5 +539,54 @@ mod tests {
             fs::read_to_string(root.join("a.ts")).unwrap(),
             "const bar_1 = 10;\nconst bar_2 = 20;\n"
         );
+    }
+
+    #[test]
+    fn filename_matches_appear_first_including_binary_and_unicode() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::write(root.join("aaa_content.txt"), "contains target word\n").unwrap();
+        fs::write(root.join("sub/target_both.txt"), "also has target inside\n").unwrap();
+        fs::write(root.join("zzz_target.bin"), b"\0\x01\x02binary").unwrap();
+        fs::write(root.join("한글_target.txt"), "no match inside\n").unwrap();
+
+        let res = search_in_dir(SearchQuery {
+            id: None,
+            path: root.clone(),
+            query: "target".into(),
+            regex: false,
+            case_sensitive: false,
+            respect_gitignore: true,
+        })
+        .unwrap();
+
+        let rels: Vec<&str> = res.files.iter().map(|f| f.rel.as_str()).collect();
+        assert_eq!(
+            rels,
+            vec![
+                "sub/target_both.txt",
+                "zzz_target.bin",
+                "한글_target.txt",
+                "aaa_content.txt",
+            ]
+        );
+        assert!(res.files[0].name_match);
+        assert_eq!(res.files[0].name_spans, vec![[0, 6]]);
+        assert_eq!(res.files[0].matches.len(), 1);
+
+        assert!(res.files[1].name_match);
+        assert_eq!(res.files[1].name_spans, vec![[4, 10]]);
+        assert!(res.files[1].matches.is_empty());
+
+        assert!(res.files[2].name_match);
+        assert_eq!(res.files[2].name_spans, vec![[3, 9]]);
+        assert!(res.files[2].matches.is_empty());
+
+        assert!(!res.files[3].name_match);
+        assert!(res.files[3].name_spans.is_empty());
+        assert_eq!(res.files[3].matches.len(), 1);
+
+        assert_eq!(res.total_matches, 2);
     }
 }

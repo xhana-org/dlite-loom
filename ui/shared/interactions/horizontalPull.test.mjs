@@ -60,8 +60,9 @@ test("vertical pull threshold absorbs short drags and starts smoothly once cross
 
 test("a nested gesture surface owns the touch up to its own boundary", t => {
   class Node {
-    constructor(selector) { this.selector = selector; }
+    constructor(selector, attrs = {}) { this.selector = selector; this.attrs = attrs; }
     matches(selectors) { return selectors.split(",").includes(this.selector); }
+    hasAttribute(name) { return name in this.attrs; }
   }
   let selected = false;
   const { window } = globalThis;
@@ -83,6 +84,13 @@ test("a nested gesture surface owns the touch up to its own boundary", t => {
   for (const selector of ["dialog", "[role=dialog]", "textarea", "canvas"]) {
     assert.equal(canPullFrom(touch(new Node(), new Node(selector), screen), screen), false);
   }
+  // A pull-through textarea (e.g. TextEditor) lets pulls through unless text is selected inside it.
+  const editor = Object.assign(new Node("textarea", { "data-pull-through": "" }), { selectionStart: 4, selectionEnd: 4 });
+  assert.equal(canPullFrom(touch(editor, screen), screen), true);
+  editor.selectionEnd = 10;
+  assert.equal(canPullFrom(touch(editor, screen), screen), false);
+  editor.selectionEnd = 4;
+  assert.equal(canPullFrom(touch(editor, new Node("dialog"), screen), screen), false);
   // A button lets the pull through unless the surface says otherwise.
   assert.equal(canPullFrom(touch(new Node(), new Node("button"), screen), screen), true);
   assert.equal(canPullFrom(touch(new Node(), new Node("button"), screen), screen, { allowButtons: false }), false);
@@ -170,4 +178,36 @@ test("a slide paints the latest position once and cancels pending work on releas
   slide.schedule(paint);
   slide.cancel();
   assert.equal(frames.size, 0);
+});
+
+test("swallowClick drops a trailing synthetic click but releases on the next tap", t => {
+  const listeners = new Map();
+  const prev = globalThis.window;
+  globalThis.window = {
+    setTimeout: (...a) => setTimeout(...a),
+    clearTimeout: id => clearTimeout(id),
+    addEventListener(type, fn) { listeners.set(type, [...(listeners.get(type) ?? []), fn]); },
+    removeEventListener(type, fn) { listeners.set(type, (listeners.get(type) ?? []).filter(x => x !== fn)); },
+  };
+  t.after(() => { globalThis.window = prev; });
+  const dispatch = type => {
+    let prevented = false, stopped = false;
+    const ev = { preventDefault() { prevented = true; }, stopPropagation() { stopped = true; } };
+    for (const fn of [...(listeners.get(type) ?? [])]) fn(ev);
+    return prevented && stopped;
+  };
+
+  // Trailing synthetic click right after swipe end is swallowed.
+  const first = drag(1);
+  first.move(30, 0, 20);
+  assert.equal(first.end(30), true);
+  assert.equal(dispatch("click"), true);
+  assert.equal(dispatch("click"), false);
+
+  // A new tap starting before the timeout releases the guard so its click goes through.
+  const second = drag(1);
+  second.move(30, 0, 20);
+  assert.equal(second.end(30), true);
+  dispatch("touchstart");
+  assert.equal(dispatch("click"), false);
 });

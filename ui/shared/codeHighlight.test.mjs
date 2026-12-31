@@ -73,6 +73,19 @@ describe("syntaxHighlightDom (CSS.highlights path)", () => {
       );
       cleanupBlock?.();
       assert.equal(registry.get("syn-keyword")?.size, 0);
+
+      const cleanupWindow = paintSyntaxBlock(blockEl, "let a = 1;\nreturn a;\nconst b = 2;", [
+        [{ start: 0, end: 3, kind: "keyword" }],
+        [{ start: 0, end: 6, kind: "keyword" }],
+        [{ start: 0, end: 5, kind: "keyword" }],
+      ], [1, 2]);
+      const windowRanges = [...registry.get("syn-keyword")];
+      assert.deepEqual(
+        windowRanges.map(r => [r.startOffset, r.endOffset]),
+        [[11, 17]],
+      );
+      cleanupWindow?.();
+      assert.equal(registry.get("syn-keyword")?.size, 0);
     } finally {
       globalThis.CSS = prevCSS;
       globalThis.Highlight = prevHighlight;

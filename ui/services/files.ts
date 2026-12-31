@@ -26,6 +26,8 @@ export interface SearchFileMatch {
   path: string;
   rel: string;
   name: string;
+  name_match?: boolean;
+  name_spans?: [number, number][];
   matches: SearchLineMatch[];
   more: boolean;
 }

@@ -60,6 +60,7 @@ export const box = style({
       },
     },
     [compact]: {
+      contain: "layout style paint",
       transition: `${slide}, visibility ${motion.duration.base}`,
       selectors: {
         [`${stage}[data-preview] > &[data-page=chat]`]: { transform: "translateX(-100vw)" },
@@ -76,12 +77,14 @@ export const box = style({
         },
         [`${stage}[data-column] > &[data-page=column]`]: { transform: "none", visibility: "visible" },
         [`${stage} > &[data-page][data-sliding=vertical]`]: {
-          transform: `translateY(${pageShift})`, visibility: "visible", transition: "none",
+          transform: `translateY(${pageShift})`, visibility: "visible", transition: "none", willChange: "transform",
         },
         [`${stage}[data-preview] > &[data-page=preview]`]: { transform: "none", visibility: "visible" },
-        [`${stage} > &[data-page=chat][data-sliding=horizontal]`]: { transform: `translateX(${pageShift})`, transition: "none" },
+        [`${stage} > &[data-page=chat][data-sliding=horizontal]`]: {
+          transform: `translateX(${pageShift})`, transition: "none", willChange: "transform",
+        },
         [`${stage} > &[data-page=preview][data-sliding]`]: {
-          visibility: "visible", transform: `translateX(calc(100% + ${pageShift}))`, transition: "none",
+          visibility: "visible", transform: `translateX(calc(100% + ${pageShift}))`, transition: "none", willChange: "transform",
         },
       },
     },

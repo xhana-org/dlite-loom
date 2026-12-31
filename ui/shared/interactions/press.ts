@@ -127,7 +127,14 @@ export function press(e: PointerEvent, h: PressHandlers): () => void {
 /** 브라우저가 손을 뗀 뒤 만드는 click 하나를 삼킨다. 마우스의 click은 같은 차례에 오고 터치의 click은 조금 늦게 오니, 그만큼만 기다린다. */
 function swallowClick(wait: number) {
   const swallow = (ev: Event) => { ev.preventDefault(); ev.stopPropagation(); done(); };
-  const done = () => { window.clearTimeout(timer); window.removeEventListener("click", swallow, true); };
+  const done = () => {
+    window.clearTimeout(timer);
+    window.removeEventListener("click", swallow, true);
+    window.removeEventListener("pointerdown", done, true);
+    window.removeEventListener("touchstart", done, true);
+  };
   const timer = window.setTimeout(done, wait);
   window.addEventListener("click", swallow, true);
+  window.addEventListener("pointerdown", done, true);
+  window.addEventListener("touchstart", done, true);
 }

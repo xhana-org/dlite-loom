@@ -23,6 +23,18 @@ export function settlesOpen(progress: number, speed: number) {
   return speed > 0.3 || (speed > -0.3 && progress > 0.5);
 }
 
+function hasTextSelection(node: Element) {
+  return "selectionStart" in node && "selectionEnd" in node
+    && typeof node.selectionStart === "number" && typeof node.selectionEnd === "number"
+    && node.selectionStart !== node.selectionEnd;
+}
+
+function blurPullThrough() {
+  const active = typeof document !== "undefined" ? document.activeElement : null;
+  if (active && typeof HTMLElement !== "undefined" && active instanceof HTMLElement
+      && active.hasAttribute?.("data-pull-through")) active.blur();
+}
+
 /** A surface owns the pull only if no control or horizontal scroller inside it owns the touch. */
 export function canPullFrom(e: TouchEvent, surface: Element | null | undefined, options?: { allowButtons?: boolean }) {
   if (!surface || e.touches.length !== 1 || !window.getSelection()?.isCollapsed) return false;
@@ -32,6 +44,10 @@ export function canPullFrom(e: TouchEvent, surface: Element | null | undefined, 
   for (const node of e.composedPath()) {
     if (node === surface) return true;
     if (!(node instanceof Element)) continue;
+    if (node.hasAttribute?.("data-pull-through")) {
+      if (hasTextSelection(node)) return false;
+      continue;
+    }
     if (node.matches(blocked)) return false;
     if (node instanceof HTMLElement && (node.isContentEditable ||
         (node.scrollWidth > node.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(node).overflowX)))) return false;
@@ -42,9 +58,16 @@ export function canPullFrom(e: TouchEvent, surface: Element | null | undefined, 
 /** Swallows the synthetic click fired right after a horizontal drag ends on a button. */
 function swallowClick() {
   const stop = (ev: Event) => { ev.preventDefault(); ev.stopPropagation(); done(); };
-  const done = () => { window.clearTimeout(timer); window.removeEventListener("click", stop, true); };
+  const done = () => {
+    window.clearTimeout(timer);
+    window.removeEventListener("click", stop, true);
+    window.removeEventListener("pointerdown", done, true);
+    window.removeEventListener("touchstart", done, true);
+  };
   const timer = window.setTimeout(done, 400);
   window.addEventListener("click", stop, true);
+  window.addEventListener("pointerdown", done, true);
+  window.addEventListener("touchstart", done, true);
 }
 
 const SLOP = 12;
@@ -123,6 +146,7 @@ function followDrag(start: TouchEvent, direction: 1 | -1, pull: HorizontalPull,
         edge ??= touch[axis];
         if ((touch[axis] - edge) * direction < threshold) return;
         state = "pulling";
+        blurPullThrough();
       } else if (e.timeStamp > lastTime) {
         speed = (touch[axis] - last) / (e.timeStamp - lastTime);
       }
@@ -134,6 +158,7 @@ function followDrag(start: TouchEvent, direction: 1 | -1, pull: HorizontalPull,
     end(e: TouchEvent) {
       if (state !== "pulling") return false;
       swallowClick();
+      blurPullThrough();
       settle(e.type === "touchend" && e.timeStamp - lastTime <= REST_MS ? speed : 0);
       return true;
     },

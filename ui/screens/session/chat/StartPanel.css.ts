@@ -1,17 +1,17 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { mix, tint } from "../../../shared/tokens/color";
+import { glassSurface } from "../../../shared/tokens/glass";
 import { responsive } from "../../../shared/tokens/responsive";
 import { vars } from "../../../shared/tokens/theme.css";
 
-const { color, font, icon, radius, space, shadow, size } = vars;
+const { color, font, icon, radius, space, size } = vars;
 export const panel = style({
   width: "100%",
   display: "grid",
   gap: space[2.5],
   padding: space[2],
-  background: color.surface,
+  ...glassSurface({ alpha: 0.56, blur: vars.glass.blur.lg }),
   borderRadius: radius["3xl"],
-  boxShadow: `0 0 2px rgb(0 0 0 / .12), ${shadow.float}`,
   color: color.text,
   fontSize: font.size.sm,
 });
