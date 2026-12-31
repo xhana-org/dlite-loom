@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js";
-import { claimGesture, isBlockedControl, suppressNextClick, type GestureClaim } from "./gesture.ts";
+import { claimGesture, consumeTouchEnd, isBlockedControl, type GestureClaim } from "./gesture.ts";
 
 // 위→아래 당겨서 새로고침/재시도 기계장치 — 앱 전역에 오버레이 하나(PullRefresh.tsx)만 두고,
 // 활성 화면이나 상태가 registerPullRefresh(handler)로 동작을 꽂는다.
@@ -85,7 +85,7 @@ export function followPullDown(start: TouchEvent, pull: PullDownCallbacks) {
       state = "ignored";
       claim?.release();
       claim = null;
-      suppressNextClick();
+      consumeTouchEnd(e);
       pull.release(e.type === "touchend" && ready);
       return true;
     },

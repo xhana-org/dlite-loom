@@ -2,7 +2,7 @@ import Check from "@lucide/solid/icons/check";
 import SlidersHorizontal from "@lucide/solid/icons/sliders-horizontal";
 import X from "@lucide/solid/icons/x";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import { claimGesture, suppressNextClick, type GestureClaim } from "../../../shared/interactions/gesture";
+import { claimGesture, consumeTouchEnd, type GestureClaim } from "../../../shared/interactions/gesture";
 import { placeSheet } from "../../../shared/interactions/sheetPlace";
 import { attachSheetPull, type SheetPullHandle } from "../../../shared/interactions/sheetPull";
 import { shouldReduceMotion } from "../../../shared/state/settings";
@@ -139,17 +139,17 @@ export function SessionOptionsSheet(props: {
     setDragPx(lastDx);
   }
 
-  function finishSwipe(commit: boolean, timeStamp: number) {
+  function finishSwipe(commit: boolean, e: TouchEvent) {
     if (swipeState === "swiping") {
       let target = active();
       if (commit && viewport) {
         const width = viewport.clientWidth || 1;
-        const speed = Math.abs(lastDx) / Math.max(1, timeStamp - startAt);
+        const speed = Math.abs(lastDx) / Math.max(1, e.timeStamp - startAt);
         if (Math.abs(lastDx) > width * SWIPE_RATIO || speed > SWIPE_VELOCITY) {
           target = lastDx < 0 ? active() + 1 : active() - 1;
         }
       }
-      suppressNextClick();
+      if (commit) consumeTouchEnd(e);
       setDragging(() => false);
       setDragPx(0);
       if (target !== active()) go(target);
@@ -188,7 +188,7 @@ export function SessionOptionsSheet(props: {
 
     <div ref={el => { viewport = el; }} class={css.viewport}
       onTouchStart={onTouchStart} onTouchMove={onTouchMove}
-      onTouchEnd={e => finishSwipe(true, e.timeStamp)} onTouchCancel={e => finishSwipe(false, e.timeStamp)}>
+      onTouchEnd={e => finishSwipe(true, e)} onTouchCancel={e => finishSwipe(false, e)}>
       <div ref={el => { track = el; }} class={css.track} data-dragging={dragging() ? "true" : undefined}>
         <For each={props.tabs} keyed={item => item.id}>{(item, idx) =>
           <div class={css.slide} role="radiogroup" aria-label={item().label}

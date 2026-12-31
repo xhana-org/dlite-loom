@@ -27,14 +27,22 @@ export function claimGesture(): GestureClaim | null {
     },
   };
   active = claim;
-  // Safety net: if a dragging element unmounts before receiving touchend/touchcancel,
-  // a brand-new single-finger touch releases the stale claim instead of wedging all gestures.
   if (typeof window !== "undefined") {
+    // While a gesture owns the touch, stop browser native/inertial scrolling so momentum never swallows the next tap.
+    const preventScroll = (ev: TouchEvent) => {
+      if (ev.cancelable) ev.preventDefault();
+    };
+    // Safety net: if a dragging element unmounts before receiving touchend/touchcancel,
+    // a brand-new single-finger touch releases the stale claim instead of wedging all gestures.
     const guard = (ev: TouchEvent) => {
       if (ev.touches.length === 1 && active === claim) clearActive();
     };
+    window.addEventListener("touchmove", preventScroll, { passive: false });
     window.addEventListener("touchstart", guard, true);
-    stopGuard = () => window.removeEventListener("touchstart", guard, true);
+    stopGuard = () => {
+      window.removeEventListener("touchmove", preventScroll);
+      window.removeEventListener("touchstart", guard, true);
+    };
   }
   return claim;
 }
@@ -44,8 +52,13 @@ export function isGestureClaimed(): boolean {
   return active !== null;
 }
 
-/** Swallows a single trailing synthetic click after a claimed gesture ends; releases on the next touch/pointer down. */
-export function suppressNextClick(waitMs = 400) {
+/** Prevents the browser from synthesizing a trailing click for a touch that a gesture consumed (zero delay). */
+export function consumeTouchEnd(e?: Event) {
+  if (e && e.type === "touchend" && e.cancelable) e.preventDefault();
+}
+
+/** Swallows a single synchronous click after a mouse drag/hold ends; releases immediately on the next input. */
+export function suppressNextClick(waitMs = 0) {
   stopClick?.();
   if (typeof window === "undefined") return;
   const stop = (ev: Event) => {

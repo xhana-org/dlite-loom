@@ -12,7 +12,7 @@ import { modelPick, type QuestionStep } from "../../../services/agents";
 import { can } from "../../../services/host";
 import { ModelPicker } from "../../../shared/components/ModelPicker";
 import { stepFocus } from "../../../shared/interactions/arrows";
-import { claimGesture, suppressNextClick, type GestureClaim } from "../../../shared/interactions/gesture";
+import { claimGesture, consumeTouchEnd, type GestureClaim } from "../../../shared/interactions/gesture";
 import { placeSheet } from "../../../shared/interactions/sheetPlace";
 import { attachSheetPull, type SheetPullHandle } from "../../../shared/interactions/sheetPull";
 import { ensureRegistry, modelKey, pickedOf, readModelKeys, refreshOptions, registry } from "../../../shared/state/agentRegistry";
@@ -316,7 +316,7 @@ function QuestionForm(props: { key: string; waiting: () => Extract<Ask, { questi
     if (swipeState === "idle" || swipeState === "ignored" || touchId === null) return;
     const t = Array.from(e.touches).find(item => item.identifier === touchId);
     if (!t || e.touches.length !== 1) {
-      finishSwipe(false, e.timeStamp);
+      finishSwipe(false, e);
       return;
     }
     const dx = t.clientX - startX;
@@ -344,15 +344,15 @@ function QuestionForm(props: { key: string; waiting: () => Extract<Ask, { questi
     setDragPx(atEdge ? dx * 0.28 : dx);
   }
 
-  function finishSwipe(ended: boolean, timeStamp: number) {
+  function finishSwipe(ended: boolean, e: TouchEvent) {
     if (swipeState === "swiping") {
-      const fling = ended && timeStamp - lastTime <= SWIPE_REST_MS ? velocity : 0;
+      const fling = ended && e.timeStamp - lastTime <= SWIPE_REST_MS ? velocity : 0;
       const width = viewport?.clientWidth || 320;
       const threshold = width * SWIPE_RATIO;
       let target = step();
       if ((fling < -SWIPE_VELOCITY || offset < -threshold) && !last()) target = step() + 1;
       else if ((fling > SWIPE_VELOCITY || offset > threshold) && step() > 0) target = step() - 1;
-      suppressNextClick();
+      if (ended) consumeTouchEnd(e);
       setDragging(() => false);
       setDragPx(0);
       if (target !== step()) go(target);
@@ -384,7 +384,7 @@ function QuestionForm(props: { key: string; waiting: () => Extract<Ask, { questi
 
       <div ref={el => { viewport = el; }} class={css.viewport}
         onTouchStart={onTouchStart} onTouchMove={onTouchMove}
-        onTouchEnd={e => finishSwipe(true, e.timeStamp)} onTouchCancel={e => finishSwipe(false, e.timeStamp)}>
+        onTouchEnd={e => finishSwipe(true, e)} onTouchCancel={e => finishSwipe(false, e)}>
         <Show when={multi()}>
           <button type="button" class={css.chevron} data-side="prev" aria-label="이전 질문" disabled={step() === 0 || sending()} onClick={() => go(step() - 1)}>
             <ChevronLeft aria-hidden="true"/>

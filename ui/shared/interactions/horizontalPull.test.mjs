@@ -124,8 +124,8 @@ test("horizontal pulls follow both directions and allow reversing after capture"
   for (const sign of [-1, 1]) {
     const d = drag(sign);
     d.move(6 * sign, 0, 10);
-    d.move(32 * sign, 2, 20);
-    d.move(22 * sign, 2, 40);
+    d.move(34 * sign, 2, 20);
+    d.move(24 * sign, 2, 40);
     assert.deepEqual(d.offsets, [20 * sign, 10 * sign]);
     assert.equal(d.end(45), true);
     assert.deepEqual(d.speeds, [-0.5 * sign]);
@@ -146,8 +146,8 @@ test("vertical scrolling and wrong-way starts stay uncaptured", () => {
 test("resting or cancelling removes fling velocity", () => {
   for (const [time, type] of [[150, "touchend"], [35, "touchcancel"]]) {
     const d = drag(-1);
-    d.move(-20, 0, 10);
-    d.move(-40, 0, 30);
+    d.move(-30, 0, 10);
+    d.move(-50, 0, 30);
     d.end(time, type);
     assert.deepEqual(d.speeds, [0]);
   }
@@ -180,36 +180,20 @@ test("a slide paints the latest position once and cancels pending work on releas
   assert.equal(frames.size, 0);
 });
 
-test("swallowClick drops a trailing synthetic click but releases on the next tap", t => {
-  const listeners = new Map();
-  const prev = globalThis.window;
-  globalThis.window = {
-    setTimeout: (...a) => setTimeout(...a),
-    clearTimeout: id => clearTimeout(id),
-    addEventListener(type, fn) { listeners.set(type, [...(listeners.get(type) ?? []), fn]); },
-    removeEventListener(type, fn) { listeners.set(type, (listeners.get(type) ?? []).filter(x => x !== fn)); },
-  };
-  t.after(() => { globalThis.window = prev; });
-  const dispatch = type => {
-    let prevented = false, stopped = false;
-    const ev = { preventDefault() { prevented = true; }, stopPropagation() { stopped = true; } };
-    for (const fn of [...(listeners.get(type) ?? [])]) fn(ev);
-    return prevented && stopped;
-  };
-
-  // Trailing synthetic click right after swipe end is swallowed.
-  const first = drag(1);
-  first.move(30, 0, 20);
-  assert.equal(first.end(30), true);
-  assert.equal(dispatch("click"), true);
-  assert.equal(dispatch("click"), false);
-
-  // A new tap starting before the timeout releases the guard so its click goes through.
-  const second = drag(1);
-  second.move(30, 0, 20);
-  assert.equal(second.end(30), true);
-  dispatch("touchstart");
-  assert.equal(dispatch("click"), false);
+test("consumed horizontal pull calls preventDefault on cancelable touchend without arming a timer", () => {
+  let prevented = 0;
+  const touch = (clientX, timeStamp) => ({
+    touches: [{ identifier: 1, clientX, clientY: 0 }], timeStamp,
+  });
+  const gesture = followHorizontalDrag(touch(0, 0), 1, { move() {}, release() {} });
+  gesture.move(touch(36, 20));
+  assert.equal(gesture.end({
+    type: "touchend",
+    timeStamp: 30,
+    cancelable: true,
+    preventDefault() { prevented++; },
+  }), true);
+  assert.equal(prevented, 1);
 });
 
 test("competing horizontal pulls yield to whichever claims ownership first", () => {
@@ -219,8 +203,8 @@ test("competing horizontal pulls yield to whichever claims ownership first", () 
   const aMoves = [], bMoves = [];
   const inner = followHorizontalDrag(touch(0, 0), 1, { move: x => aMoves.push(x), release() {} });
   const outer = followHorizontalDrag(touch(0, 0), 1, { move: x => bMoves.push(x), release() {} });
-  inner.move(touch(24, 20));
-  outer.move(touch(24, 20));
+  inner.move(touch(26, 20));
+  outer.move(touch(26, 20));
   assert.deepEqual(aMoves, [12]);
   assert.deepEqual(bMoves, []);
   assert.equal(inner.end({ type: "touchend", timeStamp: 30 }), true);

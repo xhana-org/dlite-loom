@@ -1,4 +1,4 @@
-import { claimGesture, suppressNextClick, type GestureClaim } from "./gesture.ts";
+import { claimGesture, consumeTouchEnd, type GestureClaim } from "./gesture.ts";
 
 /** CSS custom property driven during pull-down gestures on bottom sheets. */
 export const SHEET_PULL_VAR = "--sheet-pull";
@@ -159,7 +159,7 @@ export function attachSheetPull(element: HTMLElement, options: SheetPullOptions)
     state = "idle";
     claim?.release();
     claim = null;
-    suppressNextClick();
+    consumeTouchEnd(event);
     delete element.dataset.pulling;
     const speed = pull / Math.max(1, event.timeStamp - startAt);
     if (event.type === "touchend" && shouldDismissSheet(pull, element.offsetHeight, speed)) {

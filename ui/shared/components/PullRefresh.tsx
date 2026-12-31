@@ -106,7 +106,7 @@ export function PullRefresh(props: { surface: () => HTMLElement | undefined }) {
 
     surface.addEventListener("touchstart", onStart, { passive: true });
     surface.addEventListener("touchmove", onMove, { passive: true });
-    surface.addEventListener("touchend", onEnd, { passive: true });
+    surface.addEventListener("touchend", onEnd, { passive: false });
     surface.addEventListener("touchcancel", onEnd, { passive: true });
 
     return () => {

@@ -39,11 +39,11 @@ test("sidebar role swipes return after 3.2 seconds or a reverse swipe, without c
     flush();
     return handled;
   }
-  assert.equal(swipe(parent, -60), false);
-  swipe(parent, 60, "touchcancel");
+  assert.equal(swipe(parent, -62), false);
+  swipe(parent, 62, "touchcancel");
   assert.equal(preview.visible(parent), false);
   assert.equal(preview.peeked(), null);
-  assert.equal(swipe(parent, 60), true);
+  assert.equal(swipe(parent, 62), true);
   assert.equal(preview.peeked(), parent.id);
   assert.equal(preview.visible(parent), true);
   assert.equal(preview.visible(worker), true);
@@ -57,7 +57,7 @@ test("sidebar role swipes return after 3.2 seconds or a reverse swipe, without c
 
   const offsets = [];
   const pull = preview.swipe(touch(0), parent, 100, progress => offsets.push(progress));
-  for (const x of [37, 87, 52, 130]) pull.move(touch(x));
+  for (const x of [39, 89, 54, 132]) pull.move(touch(x));
   flush();
   assert.deepEqual(offsets, [0.25, 0.75, 0.4, 1]);
   assert.equal(preview.dragging(parent), true);

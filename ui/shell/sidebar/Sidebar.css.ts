@@ -46,10 +46,21 @@ export const sidebar = style({
       visibility: "hidden",
       transform: "translateX(-100%)",
       pointerEvents: "none",
-      transition: `transform ${motion.duration.base} ${motion.ease.out}, visibility ${motion.duration.base} ${motion.ease.out}`,
+      transition: `transform ${motion.duration.base} ${motion.ease.out}, visibility 0s linear ${motion.duration.base}`,
       selectors: {
-        "[data-drawer=open] &": { visibility: "visible", transform: "translateX(0)", pointerEvents: "auto" },
-        "[data-pull] &": { visibility: "visible", transform: `translateX(calc((${pull} - 1) * 100%))`, transition: "none", willChange: "transform" },
+        "[data-drawer=open] &": {
+          visibility: "visible",
+          transform: "translateX(0)",
+          pointerEvents: "auto",
+          transition: `transform ${motion.duration.base} ${motion.ease.out}, visibility 0s`,
+        },
+        "[data-pull] &": {
+          visibility: "visible",
+          transform: `translateX(calc((${pull} - 1) * 100%))`,
+          pointerEvents: "auto",
+          transition: "none",
+          willChange: "transform",
+        },
       },
     },
   },
@@ -80,7 +91,7 @@ export const logoMark = style({
   position: "absolute",
   top: `calc(${space[12]} * -1.5)`,
   right: `calc(${space[12]} * -1.1)`,
-  zIndex: zIndex.raised,
+  zIndex: 0,
   width: `calc(${size[12]} * 4.2)`,
   height: `calc(${size[12]} * 4.2)`,
   fill: color.text,
@@ -104,6 +115,8 @@ export const windowTop = style({
 });
 
 export const navRow = style({
+  position: "relative",
+  zIndex: 1,
   display: "flex",
   alignItems: "center",
   flex: "0 0 auto",
@@ -115,6 +128,8 @@ export const navRow = style({
 });
 
 export const title = style({
+  position: "relative",
+  zIndex: 1,
   display: "flex",
   alignItems: "center",
   gap: space[2],
@@ -140,6 +155,8 @@ globalStyle(`${title} h2`, {
 });
 
 export const list = style({
+  position: "relative",
+  zIndex: 1,
   listStyle: "none",
   margin: 0,
   padding: `0 0 calc(${size[8]} + ${space[6]})`,

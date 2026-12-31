@@ -1,4 +1,4 @@
-import { claimGesture, isBlockedControl, suppressNextClick, type GestureClaim } from "./gesture.ts";
+import { claimGesture, consumeTouchEnd, isBlockedControl, type GestureClaim } from "./gesture.ts";
 
 /** Offset in px and release speed in px/ms, positive to the right or down. */
 export type HorizontalPull = { move: (offset: number) => void; release: (speed: number) => void };
@@ -46,6 +46,8 @@ export function canPullFrom(e: TouchEvent, surface: Element | null | undefined, 
 }
 
 const SLOP = 12;
+/** The browser's own touch slop: claim on the move that would start its scroll, or its fling swallows the next tap. */
+const HORIZONTAL_SLOP = 8;
 /** A finger that rested this long before lifting carries no fling. */
 const REST_MS = 80;
 
@@ -54,7 +56,7 @@ const REST_MS = 80;
  * Any other first movement leaves the touch alone for the page.
  */
 export function followHorizontalDrag(start: TouchEvent, direction: 1 | -1, pull: HorizontalPull) {
-  return followDrag(start, direction, pull);
+  return followDrag(start, direction, pull, undefined, HORIZONTAL_SLOP);
 }
 
 /**
@@ -93,7 +95,7 @@ export function followVerticalDrag(start: TouchEvent, direction: 1 | -1, pull: H
 }
 
 function followDrag(start: TouchEvent, direction: 1 | -1, pull: HorizontalPull,
-    atEdge?: (event: TouchEvent) => boolean, threshold = SLOP) {
+    atEdge: ((event: TouchEvent) => boolean) | undefined, threshold: number) {
   const origin = start.touches[0]!;
   const axis = atEdge ? "clientY" : "clientX";
   let edge = !atEdge || atEdge(start) ? origin[axis] : undefined;
@@ -117,12 +119,12 @@ function followDrag(start: TouchEvent, direction: 1 | -1, pull: HorizontalPull,
       }
       const dx = touch.clientX - origin.clientX, dy = touch.clientY - origin.clientY;
       if (state === "waiting") {
-        if (Math.hypot(dx, dy) < SLOP) return;
+        if (Math.hypot(dx, dy) < (atEdge ? SLOP : threshold)) return;
         const along = atEdge ? dy : dx, across = atEdge ? dx : dy;
         if (along * direction < Math.abs(across) * 1.5) { state = "ignored"; return; }
         if (atEdge && !atEdge(e)) { edge = undefined; return; }
         edge ??= touch[axis];
-        if ((touch[axis] - edge) * direction < threshold) return;
+        if (atEdge && (touch[axis] - edge) * direction < threshold) return;
         claim = claimGesture();
         if (!claim) { state = "ignored"; return; }
         state = "pulling";
@@ -141,7 +143,7 @@ function followDrag(start: TouchEvent, direction: 1 | -1, pull: HorizontalPull,
         claim = null;
         return false;
       }
-      suppressNextClick();
+      consumeTouchEnd(e);
       blurPullThrough();
       settle(e.type === "touchend" && e.timeStamp - lastTime <= REST_MS ? speed : 0);
       return true;

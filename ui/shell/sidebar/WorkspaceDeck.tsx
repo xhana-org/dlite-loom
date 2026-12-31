@@ -10,7 +10,7 @@ import type { WorkspaceEntry } from "../../services/workspaces";
 import { activeHost } from "../../services/host";
 import { WheelPicker, type WheelColumn } from "../../shared/components/WheelPicker";
 import { dragSource, dropArea, dropZone } from "../../shared/interactions/drag";
-import { claimGesture, isGestureClaimed, suppressNextClick, type GestureClaim } from "../../shared/interactions/gesture";
+import { claimGesture, consumeTouchEnd, isGestureClaimed, suppressNextClick, type GestureClaim } from "../../shared/interactions/gesture";
 import { PRESS } from "../../shared/interactions/press";
 import * as ops from "./workspaces";
 import * as css from "./WorkspaceDeck.css";
@@ -190,7 +190,7 @@ export function WorkspaceDeck(props: {
     setSwipeOffset(clamped);
   }
 
-  function finishSwipe(cancelled: boolean) {
+  function finishSwipe(cancelled: boolean, e?: TouchEvent) {
     if (touchId === null) return;
     const dx = lastX - startX;
     const wasHorizontal = axis === "x";
@@ -199,7 +199,7 @@ export function WorkspaceDeck(props: {
     swipeClaim?.release();
     swipeClaim = null;
     if (!wasHorizontal) return;
-    suppressNextClick();
+    if (!cancelled) consumeTouchEnd(e);
     const width = mobileTrackEl?.clientWidth || 240;
     const delta: 1 | -1 | 0 = cancelled
       ? 0
@@ -233,21 +233,28 @@ export function WorkspaceDeck(props: {
     cardHoldCancel?.();
     const { pointerId, clientX: x, clientY: y, pointerType } = e;
     const isTouch = pointerType === "touch";
+    let held = false;
     const timer = window.setTimeout(() => {
-      cleanup();
-      if (isGestureClaimed()) return;
+      if (isGestureClaimed()) { cleanup(); return; }
+      held = true;
       finishSwipe(true);
       swiped = true;
-      // Swallow the release click so lifting the finger doesn't select a newly expanded row underneath.
-      suppressNextClick(isTouch ? 400 : 80);
+      if (!isTouch) {
+        cleanup();
+        suppressNextClick(0);
+      }
       navigator.vibrate?.(PRESS.hapticMs);
       setMobileReorder(() => true);
     }, PRESS.holdMs);
+    const onTouchEnd = (ev: TouchEvent) => {
+      if (held) consumeTouchEnd(ev);
+      cleanup();
+    };
     const onMove = (ev: PointerEvent) => {
-      if (ev.pointerId === pointerId && Math.hypot(ev.clientX - x, ev.clientY - y) > PRESS.slop) cleanup();
+      if (!held && ev.pointerId === pointerId && Math.hypot(ev.clientX - x, ev.clientY - y) > PRESS.slop) cleanup();
     };
     const onEnd = (ev: PointerEvent) => {
-      if (ev.pointerId === pointerId) cleanup();
+      if (ev.pointerId === pointerId && !held) cleanup();
     };
     const onMenu = (ev: Event) => {
       ev.preventDefault();
@@ -258,13 +265,21 @@ export function WorkspaceDeck(props: {
       window.removeEventListener("pointermove", onMove, true);
       window.removeEventListener("pointerup", onEnd, true);
       window.removeEventListener("pointercancel", onEnd, true);
-      if (isTouch) window.removeEventListener("contextmenu", onMenu, true);
+      if (isTouch) {
+        window.removeEventListener("touchend", onTouchEnd, true);
+        window.removeEventListener("touchcancel", onTouchEnd, true);
+        window.removeEventListener("contextmenu", onMenu, true);
+      }
       cardHoldCancel = undefined;
     }
     window.addEventListener("pointermove", onMove, true);
     window.addEventListener("pointerup", onEnd, true);
     window.addEventListener("pointercancel", onEnd, true);
-    if (isTouch) window.addEventListener("contextmenu", onMenu, true);
+    if (isTouch) {
+      window.addEventListener("touchend", onTouchEnd, { passive: false, capture: true });
+      window.addEventListener("touchcancel", onTouchEnd, true);
+      window.addEventListener("contextmenu", onMenu, true);
+    }
     cardHoldCancel = cleanup;
   }
 
@@ -389,7 +404,7 @@ export function WorkspaceDeck(props: {
                         data-gesture=""
                         onTouchStart={onTouchStart}
                         onTouchMove={onTouchMove}
-                        onTouchEnd={() => finishSwipe(false)}
+                        onTouchEnd={e => finishSwipe(false, e)}
                         onTouchCancel={() => finishSwipe(true)}
                         onTransitionEnd={e => {
                           if (e.target === mobileTrackEl && e.propertyName === "transform") commitPendingSlide();

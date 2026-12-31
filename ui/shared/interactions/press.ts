@@ -1,4 +1,4 @@
-import { claimGesture, suppressNextClick, type GestureClaim } from "./gesture.ts";
+import { claimGesture, consumeTouchEnd, suppressNextClick, type GestureClaim } from "./gesture.ts";
 import "./press.css";
 
 // 누르기 제스처 기계장치 하나 — 끌기와 길게 누르기가 같은 길로 시작하고 끝난다.
@@ -72,8 +72,8 @@ export function press(e: PointerEvent, h: PressHandlers): () => void {
     if (ev.pointerId !== pointerId) return;
     const held = phase === "held", dragged = phase === "dragging";
     finish(dragged);
-    // 끌었거나 길게 누른 손은 탭이 아니다 — 뒤따르는 click이 행을 열거나 막 뜬 메뉴 항목을 누르지 않게 삼킨다.
-    if (dragged || held) suppressNextClick(touch ? 400 : 0);
+    // 마우스 끌기 뒤 같은 차례에 오는 click만 삼킨다(터치는 onTouchEnd의 preventDefault가 원천 차단).
+    if (!touch && (dragged || held)) suppressNextClick(0);
     if (held) h.hold?.(x, y);
   }
   function onCancel(ev: PointerEvent) {
@@ -89,8 +89,8 @@ export function press(e: PointerEvent, h: PressHandlers): () => void {
     ev.stopImmediatePropagation();
     finish(false);
   }
-  function onTouchMove(ev: TouchEvent) {
-    if (started) ev.preventDefault();
+  function onTouchEnd(ev: TouchEvent) {
+    if (phase === "held" || phase === "dragging") consumeTouchEnd(ev);
   }
   function onSelect(ev: Event) {
     if (started) ev.preventDefault();
@@ -112,7 +112,7 @@ export function press(e: PointerEvent, h: PressHandlers): () => void {
     window.removeEventListener("pointercancel", onCancel, true);
     window.removeEventListener("pointerdown", onOther, true);
     window.removeEventListener("keydown", onKey, true);
-    window.removeEventListener("touchmove", onTouchMove);
+    if (touch) window.removeEventListener("touchend", onTouchEnd, true);
     window.removeEventListener("selectstart", onSelect, true);
     if (touch) window.removeEventListener("contextmenu", onMenu, true);
     if (started) h.end?.(commit);
@@ -124,7 +124,7 @@ export function press(e: PointerEvent, h: PressHandlers): () => void {
   window.addEventListener("pointercancel", onCancel, true);
   window.addEventListener("pointerdown", onOther, true);
   window.addEventListener("keydown", onKey, true);
-  window.addEventListener("touchmove", onTouchMove, { passive: false });
+  if (touch) window.addEventListener("touchend", onTouchEnd, { passive: false, capture: true });
   window.addEventListener("selectstart", onSelect, true);
   if (touch) window.addEventListener("contextmenu", onMenu, true);
   return () => finish(false);
