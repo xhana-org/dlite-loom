@@ -4,10 +4,12 @@ use std::io::{Read, Write};
 #[cfg(any(unix, test))]
 mod environment;
 mod integration;
+mod program_path;
 mod shells;
 
 #[cfg(unix)]
 pub use environment::{login_environment, print_environment};
+pub use program_path::{path_at_start, path_now};
 
 pub struct LocalShell {
     master: Box<dyn MasterPty + Send>,

@@ -1,0 +1,52 @@
+# Run by hand: whether an app opened from the Finder finds programs the user's shell files name.
+name: macOS PATH
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  path:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+      - run: cargo test --locked -p local_shell -p acp_runtime
+      - run: cargo build --locked -p local_shell --example program_path
+      - name: Opened from the Finder
+        run: |
+          app=$PWD/target/debug/examples/program_path
+          # The Finder gives an app the system's folders and none of the user's.
+          finder() { env -i HOME="$1" USER="$USER" SHELL=/bin/zsh PATH=/usr/bin:/bin:/usr/sbin:/sbin "$app"; }
+          has() { # name, output, line, folder
+            case ":$(sed -n "s/^$3=//p" <<< "$2"):" in
+              *":$4:"*) echo "ok: $1" ;;
+              *) echo "::error::$1: $4 is not in: $2"; exit 1 ;;
+            esac
+          }
+
+          home=$(mktemp -d)
+          echo 'export PATH="/from/zprofile:$PATH"' > "$home/.zprofile"
+          printf '%s\n' 'echo Welcome' 'export PATH="/from/zshrc:$PATH"' > "$home/.zshrc"
+          out=$(finder "$home")
+          has "a folder from .zprofile" "$out" now /from/zprofile
+          has "a folder from .zshrc" "$out" now /from/zshrc
+          has "Homebrew before any shell is asked" "$out" start /opt/homebrew/bin
+
+          echo 'sleep 60' > "$home/.zshrc"
+          out=$(finder "$home")
+          has ".zprofile when .zshrc hangs" "$out" now /from/zprofile
+
+          echo 'sleep 60' > "$home/.zprofile"
+          out=$(finder "$home")
+          has "Homebrew when the shell never answers" "$out" now /opt/homebrew/bin

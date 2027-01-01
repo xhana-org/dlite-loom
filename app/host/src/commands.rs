@@ -451,6 +451,12 @@ fn agent_registry(core: &Core) -> Answer {
     ok(json!({ "agents": agents, "options": core.agents.cached_options(), "deletes": core.agents.cached_deletes(), "rules": rules, "last_used": core.agents.last_used() }))
 }
 
+/// Agents are looked up again where a new terminal finds programs: one may have been installed since.
+fn look_again(core: &Core) {
+    let runtime = core.agents.runtime();
+    runtime.set_path(local_shell::path_now(&runtime.path()));
+}
+
 /// Every client hears that the agents, or what they offer, changed.
 pub(crate) fn agents_changed(core: &Core) {
     core.poll.notify_one();
@@ -927,7 +933,10 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         }
         // What the app keeps of the ACP registry: every agent's icon, and the names that can be added.
         "agent_catalog" => ok(crate::agent_catalog::view(core)),
-        "agent_catalog_refresh" => done(core.runtime.block_on(crate::agent_catalog::refresh(core))),
+        "agent_catalog_refresh" => {
+            look_again(core);
+            done(core.runtime.block_on(crate::agent_catalog::refresh(core)))
+        }
         // An agent of the ACP registry added by its name; the answer is its key.
         "agent_add" => {
             let name = args::<AgentName>(a)?.name;
@@ -1005,6 +1014,7 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             let a: AgentRefreshOptions = args(a)?;
             let dir = a.directory.filter(|d| d.is_absolute() && d.is_dir())
                 .or_else(std::env::home_dir).ok_or_else(|| json!("FOLDER"))?;
+            look_again(core);
             if let Some(key) = a.agent.filter(|k| !k.is_empty()) {
                 let _ = core.runtime.block_on(core.agents.probe_options(&key, &dir));
             } else {

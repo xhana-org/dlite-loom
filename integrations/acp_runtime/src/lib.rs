@@ -27,6 +27,7 @@ use loom_contract::{
     ConfigValue, PermissionChoice, PromptBlock, Provider, QuotaError, QuotaWindow, TurnEnd, XHANA_BIN, XHANA_HOST, XHANA_SESSION,
 };
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -51,6 +52,8 @@ pub struct AcpRuntime {
     quota_supported: Arc<Mutex<HashMap<String, bool>>>,
     /// Where a session's `xhana` reaches the host, once the host is up.
     xhana: Arc<Mutex<Option<Xhana>>>,
+    /// The PATH agents are looked up on and started with; None: the app's own.
+    path: Arc<Mutex<Option<OsString>>>,
 }
 
 /// What an adapter's environment holds for its agent's `xhana` commands.
@@ -78,6 +81,7 @@ impl AcpRuntime {
             pushed_quota: Arc::new(Mutex::new(HashMap::new())),
             quota_supported: Arc::new(Mutex::new(HashMap::new())),
             xhana: Arc::new(Mutex::new(None)),
+            path: Arc::default(),
         };
         runtime.set_custom(custom);
         runtime
@@ -180,11 +184,20 @@ impl AcpRuntime {
 
     /// What a program run beside the agents is handed for its `xhana` to act as `caller`.
     pub fn xhana_env(&self, caller: &str) -> Vec<(String, String)> {
-        launch_env(lock(&self.xhana).clone().map(|xhana| (caller, xhana)), None)
+        launch_env(lock(&self.xhana).clone().map(|xhana| (caller, xhana)), None, lock(&self.path).clone())
     }
 
     pub fn set_xhana(&self, xhana: Xhana) {
         *lock(&self.xhana) = Some(xhana);
+    }
+
+    /// Agents are looked up on `path` and started with it from now on.
+    pub fn set_path(&self, path: OsString) {
+        *lock(&self.path) = Some(path);
+    }
+
+    pub fn path(&self) -> OsString {
+        lock(&self.path).clone().or_else(|| std::env::var_os("PATH")).unwrap_or_default()
     }
 
     /// Bind the session credential and optional account to the local adapter.
@@ -195,9 +208,9 @@ impl AcpRuntime {
             Some(home) => Some((adapter.accounts.ok_or(AgentError::Missing)?.folder, home)),
         };
         let (program, args) = adapter.command.split_first().ok_or(AgentError::Missing)?;
-        let program = find(program).ok_or(AgentError::Missing)?;
+        let program = find(program, &self.path()).ok_or(AgentError::Missing)?;
         let xhana = caller.zip(lock(&self.xhana).clone());
-        let config = adapter.env.into_iter().chain(launch_env(xhana, account))
+        let config = adapter.env.into_iter().chain(launch_env(xhana, account, lock(&self.path).clone()))
             .fold(AcpAgentConfig::new(program).args(args), |config, (name, value)| config.env(name, value));
         Ok(AcpAgent::new(config))
     }
@@ -205,7 +218,7 @@ impl AcpRuntime {
 }
 
 /// Session and account credentials are scoped to the child process.
-fn launch_env(xhana: Option<(&str, Xhana)>, account: Option<(&str, &Path)>) -> Vec<(String, String)> {
+fn launch_env(xhana: Option<(&str, Xhana)>, account: Option<(&str, &Path)>, mut path: Option<OsString>) -> Vec<(String, String)> {
     let mut env = Vec::new();
     if let Some((caller, xhana)) = xhana {
         env.push((XHANA_SESSION.to_owned(), caller.to_owned()));
@@ -213,11 +226,14 @@ fn launch_env(xhana: Option<(&str, Xhana)>, account: Option<(&str, &Path)>) -> V
         if let Some(bin) = xhana.bin {
             let exe = bin.join(if cfg!(windows) { "xhana.exe" } else { "xhana" });
             env.push((XHANA_BIN.to_owned(), exe.display().to_string()));
-            let path = std::env::var_os("PATH").unwrap_or_default();
-            if let Ok(path) = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&path))) {
-                env.push(("PATH".to_owned(), path.to_string_lossy().into_owned()));
+            let rest = path.clone().or_else(|| std::env::var_os("PATH")).unwrap_or_default();
+            if let Ok(all) = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&rest))) {
+                path = Some(all);
             }
         }
+    }
+    if let Some(path) = path {
+        env.push(("PATH".to_owned(), path.to_string_lossy().into_owned()));
     }
     if let Some((name, home)) = account {
         env.push((name.to_owned(), home.display().to_string()));
@@ -249,14 +265,15 @@ impl AgentRuntime for AcpRuntime {
     }
 
     fn providers<N: Default>(&self) -> impl Iterator<Item = Provider<String, N>> {
+        let path = self.path();
         self.adapters().into_iter().map(move |a| {
             Provider {
                 custom: a.install.is_none(),
-                install: a.install.map(|install| install.line()),
+                install: a.install.map(|install| install.line(&path)),
                 updates: a.updates,
                 updated: None,
                 on: a.on,
-                installed: a.installed(),
+                installed: a.installed(&path),
                 login: a.accounts.map(|account| account.login.join(" ")),
                 quota: a.quota,
                 accounts: N::default(),

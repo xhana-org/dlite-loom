@@ -570,6 +570,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     let known_data = AppData(config.data.clone());
     let agents_data = AppData(config.data.clone());
     let acp = acp_runtime::AcpRuntime::default();
+    acp.set_path(local_shell::path_at_start());
     let rt_handle = tokio::runtime::Handle::current();
     let poll = Arc::new(tokio::sync::Notify::new());
     let languages = Arc::new(loom_tree_sitter::Languages::new(&config.languages));

@@ -288,7 +288,7 @@ fn custom_adapters_replace_builtins_by_key() {
     let runtime = AcpRuntime::new([adapter("claude", &["npx", "-y", "x"])]);
     assert_eq!(runtime.adapters().len(), builtin().len());
     assert_eq!(runtime.adapters().iter().find(|a| a.key == "claude").unwrap().command[0], "npx");
-    assert!(!adapter("ghost", &["no-such-adapter-dlite"]).installed());
+    assert!(!adapter("ghost", &["no-such-adapter-dlite"]).installed(&runtime.path()));
     // Only the three first agents are on before the user turns one on.
     let named = |keep: fn(&Provider<String, Vec<u8>>) -> bool| runtime.providers().filter(keep).map(|p| p.key).collect::<Vec<_>>();
     assert_eq!(named(|p| p.on), ["antigravity", "codex", "claude"]);
@@ -300,18 +300,38 @@ fn custom_adapters_replace_builtins_by_key() {
 #[test]
 fn find_takes_paths_as_they_are_and_names_from_path() {
     let me = std::env::current_exe().unwrap();
-    assert_eq!(find(me.to_str().unwrap()), Some(me.clone()));
-    assert_eq!(find(me.with_extension("missing").to_str().unwrap()), None);
-    assert_eq!(find("no-such-adapter-dlite"), None);
+    let folder = me.parent().unwrap().as_os_str();
+    assert_eq!(find(me.to_str().unwrap(), "".as_ref()), Some(me.clone()));
+    assert_eq!(find(me.with_extension("missing").to_str().unwrap(), folder), None);
+    assert_eq!(find(me.file_name().unwrap().to_str().unwrap(), folder), Some(me.clone()));
+    assert_eq!(find("no-such-adapter-dlite", folder), None);
+}
+
+/// An agent installed while the app runs: found on the new PATH, and started with it, so that it
+/// finds what it runs on (`node`) too.
+#[test]
+fn an_agent_is_looked_up_and_started_on_the_path_given() {
+    let me = std::env::current_exe().unwrap();
+    let runtime = AcpRuntime::new([adapter("new", &[me.file_name().unwrap().to_str().unwrap()])]);
+    let installed = || runtime.providers::<Vec<u8>>().find(|p| p.key == "new").unwrap().installed;
+    runtime.set_path("".into());
+    assert!(!installed());
+    assert!(runtime.agent_as("new", None, None).is_err());
+    let folder = me.parent().unwrap();
+    runtime.set_path(folder.into());
+    assert!(installed());
+    let agent = runtime.agent_as("new", None, None).unwrap();
+    assert_eq!(agent.config().environment().get("PATH").map(String::as_str), folder.to_str());
 }
 
 #[test]
 fn a_cli_already_here_is_not_installed_again() {
     let here = std::env::current_exe().unwrap().to_str().unwrap().to_owned().leak();
     let install = |cli| adapters::Install { line: "adapter", cli };
-    assert_eq!(install(None).line(), "adapter");
-    assert_eq!(install(Some((here, "both"))).line(), "adapter");
-    assert_eq!(install(Some(("no-such-cli-dlite", "both"))).line(), "both");
+    let path = "".as_ref();
+    assert_eq!(install(None).line(path), "adapter");
+    assert_eq!(install(Some((here, "both"))).line(path), "adapter");
+    assert_eq!(install(Some(("no-such-cli-dlite", "both"))).line(path), "both");
 }
 
 #[test]
@@ -347,7 +367,7 @@ async fn live_agy_connects_opens_and_cancels() {
 #[test]
 #[ignore]
 fn live_find_resolves_npm_launchers() {
-    let npx = find("npx").expect("npx on PATH");
+    let npx = find("npx", &std::env::var_os("PATH").unwrap()).expect("npx on PATH");
     if cfg!(windows) {
         assert!(npx.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd")), "{npx:?}");
     }

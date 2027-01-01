@@ -3,6 +3,7 @@
 //! shell (the app types it in a terminal tab when the user asks).
 
 use crate::rules::{self, CommandRules};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 /// An agent: its key, its product name, the command line that starts its ACP adapter, the
@@ -41,10 +42,10 @@ pub struct Install {
 }
 
 impl Install {
-    /// The line for this computer: a CLI that is already here is left alone.
-    pub fn line(&self) -> &'static str {
+    /// The line for this computer: a CLI that is already on `path` is left alone.
+    pub fn line(&self, path: &OsStr) -> &'static str {
         match self.cli {
-            Some((program, both)) if find(program).is_none() => both,
+            Some((program, both)) if find(program, path).is_none() => both,
             _ => self.line,
         }
     }
@@ -65,8 +66,8 @@ const CLAUDE_ACCOUNTS: Accounts = Accounts { folder: "CLAUDE_CONFIG_DIR", login:
 const CODEX_ACCOUNTS: Accounts = Accounts { folder: "CODEX_HOME", login: &["codex", "login"] };
 
 impl Adapter {
-    pub fn installed(&self) -> bool {
-        self.command.first().and_then(|program| find(program)).is_some()
+    pub fn installed(&self, path: &OsStr) -> bool {
+        self.command.first().and_then(|program| find(program, path)).is_some()
     }
 }
 
@@ -165,9 +166,9 @@ const fn os(unix: &'static str, windows: &'static str) -> &'static str {
 }
 
 /// The program a command names, as a path that can be started: a path as it is, or a bare name
-/// looked up on PATH. On Windows the lookup tries PATHEXT's extensions too, which finds the
+/// looked up on `folders`, a PATH. On Windows the lookup tries PATHEXT's extensions too, which finds the
 /// `.cmd` launchers npm installs (process spawning alone finds only `.exe`).
-pub fn find(program: &str) -> Option<PathBuf> {
+pub fn find(program: &str, folders: &OsStr) -> Option<PathBuf> {
     let path = Path::new(program);
     if path.is_absolute() || path.components().count() > 1 {
         return path.is_file().then(|| path.to_path_buf());
@@ -178,7 +179,7 @@ pub fn find(program: &str) -> Option<PathBuf> {
     } else {
         Vec::new()
     };
-    std::env::split_paths(&std::env::var_os("PATH")?).find_map(|dir| {
+    std::env::split_paths(folders).find_map(|dir| {
         let named = extensions.iter().map(|ext| dir.join(format!("{program}{ext}")));
         let plain = dir.join(program);
         // On Windows a file without an extension (npm's POSIX shim) cannot be started.
