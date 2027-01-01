@@ -234,6 +234,10 @@ globalStyle(`${footer} ${compose} textarea`, {
 globalStyle(`${compose} textarea:placeholder-shown`, {
   height: inner,
   overflow: "hidden",
+});
+
+// On the placeholder alone: WebKit multiplies the blank lines of a paste into a textarea that is nowrap.
+globalStyle(`${compose} textarea::placeholder`, {
   whiteSpace: "nowrap",
 });
 
