@@ -9,7 +9,7 @@ const mocks = {
   "../native": 'export const desktop = true, localSession = async () => ({secret:"local-only"})',
   "./deviceKey": "",
   "./desktopKey": 'export const signedHello = async name => name, forgetKey = async () => {}, paired = async () => false',
-  "./easy": 'export const openEasy = async target => globalThis.openWire(target.host)',
+  "./easy": 'export const openEasy = async target => globalThis.openWire(target.host), listenEasy = async () => () => {}',
 };
 registerHooks({
   resolve(specifier, context, next) {

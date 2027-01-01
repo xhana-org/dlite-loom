@@ -1,6 +1,6 @@
 import FileX from "@lucide/solid/icons/file-x";
 import { createEffect, createMemo, onSettled, Show } from "solid-js";
-import { createFolderPage } from "../../../shared/components/FolderEntries";
+import { createFolderPage } from "../../../shared/state/folderPage";
 import { localDesktop } from "../../../services/host";
 import { isWeb, titleOf } from "../state/previewView";
 import { activeOverlayContext, openChatFileOverlay } from "../state/chatFileOverlay";

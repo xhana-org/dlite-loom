@@ -109,9 +109,9 @@ export function TerminalSurface() {
     if (x > 0 && x <= cols && y > 0 && y <= rows) void session.write({ Click: { x, y } });
   }
 
-  // A full-screen program (alternate screen) has no scrollback here; it scrolls itself.
+  // A full-screen program (alternate screen) has no scrollback here; it scrolls itself. Ctrl+wheel sizes the text (Session).
   function wheelSurface(e: WheelEvent) {
-    if (!session.live() || surface.scrollHeight > surface.clientHeight + 1 || !e.deltaY) return;
+    if (e.ctrlKey || !session.live() || surface.scrollHeight > surface.clientHeight + 1 || !e.deltaY) return;
     e.preventDefault();
     const cell = terminalCell(e.clientX, e.clientY, measure.getBoundingClientRect());
     const { cols, rows } = session.size();

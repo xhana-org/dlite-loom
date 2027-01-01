@@ -1,14 +1,14 @@
-import ArrowUp from "@lucide/solid/icons/arrow-up";
 import ChevronLeft from "@lucide/solid/icons/chevron-left";
 import ChevronRight from "@lucide/solid/icons/chevron-right";
 import Search from "@lucide/solid/icons/search";
 import X from "@lucide/solid/icons/x";
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { deleteEntry, pasteEntry, renameEntry } from "../../../services/files";
 import { currentStatus } from "../../../services/host";
 import { hostFolders, type Folder as FolderItem } from "../../../services/workspaces";
 import { FileIcon } from "../../../shared/components/FileIcon";
-import { RenameInput, type FolderPageState } from "../../../shared/components/FolderEntries";
+import { PathCrumbs } from "../../../shared/components/PathCrumbs";
+import type { FolderPageState } from "../../../shared/state/folderPage";
 import { openMenu } from "../../../shared/interactions/contextMenu";
 import { dragSource } from "../../../shared/interactions/drag";
 import {
@@ -39,35 +39,37 @@ import {
 import { FolderSearch } from "./FolderSearch";
 import * as css from "./FolderView.css";
 
-interface Crumb { label: string; path: string | null }
 interface CachedBranch { dirs: FolderItem[]; files: FolderItem[]; more: boolean }
 
-/** Splits a host path into clickable breadcrumb segments starting from "내 PC". */
-function crumbsOf(raw: string | null): Crumb[] {
-  const list: Crumb[] = [{ label: "내 PC", path: null }];
-  if (!raw) return list;
-
-  const trimmed = raw.replace(/[\\/]+$/, "");
-  const winDrive = /^([A-Za-z]:)(?:[\\/](.*))?$/.exec(trimmed);
-  if (winDrive) {
-    const drive = winDrive[1]!;
-    list.push({ label: drive, path: drive + "\\" });
-    const rest = winDrive[2] ? winDrive[2].split(/[\\/]+/).filter(Boolean) : [];
-    let acc = drive;
-    for (const part of rest) { acc += "\\" + part; list.push({ label: part, path: acc }); }
-    return list;
-  }
-
-  if (raw.startsWith("/")) {
-    list.push({ label: "/", path: "/" });
-    const rest = trimmed.slice(1).split("/").filter(Boolean);
-    let acc = "";
-    for (const part of rest) { acc += "/" + part; list.push({ label: part, path: acc }); }
-    return list;
-  }
-
-  list.push({ label: raw, path: raw });
-  return list;
+function RenameInput(props: {
+  initial: string;
+  isDir: boolean;
+  onCommit: (next: string) => void;
+  onCancel: () => void;
+}) {
+  let input!: HTMLInputElement;
+  let done = false;
+  const finish = (commit: boolean) => {
+    if (done) return;
+    done = true;
+    const value = input.value.trim();
+    if (commit && value && value !== props.initial) props.onCommit(value);
+    else props.onCancel();
+  };
+  onSettled(() => {
+    input.focus();
+    const dot = !props.isDir ? props.initial.lastIndexOf(".") : -1;
+    input.setSelectionRange(0, dot > 0 ? dot : props.initial.length);
+  });
+  return <input ref={input} class={css.renameInput} type="text" value={props.initial}
+    autocomplete="off" aria-label="새 이름"
+    onClick={e => e.stopPropagation()}
+    onContextMenu={e => e.stopPropagation()}
+    onBlur={() => finish(true)}
+    onKeyDown={e => {
+      if (e.key === "Enter") { e.preventDefault(); finish(true); }
+      else if (e.key === "Escape") { e.preventDefault(); finish(false); }
+    }} />;
 }
 
 /** A folder tab's tree listing with a breadcrumb bar, inline expand/collapse, git +/- stats, and file actions. */
@@ -81,7 +83,6 @@ export function FolderView(props: {
   onAddWorkspace?: (path: string, name: string) => void;
 }) {
   const currentPath = createMemo(() => (props.path === null ? null : props.folder.path() ?? props.path), { name: "FolderView.currentPath" });
-  const crumbs = createMemo(() => crumbsOf(currentPath()), { name: "FolderView.crumbs" });
   const [renaming, setRenaming] = createSignal<string | null>(null);
   const [branchReload, setBranchReload] = createSignal(0);
   const [searchOpen, setSearchOpen] = createSignal(false);
@@ -341,34 +342,24 @@ export function FolderView(props: {
   }
 
   return <div class={css.frame}>
-    <div class={css.bar}>
-      <button type="button" class={css.up} aria-label="상위 폴더" data-tip="상위 폴더"
-        disabled={currentPath() === null || props.folder.busy()}
-        onClick={() => props.onNavigate(props.folder.page()?.parent ?? null)}>
-        <ArrowUp aria-hidden="true" />
-      </button>
-      <nav class={css.crumbs} aria-label="현재 경로">
-        <For each={crumbs()} keyed={crumb => crumb.path}>{(crumb, index) => {
-          const isLast = () => index() === crumbs().length - 1;
-          return <>
-            <Show when={index() > 0}><ChevronRight class={css.sep} aria-hidden="true" /></Show>
-            <button type="button" class={css.crumb} data-current={isLast() ? "yes" : undefined}
-              disabled={props.folder.busy() || isLast()} onClick={() => props.onNavigate(crumb().path)}>
-              {crumb().label}
-            </button>
-          </>;
-        }}</For>
-      </nav>
-      <button type="button" class={css.searchBtn}
-        data-active={searchOpen() ? "yes" : undefined}
-        aria-pressed={searchOpen() ? "true" : "false"}
-        aria-label={searchOpen() ? "검색 닫기" : "폴더 내 검색"}
-        data-tip={searchOpen() ? "검색 닫기" : "폴더 내 검색"}
-        disabled={currentPath() === null}
-        onClick={() => setSearchOpen(v => !v)}>
-        <Show when={searchOpen()} fallback={<Search aria-hidden="true" />}><X aria-hidden="true" /></Show>
-      </button>
-    </div>
+    <PathCrumbs
+      class={css.bar}
+      path={currentPath()}
+      parent={props.folder.page()?.parent ?? null}
+      disabled={props.folder.busy()}
+      onNavigate={props.onNavigate}
+      trailing={
+        <button type="button" class={css.searchBtn}
+          data-active={searchOpen() ? "yes" : undefined}
+          aria-pressed={searchOpen() ? "true" : "false"}
+          aria-label={searchOpen() ? "검색 닫기" : "폴더 내 검색"}
+          data-tip={searchOpen() ? "검색 닫기" : "폴더 내 검색"}
+          disabled={currentPath() === null}
+          onClick={() => setSearchOpen(v => !v)}>
+          <Show when={searchOpen()} fallback={<Search aria-hidden="true" />}><X aria-hidden="true" /></Show>
+        </button>
+      }
+    />
     <Show when={searchOpen() && currentPath()} fallback={
       <div class={css.card} ref={list} aria-busy={props.folder.busy() ? "true" : "false"}
         onContextMenu={e => {

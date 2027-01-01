@@ -57,8 +57,12 @@ pub struct Signal {
     _stop: watch::Sender<bool>,
 }
 
+/// What to say on a relay each time it is connected to: whom to (hex public key), and the text.
+type Greet = dyn Fn() -> Vec<(String, String)> + Send + Sync;
+
 struct Shared {
     keys: Keys,
+    greet: Box<Greet>,
     inbox: mpsc::Sender<Message>,
     seen: Mutex<HashMap<EventId, u64>>,
     connected: Arc<AtomicUsize>,
@@ -70,14 +74,14 @@ fn now() -> u64 {
 
 impl Signal {
     /// Connects to `relays` and listens for messages to the key `secret`. Must run inside a
-    /// Tokio runtime. `None` when `secret` is not a key.
-    pub fn start(secret: &str, relays: &[String]) -> Option<(Signal, mpsc::Receiver<Message>)> {
+    /// Tokio runtime. `None` when `secret` is not a key. `greet`: the messages each relay gets once connected to.
+    pub fn start(secret: &str, relays: &[String], greet: impl Fn() -> Vec<(String, String)> + Send + Sync + 'static) -> Option<(Signal, mpsc::Receiver<Message>)> {
         let keys = Keys::parse(secret).ok()?;
         let (out, _) = broadcast::channel(16);
         let (inbox, messages) = mpsc::channel(INBOX);
         let (stop, stopped) = watch::channel(false);
         let connected = Arc::new(AtomicUsize::new(0));
-        let shared = Arc::new(Shared { keys: keys.clone(), inbox, seen: Mutex::new(HashMap::new()), connected: connected.clone() });
+        let shared = Arc::new(Shared { keys: keys.clone(), greet: Box::new(greet), inbox, seen: Mutex::new(HashMap::new()), connected: connected.clone() });
         for relay in relays {
             tokio::spawn(run_relay(relay.clone(), shared.clone(), out.subscribe(), stopped.clone()));
         }
@@ -87,19 +91,22 @@ impl Signal {
     /// Sends `text` to the key `to` (hex) through every connected relay. False when `to` is not
     /// a key or no relay is connected.
     pub fn send(&self, to: &str, text: &str) -> bool {
-        let Ok(to) = PublicKey::from_hex(to) else { return false };
-        let Ok(content) = nip44::encrypt(self.keys.secret_key(), &to, text, nip44::Version::V2) else { return false };
-        let Ok(event) = EventBuilder::new(Kind::Custom(KIND), content).tag(Tag::public_key(to)).finalize(&self.keys) else {
-            return false;
-        };
-        let Ok(event) = serde_json::from_str::<Value>(&event.as_json()) else { return false };
-        self.out.send(json!(["EVENT", event]).to_string()).is_ok()
+        event_frame(&self.keys, to, text).is_some_and(|frame| self.out.send(frame).is_ok())
     }
 
     /// Relays connected now.
     pub fn connected(&self) -> usize {
         self.connected.load(Ordering::Relaxed)
     }
+}
+
+/// `text` to the key `to` (hex), as a relay takes it; `None` when `to` is not a key.
+fn event_frame(keys: &Keys, to: &str, text: &str) -> Option<String> {
+    let to = PublicKey::from_hex(to).ok()?;
+    let content = nip44::encrypt(keys.secret_key(), &to, text, nip44::Version::V2).ok()?;
+    let event = EventBuilder::new(Kind::Custom(KIND), content).tag(Tag::public_key(to)).finalize(keys).ok()?;
+    let event = serde_json::from_str::<Value>(&event.as_json()).ok()?;
+    Some(json!(["EVENT", event]).to_string())
 }
 
 impl Shared {
@@ -160,6 +167,10 @@ async fn run_relay(url: String, shared: Arc<Shared>, mut out: broadcast::Receive
             if socket.send(Frame::text(json!(["REQ", "preset", filter]).to_string())).await.is_ok() {
                 shared.connected.fetch_add(1, Ordering::Relaxed);
                 pause = Duration::from_secs(1);
+                for (to, text) in (shared.greet)() {
+                    // One that fails shows in the loop below.
+                    if let Some(frame) = event_frame(&shared.keys, &to, &text) { let _ = socket.send(Frame::text(frame)).await; }
+                }
                 let mut pinged = false;
                 let mut due = std::pin::pin!(tokio::time::sleep(PING_EVERY));
                 loop {

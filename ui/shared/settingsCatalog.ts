@@ -70,7 +70,7 @@ export const SPECS = {
   "agents.relayTarget": { kind: "perAgent", label: "릴레이 대상", hint: "새 세션의 계정이 사용량 한도에 걸리면 넘어가 이어 갈 계정(다른 프로바이더도), 고른 모델이 있으면 그 모델" },
   "terminal.shell": { kind: "text", label: "기본 셸", placeholder: "자동", hint: "새 터미널이 여는 셸. 이름(pwsh, cmd, fish 등)이나\n 전체 경로를 작성하세요." },
   "terminal.rows": { kind: "count", label: "터미널 높이", unit: "줄", hint: "터미널 사이즈 고정 높이" },
-  "terminal.fontSize": { kind: "count", label: "터미널 글자 크기", unit: "px", hint: "터미널 화면의 글자 크기" },
+  "terminal.fontSize": { kind: "count", label: "터미널 글자 크기", unit: "px", hint: "터미널 화면의 글자 크기\n 핀치줌 또는 Ctrl+스크롤 조정" },
   "terminal.lineHeight": { kind: "count", label: "터미널 줄 높이", unit: "%", hint: "글자 크기에 대한 줄 높이 비율" },
   "notifications.quotaReset": { kind: "toggle", label: "한도 리셋 알림", choices: OFF_ON, hint: "사용 한도가 초기화될 때 알림 받기" },
   "notifications.taskComplete": { kind: "toggle", label: "작업 완료 알림", choices: OFF_ON, hint: "노드에 알림 설정된 에이전트 작업완료 시" },

@@ -1,17 +1,16 @@
-import ArrowUp from "@lucide/solid/icons/arrow-up";
 import ChevronLeft from "@lucide/solid/icons/chevron-left";
 import ChevronRight from "@lucide/solid/icons/chevron-right";
 import FolderOpen from "@lucide/solid/icons/folder-open";
-import HardDrive from "@lucide/solid/icons/hard-drive";
 import X from "@lucide/solid/icons/x";
-import { createSignal, onSettled, Show } from "solid-js";
-import { activeHost, can } from "../../services/host";
-import { localDesktop } from "../../services/host";
+import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
+import { activeHost, can, localDesktop } from "../../services/host";
 import { pickNativeFolder, type Folder } from "../../services/workspaces";
 import { attachSheetPull, type SheetPullHandle } from "../interactions/sheetPull";
+import { createFolderPage } from "../state/folderPage";
 import { shouldReduceMotion } from "../state/settings";
 import { responsive } from "../tokens/responsive";
-import { createFolderPage, FolderEntries } from "./FolderEntries";
+import { FileIcon } from "./FileIcon";
+import { PathCrumbs } from "./PathCrumbs";
 import * as css from "./FolderPicker.css";
 
 export interface BrowseOptions {
@@ -54,6 +53,7 @@ export function FolderPicker() {
 
 function Browser(props: { options: BrowseOptions }) {
   let dialog!: HTMLDialogElement;
+  let list!: HTMLDivElement;
   let pullHandle: SheetPullHandle | undefined;
   const folder = createFolderPage(false);
   const compactMedia = window.matchMedia(responsive.compact);
@@ -61,6 +61,10 @@ function Browser(props: { options: BrowseOptions }) {
     if (pullHandle) pullHandle.dismiss();
     else finish(null);
   };
+
+  createEffect(folder.page, () => {
+    if (list) list.scrollTop = 0;
+  });
 
   onSettled(() => {
     pullHandle = attachSheetPull(dialog, {
@@ -80,6 +84,8 @@ function Browser(props: { options: BrowseOptions }) {
 
   const path = folder.path;
   const busy = folder.busy;
+  const dirs = () => folder.page()?.entries ?? [];
+  const isEmpty = () => !busy() && dirs().length === 0;
   const heading = () => props.options.title ?? "폴더 선택";
   const confirmText = () => props.options.confirmLabel ?? "이 폴더 선택";
 
@@ -100,17 +106,38 @@ function Browser(props: { options: BrowseOptions }) {
         </button>
       </header>
 
-      <div class={css.toolbar}>
-        <button type="button" class={css.navChip} disabled={busy()} onClick={() => void folder.browse(null)}>
-          <HardDrive aria-hidden="true" />내 PC
-        </button>
-        <button type="button" class={css.navChip} disabled={!path() || busy()} onClick={() => void folder.browse(folder.page()?.parent ?? null)}>
-          <ArrowUp aria-hidden="true" />상위
-        </button>
-        <p class={css.pathBar} data-tip={path() ?? undefined}>{path() ?? "홈 및 드라이브"}</p>
-      </div>
+      <PathCrumbs
+        class={css.crumbsBar}
+        path={path()}
+        parent={folder.page()?.parent ?? null}
+        disabled={busy()}
+        onNavigate={next => void folder.browse(next)}
+      />
 
-      <FolderEntries folder={folder} includeFiles={false} onFolder={next => void folder.browse(next)} />
+      <div class={css.card} ref={list} aria-busy={busy() ? "true" : "false"}>
+        <For each={dirs()} keyed={entry => entry[0]}>{entry =>
+          <button
+            type="button"
+            class={css.item}
+            disabled={busy()}
+            onClick={() => void folder.browse(entry()[0])}
+          >
+            <span class={css.folderIcon} aria-hidden="true">
+              <FileIcon path={entry()[0]} folder />
+            </span>
+            <span class={css.label}>{entry()[1]}</span>
+            <ChevronRight class={css.chevron} aria-hidden="true" />
+          </button>}
+        </For>
+        <Show when={isEmpty()}>
+          <p class={css.empty}>하위 폴더가 없습니다.</p>
+        </Show>
+        <Show when={busy() || folder.error()}>
+          <p class={css.status} data-error={folder.error() ? "yes" : undefined} role="status">
+            {busy() ? "불러오는 중…" : folder.error()}
+          </p>
+        </Show>
+      </div>
 
       <footer class={css.footer}>
         <Show when={folder.offset() > 0}>

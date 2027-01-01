@@ -4,8 +4,6 @@ import ChevronLeft from "@lucide/solid/icons/chevron-left";
 import ChevronRight from "@lucide/solid/icons/chevron-right";
 import CircleCheckBig from "@lucide/solid/icons/circle-check-big";
 import EyeOff from "@lucide/solid/icons/eye-off";
-import Folder from "@lucide/solid/icons/folder";
-import FolderOpen from "@lucide/solid/icons/folder-open";
 import GitCommitHorizontal from "@lucide/solid/icons/git-commit-horizontal";
 import LoaderCircle from "@lucide/solid/icons/loader-circle";
 import Minus from "@lucide/solid/icons/minus";
@@ -14,6 +12,7 @@ import Undo2 from "@lucide/solid/icons/undo-2";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Diff } from "../../shared/components/Diff";
+import { FileIcon } from "../../shared/components/FileIcon";
 import { editLines } from "../../services/files";
 import { activeHost, can } from "../../services/host";
 import { stepFocus } from "../../shared/interactions/arrows";
@@ -533,8 +532,16 @@ export function Stack(props: {
                   aria-expanded={isFolder() ? below() ? "true" : "false" : undefined}
                   data-tip={isFolder() ? "파일이 많아 묶어 두었어요. 눌러서 펼치기" : `${CHANGE[f().change][1]} · ${fullPath()}`}
                 >
-                  <Show when={isFolder()} fallback={<span class={[css.letter, css.letterTone[f().change]]}>{CHANGE[f().change][0]}</span>}>
+                  <Show when={isFolder()} fallback={
+                    <>
+                      <span class={[css.letter, css.letterTone[f().change]]}>{CHANGE[f().change][0]}</span>
+                      <FileIcon path={f().path} class={css.fileIcon} />
+                    </>
+                  }>
                     <ChevronRight class={css.folderChevron} data-open={below() ? "yes" : undefined} aria-hidden="true" />
+                    <span class={css.folderIcon} aria-hidden="true">
+                      <FileIcon path={f().path.replace(/\/$/, "")} folder open={!!below()} />
+                    </span>
                   </Show>
                   <span class={css.filePath} data-dirty={isDirtyStaged() ? "yes" : undefined}>
                     <span class={css.skeletonText} data-moving={isPending() ? "yes" : undefined}>{fileEntry().name}</span>
@@ -624,7 +631,7 @@ export function Stack(props: {
                     >
                       <ChevronRight class={css.folderChevron} data-open={isOpen() ? "yes" : undefined} aria-hidden="true" />
                       <span class={css.folderIcon} aria-hidden="true">
-                        {isOpen() ? <FolderOpen /> : <Folder />}
+                        <FileIcon path={folder().id} folder open={isOpen()} />
                       </span>
                       <span class={css.folderName}>
                         <span class={css.skeletonText} data-moving={isPending() ? "yes" : undefined}>{folder().name}</span>

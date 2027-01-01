@@ -1,5 +1,4 @@
 import { fontFace, globalStyle, style } from "@vanilla-extract/css";
-import { responsive } from "../../../shared/tokens/responsive";
 import { vars } from "../../../shared/tokens/theme.css";
 import symbolsFont from "./SymbolsNerdFontMono-Regular.woff2";
 import { terminalFontVar, terminalLineVar } from "../Session.css";
@@ -27,11 +26,8 @@ export const surface = style({
   lineHeight: terminalLine,
   fontVariantLigatures: "none",
   cursor: "text",
-  "@media": {
-    [responsive.compact]: {
-      touchAction: "pan-y pinch-zoom",
-    },
-  },
+  // Two fingers size the text (Session), so the page itself never pinch-zooms here.
+  touchAction: "pan-y",
 });
 
 export const sheet = style({

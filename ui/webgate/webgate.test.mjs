@@ -16,7 +16,7 @@ registerHooks({ resolve(specifier, context, next) {
   const from = context.parentURL ?? "";
   // Each webgate has a page of its own.
   if (from.includes("/webgate.ts") && specifier === "./page") return mock(PAGE + "//" + from);
-  if (specifier.endsWith("/easy")) return mock("export const openEasy = target => globalThis.reach(target.host), askEasy = (target, there) => globalThis.there(target.host, there)");
+  if (specifier.endsWith("/easy")) return mock("export const openEasy = target => globalThis.reach(target.host), askEasy = (target, there) => globalThis.there(target.host, there), listenEasy = async () => () => {}");
   return next(/^\.\.?\//.test(specifier) && !/\.\w+$/.test(specifier) ? specifier + ".ts" : specifier, context);
 } });
 

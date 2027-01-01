@@ -39,6 +39,8 @@ globalStyle(`${markdown} pre`, {
   borderRadius: radius.md,
   background: color.surface,
   border,
+  // Long lines fold; text copied from them keeps its own line breaks only.
+  whiteSpace: "pre-wrap",
 });
 globalStyle(`${markdown} pre code`, { padding: 0, background: "none", color: "inherit" });
 for (const [kind, tone] of Object.entries(syntaxKindColors)) {

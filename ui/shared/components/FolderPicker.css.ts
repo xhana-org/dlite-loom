@@ -3,6 +3,7 @@ import { mix, tint } from "../tokens/color";
 import { bottomSheetGrabber, bottomSheetPull, bottomSheetPullSelectors, dialogScrim } from "../tokens/dialog";
 import { responsive } from "../tokens/responsive";
 import { vars } from "../tokens/theme.css";
+import { treeFocusRing, treeFolderIcon, treeLabel, treeRowButton } from "../tokens/tree";
 
 const { color, font, icon, motion, radius, shadow, size, space, stroke, container } = vars;
 const sunken = mix(color.surface, 45, color.bg);
@@ -115,17 +116,79 @@ globalStyle(`${dialog} button.${closeButton} > svg`, {
   height: icon.lg,
 });
 
-export const toolbar = style({
-  display: "flex",
-  alignItems: "center",
-  gap: space[2],
-  padding: `${space[3]} ${space[4]} ${space[2]}`,
-  flexShrink: 0,
+export const crumbsBar = style({
+  margin: `${space[2.5]} ${space[4]} ${space[1.5]}`,
   "@media": {
     [compact]: {
-      flexWrap: "wrap",
-      padding: `${space[2.5]} ${space[3]} ${space[2]}`,
+      margin: `${space[2]} ${space[3]} ${space[1.5]}`,
     },
+  },
+});
+
+export const card = style({
+  flex: "1 1 auto",
+  minHeight: 0,
+  margin: `0 ${space[4]} ${space[3]}`,
+  padding: space[1.5],
+  borderRadius: radius.lg,
+  background: color.surface,
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+  scrollbarWidth: "thin",
+  display: "flex",
+  flexDirection: "column",
+  gap: space[0.5],
+  "@media": {
+    [compact]: {
+      margin: `0 ${space[3]} ${space[2.5]}`,
+    },
+  },
+});
+
+export const item = style({});
+globalStyle(`button.${item}${item}`, {
+  ...treeRowButton,
+  width: "100%",
+  flexShrink: 0,
+  transition: `background ${ease}, opacity ${ease}`,
+});
+globalStyle(`button.${item}${item}:hover:enabled`, {
+  background: color.hover,
+});
+globalStyle(`button.${item}${item}:focus-visible`, {
+  boxShadow: treeFocusRing,
+});
+globalStyle(`button.${item}${item}:disabled`, {
+  opacity: 0.45,
+  cursor: "default",
+});
+
+export const folderIcon = style(treeFolderIcon);
+export const label = style(treeLabel);
+
+export const chevron = style({
+  width: icon.sm,
+  height: icon.sm,
+  flexShrink: 0,
+  color: color.textMuted,
+  opacity: 0.55,
+});
+
+export const empty = style({
+  margin: 0,
+  padding: `${space[6]} ${space[3]}`,
+  textAlign: "center",
+  color: color.textMuted,
+  fontSize: font.size.sm,
+});
+
+export const status = style({
+  margin: `${space[2]} 0 0`,
+  paddingInline: space[2],
+  fontSize: font.size.xs,
+  color: color.textMuted,
+  selectors: {
+    "&[data-error=yes]": { color: color.danger },
   },
 });
 
@@ -157,24 +220,6 @@ globalStyle(`${dialog} button.${navChip} > svg`, {
   width: icon.sm,
   height: icon.sm,
   color: color.textMuted,
-});
-
-export const pathBar = style({
-  flex: "1 1 12rem",
-  minWidth: 0,
-  margin: 0,
-  padding: `${space[1.5]} ${space[3]}`,
-  borderRadius: radius.full,
-  background: color.bg,
-  border: `${stroke[1]} solid ${tint(color.text, 8)}`,
-  color: color.textMuted,
-  fontFamily: font.family.mono,
-  fontSize: font.size.xs,
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-  direction: "rtl",
-  textAlign: "left",
 });
 
 export const footer = style({

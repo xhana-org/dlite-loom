@@ -2,7 +2,8 @@ import { createEffect, createSignal, onSettled, Show } from "solid-js";
 import { watchDropZone, type Point } from "../../services/external";
 import { NoticeSlot } from "../../shared/components/NoticeSlot";
 import { postNotice } from "../../shared/interactions/notices";
-import { setting } from "../../shared/state/settings";
+import { watchPinch } from "../../shared/interactions/pinch";
+import { changeSetting, setting, settingsView } from "../../shared/state/settings";
 import { ChatFileOverlay } from "./chat/ChatFileOverlay";
 import { sessionNotices } from "./notices";
 import { registerOverlayHost } from "./state/chatFileOverlay";
@@ -48,13 +49,47 @@ export function Session(props: {
     previews: props.previews,
   });
 
-  /** The terminal view draws at terminal.fontSize px on lines of terminal.lineHeight % of it, apart from the app's text size. */
-  const fontSize = () => setting("terminal.fontSize");
+  /** The terminal view draws at terminal.fontSize px on lines of terminal.lineHeight % of it, apart from the app's text size.
+   * A pinch or Ctrl+wheel on the view shows its size at once and saves it when the gesture settles. */
+  const [zoomed, setZoomed] = createSignal<number | null>(null);
+  const fontSize = () => zoomed() ?? setting("terminal.fontSize");
   const lineHeight = () => Math.round(fontSize() * setting("terminal.lineHeight") / 100);
   createEffect(() => [fontSize(), lineHeight()] as const, ([font, line]) => {
     output.style.setProperty(css.terminalFontVar, font + "px");
     output.style.setProperty(css.terminalLineVar, line + "px");
   });
+
+  const fontLimits = () => {
+    const rule = settingsView().keys.find(k => k.key === "terminal.fontSize");
+    return rule?.kind === "count" ? rule : { min: 1, max: Infinity };
+  };
+  /** The size being shown while a zoom gesture runs; the signal only draws it. */
+  let live: number | null = null;
+  let wheelAt = 0;
+  let saveTimer: number | undefined;
+  const show = (size: number) => {
+    const { min, max } = fontLimits();
+    live = Math.min(max, Math.max(min, Math.round(size)));
+    setZoomed(() => live);
+  };
+  const save = () => {
+    window.clearTimeout(saveTimer);
+    const size = live;
+    live = null;
+    if (size != null && size !== setting("terminal.fontSize")) void changeSetting("terminal.fontSize", size).catch(console.error);
+    setZoomed(() => null);
+  };
+  const wheelZoom = (e: WheelEvent) => {
+    if (!e.ctrlKey || !e.deltaY) return;
+    e.preventDefault();
+    if (live == null) wheelAt = setting("terminal.fontSize");
+    const { min, max } = fontLimits();
+    // A mouse notch (100px) is 1px of text; a touchpad pinch sends many small deltas.
+    wheelAt = Math.min(max, Math.max(min, wheelAt - (e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY) / 100));
+    show(wheelAt);
+    window.clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(save, 400);
+  };
 
   // Dropped files go in as their paths, quoted for the local shell.
   const [dropping, setDropping] = createSignal(false);
@@ -66,6 +101,13 @@ export function Session(props: {
 
   onSettled(() => {
     const releaseHost = registerOverlayHost("terminal", () => props.active);
+    let pinchFrom = 0;
+    const stopPinch = watchPinch(output, {
+      start: () => { pinchFrom = setting("terminal.fontSize"); },
+      move: scale => show(pinchFrom * scale),
+      end: save,
+    });
+    output.addEventListener("wheel", wheelZoom, { passive: false });
     const releaseDrop = watchDropZone({
       over: p => setDropping(() => over(p)),
       leave: () => setDropping(() => false),
@@ -76,6 +118,9 @@ export function Session(props: {
     }, () => postNotice(sessionNotices.dropZoneFailed("terminal")));
     return () => {
       releaseHost();
+      stopPinch();
+      output.removeEventListener("wheel", wheelZoom);
+      window.clearTimeout(saveTimer);
       releaseDrop?.();
     };
   });

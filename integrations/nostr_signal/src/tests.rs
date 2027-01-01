@@ -51,9 +51,9 @@ async fn ready(signal: &Signal) {
 async fn only_the_addressee_reads_a_message_and_knows_who_sent_it() {
     let url = relay().await;
     let (host_secret, phone_secret, other_secret) = (secret(), secret(), secret());
-    let (host, mut host_inbox) = Signal::start(&host_secret, &[url.clone()]).unwrap();
-    let (phone, mut phone_inbox) = Signal::start(&phone_secret, &[url.clone()]).unwrap();
-    let (_other, mut other_inbox) = Signal::start(&other_secret, &[url]).unwrap();
+    let (host, mut host_inbox) = Signal::start(&host_secret, &[url.clone()], Vec::new).unwrap();
+    let (phone, mut phone_inbox) = Signal::start(&phone_secret, &[url.clone()], Vec::new).unwrap();
+    let (_other, mut other_inbox) = Signal::start(&other_secret, &[url], Vec::new).unwrap();
     ready(&host).await;
     ready(&phone).await;
     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -71,7 +71,7 @@ async fn only_the_addressee_reads_a_message_and_knows_who_sent_it() {
 fn shared(secret: &str) -> (Shared, mpsc::Receiver<Message>) {
     let (inbox, rx) = mpsc::channel(4);
     let keys = Keys::parse(secret).unwrap();
-    (Shared { keys, inbox, seen: Mutex::new(HashMap::new()), connected: Arc::new(AtomicUsize::new(0)) }, rx)
+    (Shared { keys, greet: Box::new(Vec::new), inbox, seen: Mutex::new(HashMap::new()), connected: Arc::new(AtomicUsize::new(0)) }, rx)
 }
 
 fn event(from: &Keys, to: &Keys, text: &str, at: u64) -> Value {
@@ -124,7 +124,7 @@ async fn a_secure_relay_that_fails_its_handshake_is_just_a_failed_connection() {
 async fn a_relay_gone_silent_is_connected_to_again() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}", listener.local_addr().unwrap());
-    let (_signal, _inbox) = Signal::start(&secret(), &[url]).unwrap();
+    let (_signal, _inbox) = Signal::start(&secret(), &[url], Vec::new).unwrap();
     let (stream, _) = listener.accept().await.unwrap();
     // Taken and never read again.
     let _silent = tokio_tungstenite::accept_async(stream).await.unwrap();
@@ -138,7 +138,7 @@ async fn a_relay_gone_silent_is_connected_to_again() {
 async fn a_relay_that_answers_is_kept() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}", listener.local_addr().unwrap());
-    let (_signal, _inbox) = Signal::start(&secret(), &[url]).unwrap();
+    let (_signal, _inbox) = Signal::start(&secret(), &[url], Vec::new).unwrap();
     let (stream, _) = listener.accept().await.unwrap();
     let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
     let pings = std::sync::Arc::new(AtomicUsize::new(0));
@@ -156,4 +156,16 @@ async fn a_relay_that_answers_is_kept() {
     tokio::time::resume();
     assert_eq!(pings.load(Ordering::Relaxed), 2, "one each fifteen seconds");
     assert!(tokio::time::timeout(Duration::from_millis(50), listener.accept()).await.is_err(), "no second connection");
+}
+
+#[tokio::test]
+async fn a_relay_connected_to_gets_the_greeting() {
+    let url = relay().await;
+    let (host_secret, phone_secret) = (secret(), secret());
+    let (phone, mut inbox) = Signal::start(&phone_secret, &[url.clone()], Vec::new).unwrap();
+    ready(&phone).await;
+    let to = public_key(&phone_secret).unwrap();
+    let _host = Signal::start(&host_secret, &[url], move || vec![(to.clone(), "up".into())]).unwrap();
+    let got = tokio::time::timeout(Duration::from_secs(5), inbox.recv()).await.unwrap().unwrap();
+    assert_eq!(got, Message { from: public_key(&host_secret).unwrap(), text: "up".into() });
 }

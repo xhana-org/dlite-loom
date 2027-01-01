@@ -34,3 +34,22 @@ test("invalid framing and oversized messages close once without delivering a par
   assert.deepEqual(closed, [1009]);
   assert.deepEqual(messages, []);
 });
+
+test("a shaken link is kept while anything comes over it, and ends once nothing does", t => {
+  t.mock.timers.enable({ apis:["setTimeout"] });
+  globalThis.window = globalThis;
+  const peer = Object.assign(new EventTarget(), { connectionState:"connected", close() {} });
+  const turn = state => { peer.connectionState = state; peer.dispatchEvent(new Event("connectionstatechange")); };
+  const channel = {}, closed = [];
+  rtcWire(peer, channel).onclose = code => closed.push(code);
+  turn("disconnected");
+  for (let n = 0; n < 5; n++) { t.mock.timers.tick(7000); channel.onmessage({ data:new Uint8Array([1, 120]).buffer }); }
+  turn("connected");
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(closed, []);
+  turn("disconnected");
+  t.mock.timers.tick(7999);
+  assert.deepEqual(closed, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(closed, [1006]);
+});

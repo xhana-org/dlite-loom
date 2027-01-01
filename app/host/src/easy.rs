@@ -26,7 +26,12 @@ pub(crate) fn sync(core: &Arc<Core>) {
     let Some(setup) = core.remote.easy() else { return };
     let Some(public) = nostr_signal::public_key(&setup.key) else { return };
     let _runtime = core.runtime.enter();
-    let Some((signal, inbox)) = nostr_signal::Signal::start(&setup.key, &setup.relays) else { return };
+    // A device that waits for this computer connects once it hears that it is up.
+    let greet = {
+        let core = Arc::downgrade(core);
+        move || core.upgrade().map_or_else(Vec::new, |core| core.remote.peers(now_ms()).into_iter().map(|key| (key, loom_remote::up())).collect())
+    };
+    let Some((signal, inbox)) = nostr_signal::Signal::start(&setup.key, &setup.relays, greet) else { return };
     let signal = Arc::new(signal);
     let rtc = Arc::new(rtc_host::Rtc::new(core.stun.clone()));
     let task = core.runtime.spawn(answer(Arc::downgrade(core), signal.clone(), rtc.clone(), inbox)).abort_handle();

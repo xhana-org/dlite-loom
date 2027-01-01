@@ -8,10 +8,8 @@ import { paintSyntaxBlock } from "../../../shared/syntaxHighlightDom";
 import { CodeJump, placeOf, type JumpAsk } from "./CodeJump";
 import * as css from "./TextEditor.css";
 
-/** A pause in typing this long saves. */
+/** A pause in typing this long saves, and colors what was typed. */
 const PAUSE_MS = 1000;
-/** Colors catch up with typing after this long. */
-const COLOR_MS = 120;
 /** A longer text stays plain. */
 const COLOR_LIMIT = 256 * 1024;
 /** Extra lines highlighted above and below the viewport on long files. */
@@ -53,9 +51,11 @@ export function TextEditor(props: {
   const start = props.text.replace(/\r\n/g, "\n");
   let saved = start, revision = props.revision;
   let spans: readonly (readonly SyntaxSpan[])[] = [];
+  /** The text `spans` were asked for. */
+  let colored: string | null = null;
   let paintedRange: readonly [number, number] | null = null;
   let unpaint: (() => void) | undefined;
-  let saveTimer = 0, colorTimer = 0, scrollFrame = 0, gone = false;
+  let saveTimer = 0, scrollFrame = 0, gone = false, coloring = false;
   let saving: Promise<void> | null = null;
   let stopKeyboardWatch: (() => void) | undefined;
 
@@ -95,12 +95,29 @@ export function TextEditor(props: {
       paint();
     });
   }
+  /** The whole text goes to the host for it: never while typing, and one ask at a time. */
   async function color() {
     const text = input.value;
+    if (coloring || gone || text === colored) return;
+    coloring = true;
     const next = text.length > COLOR_LIMIT ? null : await highlightLines(text, props.path);
-    if (gone || text !== input.value) return;
-    spans = next ?? [];
-    paint();
+    coloring = false;
+    if (gone) return;
+    if (text === input.value) {
+      spans = next ?? [];
+      colored = next && text;
+      paint();
+    } else if (input.value === saved) void color();
+  }
+  /** Lines typed in or taken out move the colors below them along. */
+  function shiftColors() {
+    if (!spans.length) return;
+    const more = input.value.split("\n").length - spans.length;
+    if (!more) return;
+    const at = caret().line + 1, next = [...spans];
+    if (more > 0) next.splice(at - more, 0, ...Array.from({ length: more }, () => []));
+    else next.splice(at, -more);
+    spans = next;
   }
 
   // ── Mobile keyboard dismiss ─────────────────────────────────────────
@@ -132,7 +149,7 @@ export function TextEditor(props: {
   /** Writes until the file holds what is typed. Rejects when it cannot. */
   function flush(): Promise<void> {
     clearTimeout(saveTimer);
-    return saving ??= write().finally(() => { saving = null; });
+    return saving ??= write().finally(() => { saving = null; void color(); });
   }
   async function write() {
     while (input.value !== saved) {
@@ -161,10 +178,9 @@ export function TextEditor(props: {
   // ── Input ───────────────────────────────────────────────────────────
 
   function typed() {
-    // Last colors on the new text at once; fresh ones a moment later.
+    // Last colors on the new text; fresh ones with the save.
+    shiftColors();
     paint();
-    clearTimeout(colorTimer);
-    colorTimer = window.setTimeout(() => void color(), COLOR_MS);
     clearTimeout(saveTimer);
     saveTimer = window.setTimeout(save, PAUSE_MS);
   }
@@ -272,7 +288,6 @@ export function TextEditor(props: {
       if (scrollFrame) cancelAnimationFrame(scrollFrame);
       save();
       gone = true;
-      clearTimeout(colorTimer);
       unpaint?.();
       stopExit();
     };

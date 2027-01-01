@@ -483,10 +483,13 @@ fn only_a_paired_device_hears_that_this_computer_is_there() {
     assert!(!remote.knows("phone", 2), "its key is not known before it signed in over the link");
     assert!(signs_in(&remote, &phone, Some("phone"), 3, ok).is_some());
     assert!(remote.knows("phone", 4));
+    assert_eq!(remote.peers(4), ["phone"]);
+    assert!(remote.peers(4 + 2 * IDLE_EXPIRY_MS).is_empty());
     assert!(!remote.knows("stranger", 4));
     assert!(!remote.knows("phone", 4 + 2 * IDLE_EXPIRY_MS));
     remote.easy_disable(ok).unwrap();
     assert!(!remote.knows("phone", 5));
+    assert!(remote.peers(5).is_empty());
 }
 
 #[test]

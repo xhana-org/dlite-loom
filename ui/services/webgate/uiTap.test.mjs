@@ -39,3 +39,17 @@ test("a link that does not answer is closed, and nothing is read over a closed o
   assert.deepEqual([code, link.open], [1006, false]);
   await assert.rejects(link.read("a.js"), e => e === "OFFLINE");
 });
+
+test("an answer behind other messages is waited for while they come", async t => {
+  t.mock.timers.enable({ apis:["setTimeout"] });
+  const { link, say } = setup();
+  let code;
+  link.wire.onclose = c => { code = c; };
+  say({ t:"challenge", version:"1" });
+  const file = link.read("a.js", 5000);
+  file.catch(() => {});
+  for (let n = 0; n < 4; n++) { t.mock.timers.tick(4000); say({ t:"event" }); }
+  assert.equal(link.open, true);
+  t.mock.timers.tick(5000);
+  assert.deepEqual([code, link.open], [1006, false]);
+});

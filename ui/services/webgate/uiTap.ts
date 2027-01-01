@@ -1,7 +1,7 @@
 import type { Wire } from "../host/keepLink";
 
 type Piece = { path:string; at:number; size:number|null; data:string };
-/** A file of the desktop's UI; null when it has none by that name. A link that does not answer in time is closed. */
+/** A file of the desktop's UI; null when it has none by that name. A link that brings nothing for `wait` is closed. */
 export type ReadFile = (path:string, wait?:number) => Promise<Uint8Array<ArrayBuffer>|null>;
 
 /** Within the host's wait for the next one (ASSET_WAIT, web_host). */
@@ -13,7 +13,7 @@ const PIECE_MS = 30_000;
  * from the first message.
  */
 export function tapUi(raw:Wire, named:(version:unknown)=>void) {
-  const pieces = new Map<string, { timer:number; resolve:(piece:Piece)=>void; reject:(why:unknown)=>void }>();
+  const pieces = new Map<string, { timer:number; renew:()=>void; resolve:(piece:Piece)=>void; reject:(why:unknown)=>void }>();
   const unheard: string[] = [];
   let hear: ((text:string)=>void)|null = null;
   let begun = false;
@@ -41,6 +41,8 @@ export function tapUi(raw:Wire, named:(version:unknown)=>void) {
         return;
       }
     }
+    // What is ahead of the answer shows that the link is alive.
+    for (const asked of pieces.values()) asked.renew();
     if (hear) hear(text); else unheard.push(text);
   };
   raw.onclose = code => {
@@ -52,8 +54,9 @@ export function tapUi(raw:Wire, named:(version:unknown)=>void) {
 
   const piece = (path:string, at:number, wait:number) => new Promise<Piece>((resolve, reject) => {
     if (!link.open) return reject("OFFLINE");
-    const timer = window.setTimeout(() => raw.close(1006), wait);
-    pieces.set(`${path}@${at}`, { timer, resolve, reject });
+    const limit = () => window.setTimeout(() => raw.close(1006), wait);
+    const asked = { timer:limit(), renew() { clearTimeout(asked.timer); asked.timer = limit(); }, resolve, reject };
+    pieces.set(`${path}@${at}`, asked);
     raw.send(JSON.stringify({ t:"asset", path, at }));
   });
 

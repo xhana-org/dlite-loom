@@ -8,7 +8,7 @@ registerHooks({ resolve: (specifier, context, next) => context.parentURL?.endsWi
   ? { shortCircuit:true, url:"data:text/javascript,export const desktop = true" } : next(specifier, context) });
 
 /** A page, and a desktop that is `there` or not. */
-function setup(t, check, keep = keepLink) {
+function setup(t, check, keep = keepLink, listen) {
   t.mock.timers.enable({ apis:["setTimeout", "Date"] });
   globalThis.window = Object.assign(new EventTarget(), { setTimeout });
   globalThis.document = Object.assign(new EventTarget(), { visibilityState:"visible" });
@@ -22,7 +22,7 @@ function setup(t, check, keep = keepLink) {
     const wire = { closed:0, send() {}, close(code = 1000) { this.closed++; this.onclose(code); }, onclose() {} };
     wires.push(wire);
     return wire;
-  }, check);
+  }, check, undefined, listen);
   const pass = async (ms, times = 1) => { for (let i = 0; i < times; i++) { t.mock.timers.tick(ms); await setImmediate(); } };
   const show = async state => { document.visibilityState = state; document.dispatchEvent(new Event("visibilitychange")); await setImmediate(); };
   return { link, user, seen, wires, at, pass, show };
@@ -43,6 +43,26 @@ test("a desktop that is away is looked for without end, seldom while nobody look
   at.there = true;
   await show("visible");
   assert.deepEqual([seen.at(-1), at.failed], ["opened", 0]);
+  link.stop();
+});
+
+test("a desktop that is away is listened for and seldom tried, and is connected to once it says it is up", async t => {
+  const ears = [];
+  const open = () => ears.filter(e => !e.closed).length;
+  const { link, user, seen, at, pass } = setup(t, undefined, keepLink, async up => { const ear = { up, closed:false }; ears.push(ear); return () => { ear.closed = true; }; });
+  at.there = false;
+  link.start(user);
+  await pass(1000, 120);
+  const before = at.tries;
+  await pass(1000, 120);
+  assert.ok(at.tries - before <= 2, `${at.tries - before} tries`);
+  assert.equal(open(), 1);
+  at.there = true;
+  const { up } = ears.at(-1), tries = at.tries;
+  // Each relay brings the word.
+  up(); up();
+  await pass(0);
+  assert.deepEqual([seen.at(-1), at.tries, open()], ["opened", tries + 1, 0]);
   link.stop();
 });
 

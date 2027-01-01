@@ -43,6 +43,8 @@ const FIRST_MS = 500;
  * the tray looks as often as an open one: its agents work on, and wait for the other computer.
  */
 const MOST_MS = { visible:10_000, hidden:desktop ? 10_000 : 300_000 };
+/** The longest wait while the desktop is listened for: it says so itself when it is up, so a try only makes up for a word that was lost. */
+const LISTENING_MS = 60_000;
 /** A link that lasted this long was a good one: the waits start over. */
 const STEADY_MS = 10_000;
 
@@ -52,9 +54,10 @@ const STEADY_MS = 10_000;
  * in a row. A page back in front, or a
  * network that is back, does not wait; a link that looks open then is given to `check`, which closes
  * it if it is dead. `missed` hears why a try did not open, unless a later one took its place
- * or it was `UNHEARD` while hidden, which `user` hears as a plain drop.
+ * or it was `UNHEARD` while hidden, which `user` hears as a plain drop. `listen` hears a desktop that did not
+ * answer say that it is up, which is tried at once; it resolves to what ends the listening.
  */
-export function keepLink(open:(failed:number)=>Promise<Wire>, check?:()=>void, missed?:(why:Why)=>void): KeptLink {
+export function keepLink(open:(failed:number)=>Promise<Wire>, check?:()=>void, missed?:(why:Why)=>void, listen?:(up:()=>void)=>Promise<()=>void>): KeptLink {
   let user: LinkUser|null = null;
   let started = false;
   let wire: Wire|null = null;
@@ -62,6 +65,20 @@ export function keepLink(open:(failed:number)=>Promise<Wire>, check?:()=>void, m
   let last: Why|null = null;
   let turn = 0, failed = 0;
   let timer: number|undefined;
+  /** Ends the listening; null while there is none. */
+  let unlisten: (()=>void)|null = null;
+
+  function deafen() {
+    unlisten?.();
+    unlisten = null;
+  }
+
+  function hear() {
+    deafen();
+    const ear = listen!(() => { if (unlisten === end) retry(); });
+    const end = () => void ear.then(close => close(), () => {});
+    unlisten = end;
+  }
 
   async function attempt() {
     const mine = ++turn;
@@ -71,12 +88,14 @@ export function keepLink(open:(failed:number)=>Promise<Wire>, check?:()=>void, m
     try { next = await open(failed); }
     catch (why) {
       if (mine !== turn) return;
+      if (listen && why === "NO_ANSWER") hear(); else deafen();
       if (document.visibilityState === "hidden" && UNHEARD.has(why as Why)) return ended(1006);
       missed?.(why as Why);
       ended(why as Why);
       return;
     }
     if (mine !== turn) { next.close(); return; }
+    deafen();
     const since = Date.now();
     wire = next;
     next.onclose = code => {
@@ -91,7 +110,8 @@ export function keepLink(open:(failed:number)=>Promise<Wire>, check?:()=>void, m
   function ended(why:Why) {
     last = why;
     if (!FOR_THE_USER.has(why)) {
-      timer = window.setTimeout(() => void attempt(), Math.min(FIRST_MS * 2 ** failed++, MOST_MS[document.visibilityState]));
+      const most = Math.max(MOST_MS[document.visibilityState], unlisten ? LISTENING_MS : 0);
+      timer = window.setTimeout(() => void attempt(), Math.min(FIRST_MS * 2 ** failed++, most));
     }
     user!.ended(why);
   }
@@ -99,6 +119,7 @@ export function keepLink(open:(failed:number)=>Promise<Wire>, check?:()=>void, m
   function drop() {
     turn++;
     clearTimeout(timer);
+    deafen();
     const old = wire;
     wire = null;
     old?.close();

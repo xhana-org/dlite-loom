@@ -307,6 +307,11 @@ impl Ask {
     }
 }
 
+/// Tells a paired device that this computer can be reached (again), so that one waiting for it connects now.
+pub fn up() -> String {
+    serde_json::json!({"v":EASY_VERSION,"type":"up"}).to_string()
+}
+
 /// Tells a device why it was not let in (`session` may be unknown when the offer did not parse).
 pub fn refusal(session: Option<&str>, code: &str) -> String {
     serde_json::json!({"v":EASY_VERSION,"type":"error","session":session,"code":code}).to_string()
@@ -856,9 +861,20 @@ impl<E: RemoteExposure> Remote<E> {
         state.saved.easy && Self::paired(&state, from, now)
     }
 
+    /// The keys of the paired devices, while Easy Connect is on.
+    pub fn peers(&self, now: u64) -> Vec<String> {
+        let state = self.lock();
+        if state.saved.easy { Self::paired_keys(&state, now).map(Into::into).collect() } else { vec![] }
+    }
+
     fn paired(state: &State, from: &str, now: u64) -> bool {
+        Self::paired_keys(state, now).any(|key| key == from)
+    }
+
+    fn paired_keys(state: &State, now: u64) -> impl Iterator<Item = &str> {
         state.saved.paired.iter()
-            .any(|d| d.peer.as_deref() == Some(from) && now < d.last_seen_ms.saturating_add(IDLE_EXPIRY_MS))
+            .filter(move |d| now < d.last_seen_ms.saturating_add(IDLE_EXPIRY_MS))
+            .filter_map(|d| d.peer.as_deref())
     }
 
     /// Whether an Easy Connect offer signed by `from` may be answered: from a paired device's

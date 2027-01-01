@@ -46,7 +46,8 @@ function later<T>() {
 /**
  * One talk with the desktop over every relay: `opened` once one is; `request` sends its first message and
  * waits for the desktop's signed answer to it, an SDP to an offer and its version to an ask; `send` sends a
- * later message of the same session; the desktop's later candidates arrive at `onCandidates`.
+ * later message of the same session; the desktop's later candidates arrive at `onCandidates`, and its word
+ * that it is up, which belongs to no session, at `onUp`.
  */
 function signaling(target:Target, secret:Uint8Array) {
   const me = getPublicKey(secret);
@@ -61,6 +62,7 @@ function signaling(target:Target, secret:Uint8Array) {
   const talk = {
     opened: opened.promise,
     onCandidates: (_candidates:string[]) => {},
+    onUp: () => {},
     send(body:object) {
       const event = finalizeEvent({ kind:KIND, created_at:now(), tags:[["p", target.host]], content:encrypt(JSON.stringify({ v:VERSION, session, ...body }), key) }, secret);
       const frame = JSON.stringify(["EVENT", event]);
@@ -80,6 +82,7 @@ function signaling(target:Target, secret:Uint8Array) {
     seen.add(event.id);
     let message: any;
     try { message = JSON.parse(decrypt(event.content, key)); } catch { return; }
+    if (message?.type === "up") return talk.onUp();
     if (message?.session !== session) return;
     if (message.type === "answer" && typeof message.sdp === "string") answer.resolve(message.sdp);
     else if (message.type === "here") answer.resolve(heardVersion(message.version));
@@ -116,6 +119,13 @@ export async function askEasy(target:Target, there:(version:string|null)=>void) 
   setTimeout(talk.close, ANSWER_MS * MOST_TIMES);
   await within(ANSWER_MS, talk.opened, "NO_RELAY");
   await within(ANSWER_MS, talk.request({ type:"ask" }).then(there).finally(talk.close), "NO_ANSWER");
+}
+
+/** Hears the desktop say that it is up, asking it nothing. Resolves to what ends the listening. */
+export async function listenEasy(target:Target, up:()=>void) {
+  const talk = signaling(target, hexToBytes(await targetSecret(target)));
+  talk.onUp = up;
+  return talk.close;
 }
 
 /**

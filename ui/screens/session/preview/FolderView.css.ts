@@ -2,8 +2,23 @@ import { globalStyle, style } from "@vanilla-extract/css";
 import { tint } from "../../../shared/tokens/color";
 import { container, responsive } from "../../../shared/tokens/responsive";
 import { vars } from "../../../shared/tokens/theme.css";
+import {
+  treeBranch as treeBranchBase,
+  treeChevron as treeChevronBase,
+  treeDiffMeta,
+  treeDiffMinus,
+  treeDiffPlus,
+  treeFileIcon,
+  treeFocusRing,
+  treeFolderIcon,
+  treeGroup,
+  treeLabel,
+  treeRow,
+  treeRowButton,
+  treeSpacer,
+} from "../../../shared/tokens/tree";
 
-const { color, font, git, icon, motion, radius, size, space, stroke } = vars;
+const { color, font, icon, motion, radius, size, space, stroke } = vars;
 const ease = `${motion.duration.fast} ${motion.ease.standard}`;
 
 export const frame = style({
@@ -18,64 +33,8 @@ export const frame = style({
 });
 
 export const bar = style({
-  display: "flex",
-  alignItems: "center",
-  gap: space[1],
-  flexShrink: 0,
   marginInline: space[2],
-  padding: `${space[1]} ${space[1.5]}`,
-  borderRadius: radius.lg,
-  background: color.surface,
 });
-
-export const crumbs = style({
-  display: "flex",
-  alignItems: "center",
-  gap: space[0.5],
-  flex: 1,
-  minWidth: 0,
-  overflowX: "auto",
-  scrollbarWidth: "none",
-});
-
-export const sep = style({ width: icon.sm, height: icon.sm, flexShrink: 0, color: color.textMuted, opacity: 0.6 });
-
-export const crumb = style({});
-globalStyle(`button.${crumb}${crumb}`, {
-  flexShrink: 0,
-  height: size[7],
-  padding: `0 ${space[2]}`,
-  border: "none",
-  borderRadius: radius.md,
-  background: "transparent",
-  color: color.textMuted,
-  fontSize: font.size.xs,
-  fontWeight: font.weight.medium,
-  whiteSpace: "nowrap",
-  cursor: "pointer",
-  transition: `background ${ease}, color ${ease}`,
-});
-globalStyle(`button.${crumb}${crumb}:hover:enabled`, { background: tint(color.text, 8), color: color.text });
-globalStyle(`button.${crumb}${crumb}[data-current=yes]`, { color: color.text, fontWeight: font.weight.semibold, cursor: "default" });
-
-export const up = style({});
-globalStyle(`button.${up}${up}`, {
-  display: "grid",
-  placeItems: "center",
-  flexShrink: 0,
-  width: size[8],
-  height: size[8],
-  padding: 0,
-  border: "none",
-  borderRadius: radius.full,
-  background: "transparent",
-  color: color.textMuted,
-  cursor: "pointer",
-  transition: `background ${ease}, color ${ease}, opacity ${ease}`,
-});
-globalStyle(`button.${up}${up}:hover:enabled`, { background: tint(color.text, 8), color: color.text });
-globalStyle(`button.${up}${up}:disabled`, { opacity: 0.35, cursor: "default" });
-globalStyle(`button.${up}${up}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md });
 
 export const searchBtn = style({});
 globalStyle(`button.${searchBtn}${searchBtn}`, {
@@ -112,80 +71,40 @@ export const card = style({
   gap: space[0.5],
 });
 
-export const folderGroup = style({ minWidth: 0, display: "flex", flexDirection: "column", gap: space[0.5] });
-
-export const treeBranch = style({
-  marginLeft: space[2.5],
-  paddingLeft: space[2],
-  borderLeft: `${stroke[1]} solid ${tint(color.border, 65)}`,
-  minWidth: 0,
-  display: "flex",
-  flexDirection: "column",
-  gap: space[0.5],
-});
+export const folderGroup = style(treeGroup);
+export const treeBranch = style(treeBranchBase);
 
 export const folderRow = style({
-  display: "flex",
-  alignItems: "center",
-  minWidth: 0,
-  paddingRight: space[0.5],
-  borderRadius: radius.md,
-  transition: `background ${ease}, opacity ${ease}`,
+  ...treeRow,
   selectors: {
     "&:hover": { background: color.hover },
     "&[data-cut=yes]": { opacity: 0.45 },
   },
 });
 
-const rowButton = {
-  display: "flex",
-  alignItems: "center",
-  gap: space[1.5],
-  minWidth: 0,
-  minHeight: size[7],
-  padding: `${space[0.5]} ${space[1.5]}`,
-  border: "none",
-  borderRadius: radius.md,
-  background: "transparent",
-  color: color.text,
-  fontSize: font.size.sm,
-  textAlign: "left" as const,
-  cursor: "pointer",
-  outline: "none",
-  "@media": { [responsive.touch]: { minHeight: size[9] } },
-};
-
 export const folderToggle = style({
-  ...rowButton,
+  ...treeRowButton,
   flex: 1,
   selectors: {
-    "&:focus-visible": { boxShadow: `inset 0 0 0 ${stroke[1]} ${color.accent}` },
+    "&:focus-visible": { boxShadow: treeFocusRing },
     "&[data-afloat]": { background: color.surface },
   },
 });
 
 export const fileBtn = style({
-  ...rowButton,
+  ...treeRowButton,
   width: "100%",
   flexShrink: 0,
   transition: `background ${ease}, opacity ${ease}`,
   selectors: {
     "&:hover": { background: color.hover },
-    "&:focus-visible": { boxShadow: `inset 0 0 0 ${stroke[1]} ${color.accent}` },
+    "&:focus-visible": { boxShadow: treeFocusRing },
     "&[data-cut=yes]": { opacity: 0.45 },
     "&[data-afloat]": { background: color.surface },
   },
 });
 
-export const treeChevron = style({
-  width: icon.sm,
-  height: icon.sm,
-  flexShrink: 0,
-  color: color.textMuted,
-  transition: `transform ${ease}`,
-  selectors: { "&[data-open=yes]": { transform: "rotate(90deg)" } },
-  "@media": { [responsive.reducedMotion]: { transition: "none" } },
-});
+export const treeChevron = style(treeChevronBase);
 
 export const enterBtn = style({});
 globalStyle(`button.${enterBtn}${enterBtn}`, {
@@ -209,23 +128,19 @@ globalStyle(`button.${enterBtn}${enterBtn}:hover:enabled`, { background: tint(co
 globalStyle(`button.${enterBtn}${enterBtn}:disabled`, { opacity: 0.3, cursor: "default" });
 globalStyle(`button.${enterBtn}${enterBtn} > svg.lucide`, { width: icon.sm, height: icon.sm });
 
-export const fileSpacer = style({ width: icon.sm, flexShrink: 0 });
-export const folderIcon = style({ display: "grid", placeItems: "center", flexShrink: 0, color: color.accent });
-export const fileIcon = style({ width: icon.lg, height: icon.lg, flexShrink: 0, color: color.textMuted });
+export const fileSpacer = style(treeSpacer);
+export const folderIcon = style(treeFolderIcon);
+export const fileIcon = style(treeFileIcon);
 
-export const label = style({ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" });
+export const label = style(treeLabel);
 globalStyle(`${fileBtn} > .${label}`, { flex: "0 1 auto" });
 
 export const diffMeta = style({
-  flex: "none",
+  ...treeDiffMeta,
   marginInlineStart: space[1],
-  fontFamily: font.family.mono,
-  fontSize: font.size.xs,
-  fontVariantNumeric: "tabular-nums",
-  whiteSpace: "nowrap",
 });
-export const diffPlus = style({ color: git.added });
-export const diffMinus = style({ color: git.removed });
+export const diffPlus = style(treeDiffPlus);
+export const diffMinus = style(treeDiffMinus);
 
 export const renameRow = style({
   display: "flex",
@@ -237,6 +152,19 @@ export const renameRow = style({
   padding: `${space[0.5]} ${space[1.5]}`,
   borderRadius: radius.md,
   background: color.selected,
+});
+
+export const renameInput = style({
+  flex: 1,
+  minWidth: 0,
+  padding: `${space[0.5]} ${space[1.5]}`,
+  border: `${stroke[1]} solid ${color.accent}`,
+  borderRadius: radius.sm,
+  background: color.bg,
+  color: color.text,
+  fontSize: font.size.sm,
+  fontFamily: "inherit",
+  outline: "none",
 });
 
 export const branchNote = style({

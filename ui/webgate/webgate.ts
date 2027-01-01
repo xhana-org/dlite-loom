@@ -50,8 +50,8 @@ async function askUnsigned() {
 /** Asking the same desktop for the same UI again would not help. */
 const FINAL = new Set<unknown>(["NO_UI", "UNSIGNED", "BROWSER", "UNOPENED"]);
 const AGAIN_MS = 5000;
-/** A link that does not answer this long after the page came back is dead. */
-const ALIVE_MS = 10_000;
+/** A link that brings nothing for this long after the page came back is dead. */
+const ALIVE_MS = 5000;
 
 /** The service worker serves the UI's files, so it must run this page first. */
 async function served() {
@@ -94,7 +94,8 @@ function open(target:Target) {
     // Getting a UI finds a dead link by itself.
     const now = live;
     if (now && !job) void currentVersion(now.read, ALIVE_MS).then(version => follow(now, version)).catch(() => { /* closed */ });
-  }, why => { presence.failed(target.host, why); if (pageVersion()) tell(why); });
+  }, why => { presence.failed(target.host, why); if (pageVersion()) tell(why); },
+  async up => (await import("../services/host/easy")).listenEasy(target, up));
   globalThis.loomWebgate = { host:target.host, link, presence, leave:null } as NonNullable<typeof globalThis.loomWebgate>;
 
   /** Until a UI is open, the link is this page's. */

@@ -1,6 +1,8 @@
 import type { Wire } from "./keepLink";
 
-const STALL_MS = 5000;
+/** How long a shaken link may bring nothing; the desktop holds its end for 30 s (rtc_host). Data on a slow line
+ * holds the browser's pings up, so whatever comes shows that the link is alive. */
+const STALL_MS = 8000;
 const PIECE = 16 * 1024 - 1;
 
 // Room for a 64 MiB mesh encoded as base64 plus its JSON envelope.
@@ -40,8 +42,13 @@ export function rtcWire(peer:RTCPeerConnection, channel:RTCDataChannel): Wire {
     peer.close();
     link.onclose(code);
   }
+  function wait() {
+    clearTimeout(stall);
+    stall = window.setTimeout(() => { if (peer.connectionState !== "connected") end(1006); }, STALL_MS);
+  }
   channel.onmessage = (event) => {
     if (ended) return;
+    if (peer.connectionState === "disconnected") wait();
     const frame = new Uint8Array(event.data as ArrayBuffer);
     const more = frame[0] === 1;
     if (!more && frame[0] !== 0) return end(1002);
@@ -57,7 +64,7 @@ export function rtcWire(peer:RTCPeerConnection, channel:RTCDataChannel): Wire {
   peer.addEventListener("connectionstatechange", () => {
     const state = peer.connectionState;
     if (state === "failed" || state === "closed") end(1006);
-    else if (state === "disconnected") { clearTimeout(stall); stall = window.setTimeout(() => { if (peer.connectionState !== "connected") end(1006); }, STALL_MS); }
+    else if (state === "disconnected") wait();
     else if (state === "connected") clearTimeout(stall);
   });
   return link;

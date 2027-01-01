@@ -2,6 +2,20 @@ import { createGlobalVar, globalStyle, keyframes, style, styleVariants } from "@
 import { tint } from "../../shared/tokens/color";
 import { responsive } from "../../shared/tokens/responsive";
 import { neutral, vars } from "../../shared/tokens/theme.css";
+import {
+  treeBranch as treeBranchBase,
+  treeChevron as treeChevronBase,
+  treeDiffMeta,
+  treeDiffMinus,
+  treeDiffPlus,
+  treeFileIcon,
+  treeFocusRing,
+  treeFolderIcon,
+  treeGroup,
+  treeLabel,
+  treeRow,
+  treeRowButton,
+} from "../../shared/tokens/tree";
 
 const { color, font, git, icon, motion, palette, radius, size, space, stroke, zIndex } = vars;
 const { compact } = responsive;
@@ -274,40 +288,27 @@ export const chevron = style({
 });
 
 export const meta = style({
+  ...treeDiffMeta,
   color: color.textMuted,
-  fontSize: font.size.xs,
-  fontFamily: font.family.mono,
-  fontVariantNumeric: "tabular-nums",
-  whiteSpace: "nowrap",
-  flex: "none",
 });
-export const plus = style({ color: git.added });
-export const minus = style({ color: git.removed });
+export const plus = style(treeDiffPlus);
+export const minus = style(treeDiffMinus);
 
 // ── 파일 트리 ──────────────────────────────────────────────────────
 
 export const files = style({
   padding: `${space[1]} ${space[1.5]}`,
+  display: "flex",
+  flexDirection: "column",
+  gap: space[0.5],
 });
 
-export const folderGroup = style({
-  minWidth: 0,
-});
-
-export const treeBranch = style({
-  marginLeft: space[2.5],
-  paddingLeft: space[2],
-  borderLeft: `${stroke[1]} solid ${tint(color.border, 65)}`,
-  minWidth: 0,
-});
+export const folderGroup = style(treeGroup);
+export const treeBranch = style(treeBranchBase);
 
 export const folderRow = style({
-  display: "flex",
-  alignItems: "center",
-  minWidth: 0,
-  borderRadius: radius.sm,
+  ...treeRow,
   paddingRight: space[1],
-  transition: `background ${ease}`,
   selectors: {
     "&:hover": { background: color.hover },
     "&[data-selected=yes]": { background: tint(color.text, 7) },
@@ -316,64 +317,28 @@ export const folderRow = style({
 });
 
 export const folder = style({
+  ...treeRowButton,
   flex: 1,
-  display: "flex",
-  alignItems: "center",
-  gap: space[1.5],
-  minWidth: 0,
-  minHeight: size[8],
-  padding: `${space[0.5]} ${space[1.5]}`,
-  border: "none",
-  borderRadius: radius.sm,
-  background: "transparent",
   color: color.textMuted,
-  fontSize: font.size.sm,
-  textAlign: "left",
-  cursor: "pointer",
-  outline: "none",
   selectors: {
-    "&:focus-visible": { boxShadow: `inset 0 0 0 ${stroke[1]} ${color.accent}` },
+    "&:focus-visible": { boxShadow: treeFocusRing },
   },
 });
 
-export const folderChevron = style({
-  width: icon.sm,
-  height: icon.sm,
-  flex: "none",
-  color: color.textMuted,
-  transition: `transform ${ease}`,
-  selectors: {
-    "&[data-open=yes]": { transform: "rotate(90deg)" },
-  },
-  "@media": { [responsive.reducedMotion]: { transition: "none" } },
-});
-
-export const folderIcon = style({
-  display: "grid",
-  placeItems: "center",
-  flex: "none",
-  color: color.textMuted,
-});
-globalStyle(`${folderIcon} > svg.lucide`, { width: icon.sm, height: icon.sm });
+export const folderChevron = style(treeChevronBase);
+export const folderIcon = style(treeFolderIcon);
+export const fileIcon = style(treeFileIcon);
 
 export const folderName = style({
-  flex: 1,
-  minWidth: 0,
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
+  ...treeLabel,
   fontFamily: font.family.mono,
   color: color.text,
   opacity: 0.85,
 });
 
 export const fileRow = style({
-  display: "flex",
-  alignItems: "center",
-  minWidth: 0,
+  ...treeRow,
   paddingRight: space[1],
-  borderRadius: radius.sm,
-  transition: `background ${ease}`,
   selectors: {
     "&:hover": { background: color.hover },
     "&[data-selected=yes]": {
@@ -384,24 +349,11 @@ export const fileRow = style({
 });
 
 export const file = style({
+  ...treeRowButton,
   flex: 1,
-  display: "flex",
-  gap: space[1.5],
-  alignItems: "center",
-  minWidth: 0,
-  minHeight: size[8],
-  textAlign: "left",
-  background: "transparent",
-  border: "none",
-  borderRadius: radius.sm,
-  color: color.text,
-  padding: `${space[0.5]} ${space[1.5]}`,
-  cursor: "pointer",
-  fontSize: font.size.sm,
   fontWeight: font.weight.normal,
-  outline: "none",
   selectors: {
-    "&:focus-visible:not([aria-current=true])": { boxShadow: `inset 0 0 0 ${stroke[1]} ${color.accent}` },
+    "&:focus-visible:not([aria-current=true])": { boxShadow: treeFocusRing },
   },
 });
 

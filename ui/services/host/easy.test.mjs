@@ -36,17 +36,17 @@ async function setup(t) {
     close() { this.connectionState = "closed"; }
     find(candidate) { this.dispatchEvent(Object.assign(new Event("icecandidate"), { candidate:{ candidate } })); }
   };
-  const { openEasy, askEasy } = await import("./easy.ts");
+  const { openEasy, askEasy, listenEasy } = await import("./easy.ts");
   const settle = async () => { for (let i = 0; i < 10; i++) await setImmediate(); };
   const say = body => net.relays[0].onmessage({ data:JSON.stringify(["EVENT", "preset", finalizeEvent({ kind:25050, created_at:Math.floor(Date.now() / 1000),
-    tags:[], content:encrypt(JSON.stringify({ v:1, session:net.heard[0].session, ...body }), key) }, desktop)]) });
+    tags:[], content:encrypt(JSON.stringify({ v:1, session:net.heard[0]?.session, ...body }), key) }, desktop)]) });
   const start = async (failed, open = openEasy) => {
     const run = { end:null };
     open(target, failed).then(wire => { run.end = wire; }, why => { run.end = why; });
     await settle();
     return run;
   };
-  return { net, askEasy, start, settle, say, pass:async ms => { t.mock.timers.tick(ms); await settle(); } };
+  return { net, askEasy, listenEasy, start, settle, say, pass:async ms => { t.mock.timers.tick(ms); await settle(); } };
 }
 
 test("the offer goes out with the first relay, and candidates follow without anyone waiting for them", async t => {
@@ -122,6 +122,19 @@ test("only a version is heard in the answer to whether a desktop is there", asyn
     await settle();
     assert.equal(heard, null, JSON.stringify(version));
   }
+});
+
+test("a desktop that says it is up is heard without being asked anything", async t => {
+  const { net, listenEasy, settle, say } = await setup(t);
+  let ups = 0;
+  const close = await listenEasy(target, () => ups++);
+  net.relays[0].open();
+  say({ type:"here", version:"1" });
+  say({ type:"up" });
+  await settle();
+  assert.deepEqual([ups, net.heard, net.peer], [1, [], null]);
+  close();
+  assert.ok(net.relays.every(relay => relay.readyState === 3));
 });
 
 test("a desktop asked whether it is there says its version, and no link is made for it", async t => {
