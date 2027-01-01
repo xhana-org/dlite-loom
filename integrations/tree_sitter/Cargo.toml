@@ -6,8 +6,13 @@ edition.workspace = true
 
 [dependencies]
 loom_contract = { path = "../../core/contract" }
-# `wasm` builds wasmtime's C API, which needs CMake at build time.
-tree-sitter = { version = "=0.27.3", features = ["wasm"] }
-ruzstd = "0.9"
+tree-sitter = "=0.27.3"
+tree-sitter-language = "0.1"
 serde.workspace = true
 toml_edit = { version = "0.25", features = ["serde"] }
+
+[build-dependencies]
+cc = "1"
+ruzstd = "0.9"
+serde.workspace = true
+serde_json.workspace = true

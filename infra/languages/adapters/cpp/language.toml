@@ -1,7 +1,6 @@
 # tree-sitter/tree-sitter-cpp @ v0.23.4
 name = "cpp"
 symbol_name = "cpp"
-grammar = "grammar.wasm.zst"
 aliases = ["cpp", "c++", "cc", "cxx", "hpp"]
 extensions = ["cpp", "cc", "cxx", "hpp", "hh", "hxx"]
 files = []

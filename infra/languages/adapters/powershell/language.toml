@@ -1,7 +1,6 @@
 # airbus-cert/tree-sitter-powershell @ v0.26.6
 name = "powershell"
 symbol_name = "powershell"
-grammar = "grammar.wasm.zst"
 aliases = ["ps1", "powershell", "pwsh"]
 extensions = ["ps1", "psm1", "psd1"]
 files = []

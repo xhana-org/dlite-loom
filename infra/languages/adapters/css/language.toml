@@ -1,7 +1,6 @@
 # tree-sitter/tree-sitter-css @ v0.25.0
 name = "css"
 symbol_name = "css"
-grammar = "grammar.wasm.zst"
 aliases = ["css"]
 extensions = ["css"]
 files = []

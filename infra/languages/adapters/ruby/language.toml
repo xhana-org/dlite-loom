@@ -1,7 +1,6 @@
 # tree-sitter/tree-sitter-ruby @ v0.23.1
 name = "ruby"
 symbol_name = "ruby"
-grammar = "grammar.wasm.zst"
 aliases = ["rb", "ruby"]
 extensions = ["rb"]
 files = ["Gemfile", "Rakefile"]

@@ -1,7 +1,6 @@
 # tree-sitter/tree-sitter-rust @ v0.24.2
 name = "rust"
 symbol_name = "rust"
-grammar = "grammar.wasm.zst"
 aliases = ["rs", "rust"]
 extensions = ["rs"]
 files = []

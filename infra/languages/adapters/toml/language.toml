@@ -1,7 +1,6 @@
 # tree-sitter-grammars/tree-sitter-toml @ v0.7.0
 name = "toml"
 symbol_name = "toml"
-grammar = "grammar.wasm.zst"
 aliases = ["toml"]
 extensions = ["toml"]
 files = []

@@ -1,7 +1,6 @@
 # tree-sitter/tree-sitter-java @ v0.23.5
 name = "java"
 symbol_name = "java"
-grammar = "grammar.wasm.zst"
 aliases = ["java"]
 extensions = ["java"]
 files = []

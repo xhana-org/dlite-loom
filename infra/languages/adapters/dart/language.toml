@@ -1,7 +1,6 @@
 # UserNobody14/tree-sitter-dart @ 0038280b774b65c1b89ba7fec50624d8baed9fe1
 name = "dart"
 symbol_name = "dart"
-grammar = "grammar.wasm.zst"
 aliases = ["dart"]
 extensions = ["dart"]
 files = []

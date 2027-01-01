@@ -1,7 +1,6 @@
 # uyha/tree-sitter-cmake @ v0.7.7
 name = "cmake"
 symbol_name = "cmake"
-grammar = "grammar.wasm.zst"
 aliases = ["cmake"]
 extensions = ["cmake"]
 files = ["CMakeLists.txt"]

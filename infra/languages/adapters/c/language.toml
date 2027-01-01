@@ -1,7 +1,6 @@
 # tree-sitter/tree-sitter-c @ v0.24.2
 name = "c"
 symbol_name = "c"
-grammar = "grammar.wasm.zst"
 aliases = ["c", "h"]
 extensions = ["c", "h"]
 files = []

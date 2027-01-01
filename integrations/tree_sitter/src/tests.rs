@@ -27,6 +27,9 @@ fn every_shipped_adapter_loads_with_queries_its_grammar_takes() {
     for adapter in &languages.adapters {
         let name = &adapter.manifest.name;
         let grammar = languages.grammar(adapter).unwrap_or_else(|| panic!("{name} does not load"));
+        let mut parser = Parser::new();
+        parser.set_language(&grammar.language).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(parser.parse("hello\n", None).is_some(), "{name} failed to parse");
         assert!(grammar.highlights.pattern_count() > 0, "{name} has no highlights");
         for kind in ["tags", "locals", "imports"] {
             if let Ok(text) = fs::read_to_string(adapter.dir.join(format!("{kind}.scm"))) {
@@ -65,7 +68,7 @@ fn a_language_is_found_by_name_alias_file_name_or_extension_and_a_later_folder_w
     let mine = tempfile_dir();
     let json = mine.join("json");
     fs::create_dir_all(&json).unwrap();
-    fs::write(json.join("language.toml"), "name = \"json\"\nsymbol_name = \"json\"\ngrammar = \"none.wasm\"\nextensions = [\"mine\"]\nfuture = 1\n").unwrap();
+    fs::write(json.join("language.toml"), "name = \"json\"\nsymbol_name = \"unknown\"\nextensions = [\"mine\"]\nfuture = 1\n").unwrap();
     let languages = Languages::new(&[shipped(), mine.clone()]);
     assert_eq!(languages.find("a.mine").map(|a| a.dir.clone()), Some(json));
     assert_eq!(languages.highlight("a.mine", "{}", 0..1), Ok(None), "a grammar that does not load leaves the text plain");

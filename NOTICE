@@ -65,5 +65,5 @@ SOFTWARE.
 --------------------------------------------------------------------------------
 Tree-sitter grammars (languages/, built from infra/languages/pins.json)
 
-Each language folder carries the grammar it was built from as WebAssembly, with its queries, and that
-grammar's own licence in the folder's LICENSE file.
+The executable statically links the grammars. Each language folder contains its queries
+and the grammar's own licence in the folder's LICENSE file.

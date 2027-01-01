@@ -1,7 +1,6 @@
 # tree-sitter/tree-sitter-typescript @ v0.23.2 (typescript)
 name = "typescript"
 symbol_name = "typescript"
-grammar = "grammar.wasm.zst"
 aliases = ["ts", "typescript", "mts", "cts"]
 extensions = ["ts", "mts", "cts"]
 files = []

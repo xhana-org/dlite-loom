@@ -82,13 +82,25 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf xdg-utils
       - name: Look for CMake
-        # The tree-sitter grammar loader builds wasmtime's C API, which runs CMake.
+        # aws-lc-sys can use CMake depending on the target and toolchain.
         run: cmake --version
       - run: |
           rustup toolchain install stable --profile minimal --no-self-update --target "$TARGET"
           rustup default stable
           npm install --global pnpm@10.28.0
           pnpm install --frozen-lockfile
+      - name: Test linked grammars
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            # Exercise every grammar with the app's ad-hoc hardened signature and no JIT entitlement.
+            tests=$(cargo test --locked -p loom_tree_sitter --lib --target "$TARGET" --no-run --message-format=json-render-diagnostics |
+              jq -ers '.[] | select(.reason == "compiler-artifact" and .target.name == "loom_tree_sitter" and .executable != null) | .executable')
+            codesign --force --sign - --options runtime "$tests"
+            codesign --verify --strict "$tests"
+            "$tests"
+          else
+            cargo test --locked -p loom_tree_sitter --target "$TARGET"
+          fi
       - name: Build
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}

@@ -1,18 +1,22 @@
-//! Syntax by tree-sitter, from language adapters: folders holding a `language.toml`, a WASM grammar (zstd-packed or
-//! not) and its queries. A grammar is read the first time a file of its language is asked about; one nobody asks about
-//! is never loaded. Loaded grammars are shared, and every caller parses with a parser of its own, so a long parse never
-//! holds up another.
+//! Adapters name a linked Tree-sitter grammar and supply its queries. Queries are compiled once on
+//! first use. Callers share the grammar and borrow separate parsers.
 
 use serde::Deserialize;
 use std::{
     collections::HashMap,
     fs,
-    io::Read,
     ops::Range,
     path::PathBuf,
     sync::{Arc, Mutex, OnceLock, PoisonError},
 };
-use tree_sitter::{wasmtime::Engine, Language, Parser, Query, QueryCursor, StreamingIterator, WasmStore};
+use tree_sitter::{Language, Parser, Query, QueryCursor, StreamingIterator};
+use tree_sitter_language::LanguageFn;
+
+fn native_language(symbol: &str) -> Option<Language> {
+    let entry: unsafe extern "C" fn() -> *const () = include!(concat!(env!("OUT_DIR"), "/grammars.rs"));
+    // SAFETY: each linked Tree-sitter entry returns its static TSLanguage descriptor.
+    Some(Language::new(unsafe { LanguageFn::from_raw(entry) }))
+}
 
 pub type Result<T> = std::result::Result<T, &'static str>;
 
@@ -66,10 +70,8 @@ impl Kind {
 #[derive(Deserialize)]
 struct Manifest {
     name: String,
-    /// The grammar's own name: its WASM exports `tree_sitter_<symbol_name>`.
+    /// The suffix of the linked tree_sitter_<symbol_name> entry.
     symbol_name: String,
-    /// The grammar file, beside the manifest; `.zst` when packed.
-    grammar: String,
     #[serde(default)]
     aliases: Vec<String>,
     #[serde(default)]
@@ -106,12 +108,9 @@ struct Grammar {
 }
 
 pub struct Languages {
-    engine: Engine,
     adapters: Vec<Adapter>,
     /// Lowercase alias, `.<extension>` or `/<file name>` → adapter.
     keys: HashMap<String, usize>,
-    /// Loads grammars; grammars loaded in it serve every parser's store.
-    loader: Mutex<Option<WasmStore>>,
     idle: Mutex<Vec<Parser>>,
     /// Every set of adapters read is a new one: what was read with another set is stale.
     generation: u64,
@@ -148,7 +147,7 @@ impl Languages {
         }
         static SETS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let generation = SETS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        Self { engine: Engine::default(), adapters, keys, loader: Mutex::new(None), idle: Mutex::new(Vec::new()), generation }
+        Self { adapters, keys, idle: Mutex::new(Vec::new()), generation }
     }
 
     /// The adapter for a language name or alias, or else for a file path by its name, then its extension.
@@ -165,19 +164,7 @@ impl Languages {
     }
 
     fn load(&self, adapter: &Adapter) -> Option<Grammar> {
-        let m = &adapter.manifest;
-        let file = adapter.dir.join(&m.grammar);
-        let mut bytes = fs::read(&file).ok()?;
-        if file.extension().is_some_and(|e| e == "zst") {
-            let mut plain = Vec::new();
-            ruzstd::decoding::StreamingDecoder::new(bytes.as_slice()).ok()?.read_to_end(&mut plain).ok()?;
-            bytes = plain;
-        }
-        let language = {
-            let mut loader = lock(&self.loader);
-            if loader.is_none() { *loader = WasmStore::new(&self.engine).ok(); }
-            loader.as_mut()?.load_language(&m.symbol_name, &bytes).ok()?
-        };
+        let language = native_language(&adapter.manifest.symbol_name)?;
         let text = fs::read_to_string(adapter.dir.join("highlights.scm")).unwrap_or_default();
         let highlights = Query::new(&language, &text).ok()?;
         let kinds = highlights.capture_names().iter().map(|name| Kind::of(name)).collect();
@@ -190,14 +177,7 @@ impl Languages {
     /// Runs `work` with a parser no one else is using.
     fn parse<R>(&self, work: impl FnOnce(&mut Parser) -> Option<R>) -> Option<R> {
         let popped = lock(&self.idle).pop();
-        let mut parser = match popped {
-            Some(parser) => parser,
-            None => {
-                let mut parser = Parser::new();
-                parser.set_wasm_store(WasmStore::new(&self.engine).ok()?).ok()?;
-                parser
-            }
-        };
+        let mut parser = popped.unwrap_or_else(Parser::new);
         let done = work(&mut parser);
         let mut idle = lock(&self.idle);
         if idle.len() < KEPT { idle.push(parser); }

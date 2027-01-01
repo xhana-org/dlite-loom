@@ -1,7 +1,6 @@
 # fwcd/tree-sitter-kotlin @ d6af96d2e23ef0a8ff5ab512864378cf08fba311
 name = "kotlin"
 symbol_name = "kotlin"
-grammar = "grammar.wasm.zst"
 aliases = ["kotlin", "kt", "kts"]
 extensions = ["kt", "kts"]
 files = []

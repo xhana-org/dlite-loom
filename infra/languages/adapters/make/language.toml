@@ -1,7 +1,6 @@
 # tree-sitter-grammars/tree-sitter-make @ v1.1.1
 name = "make"
 symbol_name = "make"
-grammar = "grammar.wasm.zst"
 aliases = ["make", "makefile", "mk"]
 extensions = ["mk", "mak"]
 files = ["Makefile", "makefile", "GNUmakefile"]

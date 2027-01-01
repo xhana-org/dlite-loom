@@ -1,7 +1,6 @@
 # tree-sitter/tree-sitter-typescript @ v0.23.2 (tsx)
 name = "tsx"
 symbol_name = "tsx"
-grammar = "grammar.wasm.zst"
 aliases = ["tsx"]
 extensions = ["tsx"]
 files = []
