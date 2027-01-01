@@ -79,6 +79,9 @@ impl Adapter {
 /// Pi's the one it starts, where the computer has none.
 /// npm 12 runs a package's install script only when it is named (`--allow-scripts`), so the lines
 /// of packages that have one name it.
+///
+/// An agent belongs here only for what the ACP registry cannot say: what the app does for it besides
+/// (usage, accounts, rules), an installer of its own, a second program it needs, or not being listed.
 pub fn builtin() -> Vec<Adapter> {
     let words = |line: &[&str]| line.iter().map(|s| (*s).to_owned()).collect();
     let adapter = |key: &str, registry: &'static str, name: &str, command: &[&str], install: &'static str| Adapter {
@@ -111,41 +114,25 @@ pub fn builtin() -> Vec<Adapter> {
         ),
         // https://opencode.ai/docs/cli/acp/
         adapter("opencode", "opencode", "OpenCode", &["opencode", "acp"], "npm install -g --allow-scripts=@opencode/cli @opencode/cli"),
-        // https://docs.grok.com/build/cli/headless-scripting#acp
-        adapter("grok", "grok-build", "Grok Build", &["grok", "agent", "stdio"], os("curl -fsSL https://x.ai/cli/unified/install.sh | bash", "irm https://x.ai/cli/unified/install.ps1 | iex")),
-        // https://moonshotai.github.io/kimi-code/en/reference/kimi-acp.html
-        adapter("kimi", "kimi-code", "Kimi Code", &["kimi", "acp"], "npm install -g --allow-scripts=@moonshot-ai/kimi-code @moonshot-ai/kimi-code"),
         // https://kiro.dev/docs/cli/acp/
         adapter("kiro", "kiro", "Kiro CLI", &["kiro-cli", "acp"], os("curl -fsSL https://cli.kiro.dev/install | bash", "irm 'https://cli.kiro.dev/install.ps1' | iex")),
         // https://docs.mistral.ai/vibe/code/use-vibe-in-other-ides (`uv tool install` leaves an installed one alone)
         Adapter { updates: !cfg!(windows), ..adapter("vibe", "mistral-vibe", "Mistral Vibe", &["vibe-acp"], os("curl -LsSf https://mistral.ai/vibe/install.sh | bash", "uv tool install --python 3.14 mistral-vibe")) },
-        // https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server
-        adapter("copilot", "github-copilot-cli", "GitHub Copilot", &["copilot", "--acp"], "npm install -g @github/copilot"),
-        // https://qwenlm.github.io/qwen-code-docs/en/users/integration-zed/
-        adapter("qwen", "qwen-code", "Qwen Code", &["qwen", "--acp"], "npm install -g @qwen-code/qwen-code"),
-        // https://docs.cline.bot/usage/acp
-        adapter("cline", "cline", "Cline", &["cline", "--acp"], "npm install -g --allow-scripts=cline cline"),
         // https://goose-docs.ai/docs/guides/acp-clients
         adapter("goose", "goose", "Goose", &["goose", "acp"], os(
             "curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | bash",
             r#"Invoke-WebRequest -Uri "https://raw.githubusercontent.com/aaif-goose/goose/main/download_cli.ps1" -OutFile "download_cli.ps1"; .\download_cli.ps1"#,
         )),
-        // https://docs.augmentcode.com/cli/acp
-        adapter("auggie", "auggie", "Auggie", &["auggie", "--acp"], "npm install -g @augmentcode/auggie"),
         // https://dev.meta.ai/docs/muse-code
         adapter("muse", "muse-code", "Muse Code", &["muse", "acp"], os("curl -fsSL https://dev.meta.ai/install.sh | bash", "irm https://dev.meta.ai/install.ps1 | iex")),
         // https://cursor.com/docs/cli/acp
         adapter("cursor", "cursor", "Cursor", &["cursor-agent", "acp"], os("curl https://cursor.com/install -fsS | bash", "irm 'https://cursor.com/install?win32=true' | iex")),
         // https://github.com/poolsideai/pool
         adapter("poolside", "poolside", "Poolside", &["pool", "acp"], os("curl -fsSL https://downloads.poolside.ai/pool/install.sh | sh", "irm https://downloads.poolside.ai/pool/install.ps1 | iex")),
-        // https://www.codebuddy.cn/cli/
-        adapter("codebuddy", "codebuddy-code", "CodeBuddy Code", &["codebuddy", "--acp"], "npm install -g @tencent-ai/codebuddy-code"),
-        // https://www.npmjs.com/package/@minimax-ai/code
+        // https://www.npmjs.com/package/@minimax-ai/code (the registry's package has no `mcode login`)
         adapter("minimax", "minimax-code", "MiniMax Code", &["mcode", "acp"], "npm install -g --allow-scripts=@minimax-ai/code,better-sqlite3 @minimax-ai/code"),
         // https://junie.jetbrains.com/docs/junie-cli-acp.html
         adapter("junie", "junie", "Junie", &["junie", "--acp=true"], os("curl -fsSL https://junie.jetbrains.com/install.sh | bash", r#"powershell -NoProfile -Command "iex (irm 'https://junie.jetbrains.com/install.ps1')""#)),
-        // https://docs.factory.ai/integrations/zed
-        adapter("droid", "factory-droid", "Factory Droid", &["droid", "exec", "--output-format", "acp"], "npm install -g --allow-scripts=droid droid"),
         // https://docs.snowflake.com/en/user-guide/cortex-code/cortex-code
         adapter("cortex", "cortex-code", "Cortex Code", &["cortex", "acp", "serve"], os("curl -LsS https://ai.snowflake.com/static/cc-scripts/install.sh | sh", "irm https://ai.snowflake.com/static/cc-scripts/install.ps1 | iex")),
         // https://docs.gitlab.com/user/gitlab_duo_cli/use/
@@ -155,10 +142,16 @@ pub fn builtin() -> Vec<Adapter> {
         )),
         // https://github.com/svkozak/pi-acp (it starts `pi`)
         with_cli(adapter("pi", "pi-acp", "Pi", &["pi-acp"], "npm install -g pi-acp"), "pi", "npm install -g pi-acp @earendil-works/pi-coding-agent"),
-        // DeepSeek Harness
-        Adapter { registry: None, ..adapter("dsh", "", "DeepSeek Harness", &["dsh", "--profile", "acp"], "npm install -g @deepseek-ai/dsh") },
+        // DeepSeek Harness. All its versions are pre-releases, which npm installs only when told `@latest`.
+        Adapter { registry: None, ..adapter("dsh", "", "DeepSeek Harness", &["dsh", "--profile", "acp"], "npm install -g @deepseek-ai/dsh@latest") },
     ]
 }
+
+/// The keys the app has for agents the registry lists under another id.
+pub const KEYS: &[(&str, &str)] = &[
+    ("codebuddy-code", "codebuddy"), ("factory-droid", "droid"), ("github-copilot-cli", "copilot"),
+    ("grok-build", "grok"), ("kimi-code", "kimi"), ("qwen-code", "qwen"),
+];
 
 /// An install line that differs by the shell a terminal tab opens: a Unix one, or PowerShell on Windows.
 const fn os(unix: &'static str, windows: &'static str) -> &'static str {

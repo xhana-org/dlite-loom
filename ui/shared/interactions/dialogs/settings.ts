@@ -2,7 +2,7 @@ import type { Scope } from "../../../services/host";
 import type { RemoteWay } from "../../../services/remote";
 import type { SettingRule } from "../../../services/settings";
 import { GROUPS, SPECS, type GroupId, type SettingKey, type SettingValues, type Spec } from "../../settingsCatalog.ts";
-import type { DialogButton, DialogGroup, DialogIcon, DialogItem, DialogSection } from "../dialog";
+import type { DialogButton, DialogGroup, DialogIcon, DialogItem, DialogSection, LedState } from "../dialog";
 import { SCOPES, WAYS } from "./remote.ts";
 import { accountKey, relayName } from "../../accounts.ts";
 import { closeButton, type DialogSpecs } from "./shared.ts";
@@ -259,11 +259,31 @@ function agentModeItems(ctx: SettingsDialogContext): DialogItem[] {
   });
 }
 
-/** 프로바이더 한 줄에 필요한 것: 설치 상태와 에이전트가 마지막으로 알려 준 모델들. */
+/** 먼저 깔아야 하는 프로그램: 까는 명령(이 컴퓨터에서 칠 것이 없으면 null)과 만든 곳의 안내 페이지. */
+export interface ProviderNeed {
+  name: string;
+  line: string | null;
+  page: string;
+}
+
+/** 프로바이더 한 줄에 필요한 것. 앱이 띄우는 것과 아직 연결하지 않은 것이 한 목록에 선다. */
 export interface ProviderEntry {
   key: string;
   name: string;
+  /** 앱이 띄우는 프로바이더(눌러서 자세히 본다). 아니면 연결해야 한다. */
+  connected: boolean;
   installed: boolean;
+  /** 아직 연결하지 않았지만 이 컴퓨터에 이미 깔려 있다. */
+  here: boolean;
+  /** 앱이 받아 오지 못하는 것을 받는 공식 페이지. */
+  page: string | null;
+  need: ProviderNeed | null;
+  /** 설치돼 있지만 그대로는 쓸 수 없는 까닭. */
+  trouble: "signed_out" | "failed" | null;
+  /** 에이전트가 내놓은 로그인 방법들. 둘 이상이면 자세히 보기에서 고른다(앱이 로그인 명령을 아는 것은 비어 있다). */
+  signIns: readonly { id: string; name: string; description: string | null }[];
+  /** 지금 사용자가 시킨 일. */
+  busy: "connect" | "sign_in" | null;
   /** 설치(설치된 것은 업데이트) 명령. 없으면 앱이 설치하지 못한다. */
   install: string | null;
   /** 설치된 것을 같은 명령으로 업데이트할 수 있으면 true. */
@@ -272,7 +292,7 @@ export interface ProviderEntry {
   updated: string | null;
   /** 설치 명령이 터미널 탭에서 돌고 있으면 true. */
   installing: boolean;
-  /** 사용자가 ACP 레지스트리에서 추가한 프로바이더(지울 수 있다). 나머지는 앱이 기본 지원하는 것이다. */
+  /** 사용자가 연결한 프로바이더(지울 수 있다). 나머지는 앱이 기본 지원하는 것이다. */
   custom: boolean;
   models: readonly { value: string; name: string; description?: string; custom: boolean }[];
 }
@@ -280,11 +300,15 @@ export interface ProviderEntry {
 /** 에이전트 탭의 프로바이더·모델 관리: 목록에서 하나를 누르면 그 자리에서 자세히 본다. */
 export interface ProviderModels {
   list: readonly ProviderEntry[];
-  /** ACP 레지스트리에서 추가할 수 있는 이름들. */
-  addable: readonly string[];
+  /** 찾는 글. 있으면 목록은 그 이름들만이다. */
+  query: string;
+  find: (text: string) => void;
+  /** 바로 쓸 수 없는 나머지도 펼쳐 보이는지. */
+  more: boolean;
+  setMore: (open: boolean) => void;
   /** ACP 레지스트리를 다시 받는 중인지. */
   reloading: boolean;
-  /** ACP 레지스트리를 다시 받는다: 추가할 수 있는 이름, 아이콘, 추가한 것의 버전. */
+  /** ACP 레지스트리를 다시 받는다: 연결할 수 있는 것, 아이콘, 연결한 것의 버전. */
   reload: () => void;
   /** 자세히 보는 프로바이더(목록이면 null). */
   open: string | null;
@@ -296,9 +320,16 @@ export interface ProviderModels {
   refresh: (agent: string) => void;
   /** 설치·업데이트 명령을 돌린다. 도는 중이면 그 터미널 탭을 보인다. */
   install: (agent: string) => void;
-  /** 이름으로 프로바이더를 추가한다. */
-  add: (name: string) => void;
-  /** 사용자가 추가한 프로바이더를 지운다. */
+  /** 먼저 깔아야 하는 프로그램을 깐다(칠 명령이 없으면 그 안내 페이지를 연다). */
+  installNeed: (agent: string) => void;
+  /** 연결하고 모델을 묻는다. 이미 연결한 것은 다시 묻는다. */
+  connect: (agent: string) => void;
+  /** 목록에 없는 프로바이더를 실행 명령으로 연결한다. */
+  connectLine: (line: string) => void;
+  /** `way`: 로그인 방법의 id. 없으면 앱이 아는 명령이나 하나뿐인 방법으로. */
+  signIn: (agent: string, way?: string) => void;
+  openPage: (agent: string) => void;
+  /** 사용자가 연결한 프로바이더를 지운다. */
   remove: (agent: string) => void;
   /** 에이전트에게 이 ID의 모델을 묻고, 받아 주면 목록에 넣는다. */
   addModel: (agent: string, id: string) => void;
@@ -308,49 +339,56 @@ export interface ProviderModels {
 
 const MODEL_COUNT = (p: ProviderEntry) => `모델 ${p.models.length}개`;
 
-/** 설치·업데이트 버튼: 설치 명령이 없고 설치돼 있으면(사용자가 추가한 것 등) 없다. */
-function installButton(p: ProviderEntry, c: ProviderModels): DialogButton | undefined {
-  if (p.installed && !p.updates) return undefined;
-  const label = p.installing ? (p.installed ? "업데이트 중" : "설치 중") : p.installed ? "업데이트" : "설치";
-  return {
-    kind: "button",
-    id: `provider-install:${p.key}`,
-    label,
-    disabled: !p.install,
-    // 추가한 것은 npx나 uvx가 받아서 띄운다: 없는 것은 그 실행기다.
-    title: p.installing ? "터미널 보기" : p.install ?? "Node.js(npx) 또는 uv(uvx)가 필요해요. 설치한 뒤 앱을 다시 켜 주세요.",
-    run: () => c.install(p.key),
-  };
+/** 지금 상태를 읽는 말과, 쓸 수 있게 하려면 할 일 하나(없으면 바로 쓸 수 있다). */
+function providerState(p: ProviderEntry, c: ProviderModels): { led: LedState; text: string; action?: DialogButton } {
+  const button = (id: string, label: string, run: (agent: string) => void, title?: string): DialogButton =>
+    ({ kind: "button", id: `provider-${id}:${p.key}`, label, title, disabled: !!p.busy, run: () => run(p.key) });
+  if (p.installing) return { led: "wait", text: p.installed ? "업데이트 중" : "설치 중", action: button("install", "터미널 보기", c.install) };
+  if (p.busy) return { led: "wait", text: p.busy === "connect" ? "연결 중…" : "로그인 기다리는 중…" };
+  if (p.connected && p.installed) {
+    if (p.trouble === "signed_out") return { led: "off", text: "로그인 필요", action: button("sign-in", "로그인", p.signIns.length > 1 ? c.select : (agent) => c.signIn(agent, p.signIns[0]?.id)) };
+    if (p.trouble === "failed") return { led: "off", text: "연결 안 됨", action: button("connect", "다시 연결", c.connect) };
+    return { led: "on", text: MODEL_COUNT(p), action: p.updates ? button("install", "업데이트", c.install, p.install ?? undefined) : undefined };
+  }
+  if (p.need) return { led: "none", text: `${p.need.name} 필요`, action: button("need", `${p.need.name} 설치`, c.installNeed, p.need.line ?? p.need.page) };
+  if (p.connected) return { led: "none", text: "설치 필요", action: p.install ? button("install", "설치", c.install, p.install) : button("connect", "다시 연결", c.connect) };
+  if (p.here) return { led: "none", text: "이 컴퓨터에 있음", action: button("connect", "연결", c.connect) };
+  if (p.page) return { led: "none", text: "", action: button("page", "공식 페이지", c.openPage, p.page) };
+  return { led: "none", text: "", action: button("connect", "연결", c.connect) };
 }
 
-/** 목록: 이름으로 프로바이더를 추가하는 칸, 그 아래 사용자가 추가한 것, 이어서 기본 지원하는 것 한 줄씩(누르면 자세히). */
+/** 위에서부터: 바로 쓸 수 있는 것, 손볼 것, 이 컴퓨터에 있는 것. 나머지는 3. 사용자가 연결한 것이 먼저다. */
+const providerRank = (p: ProviderEntry) => (near(p) ? (p.here ? 2 : p.trouble ? 1 : 0) : 3) - (p.custom ? 0.5 : 0);
+/** 접지 않고 보이는 것: 이 컴퓨터에서 이미 도는 것과 깔려 있는 것. 사용자가 연결한 것은 막혀 있어도 보인다. */
+const near = (p: ProviderEntry) => (p.connected && p.installed) || p.here || p.custom;
+
+/** 목록: 찾는 칸, 쓸 수 있는 것, 접어 둔 나머지. 찾는 동안은 맞는 것이 모두 서고, 없으면 친 글을 명령으로 연결할 수 있다. */
 function providerListGroups(c: ProviderModels): DialogGroup[] {
-  const rows = [...c.list.filter((p) => p.custom), ...c.list.filter((p) => !p.custom)].map((p): DialogItem => ({
-    kind: "row",
-    id: `provider:${p.key}`,
-    led: p.installing ? "wait" : p.installed ? "on" : "none",
-    state: p.installing ? "설치 중" : p.installed ? "설치됨" : "설치 안 됨",
-    provider: p.key,
-    label: p.name,
-    sub: p.installed ? MODEL_COUNT(p) : "설치 필요",
-    text: p.installed && p.updated ? `${p.updated} 업데이트` : "",
-    current: false,
-    run: () => c.select(p.key),
-    action: installButton(p, c),
-  }));
-  return [
+  const row = (p: ProviderEntry): DialogItem => {
+    const { led, text, action } = providerState(p, c);
+    return {
+      kind: "row",
+      id: `provider:${p.key}`,
+      led,
+      state: text || "연결 전",
+      provider: p.key,
+      label: p.name,
+      sub: text,
+      text: p.installed && p.updated ? `${p.updated} 업데이트` : "",
+      current: false,
+      run: p.connected ? () => c.select(p.key) : action && !action.disabled ? action.run : null,
+      action,
+    };
+  };
+  const sorted = [...c.list].sort((a, b) => providerRank(a) - providerRank(b));
+  const query = c.query.trim();
+  const asked = query.toLowerCase();
+  const found = query ? sorted.filter((p) => p.name.toLowerCase().includes(asked) || p.key.includes(asked)) : sorted.filter(near);
+  const rest = query ? [] : sorted.filter((p) => !found.includes(p));
+  const groups: DialogGroup[] = [
     {
-      id: "provider-add",
-      items: [{
-        kind: "text",
-        id: "provider-add",
-        label: "프로바이더 추가",
-        placeholder: "프로바이더 이름",
-        value: "",
-        submit: "추가",
-        complete: c.addable,
-        save: (name) => c.add(name),
-      }],
+      id: "provider-find",
+      items: [{ kind: "text", id: "provider-find", label: "프로바이더 찾기", placeholder: "프로바이더 이름", value: c.query, save() {}, find: c.find }],
     },
     {
       id: "providers",
@@ -364,25 +402,51 @@ function providerListGroups(c: ProviderModels): DialogGroup[] {
         disabled: c.reloading,
         run: c.reload,
       }],
-      items: rows,
+      items: query && !found.length
+        ? [{
+            kind: "row", id: "provider-line", led: "none", state: "목록에 없음", label: query, sub: "목록에 없음", text: "", current: false,
+            run: () => c.connectLine(query),
+            action: { kind: "button", id: "provider-line-connect", label: "이 명령으로 연결", title: "ACP를 지원하는 에이전트의 실행 명령이면 연결할 수 있어요. 예: omp acp", run: () => c.connectLine(query) },
+          }]
+        : found.map(row),
     },
   ];
+  if (rest.length)
+    groups.push({
+      id: "providers-more",
+      title: "더 보기",
+      hint: `${rest.length}개`,
+      actions: [{ kind: "button", id: "providers-more", label: c.more ? "접기" : "펼치기", run: () => c.setMore(!c.more) }],
+      items: c.more ? rest.map(row) : [],
+    });
+  return groups;
 }
 
-/** 자세히: 설치 카드와 모델 카드. 모델은 ID로 이 프로바이더에 물어 더하고, 더한 것은 지운다. */
+/** 자세히: 상태 카드와 모델 카드. 모델은 ID로 이 프로바이더에 물어 더하고, 더한 것은 지운다. */
 function providerDetailGroups(p: ProviderEntry, c: ProviderModels): DialogGroup[] {
   const refreshing = c.refreshing === p.key;
-  const install = installButton(p, c);
+  const state = providerState(p, c);
+  const ready = state.led === "on";
+  const ways = p.trouble === "signed_out" && !p.busy && p.signIns.length > 1 ? p.signIns : [];
   const head: DialogItem[] = [];
-  if (install)
+  if (!ready || state.action)
     head.push({
       kind: "note",
-      id: `provider-install:${p.key}`,
-      label: p.installed ? "업데이트" : "설치",
-      hint: p.install ?? undefined,
-      text: p.installed ? (p.updated ? `${p.updated} 업데이트` : "설치됨") : "설치되어 있지 않아요",
-      tone: p.installed ? "muted" : "warn",
-      action: install,
+      id: `provider-state:${p.key}`,
+      label: ready ? "업데이트" : "상태",
+      hint: state.action?.title,
+      text: ready ? (p.updated ? `${p.updated} 업데이트` : "설치됨") : state.text,
+      tone: ready || state.led === "wait" ? "muted" : "warn",
+      action: ways.length ? undefined : state.action,
+    });
+  for (const way of ways)
+    head.push({
+      kind: "note",
+      id: `provider-sign-in:${p.key}/${way.id}`,
+      label: way.name,
+      hint: way.description ?? undefined,
+      text: "",
+      action: { kind: "button", id: `provider-sign-in:${p.key}/${way.id}`, label: "로그인", run: () => c.signIn(p.key, way.id) },
     });
   const actions: DialogButton[] = [];
   if (p.installed)

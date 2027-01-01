@@ -50,7 +50,7 @@ const settings = (over) => ({
   values: { "chat.historyLines": 5000, "usage.showUsed": false, "usage.autoPoll": true }, rules: [], problem: null,
   failure: "", save() {}, close() {}, agents: [], allowXhana() {}, accounts: { agents: [], add() {}, login() {}, arming: null, arm() {}, remove() {} }, providers: providers(), notify: notify(), devices: { desktop: false, list: [], setScope() {}, release() {}, connect() {} }, cache: null, app: null, ...over,
 });
-const providers = (over) => ({ list: [], addable: [], reloading: false, reload() {}, open: null, refreshing: null, asking: null, select() {}, refresh() {}, install() {}, add() {}, remove() {}, addModel() {}, forget() {}, ...over });
+const providers = (over) => ({ list: [], query: "", find() {}, more: false, setMore() {}, reloading: false, reload() {}, open: null, refreshing: null, asking: null, select() {}, refresh() {}, install() {}, installNeed() {}, connect() {}, connectLine() {}, signIn() {}, openPage() {}, remove() {}, addModel() {}, forget() {}, ...over });
 const notify = (over) => ({ desktop: false, support: "ok", subscribed: false, busy: false, result: "", waiting: 0, toggle() {}, test() {}, ...over });
 
 test("the cache is cleared with one button, which says what stays", () => {
@@ -456,34 +456,58 @@ test("each agent that takes more accounts picks the one new sessions use, and ad
   assert.equal(groups({ rules: [] }), undefined);
 });
 
-test("the agents tab lists the providers the user added, then the ones the app supports; one pressed is managed in place", () => {
+test("the agents tab is one list: what can be used, what is here, and the rest folded; each row has the one thing to do", () => {
   const ran = [];
-  const entry = (key, over) => ({ key, name: key.toUpperCase(), installed: true, install: `install ${key}`, updates: true, updated: "3일 전", installing: false, custom: false, models: [], ...over });
+  const entry = (key, over) => ({ key, name: key.toUpperCase(), connected: true, installed: true, here: false, page: null, need: null, trouble: null, signIns: [], busy: null,
+    install: `install ${key}`, updates: true, updated: "3일 전", installing: false, custom: false, models: [], ...over });
+  const off = { installed: false, updated: null };
+  const unlisted = { ...off, connected: false, install: null, updates: false };
+  const node = { name: "Node.js", line: "get node", page: "https://node" };
   const list = [
+    entry("kimi", off),
+    entry("codex", { trouble: "signed_out" }),
     entry("claude", { models: [{ value: "opus", name: "Opus", custom: false }, { value: "mine", name: "mine", custom: true }] }),
-    entry("codex", { installed: false }),
-    entry("acme", { install: null, updates: false, custom: true }),
+    entry("qwen", { ...off, need: node }),
+    entry("omp", { install: null, updates: false, custom: true }),
+    entry("gemini", { ...unlisted, name: "Gemini CLI" }),
+    entry("nova", { ...unlisted, here: true }),
+    entry("amp", { ...unlisted, page: "https://amp" }),
   ];
   const record = (name) => (...args) => ran.push([name, ...args]);
-  const ctx = (over) => providers({ list, addable: ["Gemini CLI"], reload: record("reload"), select: record("select"), refresh: record("refresh"), install: record("install"),
-    add: record("add"), remove: record("remove"), addModel: record("addModel"), forget: record("forget"), ...over });
+  const ctx = (over) => providers({ list, ...Object.fromEntries(["find", "setMore", "reload", "select", "refresh", "install", "installNeed", "connect", "connectLine", "signIn", "openPage",
+    "remove", "addModel", "forget"].map((name) => [name, record(name)])), ...over });
   const sectionOf = (p) => buildSettingsDialog(settings({ providers: p })).sections.find((s) => s.id === "agents");
   const groupsOf = (p) => sectionOf(p).groups;
-  // List: the one-line field that adds a provider by its name, then every provider, the added ones first.
-  const [add, rows] = groupsOf(ctx());
-  assert.deepEqual([add.id, add.items[0].placeholder, add.items[0].submit], ["provider-add", "프로바이더 이름", "추가"]);
-  assert.deepEqual(rows.items.map((i) => [i.provider, i.led, i.sub, i.text]), [
-    ["acme", "on", "모델 0개", "3일 전 업데이트"], ["claude", "on", "모델 2개", "3일 전 업데이트"], ["codex", "none", "설치 필요", ""],
+  const shown = (group) => group.items.map((i) => [i.provider, i.led, i.sub, i.action?.label]);
+  const [find, near, rest] = groupsOf(ctx());
+  assert.deepEqual([find.items[0].placeholder, find.items[0].submit], ["프로바이더 이름", undefined]);
+  assert.deepEqual(shown(near), [
+    ["omp", "on", "모델 0개", undefined], ["claude", "on", "모델 2개", "업데이트"], ["codex", "off", "로그인 필요", "로그인"], ["nova", "none", "이 컴퓨터에 있음", "연결"],
   ]);
-  assert.deepEqual(rows.items.map((i) => i.action?.label), [undefined, "업데이트", "설치"], "nothing to install for a provider with no install line");
-  assert.deepEqual(add.items[0].complete, ["Gemini CLI"]);
-  rows.actions[0].run();
-  assert.deepEqual(ran.splice(0), [["reload"]]);
+  assert.deepEqual([rest.title, rest.hint, rest.items.length, rest.actions[0].label], ["더 보기", "4개", 0, "펼치기"]);
+  const open = groupsOf(ctx({ more: true }))[2];
+  assert.deepEqual(shown(open), [["kimi", "none", "설치 필요", "설치"], ["qwen", "none", "Node.js 필요", "Node.js 설치"], ["gemini", "none", "", "연결"], ["amp", "none", "", "공식 페이지"]]);
+  // Each button does its one thing; a row opens a connected provider, and does the button's otherwise.
+  rest.actions[0].run();
+  for (const item of [...near.items.slice(2), ...open.items]) item.action.run();
+  near.items[1].run();
+  open.items[2].run();
+  near.actions[0].run();
+  find.items[0].find("ge");
+  assert.deepEqual(ran.splice(0), [["setMore", true], ["signIn", "codex", undefined], ["connect", "nova"], ["install", "kimi"], ["installNeed", "qwen"], ["connect", "gemini"], ["openPage", "amp"],
+    ["select", "claude"], ["connect", "gemini"], ["reload"], ["find", "ge"]]);
   assert.equal(groupsOf(ctx({ reloading: true }))[1].actions[0].disabled, true);
-  rows.items[1].run();
-  rows.items[2].action.run();
-  add.items[0].save("myagent");
-  assert.deepEqual(ran.splice(0), [["select", "claude"], ["install", "codex"], ["add", "myagent"]]);
+  // Looked for: every match in one card, folded or not; with none, what was typed can be a command.
+  assert.deepEqual(groupsOf(ctx({ query: " Ge" })).slice(1).map((g) => g.items.map((i) => i.provider)), [["gemini"]]);
+  const none = groupsOf(ctx({ query: "foo acp" }));
+  assert.deepEqual([none.length, none[1].items.length, none[1].items[0].label], [2, 1, "foo acp"]);
+  none[1].items[0].action.run();
+  assert.deepEqual(ran.splice(0), [["connectLine", "foo acp"]]);
+  // While it is at it, a row says so; an install's terminal can be seen.
+  const one = (over) => shown(groupsOf(ctx({ list: [entry("x", over)], more: true })).at(-1))[0].slice(1);
+  assert.deepEqual(one({ busy: "connect" }), ["wait", "연결 중…", undefined]);
+  assert.deepEqual(one({ ...off, installing: true }), ["wait", "설치 중", "터미널 보기"]);
+  assert.deepEqual(one({ trouble: "failed" }), ["off", "연결 안 됨", "다시 연결"]);
   // Detail: only the provider's cards stand, a page deeper, with a way back.
   assert.deepEqual(sectionOf(ctx()).page, { id: "list", depth: 0 });
   const { back, ...page } = sectionOf(ctx({ open: "claude" })).page;
@@ -494,7 +518,7 @@ test("the agents tab lists the providers the user added, then the ones the app s
   assert.equal(head.provider, "claude");
   head.back();
   assert.deepEqual(head.actions.map((b) => b.id), ["provider-refresh:claude"], "a provider the app supports cannot go");
-  assert.deepEqual(head.items.map((i) => [i.id, i.text]), [["provider-install:claude", "3일 전 업데이트"]]);
+  assert.deepEqual(head.items.map((i) => [i.label, i.text, i.action.label]), [["업데이트", "3일 전 업데이트", "업데이트"]]);
   assert.deepEqual(models.items.map((i) => [i.id, i.kind, i.action?.id]), [
     ["model:claude/opus", "note", undefined], ["model:claude/mine", "note", "model-forget:claude/mine"], ["model-add:claude", "text", undefined],
   ]);
@@ -504,12 +528,22 @@ test("the agents tab lists the providers the user added, then the ones the app s
   // Asking: the field waits, its button says so.
   const waiting = groupsOf(ctx({ open: "claude", asking: "sonnet" }))[1].items.at(-1);
   assert.deepEqual([waiting.disabled, waiting.submit], [true, "확인 중…"]);
-  // An added provider can go; one not installed has no models card.
-  const acme = groupsOf(ctx({ open: "acme" }))[0];
-  assert.deepEqual(acme.actions.map((b) => b.id), ["provider-refresh:acme", "provider-remove:acme"]);
-  acme.actions[1].run();
-  assert.deepEqual(ran.splice(0), [["remove", "acme"]]);
-  assert.deepEqual(groupsOf(ctx({ open: "codex" })).map((g) => g.id), ["provider:codex"]);
+  // One the user connected can go; one not installed has no models card.
+  const own = groupsOf(ctx({ open: "omp" }))[0];
+  assert.deepEqual([own.actions.map((b) => b.id), own.items.length], [["provider-refresh:omp", "provider-remove:omp"], 0]);
+  own.actions[1].run();
+  assert.deepEqual(ran.splice(0), [["remove", "omp"]]);
+  assert.deepEqual(groupsOf(ctx({ open: "codex" }))[0].items.map((i) => [i.label, i.text, i.action.label]), [["상태", "로그인 필요", "로그인"]]);
+  assert.deepEqual(groupsOf(ctx({ open: "kimi" })).map((g) => g.id), ["provider:kimi"]);
+  // One way to sign in is taken at once; of more, the user picks in the detail.
+  const ways = [{ id: "a", name: "A", description: "first" }, { id: "b", name: "B", description: null }];
+  const signed = (signIns, over) => groupsOf(ctx({ list: [entry("cline", { trouble: "signed_out", signIns })], ...over }));
+  signed(ways.slice(1))[1].items[0].action.run();
+  signed(ways)[1].items[0].action.run();
+  const choice = signed(ways, { open: "cline" })[0].items;
+  assert.deepEqual(choice.map((i) => [i.label, i.hint, i.action?.label]), [["상태", undefined, undefined], ["A", "first", "로그인"], ["B", undefined, "로그인"]]);
+  choice[2].action.run();
+  assert.deepEqual(ran.splice(0), [["signIn", "cline", "b"], ["select", "cline"], ["signIn", "cline", "b"]]);
 });
 
 test("usage poll interval rows collapse when usage.autoPoll is off", () => {

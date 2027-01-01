@@ -47,6 +47,9 @@ struct Start {
     /// The account whose CLI the shell signs in to (its key), for typing an agent's login there.
     #[serde(default)]
     account: Option<String>,
+    /// What its environment gets besides, for a sign-in typed there.
+    #[serde(default)]
+    env: Vec<(String, String)>,
 }
 
 /// `app_update`: the release to get; none, the latest. A client of another version sends `{}`.
@@ -432,8 +435,19 @@ struct AgentKey {
 }
 
 #[derive(Deserialize)]
-struct AgentName {
-    name: String,
+struct AgentSignIn {
+    agent: String,
+    /// The id of one of the ways it listed.
+    way: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum AgentAdd {
+    /// One the ACP registry lists, by its id.
+    Listed(String),
+    /// Any other, by the command line that starts it.
+    Line(String),
 }
 
 #[derive(Deserialize)]
@@ -448,13 +462,32 @@ fn agent_registry(core: &Core) -> Answer {
     let agents = core.agents.providers();
     let rules: std::collections::BTreeMap<String, Value> = core.agents.runtime().adapters().into_iter()
         .filter_map(|a| Some((a.key.clone(), xhana_rule(&a, agents.iter().find(|p| p.key == a.key)?)?))).collect();
-    ok(json!({ "agents": agents, "options": core.agents.cached_options(), "deletes": core.agents.cached_deletes(), "rules": rules, "last_used": core.agents.last_used() }))
+    let path = core.agents.runtime().path();
+    let needs: std::collections::BTreeMap<String, Value> = core.agents.runtime().adapters().into_iter()
+        .filter_map(|a| Some((a.key.clone(), need(a.need(&path)?)))).collect();
+    let troubles = core.agents.troubles();
+    let sign_ins: std::collections::BTreeMap<&String, Value> = troubles.keys().map(|key| (key, core.agents.runtime().sign_in_ways(key).iter()
+        .map(|way| json!({ "id": way.id, "name": way.name, "description": way.description })).collect())).collect();
+    ok(json!({ "agents": agents, "troubles": troubles, "sign_ins": sign_ins, "needs": needs, "options": core.agents.cached_options(), "deletes": core.agents.cached_deletes(), "rules": rules, "last_used": core.agents.last_used() }))
 }
+
+/// How long the user may take to sign in where the agent sent them.
+const SIGN_IN_WITHIN: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// Agents are looked up again where a new terminal finds programs: one may have been installed since.
 fn look_again(core: &Core) {
     let runtime = core.agents.runtime();
-    runtime.set_path(local_shell::path_now(&runtime.path()));
+    let (known, now) = (runtime.path(), local_shell::path_now(&runtime.path()));
+    if now != known {
+        runtime.set_path(now);
+        agents_changed(core);
+        core.publish("agent-catalog-changed", Access::Device(Scope::View), Value::Null);
+    }
+}
+
+/// A program to install first, as a screen offers it.
+pub(crate) fn need(need: acp_runtime::Need) -> Value {
+    json!({ "name": need.name, "line": need.line, "page": need.page })
 }
 
 /// Every client hears that the agents, or what they offer, changed.
@@ -824,7 +857,7 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
                 None => Vec::new(),
                 Some(key) => core.agents.account_env(key).ok_or_else(|| json!("NO_ACCOUNT"))?,
             };
-            let env: Vec<(&str, &str)> = env.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect();
+            let env: Vec<(&str, &str)> = env.iter().chain(&a.env).map(|(name, value)| (name.as_str(), value.as_str())).collect();
             let started = core.terminal.start(&a.tab, a.shell.as_deref(), a.cols, a.rows, a.directory.as_deref(), &env).map_err(|e| json!(e))?;
             if started {
                 core.publish("terminal-identity-changed", Access::Device(Scope::View), json!(a.tab));
@@ -931,16 +964,33 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             let a: AgentSetting = args(a)?;
             done(core.runtime.block_on(core.agents.set_option(&a.tab, &a.id, a.value)))
         }
-        // What the app keeps of the ACP registry: every agent's icon, and the names that can be added.
+        // What the app keeps of the ACP registry: every agent's icon, and the agents not connected yet.
         "agent_catalog" => ok(crate::agent_catalog::view(core)),
         "agent_catalog_refresh" => {
             look_again(core);
             done(core.runtime.block_on(crate::agent_catalog::refresh(core)))
         }
-        // An agent of the ACP registry added by its name; the answer is its key.
+        // An agent the app starts from now on; the answer is its key.
         "agent_add" => {
-            let name = args::<AgentName>(a)?.name;
-            ok(core.runtime.block_on(crate::agent_catalog::add(core, &name))?)
+            look_again(core);
+            ok(match args(a)? {
+                AgentAdd::Listed(id) => crate::agent_catalog::add(core, &id),
+                AgentAdd::Line(line) => crate::agent_catalog::add_line(core, &line),
+            }?)
+        }
+        // A sign-in the agent sees to itself, which waits for the user; or what to type in a terminal for one.
+        "agent_sign_in" => {
+            let AgentSignIn { agent, way } = args(a)?;
+            let ways = core.agents.runtime().sign_in_ways(&agent);
+            let way = ways.iter().find(|w| w.id == way).ok_or_else(|| json!("no_sign_in"))?;
+            if let Some(terminal) = &way.terminal {
+                return ok(json!({ "command": local_shell::command_line(&terminal.command), "env": terminal.env }));
+            }
+            let signed = async { tokio::time::timeout(SIGN_IN_WITHIN, core.agents.runtime().sign_in(&agent, &way.id)).await };
+            match core.runtime.block_on(signed) {
+                Ok(signed) => done(signed.map_err(|e| json!(e))),
+                Err(_) => Err(json!("sign_in")),
+            }
         }
         "agent_remove" => done(crate::agent_catalog::remove(core, &args::<AgentKey>(a)?.agent)),
         // A model ID typed in, asked of the agent as typed: the model it says it is on, or its refusal.
@@ -1486,7 +1536,7 @@ mod tests {
         }
         assert_eq!(crate::access("agent_identities"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("agent_activities"), Some(Access::Device(Scope::View)));
-        for name in ["agent_start", "agent_open_history", "agent_prepare", "agent_resume", "agent_prompt", "agent_cancel", "agent_permission", "agent_answer", "agent_set_config", "agent_refresh_options", "agent_schedule_retry", "agent_catalog_refresh", "agent_add", "agent_remove", "agent_try_model"] {
+        for name in ["agent_start", "agent_open_history", "agent_prepare", "agent_resume", "agent_prompt", "agent_cancel", "agent_permission", "agent_answer", "agent_set_config", "agent_refresh_options", "agent_schedule_retry", "agent_catalog_refresh", "agent_add", "agent_remove", "agent_sign_in", "agent_try_model"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)), "{name}");
         }
         assert_eq!(crate::access("save_settings"), Some(Access::Device(Scope::Manage)));

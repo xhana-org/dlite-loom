@@ -104,6 +104,8 @@ pub struct LastUsed {
 const TRY_WITHIN: Duration = Duration::from_secs(40);
 /// How long a probed agent has to connect: one started through `npx` or `uvx` downloads itself the first time.
 const CONNECT_WITHIN: Duration = Duration::from_secs(90);
+/// How long a connected agent may take to open a session, or say what one offers.
+const SESSION_WITHIN: Duration = Duration::from_secs(20);
 /// The option category of an agent's permission mode (ACP session config `mode`).
 const MODE: &str = "mode";
 /// The mode a seat of the app's own role opens in, whatever the user set for the agent: the first of
@@ -302,6 +304,18 @@ struct Remembered {
 struct Cache {
     path: PathBuf,
     saved: Mutex<Remembered>,
+    /// The agents that did not open a session when last asked.
+    troubles: Mutex<BTreeMap<String, Trouble>>,
+}
+
+/// Why an installed agent cannot be used as it is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Trouble {
+    /// The user has to sign in first.
+    SignedOut,
+    /// It did not connect, or opened no session.
+    Failed,
 }
 
 impl Cache {
@@ -311,8 +325,19 @@ impl Cache {
         }
     }
 
+    /// Keeps how `agent` fared (None: it opened a session). False when that is no news.
+    fn fared(&self, agent: &str, trouble: Option<Trouble>) -> bool {
+        let mut troubles = lock(&self.troubles);
+        let before = match trouble {
+            Some(trouble) => troubles.insert(agent.to_owned(), trouble),
+            None => troubles.remove(agent),
+        };
+        before != trouble
+    }
+
     /// Keeps what `agent` lists in a session of its own: nothing the user set is in it.
     fn list(&self, agent: &str, options: Vec<OptionInfo>) {
+        self.fared(agent, None);
         let option = |name: &str| options.iter().find(|o| is_option(o, name));
         let on = option(MODEL).and_then(|o| if let OptionValue::Choice(on) = &o.current { Some(on.clone()) } else { None });
         let efforts = option(EFFORT).map(|o| o.choices.clone()).unwrap_or_default();
@@ -507,7 +532,7 @@ where
             runtime: Arc::new(runtime),
             root: data.0,
             tabs: Arc::default(),
-            cache: Arc::new(Cache { path, saved: Mutex::new(saved) }),
+            cache: Arc::new(Cache { path, saved: Mutex::new(saved), troubles: Mutex::default() }),
             recent,
             agents_changed: Arc::default(),
             wake: Arc::new(wake),
@@ -613,6 +638,11 @@ where
     /// Whether each agent deletes its own sessions, by agent key, as its last connection said.
     pub fn cached_deletes(&self) -> BTreeMap<String, bool> {
         lock(&self.cache.saved).deletes.clone()
+    }
+
+    /// The installed agents that cannot be used as they are, as they last said.
+    pub fn troubles(&self) -> BTreeMap<String, Trouble> {
+        lock(&self.cache.troubles).clone()
     }
 
     /// A model key read as the agent, model and effort to start on: the agent is the first part and
@@ -2188,21 +2218,33 @@ where
     R: AgentRuntime<Text = String, Directory = Path>,
 {
     let seen = Seen::default();
-    let Ok(Ok((handle, caps))) = tokio::time::timeout(
-        CONNECT_WITHIN,
-        runtime.connect(&agent, None, None, seen.clone()),
-    ).await else {
-        return false;
+    let trouble = |e: Problem| match e {
+        AgentError::SignedOut(_) => Trouble::SignedOut,
+        _ => Trouble::Failed,
+    };
+    let (handle, caps) = match tokio::time::timeout(CONNECT_WITHIN, runtime.connect(&agent, None, None, seen.clone())).await {
+        Ok(Ok(connected)) => connected,
+        // Not installed: nothing was asked.
+        Ok(Err(AgentError::Missing)) => return cache.fared(&agent, None),
+        Ok(Err(e)) => return cache.fared(&agent, Some(trouble(e))),
+        Err(_) => return cache.fared(&agent, Some(Trouble::Failed)),
     };
     let news = cache.connected(&agent, &caps);
-    if caps.session_options {
-        let _ = tokio::time::timeout(Duration::from_secs(10), handle.session_options(&directory)).await;
-    } else if let Ok(Ok(session_id)) = tokio::time::timeout(Duration::from_secs(10), handle.new_session(&directory, None)).await
-        && caps.delete_session
-    {
-        let _ = tokio::time::timeout(Duration::from_secs(5), handle.delete_session(&session_id)).await;
+    let opened = if caps.session_options {
+        tokio::time::timeout(SESSION_WITHIN, handle.session_options(&directory)).await.map(|asked| asked.map(|_| None))
+    } else {
+        tokio::time::timeout(SESSION_WITHIN, handle.new_session(&directory, None)).await.map(|made| made.map(Some))
+    };
+    if let Ok(Ok(Some(session_id))) = &opened && caps.delete_session {
+        let _ = tokio::time::timeout(Duration::from_secs(5), handle.delete_session(session_id)).await;
     }
     drop(handle);
+    let trouble = match opened {
+        Ok(Ok(_)) => None,
+        Ok(Err(e)) => Some(trouble(e)),
+        Err(_) => Some(Trouble::Failed),
+    };
+    let news = cache.fared(&agent, trouble) || news;
     let options = seen.options();
     if options.is_empty() {
         return news;

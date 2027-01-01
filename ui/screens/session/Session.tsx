@@ -29,6 +29,8 @@ export function Session(props: {
   command?: string | null;
   /** The account whose agent CLI the shell starts signed in to. */
   account?: string | null;
+  /** What the shell's environment gets besides. */
+  env?: [string, string][];
   /** The command is done: the shell shows its prompt again (`ok` unless it said the command failed), or has ended. */
   onCommandDone?: (ok: boolean) => void;
   /** The shell printed while the tab is not shown. */
@@ -44,6 +46,7 @@ export function Session(props: {
     anchor: () => root,
     command: () => props.command ?? null,
     account: () => props.account ?? null,
+    env: () => props.env,
     onCommandDone: ok => props.onCommandDone?.(ok),
     onUnseen: () => props.onUnseen?.(),
     previews: props.previews,

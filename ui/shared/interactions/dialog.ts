@@ -122,8 +122,8 @@ export interface TextField {
    * 버튼이나 Enter에만 save하고 칸을 비운다(떠날 때는 저장하지 않는다). */
   submit?: string;
   disabled?: boolean;
-  /** 보내는 칸의 자동완성: 쓴 글로 시작하는 첫 말이 흐리게 이어지고, 보내면 그 말을 보낸다. */
-  complete?: readonly string[];
+  /** 있으면 찾는 칸: 입력 칸만 한 줄로 서고(label은 읽어 주는 이름), 칠 때마다 이것을 부른다(저장하지 않는다). */
+  find?: (text: string) => void;
 }
 
 /** 글 한 줄. label이 있으면 다른 칸처럼 이름 옆에 선다(값 대신 안내). */

@@ -35,6 +35,23 @@ export const sidebar = style({
   fontSize: font.size.xs,
   userSelect: "none",
   "@media": {
+    [responsive.expanded]: {
+      marginLeft: 0,
+      opacity: 1,
+      visibility: "visible",
+      willChange: "margin-left, opacity",
+      transition: `margin-left ${motion.duration.base} ${motion.ease.out}, opacity ${motion.duration.base} ${motion.ease.out}, box-shadow ${motion.duration.base} ${motion.ease.out}, visibility 0s`,
+      selectors: {
+        "[data-sidebar=collapsed] &": {
+          marginLeft: `calc(-1 * ${layout.sidebar} * ${scale})`,
+          opacity: 0,
+          boxShadow: "none",
+          pointerEvents: "none",
+          visibility: "hidden",
+          transition: `margin-left ${motion.duration.base} ${motion.ease.out}, opacity ${motion.duration.base} ${motion.ease.out}, box-shadow ${motion.duration.base} ${motion.ease.out}, visibility 0s linear ${motion.duration.base}`,
+        },
+      },
+    },
     [responsive.drawer]: {
       position: "absolute",
       insetBlock: 0,
@@ -119,12 +136,34 @@ export const navRow = style({
   zIndex: 1,
   display: "flex",
   alignItems: "center",
+  gap: space[1],
   flex: "0 0 auto",
   marginTop: space[3],
   padding: `${space[3]} ${space[3]} ${space[1]}`,
   selectors: {
     [`${windowTop} + &`]: { paddingTop: space[1] },
   },
+});
+
+export const collapseBtn = style({});
+buttonRule(`${navRow} > button.${collapseBtn}`, {
+  ...bareButton,
+  display: "grid",
+  placeItems: "center",
+  width: size[8],
+  height: size[8],
+  flexShrink: 0,
+  borderRadius: radius.lg,
+  color: color.textMuted,
+  transition: `background ${ease}, color ${ease}`,
+  "@media": { [responsive.drawer]: { display: "none" } },
+});
+buttonRule(`${navRow} > button.${collapseBtn}:hover:enabled`, { background: surface.hover, color: color.text });
+buttonRule(`${navRow} > button.${collapseBtn}:focus-visible`, { boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}` });
+globalStyle(`${sidebar}[data-appearance] ${navRow} > button.${collapseBtn} > svg.lucide`, {
+  width: vars.icon.lg,
+  height: vars.icon.lg,
+  transform: "rotate(-90deg)",
 });
 
 export const title = style({
@@ -643,7 +682,20 @@ export const resizeHandle = style({
   border: "none",
   touchAction: "none",
   userSelect: "none",
-  "@media": { [responsive.drawer]: { display: "none" } },
+  "@media": {
+    [responsive.drawer]: { display: "none" },
+    [responsive.expanded]: {
+      transition: `opacity ${motion.duration.fast} ${motion.ease.out}, visibility 0s`,
+      selectors: {
+        "[data-sidebar=collapsed] &": {
+          opacity: 0,
+          pointerEvents: "none",
+          visibility: "hidden",
+          transition: `opacity ${motion.duration.fast} ${motion.ease.out}, visibility 0s linear ${motion.duration.fast}`,
+        },
+      },
+    },
+  },
 });
 globalStyle(`button.${resizeHandle}${resizeHandle}`, {
   padding: 0,

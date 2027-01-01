@@ -1,38 +1,58 @@
-//! What the app keeps of the ACP registry, in one file: the agents that can be added from it, the
-//! ones the user added, and the icon of every agent the app lists. The registry is read on the
+//! What the app keeps of the ACP registry, in one file: the agents it can connect to besides the
+//! built-in ones, the ones the user connected, and the icon of each. The registry is read on the
 //! first start and when the user asks for it again; the rest of it is dropped on the spot, and the
 //! file is read where it is needed, not held.
 
 use crate::{Core, commands};
-use acp_registry::{Entry, Registry};
+use acp_registry::{Entry, Launch, Registry};
 use loom_contract::{Access, Scope};
 use loom_storage_io::Record;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use tokio::task::JoinSet;
 
-/// An agent of the registry that `npx` or `uvx` starts: its id there is its key here.
+/// An agent and the command line that starts it.
 #[derive(Clone, Serialize, Deserialize)]
 struct Listed {
     key: String,
     name: String,
-    icon: Option<String>,
     command: Vec<String>,
     env: Vec<(String, String)>,
+    /// The programs it goes by where the user has installed it.
+    #[serde(default)]
+    programs: Vec<String>,
+    /// Where to get it, for one that nothing fetches: it starts only once it is installed.
+    #[serde(default)]
+    page: Option<String>,
+    /// The user typed its command line; the registry has no say in it.
+    #[serde(default)]
+    typed: bool,
 }
 
 #[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
 struct Catalog {
-    addable: Vec<Listed>,
+    listed: Vec<Listed>,
     added: Vec<Listed>,
     /// SVG by agent key.
     icons: BTreeMap<String, String>,
 }
 
+/// An entry's key here: its id, where the app has no other for it.
+fn key(entry: &Entry) -> &str {
+    acp_runtime::KEYS.iter().find(|(id, _)| *id == entry.id).map_or(entry.id.as_str(), |(_, key)| key)
+}
+
 impl Listed {
+    /// None: it neither can be fetched nor has a download for this system.
     fn of(entry: &Entry) -> Option<Self> {
-        let launch = entry.launch.clone()?;
-        Some(Self { key: entry.id.clone(), name: entry.name.clone(), icon: entry.icon.clone(), command: launch.command, env: launch.env })
+        let (Launch { command, env }, page) = match &entry.launch {
+            Some(launch) => (launch.clone(), None),
+            None => (entry.download.clone()?, Some(entry.page.clone()?)),
+        };
+        let programs = if page.is_some() { command.first().cloned().into_iter().collect() } else { Vec::new() };
+        Some(Self { key: key(entry).to_owned(), name: entry.name.clone(), command, env, programs, page, typed: false })
     }
 
     fn adapter(self) -> acp_runtime::Adapter {
@@ -57,80 +77,130 @@ pub(crate) fn load(core: &Core) {
     core.agents.runtime().set_custom(read(core).added.into_iter().map(Listed::adapter));
 }
 
-/// What a screen needs of it: the icons, and the names that can be added.
+/// What a screen needs of it: the icons, and the agents not connected yet with what each takes.
+/// `here`: installed on this computer already. `page`: nothing fetches it, so it is got there.
 pub(crate) fn view(core: &Core) -> Value {
-    let Catalog { addable, added, icons } = read(core);
-    let names: Vec<_> = addable.iter().filter(|a| added.iter().all(|b| b.key != a.key)).map(|a| &a.name).collect();
-    json!({ "icons": icons, "addable": names })
+    let Catalog { listed, added, icons } = read(core);
+    let path = core.agents.runtime().path();
+    let listed: Vec<_> = listed.into_iter().filter(|a| added.iter().all(|b| b.key != a.key)).map(|a| json!({
+        "key": a.key, "name": a.name, "page": a.page,
+        "here": a.programs.iter().any(|program| acp_runtime::find(program, &path).is_some()),
+        "need": a.command.first().and_then(|program| acp_runtime::need(program, &path)).map(commands::need),
+    })).collect();
+    json!({ "icons": icons, "listed": listed })
 }
 
-/// Reads the registry on the first start alone: until it was read once there are no icons.
+/// Reads the registry on the first start alone: until it was read once nothing is listed.
 pub(crate) async fn first(core: &Core) {
-    if read(core).icons.is_empty() {
+    if read(core).listed.is_empty() {
         let _ = refresh(core).await;
     }
 }
 
-/// Reads the registry again: what can be added, how the added ones start, and the icons. An icon
-/// that could not be read stays as it was.
+/// Reads the registry again: what it lists, how the added ones start, and the icons. An icon that
+/// could not be read stays as it was.
 pub(crate) async fn refresh(core: &Core) -> Result<(), Value> {
     let registry = Registry::new().ok_or_else(|| json!("registry"))?;
     let entries = registry.entries().await.ok_or_else(|| json!("registry"))?;
     let builtin = acp_runtime::builtin();
-    let added = read(core).added;
-    let wanted = builtin.iter().filter_map(|a| Some((a.key.as_str(), a.registry?)))
-        .chain(added.iter().map(|a| (a.key.as_str(), a.key.as_str())));
-    let mut icons = BTreeMap::new();
-    for (key, id) in wanted {
-        let Some(url) = entries.iter().find(|e| e.id == id).and_then(|e| e.icon.as_ref()) else { continue };
-        if let Some(svg) = registry.icon(url).await {
-            icons.insert(key.to_owned(), svg);
+    // One may be listed once more, under an older id: the same program, or the key of another.
+    let known = |entry: &Entry| acp_runtime::KEYS.iter().any(|(_, key)| *key == entry.id) || builtin.iter().any(|a| a.registry == Some(&entry.id) || a.key == entry.id
+        || entry.launch.is_none() && entry.download.as_ref().is_some_and(|d| d.command.first() == a.command.first()));
+    let mut listed = Vec::new();
+    let (mut icons, mut programs) = (JoinSet::new(), JoinSet::new());
+    let mut icon = |key: &str, url: &Option<String>| {
+        if let Some(url) = url.clone() {
+            let (registry, key) = (registry.clone(), key.to_owned());
+            icons.spawn(async move { registry.icon(&url).await.map(|svg| (key, svg)) });
+        }
+    };
+    for entry in &entries {
+        if let Some(own) = builtin.iter().find(|a| a.registry == Some(&entry.id)) {
+            icon(&own.key, &entry.icon);
+        } else if !known(entry) && let Some(agent) = Listed::of(entry) {
+            icon(&agent.key, &entry.icon);
+            if let Some(launch) = entry.launch.clone() {
+                let (registry, key) = (registry.clone(), agent.key.clone());
+                programs.spawn(async move { (key, registry.programs(&launch).await) });
+            }
+            listed.push(agent);
         }
     }
-    let addable: Vec<_> = entries.iter().filter(|e| builtin.iter().all(|a| a.registry != Some(&e.id) && a.key != e.id)).filter_map(Listed::of).collect();
+    let icons: Vec<_> = icons.join_all().await.into_iter().flatten().collect();
+    for (key, names) in programs.join_all().await {
+        if let Some(agent) = listed.iter_mut().find(|a| a.key == key) {
+            agent.programs = names;
+        }
+    }
     change(core, |catalog| {
-        for agent in &mut catalog.added {
-            if let Some(now) = addable.iter().find(|a| a.key == agent.key) {
+        for agent in catalog.added.iter_mut().filter(|a| !a.typed) {
+            if let Some(now) = listed.iter().find(|a| a.key == agent.key) {
                 *agent = now.clone();
             }
         }
-        catalog.addable = addable;
+        catalog.listed = listed;
         catalog.icons.extend(icons);
     })
 }
 
-/// Adds the agent of that name or id, in any case: resolves to its key. `choice` when the app has
-/// it already, `unknown` when the registry lists none.
-pub(crate) async fn add(core: &Core, name: &str) -> Result<String, Value> {
-    let name = name.trim();
-    let is = |key: &str, other: &str| key.eq_ignore_ascii_case(name) || other.eq_ignore_ascii_case(name);
-    if core.agents.providers().iter().any(|p| is(&p.key, &p.name)) {
+/// Connects to the listed agent `key` from now on. `choice` when the app has it already, `unknown`
+/// when it is not listed.
+pub(crate) fn add(core: &Core, key: &str) -> Result<String, Value> {
+    let agent = read(core).listed.into_iter().find(|a| a.key == key).ok_or_else(|| json!("unknown"))?;
+    keep(core, agent)
+}
+
+/// Connects to the agent that `line` starts, known by its program's name. `program` when this
+/// computer has no such program.
+pub(crate) fn add_line(core: &Core, line: &str) -> Result<String, Value> {
+    let command = words(line);
+    let program = command.first().ok_or_else(|| json!("program"))?;
+    if acp_runtime::find(program, &core.agents.runtime().path()).is_none() {
+        return Err(json!("program"));
+    }
+    let name = std::path::Path::new(program).file_stem().and_then(|n| n.to_str()).ok_or_else(|| json!("program"))?.to_owned();
+    // It is the first part of model keys (`/`) and account keys (`:`).
+    let key: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || "-_.".contains(c) { c.to_ascii_lowercase() } else { '-' }).collect();
+    keep(core, Listed { key, name, command, env: Vec::new(), programs: Vec::new(), page: None, typed: true })
+}
+
+fn keep(core: &Core, agent: Listed) -> Result<String, Value> {
+    if core.agents.providers().iter().any(|p| p.key == agent.key) {
         return Err(json!("choice"));
     }
-    if read(core).addable.is_empty() {
-        refresh(core).await?;
-    }
-    let agent = read(core).addable.into_iter().find(|a| is(&a.key, &a.name)).ok_or_else(|| json!("unknown"))?;
-    let icon = match (Registry::new(), &agent.icon) {
-        (Some(registry), Some(url)) => registry.icon(url).await,
-        _ => None,
-    };
     let key = agent.key.clone();
     change(core, |catalog| {
-        catalog.icons.extend(icon.map(|svg| (agent.key.clone(), svg)));
         catalog.added.retain(|a| a.key != agent.key);
         catalog.added.push(agent);
     })?;
     Ok(key)
 }
 
-/// Takes an added agent off the list; a session on it goes on until its agent ends.
-pub(crate) fn remove(core: &Core, key: &str) -> Result<(), Value> {
-    change(core, |catalog| {
-        let had = catalog.added.len();
-        catalog.added.retain(|a| a.key != key);
-        if catalog.added.len() < had {
-            catalog.icons.remove(key);
+/// A command line as its words: spaces part them, double quotes keep them together.
+fn words(line: &str) -> Vec<String> {
+    let (mut words, mut word, mut quoted) = (Vec::new(), None::<String>, false);
+    for c in line.chars() {
+        match c {
+            '"' => { quoted = !quoted; word.get_or_insert_default(); }
+            c if c.is_whitespace() && !quoted => words.extend(word.take()),
+            c => word.get_or_insert_default().push(c),
         }
-    })
+    }
+    words.extend(word);
+    words
+}
+
+/// Takes an added agent off; a session on it goes on until its agent ends.
+pub(crate) fn remove(core: &Core, key: &str) -> Result<(), Value> {
+    change(core, |catalog| catalog.added.retain(|a| a.key != key))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_command_line_is_read_as_its_words() {
+        assert_eq!(super::words("  omp   acp "), ["omp", "acp"]);
+        assert_eq!(super::words(r#""C:\My Tools\a.exe" --x "" b"#), [r"C:\My Tools\a.exe", "--x", "", "b"]);
+        assert!(super::words("  ").is_empty());
+    }
 }

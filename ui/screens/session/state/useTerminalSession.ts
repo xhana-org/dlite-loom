@@ -43,6 +43,7 @@ export interface TerminalSessionOptions {
   command?: () => string | null;
   /** The key of the account whose agent CLI the shell starts signed in to (an account's login). */
   account?: () => string | null;
+  env?: () => [string, string][] | undefined;
   /** The command is done: the shell shows its prompt again (`ok` unless it said the command failed), or has ended. */
   onCommandDone?: (ok: boolean) => void;
   /** The shell printed while the tab is not shown. */
@@ -350,7 +351,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
       revision = 0;
       shell = options.command?.() ? "" : undefined;
       // A view-only device reads the running shell; starting one is input.
-      if (activeHost.canNow("manage")) await start(options.tab(), nextSize, options.directory(), options.account?.(), shell);
+      if (activeHost.canNow("manage")) await start(options.tab(), nextSize, options.directory(), options.account?.(), shell, options.env?.());
       if (disposed) return;
       setLive(() => true);
       resting = false;

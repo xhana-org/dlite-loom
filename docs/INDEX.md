@@ -16,7 +16,7 @@
 /modules/quota : 에이전트별 마지막 사용량 답을 두고 다시 읽을 때를 정함
 /integrations/agent_quota : 각 에이전트 CLI가 이 PC에 둔 정보로 남은 구독 사용량 읽기(토큰은 읽기만)
 /integrations/acp_registry : ACP 레지스트리 읽기(에이전트 목록·npx·uvx 실행 명령·아이콘)
-/integrations/acp_runtime : 공식 ACP Rust SDK로 에이전트 어댑터 시작·연결(src/lib.rs), 내장·사용자 어댑터와 PATHEXT 실행 파일 해석(src/adapters.rs), ACP 메시지 → 계약 업데이트 변환(src/updates.rs), 모의 에이전트 테스트(src/tests.rs)
+/integrations/acp_runtime : 공식 ACP Rust SDK로 에이전트 어댑터 시작·연결(src/lib.rs), 내장·사용자 어댑터와 PATHEXT 실행 파일 해석(src/adapters.rs), ACP 메시지 → 계약 업데이트 변환(src/updates.rs), 모의 에이전트 테스트(src/tests.rs), 먼저 깔 프로그램(src/needs.rs), 로그인 방법(src/sign_in.rs)
 /modules/plugins : 플러그인 manifest·화면·데이터·스크립트 수명, bundled/ 앱에 든 플러그인
 /integrations/script_process : 플러그인 스크립트 실행, 하위 프로세스까지 종료
 /integrations/web_push : Web Push 암호화(RFC 8291)·VAPID 서명(RFC 8292)과 푸시 서비스로만 가는 전송(SSRF 차단)

@@ -5,6 +5,8 @@ export type TerminalRun = {
   command: string;
   /** 이 계정의 에이전트 CLI로 로그인된 셸에서 친다. */
   account?: string;
+  /** 셸의 환경 변수에 더할 것. */
+  env?: [string, string][];
   /** 명령이 끝나 프롬프트가 돌아왔거나, 셸이 끝났거나, 탭이 닫혔을 때 한 번. `ok`: 프롬프트가 돌아왔고 셸이 실패를 알리지 않았다. */
   done?: (ok: boolean) => void;
 };

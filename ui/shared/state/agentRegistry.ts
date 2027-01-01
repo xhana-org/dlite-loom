@@ -1,6 +1,7 @@
 import { createEffect, createSignal } from "solid-js";
-import { addAccount, addAgent, allowXhana, forgetChoice, loadCatalog, loadRegistry, removeAccount, removeAgent, modelKeys, onCatalogChanged, onRegistryChanged, refreshAgentOptions, tryModel, type AgentCatalog, type ConfigOption, type ModelKey, type Registry } from "../../services/agents";
+import { addAccount, addAgent, allowXhana, forgetChoice, loadCatalog, loadRegistry, removeAccount, removeAgent, signInAgent, modelKeys, onCatalogChanged, onRegistryChanged, refreshAgentOptions, tryModel, type AgentCatalog, type ConfigOption, type ModelKey, type Registry } from "../../services/agents";
 import { accountKey, accountName } from "../accounts";
+import { closeDialog } from "../interactions/dialog";
 import { changeSetting } from "./settings";
 import { runInNewTerminal } from "./terminalRun";
 
@@ -8,7 +9,7 @@ import { runInNewTerminal } from "./terminalRun";
 
 const [registry, setRegistry] = createSignal<Registry>();
 export { registry };
-/** Every agent's icon, and the names that can be added: read once, and again when the host says it changed. */
+/** Every agent's icon, and the agents not connected yet: read once, and again when the host says it changed. */
 const [catalog, setCatalog] = createSignal<AgentCatalog>();
 export { catalog };
 
@@ -45,22 +46,36 @@ export async function refreshOptions(agent?: string) {
 const [installs, setInstalls] = createSignal<Readonly<Record<string, () => void>>>({});
 export const installOf = (agent: string) => installs()[agent];
 
-/** Runs `agent`'s install line, for the first time or again to update it, in a new terminal tab behind what is open; once it is done, reads whether
- * the agent is installed, and its options, and keeps the time unless the shell said the line failed. Rejects with `terminal` with no tab to run in; when it is still not found, `install_failed` if the line failed or was cut short, else `install`. */
-export async function installAgent(agent: string, command: string) {
-  const ok = await new Promise<boolean>((done, reject) => {
+/** Runs `line`, which brings what `agent` needs first, in a new terminal tab behind what is open, then looks for `agent` again. Rejects like `installAgent`. */
+export async function installNeed(agent: string, line: string) {
+  const ok = await runFor(agent, line);
+  try {
+    const next = await refreshAgentOptions(agent);
+    setRegistry(() => next);
+    if (!ok) throw "install_failed";
+  } finally { finished(agent); }
+}
+
+/** Runs `line` for `agent` in a new terminal tab; resolves to whether it went well once it is done. */
+function runFor(agent: string, command: string) {
+  return new Promise<boolean>((done, reject) => {
     const show = runInNewTerminal({ command, done });
     if (show) setInstalls(all => ({ ...all, [agent]: show }));
     else reject("terminal");
   });
+}
+const finished = (agent: string) => setInstalls(({ [agent]: _, ...rest }) => rest);
+
+/** Runs `agent`'s install line, for the first time or again to update it, in a new terminal tab behind what is open; once it is done, reads whether
+ * the agent is installed, and its options, and keeps the time unless the shell said the line failed. Rejects with `terminal` with no tab to run in; when it is still not found, `install_failed` if the line failed or was cut short, else `install`. */
+export async function installAgent(agent: string, command: string) {
+  const ok = await runFor(agent, command);
   try {
     const next = await refreshAgentOptions(agent);
     setRegistry(() => next);
     if (!next.agents.find(a => a.key === agent)?.installed) throw ok ? "install" : "install_failed";
     if (ok) await changeSetting("agents.updated", { [agent]: String(Date.now()) });
-  } finally {
-    setInstalls(({ [agent]: _, ...rest }) => rest);
-  }
+  } finally { finished(agent); }
 }
 
 /** Every account of every agent, as the user reads and picks one: `value` its key, `label` its name (`Claude:1`). */
@@ -88,14 +103,25 @@ export async function removeAccountOf(account: string) {
   setRegistry(() => next);
 }
 
-/** Adds an agent of the ACP registry by its name. */
-export async function addProvider(name: string) {
-  const key = await addAgent(name);
+/** Has the app start an agent it did not before; resolves to its key. */
+export async function addProvider(which: Parameters<typeof addAgent>[0]) {
+  const key = await addAgent(which);
   await refreshRegistry();
-  return registry()?.agents.find(a => a.key === key);
+  return key;
 }
 
-/** Takes a provider the user added off the list. */
+/** Signs in to `agent`: with its command line in a new terminal, when the app knows one, else by its way `way`. Then reads its options. */
+export async function signInProvider(agent: string, way?: string) {
+  const command = registry()?.agents.find(a => a.key === agent)?.login;
+  const typed = command ? { command, account: agent } : await signInAgent(agent, way ?? "");
+  if (typed) await new Promise<boolean>((done, reject) => {
+    const show = runInNewTerminal({ ...typed, done });
+    if (show) { closeDialog("settings"); show(); } else reject("terminal");
+  });
+  await refreshOptions(agent);
+}
+
+/** Takes away a provider the user connected. */
 export async function removeProvider(agent: string) {
   await removeAgent(agent);
   await refreshRegistry();

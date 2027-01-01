@@ -29,6 +29,10 @@ export const titleSlot = style({
   minWidth: 0,
   height: "100%",
   overflow: "hidden",
+  transition: `padding-left ${motion.duration.base} ${motion.ease.out}`,
+  selectors: {
+    [`[data-sidebar=collapsed] ${bar}[data-native-controls] &`]: { paddingLeft: "80px" },
+  },
   "@media": {
     [responsive.compact]: {
       selectors: {

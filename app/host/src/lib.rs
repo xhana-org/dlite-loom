@@ -322,7 +322,7 @@ pub fn access(name: &str) -> Option<Access> {
         | "quota_refresh" | "quota_refresh_all" | "git_open" | "git_set_base" | "git_switch" | "git_checkout" | "git_create_branch"
         | "git_stage" | "git_unstage" | "git_discard" | "git_ignore" | "git_commit" | "git_fetch" | "git_remove_worktree"
         | "agent_start" | "agent_open_history" | "agent_prepare" | "agent_resume" | "agent_prompt" | "agent_cancel" | "agent_permission" | "agent_answer" | "agent_set_config"
-        | "agent_forget_choice" | "agent_catalog_refresh" | "agent_add" | "agent_remove" | "agent_try_model" | "agent_allow_xhana" | "agent_attach" | "agent_link" | "agent_refresh_options" | "agent_schedule_retry"
+        | "agent_forget_choice" | "agent_catalog_refresh" | "agent_add" | "agent_remove" | "agent_sign_in" | "agent_try_model" | "agent_allow_xhana" | "agent_attach" | "agent_link" | "agent_refresh_options" | "agent_schedule_retry"
         | "agent_switch_account" | "account_add" | "account_remove" => Access::Device(Manage),
         "runtime_identity" | "runtime_answer" | "app_update" => Access::Device(Manage),
         "app_latest" => Access::Device(View),

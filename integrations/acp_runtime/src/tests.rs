@@ -82,7 +82,14 @@ fn mock() -> impl ConnectTo<Client> {
                     AcpCapabilities::new().load_session(true).prompt_capabilities(PromptCapabilities::new().image(true))
                         .session_capabilities(agent_client_protocol::v1::schema::SessionCapabilities::new()
                             .system_prompt(agent_client_protocol::v1::schema::SessionSystemPromptCapabilities::new())),
-                ))
+                ).auth_methods(vec![AuthMethod::Agent(agent_client_protocol::v1::schema::AuthMethodAgent::new("browser", "Browser"))]))
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |r: AuthenticateRequest, responder, _cx| {
+                assert_eq!(r.method_id, AuthMethodId::new("browser"));
+                responder.respond(agent_client_protocol::v1::schema::AuthenticateResponse::new())
             },
             agent_client_protocol::on_receive_request!(),
         )
@@ -322,6 +329,45 @@ fn an_agent_is_looked_up_and_started_on_the_path_given() {
     assert!(installed());
     let agent = runtime.agent_as("new", None, None).unwrap();
     assert_eq!(agent.config().environment().get("PATH").map(String::as_str), folder.to_str());
+}
+
+#[test]
+fn what_fetches_an_agent_is_needed_only_where_it_is_missing() {
+    let nowhere = "".as_ref();
+    let named = |a: &Adapter| a.need(nowhere).map(|need| (need.name, need.line.is_some()));
+    assert_eq!(named(&adapter("fetched", &["npx", "-y", "x"])), Some(("Node.js", false)), "no package manager to get it with");
+    assert_eq!(named(&adapter("python", &["uvx", "x"])), Some(("uv", true)));
+    assert_eq!(named(&adapter("own", &["own", "acp"])), None);
+    // A built-in one that npm installs, and one with an installer of its own.
+    let of = |key: &str| named(builtin().iter().find(|a| a.key == key).unwrap());
+    assert_eq!(of("minimax").map(|n| n.0), Some("Node.js"));
+    assert_eq!(of("antigravity"), None);
+    let me = std::env::current_exe().unwrap();
+    assert_eq!(adapter("here", &[me.to_str().unwrap()]).need(nowhere), None);
+}
+
+#[tokio::test]
+async fn an_agent_signs_the_user_in_its_own_way() {
+    let (handle, _) = open_with_quota(mock(), Arc::new(Unheard), None).await.unwrap();
+    let ways = sign_in::ways(&adapter("x", &["x"]), &handle.methods);
+    assert_eq!(ways.iter().map(|w| (w.id.as_str(), w.terminal.is_some())).collect::<Vec<_>>(), [("browser", false)]);
+    assert_eq!(handle.sign_in("browser").await, Ok(()));
+}
+
+#[test]
+fn a_sign_in_in_a_terminal_is_a_command_line() {
+    let methods: Vec<AuthMethod> = serde_json::from_value(serde_json::json!([
+        { "id": "a", "name": "A", "type": "terminal", "args": ["--login"], "env": { "MORE": "1" } },
+        { "id": "b", "name": "B", "description": "older", "_meta": { "terminal-auth": { "command": "C:/b.exe", "args": ["login"] } } },
+    ])).unwrap();
+    let agent = Adapter { env: vec![("OWN".into(), "0".into())], ..adapter("x", &["npx", "-y", "@x/y@1"]) };
+    let terminal = |command: &[&str], env: &[(&str, &str)]| Some(Terminal {
+        command: command.iter().map(|w| (*w).to_owned()).collect(),
+        env: env.iter().map(|(n, v)| ((*n).to_owned(), (*v).to_owned())).collect(),
+    });
+    let ways = sign_in::ways(&agent, &methods);
+    assert_eq!(ways[0].terminal, terminal(&["npx", "-y", "@x/y@1", "--login"], &[("OWN", "0"), ("MORE", "1")]));
+    assert_eq!((ways[1].terminal.clone(), ways[1].description.as_deref()), (terminal(&["C:/b.exe", "login"], &[]), Some("older")));
 }
 
 #[test]

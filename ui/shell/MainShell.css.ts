@@ -2,6 +2,7 @@ import { globalStyle, style } from "@vanilla-extract/css";
 import { pull, resizeHandle } from "./sidebar/Sidebar.css";
 import { layout } from "./layout.css";
 import { responsive } from "../shared/tokens/responsive";
+import { glassSurface } from "../shared/tokens/glass";
 import { vars } from "../shared/tokens/theme.css";
 
 const { color, font, radius, contrast, stroke, motion, icon, space, size, zIndex } = vars;
@@ -19,7 +20,15 @@ export const scroll = style({
   selectors: { "[data-carrying] &": { overflow: "visible" } },
 });
 /** Sidebar beside the screens. */
-export const panes = style({ display: "flex", flex: 1, minHeight: 0, position: "relative" });
+export const panes = style({
+  display: "flex",
+  flex: 1,
+  minHeight: 0,
+  position: "relative",
+  "@media": {
+    [responsive.expanded]: { overflowX: "clip" },
+  },
+});
 /** Right column: optional desktop drag strip above the active screen. */
 export const main = style({ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 });
 /** Screen area under the drag strip; anchors the compact drawer trigger below native controls. */
@@ -52,6 +61,37 @@ export const drawerTrigger = style({
   height: size[12],
   color: color.text,
   "@media": { [responsive.expanded]: { display: "none" } },
+});
+export const sidebarReveal = style({
+  position: "absolute",
+  top: `calc(${space[3]} + ${space[3]} + var(${triggerInset}, 0px))`,
+  left: space[3],
+  zIndex: zIndex.above,
+  display: "grid",
+  placeItems: "center",
+  width: size[8],
+  height: size[8],
+  borderRadius: radius.lg,
+  color: color.textMuted,
+  ...glassSurface({ alpha: 0.78, blur: vars.glass.blur.md }),
+  opacity: 0,
+  visibility: "hidden",
+  pointerEvents: "none",
+  transform: `translateX(calc(-1 * ${space[2]})) scale(0.92)`,
+  transition: `opacity ${motion.duration.fast} ${motion.ease.out}, transform ${motion.duration.base} ${motion.ease.out}, background-color ${motion.duration.fast} ${motion.ease.standard}, color ${motion.duration.fast} ${motion.ease.standard}, visibility 0s linear ${motion.duration.base}`,
+  selectors: {
+    "&[data-desktop]": {
+      top: `calc(${space[3]} + ${space[1]} + var(${triggerInset}, 0px))`,
+    },
+    "&[data-visible]": {
+      opacity: 1,
+      visibility: "visible",
+      pointerEvents: "auto",
+      transform: "translateX(0) scale(1)",
+      transition: `opacity ${motion.duration.base} ${motion.ease.out} 60ms, transform ${motion.duration.base} ${motion.ease.out} 60ms, background-color ${motion.duration.fast} ${motion.ease.standard}, color ${motion.duration.fast} ${motion.ease.standard}, visibility 0s`,
+    },
+  },
+  "@media": { [responsive.drawer]: { display: "none" } },
 });
 export const noTab = style({
   height: "100%",
@@ -158,6 +198,19 @@ globalStyle(`${layout} button.${drawerTrigger}[aria-label] > svg.lucide`, {
   width: icon.xl,
   height: icon.xl,
   strokeWidth: 3,
+});
+globalStyle(`${layout} button.${sidebarReveal}`, {
+  padding: 0,
+  borderRadius: radius.lg,
+});
+globalStyle(`${layout} button.${sidebarReveal}:enabled:hover`, {
+  backgroundColor: color.hover,
+  color: color.text,
+});
+globalStyle(`${layout} button.${sidebarReveal}[aria-label] > svg.lucide`, {
+  width: icon.lg,
+  height: icon.lg,
+  transform: "rotate(-90deg)",
 });
 
 globalStyle(`${layout}[data-contrast]`, {

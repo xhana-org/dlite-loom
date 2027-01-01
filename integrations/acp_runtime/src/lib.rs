@@ -3,18 +3,23 @@
 //! Implements `AgentRuntime`; which session to open and what to send is the caller's.
 
 mod adapters;
+mod needs;
 mod quota;
 mod rules;
+mod sign_in;
 mod updates;
 #[cfg(test)]
 mod tests;
 
-pub use adapters::{Adapter, builtin, find};
+pub use adapters::{Adapter, KEYS, builtin, find};
+pub use needs::{Need, need};
+pub use sign_in::{Terminal, Way};
 pub use rules::{CommandRules, RulesError, XHANA_RULE};
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::v1::schema::{
+    AuthCapabilities, AuthMethod, AuthMethodId, AuthenticateRequest, ClientCapabilities,
     CancelNotification, ContentBlock, DeleteSessionRequest, ImageContent, InitializeRequest, LoadSessionRequest,
     NewSessionRequest, PromptRequest, QuotaStatusRequest, QuotaStatusUpdateNotification, RequestPermissionOutcome,
     RequestPermissionRequest, RequestPermissionResponse, ResourceLink, SelectedPermissionOutcome,
@@ -54,6 +59,8 @@ pub struct AcpRuntime {
     xhana: Arc<Mutex<Option<Xhana>>>,
     /// The PATH agents are looked up on and started with; None: the app's own.
     path: Arc<Mutex<Option<OsString>>>,
+    /// How each agent lets the user sign in, as it said on its last connection.
+    ways: Arc<Mutex<HashMap<String, Vec<Way>>>>,
 }
 
 /// What an adapter's environment holds for its agent's `xhana` commands.
@@ -82,6 +89,7 @@ impl AcpRuntime {
             quota_supported: Arc::new(Mutex::new(HashMap::new())),
             xhana: Arc::new(Mutex::new(None)),
             path: Arc::default(),
+            ways: Arc::default(),
         };
         runtime.set_custom(custom);
         runtime
@@ -191,6 +199,18 @@ impl AcpRuntime {
         *lock(&self.xhana) = Some(xhana);
     }
 
+    /// How `key` lets the user sign in, as it said on its last connection.
+    pub fn sign_in_ways(&self, key: &str) -> Vec<Way> {
+        lock(&self.ways).get(key).cloned().unwrap_or_default()
+    }
+
+    /// Has the agent sign the user in by its way `way`, one it sees to itself (most open the
+    /// browser): resolves once it says it is done.
+    pub async fn sign_in(&self, key: &str, way: &str) -> Result<(), Error> {
+        let (handle, _) = self.connect(key, None, None, Unheard).await?;
+        handle.sign_in(way).await
+    }
+
     /// Agents are looked up on `path` and started with it from now on.
     pub fn set_path(&self, path: OsString) {
         *lock(&self.path) = Some(path);
@@ -254,10 +274,18 @@ impl AgentRuntime for AcpRuntime {
 
     fn connect<K: AgentSink>(&self, key: &str, caller: Option<&str>, home: Option<&Path>, sink: K) -> impl Future<Output = Result<(AcpHandle, AgentCapabilities), Error>> + Send {
         let agent = self.agent_as(key, caller, home);
+        let adapter = lock(&self.adapters).iter().find(|a| a.key == key).cloned();
+        let ways = self.ways.clone();
         let key = link_key(key, home);
         let quota_links = self.quota_links.clone();
         let pushed_quota = self.pushed_quota.clone();
-        async move { open_with_quota(agent?, Arc::new(sink), Some((key, quota_links, pushed_quota))).await }
+        async move {
+            let connected = open_with_quota(agent?, Arc::new(sink), Some((key, quota_links, pushed_quota))).await?;
+            if let Some(adapter) = adapter {
+                lock(&ways).insert(adapter.key.clone(), sign_in::ways(&adapter, &connected.0.methods));
+            }
+            Ok(connected)
+        }
     }
 
     fn knows(&self, key: &str) -> bool {
@@ -457,7 +485,9 @@ async fn open_with_quota<T: ConnectTo<Client> + Send + 'static>(
     });
 
     let cx = connected.await.map_err(|_| AgentError::Ended)?.map_err(AgentError::Failed)?;
-    let init = cx.send_request(InitializeRequest::new(ProtocolVersion::V1)).block_task().await.map_err(|e| shared.error(e))?;
+    // A sign-in in a terminal is one the app can give.
+    let can = ClientCapabilities::new().auth(AuthCapabilities::new().terminal(true));
+    let init = cx.send_request(InitializeRequest::new(ProtocolVersion::V1).client_capabilities(can)).block_task().await.map_err(|e| shared.error(e))?;
     let caps = &init.agent_capabilities;
     if caps.quota.is_some()
         && let Some((key, links, _)) = quota_track
@@ -475,7 +505,7 @@ async fn open_with_quota<T: ConnectTo<Client> + Send + 'static>(
         image: caps.prompt_capabilities.image,
         embedded_context: caps.prompt_capabilities.embedded_context,
     };
-    Ok((AcpHandle { cx, sink, shared, session: Mutex::new(None), _close: close }, capabilities))
+    Ok((AcpHandle { cx, sink, shared, session: Mutex::new(None), methods: init.auth_methods, _close: close }, capabilities))
 }
 
 async fn fetch_quota_over<T: ConnectTo<Client> + Send + 'static>(
@@ -539,10 +569,23 @@ pub struct AcpHandle {
     sink: Arc<dyn AgentSink>,
     shared: Arc<Shared>,
     session: Mutex<Option<SessionId>>,
+    /// The ways to sign in it listed.
+    methods: Vec<AuthMethod>,
     _close: oneshot::Sender<()>,
 }
 
+/// Takes the updates of a connection nobody follows.
+struct Unheard;
+
+impl AgentSink for Unheard {
+    fn update(&self, _: AgentUpdate<'_>) {}
+}
+
 impl AcpHandle {
+    async fn sign_in(&self, way: &str) -> Result<(), Error> {
+        self.cx.send_request(AuthenticateRequest::new(AuthMethodId::new(way))).block_task().await.map(|_| ()).map_err(|e| self.shared.error(e))
+    }
+
     fn session(&self) -> Result<SessionId, Error> {
         lock(&self.session).clone().ok_or_else(|| AgentError::Failed("no session".into()))
     }

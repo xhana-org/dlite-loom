@@ -27,7 +27,6 @@ import { responsive } from "../tokens/responsive";
 import { CyclePicker } from "./CyclePicker";
 import { Dropdown } from "./Dropdown";
 import { Led } from "./Led";
-import { InlineGhost } from "./InlineGhost";
 import { MatrixToggle } from "./MatrixToggle";
 import { NumberStepper } from "./NumberStepper";
 import { ProviderIcon } from "./ProviderIcon";
@@ -36,7 +35,6 @@ import { WheelPicker } from "./WheelPicker";
 import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack, type Accessor, type Component } from "solid-js";
 import { closeDialog, openedDialog, type ActionRowField, type ChoiceField, type CountField, type CycleField, type DialogButton, type DialogIcon, type DialogItem, type DialogSection, type MeterField, type NoteField, type OpenDialog, type PictureField, type RowField, type SelectField, type SwitchField, type TextField, type TimeField } from "../interactions/dialog";
 import { dragSource, dropZone } from "../interactions/drag";
-import { handleInlineCompleteKey } from "../interactions/inlineComplete";
 import { attachSheetPull, type SheetPullHandle } from "../interactions/sheetPull";
 import { canPullFrom, followHorizontalDrag, framePull, settlesOpen } from "../interactions/horizontalPull";
 import { moveId } from "../quotaFormat";
@@ -601,55 +599,53 @@ function Time(props:{item:Accessor<TimeField>}) {
 function Text(props:{item:Accessor<TextField>}) {
   let input!:HTMLInputElement;
   const [typed,setTyped] = createSignal("");
-  /** 쓴 글로 시작하는 말의 나머지. */
-  const suggestion = () => {
-    const text = typed();
-    const word = text && props.item().complete?.find(word => word.toLowerCase().startsWith(text.toLowerCase()));
-    return word && word.length > text.length ? { typed: text, completion: word.slice(text.length), accepted: word } : null;
-  };
-  function accept() {
-    const word = suggestion()?.accepted;
-    if(!word)return;
-    input.value = word;
-    setTyped(()=>word);
-    input.focus();
-  }
+  /** 이름 옆이 아니라 한 줄을 혼자 쓰는 칸(보내는 칸, 찾는 칸). */
+  const alone = () => !!(props.item().submit || props.item().find);
+  // 찾는 칸은 밖에서 바뀐 값만 넣는다: 치는 중인 글을 다시 넣으면 한글 조합이 끊긴다.
+  createEffect(() => props.item().find && props.item().value, text => {
+    if(text!==undefined && input.value!==text){ input.value = text; setTyped(()=>text); }
+  });
   function commit() {
     if(input.value.trim()!==props.item().value)props.item().save(input.value.trim());
   }
   /** 보내는 칸: 쓴 것이 있을 때만 보내고 비운다. */
   function send() {
-    const text = suggestion()?.accepted ?? input.value.trim();
+    const text = input.value.trim();
     if(!text || props.item().disabled)return;
     props.item().save(text);
     input.value = "";
     setTyped(()=>"");
   }
   const field = () => (
-    <input ref={input} class={css.textInput} value={props.item().value}
-      aria-labelledby={props.item().submit ? undefined : `field-${props.item().id}`}
-      aria-label={props.item().submit ? props.item().label : undefined}
+    <input ref={input} class={css.textInput} value={props.item().find ? undefined : props.item().value}
+      aria-labelledby={alone() ? undefined : `field-${props.item().id}`}
+      aria-label={alone() ? props.item().label : undefined}
       placeholder={props.item().placeholder} autocomplete="off" autocapitalize="none" disabled={props.item().disabled}
-      onInput={e=>{ const text = e.currentTarget.value; setTyped(()=>text); }}
-      onBlur={()=>{ if(!props.item().submit)commit(); }}
+      onInput={e=>{ const text = e.currentTarget.value; setTyped(()=>text); props.item().find?.(text); }}
+      onBlur={()=>{ if(!alone())commit(); }}
       onKeyDown={e=>{
-        if(e.key==="Enter" && !e.isComposing){ if(props.item().submit)send(); else commit(); }
-        if(handleInlineCompleteKey(e, input, suggestion(), accept))return;
-        if(e.key==="Escape"){ e.stopPropagation(); input.value = props.item().value; setTyped(()=>""); }
+        if(e.key==="Enter" && !e.isComposing){ if(props.item().submit)send(); else if(!alone())commit(); }
+        if(e.key==="Escape" && (!props.item().find || input.value)){
+          e.stopPropagation();
+          // 창이 Escape로 닫히는 것도 막는다: 찾던 글만 지운다.
+          if(props.item().find)e.preventDefault();
+          input.value = props.item().find ? "" : props.item().value;
+          setTyped(()=>"");
+          props.item().find?.("");
+        }
       }}/>
   );
   return (
-    <Show when={props.item().submit} fallback={
+    <Show when={alone()} fallback={
       <Labeled id={props.item().id} label={props.item().label} hint={props.item().hint}>{field()}</Labeled>
-    }>{label=>(
+    }>
       <div class={css.submitRow}>
-        <span class={css.completing}>
-          {field()}
-          <InlineGhost class={css.completion} suggestion={suggestion()} onAccept={accept}/>
-        </span>
-        <button type="button" disabled={!typed().trim() || props.item().disabled} onClick={send}>{label()}</button>
+        {field()}
+        <Show when={props.item().submit}>{label=>
+          <button type="button" disabled={!typed().trim() || props.item().disabled} onClick={send}>{label()}</button>}
+        </Show>
       </div>
-    )}</Show>
+    </Show>
   );
 }
 

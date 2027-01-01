@@ -1,4 +1,4 @@
-import { style } from "@vanilla-extract/css";
+import { globalStyle, style } from "@vanilla-extract/css";
 import { vars } from "../tokens/theme.css";
 
 /** The icon's SVG as a `url()`, set by the component. */
@@ -14,6 +14,13 @@ const box = {
   height: "1em",
   lineHeight: 1,
 } as const;
+
+export const svgIcon = style(box);
+globalStyle(`${svgIcon} svg`, {
+  width: "100%",
+  height: "100%",
+  display: "block",
+});
 
 export const icon = style({ ...box, background: "currentColor", WebkitMask: mask, mask });
 

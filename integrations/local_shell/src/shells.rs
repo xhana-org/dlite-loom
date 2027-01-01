@@ -91,6 +91,20 @@ pub fn quoting(shell: &str) -> fn(&str) -> String {
     find(shell).as_deref().and_then(known).map_or(other, |shell| shell.quote)
 }
 
+/// `words` as the shell that `shell` names reads them: the program, then what it is given.
+pub fn command_line(shell: &str, words: &[String]) -> String {
+    match find(shell).as_deref().and_then(known) {
+        Some(shell) => line(shell, words),
+        None => words.iter().map(|word| quoting(shell)(word)).collect::<Vec<_>>().join(" "),
+    }
+}
+
+fn line(shell: &Known, words: &[String]) -> String {
+    let line = words.iter().map(|word| (shell.quote)(word)).collect::<Vec<_>>().join(" ");
+    // PowerShell reads a quoted word at the start as text, not as a program.
+    if shell.names.contains(&"pwsh") && line.starts_with(['"', '\'']) { format!("& {line}") } else { line }
+}
+
 /// Whether no shell reads anything into `text`, whose characters may be `also` too.
 fn plain(text: &str, also: &[char]) -> bool {
     text.chars().all(|c| c.is_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | '+' | ':' | '%') || also.contains(&c))
@@ -139,6 +153,19 @@ mod tests {
         ] {
             assert_eq!((known(Path::new(name)).unwrap().quote)(path), typed, "{name}");
         }
+    }
+
+    #[test]
+    fn a_command_line_starts_its_program_in_each_shell() {
+        let words = [r"C:\My Tools\a.exe", "-y", "@a/b@1"].map(str::to_owned);
+        for (name, typed) in [
+            ("pwsh", r#"& "C:\My Tools\a.exe" -y "@a/b@1""#),
+            ("cmd", r#""C:\My Tools\a.exe" -y "@a/b@1""#),
+            ("bash", r"'C:\My Tools\a.exe' -y @a/b@1"),
+        ] {
+            assert_eq!(line(known(Path::new(name)).unwrap(), &words), typed, "{name}");
+        }
+        assert_eq!(line(known(Path::new("pwsh")).unwrap(), &words[1..]), r#"-y "@a/b@1""#);
     }
 
     #[test]

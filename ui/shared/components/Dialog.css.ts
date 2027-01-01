@@ -1078,14 +1078,7 @@ export const submitRow = style({
   gap: space[2],
   paddingBlock: space[1.5],
 });
-/** 입력 칸과 그 위에 겹치는 흐린 자동완성 글. */
-export const completing = style({ display: "grid", alignItems: "center", flex: "1 1 auto", minWidth: 0 });
-globalStyle(`${root} ${completing} > input${textInput}`, { gridArea: "1 / 1", width: "100%" });
-export const completion = style({
-  // 입력 칸의 안쪽 여백에 테두리를 더한 자리에서 글이 시작한다.
-  paddingInline: `calc(${space[3]} + ${stroke[1]})`,
-});
-globalStyle(`${completing} > ${completion}`, { whiteSpace: "pre" });
+globalStyle(`${root} ${submitRow} > input${textInput}`, { flex: "1 1 auto", width: "100%", minWidth: 0 });
 // 한 줄 입력칸만 든 카드는 좌우 여백도 좁게(카드 기본보다 2스텝).
 globalStyle(`${card}:has(> ${submitRow}:only-child)`, { paddingInline: space[3] });
 

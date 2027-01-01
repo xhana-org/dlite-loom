@@ -20,6 +20,8 @@ struct Script {
     log: Mutex<Vec<String>>,
     load: bool,
     no_delete: bool,
+    /// It opens no session before the user signs in.
+    signed_out: AtomicBool,
     system_prompt: bool,
     /// The id `new_session` gives; numbered when None.
     session_id: Option<String>,
@@ -140,6 +142,9 @@ impl AgentHandle for FakeHandle {
         }
         let s = self.0.clone();
         async move {
+            if s.signed_out.load(Ordering::SeqCst) {
+                return Err(AgentError::SignedOut("sign in".into()));
+            }
             s.note("new".into());
             lock(&s.mode).clear();
             s.options("fast");
@@ -777,6 +782,22 @@ async fn startup_skips_cached_providers_but_explicit_refresh_still_probes() {
     assert!(script.log().contains(&"connect codex".to_owned()));
     s.probe_installed(&data).await;
     assert_eq!(connects(), 2);
+}
+
+#[tokio::test]
+async fn an_agent_that_opens_no_session_says_why_until_it_does() {
+    let data = folder("troubles");
+    let script = script(true);
+    let s = sessions(&script, &data);
+    script.signed_out.store(true, Ordering::SeqCst);
+    assert!(s.probe_options("claude", &data).await, "news for the screens");
+    assert_eq!(s.troubles().into_iter().collect::<Vec<_>>(), [("claude".to_owned(), crate::Trouble::SignedOut)]);
+    script.signed_out.store(false, Ordering::SeqCst);
+    assert!(s.probe_options("claude", &data).await);
+    assert!(s.troubles().is_empty());
+    // Nothing is said of one that is not installed.
+    s.probe_options("missing", &data).await;
+    assert!(s.troubles().is_empty());
 }
 
 #[tokio::test(start_paused = true)]

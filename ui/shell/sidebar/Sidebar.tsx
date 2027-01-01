@@ -37,6 +37,7 @@ import FolderPlus from "@lucide/solid/icons/folder-plus";
 import Chevron from "@lucide/solid/icons/chevron-right";
 import GitBranch from "@lucide/solid/icons/git-branch";
 import Layers from "@lucide/solid/icons/layers";
+import PanelTopClose from "@lucide/solid/icons/panel-top-close";
 import Plus from "@lucide/solid/icons/plus";
 import SquareTerminal from "@lucide/solid/icons/square-terminal";
 import Bot from "@lucide/solid/icons/bot";
@@ -79,6 +80,10 @@ export function Sidebar(props:{
   screen:Screen;
   mobile:boolean;
   drawerOpen?:boolean;
+  /** Desktop-only: whether the sidebar is collapsed off-screen. */
+  collapsed?:boolean;
+  /** Desktop-only: collapses the sidebar. */
+  onCollapse?:()=>void;
   layout:Layout;
   change:(op:(layout:Layout)=>Layout, options?:{ deleteSessions?:boolean })=>void;
   /** Shows a tab (switches to the session screen). */
@@ -447,7 +452,9 @@ export function Sidebar(props:{
 
   return <>
     <aside ref={el => { aside = el; el.style.setProperty("--sidebar-scale", String(currentScale)); }}
-      id="workspace-list" class={css.sidebar} data-appearance="" aria-label="워크스페이스" onContextMenu={emptyMenu}>
+      id="workspace-list" class={css.sidebar} data-appearance="" aria-label="워크스페이스"
+      inert={props.collapsed && !props.mobile ? true : undefined}
+      onContextMenu={emptyMenu}>
     <svg class={css.logoMark} viewBox={BRAND_LOGO_VIEWBOX} aria-hidden="true">
       <path d={BRAND_LOGO_PATHS[0]} onPointerDown={pressLogo} />
       <path d={BRAND_LOGO_PATHS[1]} onPointerDown={pressLogo} />
@@ -456,7 +463,13 @@ export function Sidebar(props:{
       <div data-tauri-drag-region class={css.windowTop} data-native-controls={nativeWindowControls ? "" : undefined} />
     </Show>
     <Show when={nav()}>
-      {content => <div class={css.navRow}>{content()}</div>}
+      {content => <div class={css.navRow}>
+        {content()}
+        <Show when={!props.mobile && props.onCollapse}>{collapse =>
+          <button type="button" class={css.collapseBtn} aria-label="사이드바 접기" data-tip="사이드바 접기"
+            onClick={() => collapse()()}><PanelTopClose /></button>
+        }</Show>
+      </div>}
     </Show>
     <header class={css.title}>
       <h2><HostPicker /></h2>
@@ -666,6 +679,8 @@ export function Sidebar(props:{
   </aside>
   <button type="button" class={css.resizeHandle} role="separator" aria-orientation="vertical"
     aria-label="사이드바 너비 조정" aria-valuemin={Math.round(MIN_SCALE * 100)} aria-valuemax={Math.round(MAX_SCALE * 100)} aria-valuenow={Math.round(widthScale() * 100)}
+    aria-hidden={props.collapsed && !props.mobile ? "true" : undefined}
+    tabindex={props.collapsed && !props.mobile ? -1 : undefined}
     data-resizing={resizing() ? "" : undefined}
     onPointerDown={startResize} onPointerMove={moveResize} onPointerUp={e => endResize(e)}
     onPointerCancel={e => endResize(e, true)} onLostPointerCapture={e => endResize(e, true)}

@@ -29,6 +29,14 @@ export const OPEN_SOURCE_LICENSES: readonly OpenSourceLicenseEntry[] = [
     note: "Individual glyph sets retain their original licenses (Codicons & Font Awesome CC BY 4.0, Material Design Icons Apache-2.0, Pomicons & Weather Icons SIL OFL 1.1, others MIT).",
   },
   {
+    id: "lobe-icons",
+    name: "Lobe Icons",
+    source: "https://github.com/lobehub/lobe-icons",
+    license: "MIT License",
+    copyright: "Copyright (c) 2023 LobeHub",
+    note: "Used to identify agent and model providers.",
+  },
+  {
     id: "vscode-symbols",
     name: "Symbols (vscode-symbols)",
     source: "https://github.com/miguelsolorio/vscode-symbols",

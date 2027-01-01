@@ -48,6 +48,7 @@ import { setAddingHost } from "../shared/state/hostNavigation";
 import { appUpdate, followAppUpdate } from "../shared/state/appUpdate";
 import { responsive } from "../shared/tokens/responsive";
 import Menu from "@lucide/solid/icons/text-align-start";
+import PanelTopOpen from "@lucide/solid/icons/panel-top-open";
 import Settings from "@lucide/solid/icons/settings";
 import Smartphone from "@lucide/solid/icons/smartphone";
 import { StatusBar } from "./footer/StatusBar";
@@ -64,6 +65,18 @@ import { BUILTIN, setBuiltinRunner } from "../shared/state/builtinRole";
 
 const SkillBake = lazy(() => import("../screens/skillBake/SkillBake"), { export: "SkillBake" });
 
+const SIDEBAR_COLLAPSED_KEY = "loom.sidebarCollapsed";
+function readSidebarCollapsed(): boolean {
+  try { return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1"; }
+  catch { return false; }
+}
+function writeSidebarCollapsed(collapsed: boolean) {
+  try {
+    if (collapsed) localStorage.setItem(SIDEBAR_COLLAPSED_KEY, "1");
+    else localStorage.removeItem(SIDEBAR_COLLAPSED_KEY);
+  } catch {}
+}
+
 /** Shown when workspaces.json cannot be read; nothing is saved then (the host owns the real starter). */
 const PREVIEW_LAYOUT: Layout = {
   workspaces: [{ id: "w1", name: "", folder: null, collapsed: false, tabs: [{ id: "t1", kind: "agent" }], active: "t1" }],
@@ -76,6 +89,11 @@ export function MainShell(props: { splash: JSX.Element }) {
   const [mobile, setMobile] = createSignal(compact.matches);
   const drawerQuery = window.matchMedia(responsive.drawer);
   const [drawerMode, setDrawerMode] = createSignal(drawerQuery.matches);
+  const [sidebarCollapsed, setSidebarCollapsed] = createSignal(readSidebarCollapsed());
+  function setDesktopSidebarCollapsed(collapsed: boolean) {
+    setSidebarCollapsed(() => collapsed);
+    writeSidebarCollapsed(collapsed);
+  }
   const [layout, setLayout] = createSignal<Layout | null>(null);
   const presetOfTab = (tab: string) => { const l = layout(); return presetOf(l ? tabs.ownerOf(l, tab)?.id : undefined); };
   startPresets();
@@ -447,10 +465,13 @@ export function MainShell(props: { splash: JSX.Element }) {
     onDragOver={e => e.preventDefault()}
     onDrop={e => { e.preventDefault(); }}>
     <div ref={panes} class={css.panes} data-drawer={drawer.open() ? "open" : undefined} data-pull={drawer.pulling() ? "" : undefined}
+      data-sidebar={!drawerMode() && sidebarCollapsed() ? "collapsed" : undefined}
       onTouchStart={drawer.begin} onTouchMove={drawer.move} onTouchEnd={drawer.end} onTouchCancel={drawer.end}>
       <div ref={drawer.shadeRef} class={css.shade} onClick={dismiss} />
       <Show when={layout()}>{current =>
-        <Firewall label="워크스페이스"><Sidebar screen={screen()} mobile={drawerMode()} drawerOpen={drawer.open()} layout={current()} change={change} openTab={openTab}
+        <Firewall label="워크스페이스"><Sidebar screen={screen()} mobile={drawerMode()} drawerOpen={drawer.open()}
+          collapsed={!drawerMode() && sidebarCollapsed()} onCollapse={() => setDesktopSidebarCollapsed(true)}
+          layout={current()} change={change} openTab={openTab}
           nav={<ScreenNav screen={screen()} select={value => { setScreen(() => value); }} />}
           footer={<>
             <ScreenPager screen={screen()} select={value => { setScreen(() => value); }} />
@@ -472,6 +493,15 @@ export function MainShell(props: { splash: JSX.Element }) {
           <Show when={drawerMode() && !drawer.open()}>
             <button type="button" class={css.drawerTrigger} aria-label="워크스페이스" aria-expanded="false"
               aria-controls="workspace-list" onClick={drawer.show}><Menu /></button>
+          </Show>
+          <Show when={!drawerMode()}>
+            <button type="button" class={css.sidebarReveal} data-desktop={desktop ? "" : undefined}
+              data-visible={sidebarCollapsed() ? "" : undefined}
+              aria-label="사이드바 펼치기" data-tip="사이드바 펼치기"
+              aria-expanded={sidebarCollapsed() ? "false" : "true"} aria-controls="workspace-list"
+              aria-hidden={sidebarCollapsed() ? undefined : "true"}
+              tabindex={sidebarCollapsed() ? undefined : -1}
+              onClick={() => setDesktopSidebarCollapsed(false)}><PanelTopOpen /></button>
           </Show>
           <div class={css.scroll}>
         <div ref={terminalBox} hidden={screen() !== "session"} class={css.sessionPane} data-drawer-surface="">
@@ -496,6 +526,7 @@ export function MainShell(props: { splash: JSX.Element }) {
                   compact={mobile()} previews={previews}
                   command={commands()[tab]?.command ?? null}
                   account={commands()[tab]?.account ?? null}
+                  env={commands()[tab]?.env}
                   onCommandDone={ok => commandDone(tab, ok)}
                   onUnseen={() => dot(tab, "done")} /></Firewall>
               </Show>;

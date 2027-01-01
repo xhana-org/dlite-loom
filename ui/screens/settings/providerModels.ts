@@ -9,21 +9,26 @@ import {
   catalog,
   forget,
   installAgent,
+  installNeed,
   installOf,
   optionOf,
   refreshOptions,
   registry,
   removeProvider,
+  signInProvider,
 } from "../../shared/state/agentRegistry";
 
 const PROBLEMS: Record<string, string> = {
-  unknown: "추가할 수 있는 프로바이더가 아니에요. 이름을 확인해 주세요.",
+  unknown: "목록에서 찾지 못했어요. 프로바이더 목록을 새로고침한 뒤 다시 해 주세요.",
+  program: "이 명령의 프로그램을 이 컴퓨터에서 찾지 못했어요. 명령을 확인하거나 먼저 설치해 주세요.",
+  no_sign_in: "앱에서 로그인할 수 없는 프로바이더예요. 그 프로그램에서 직접 로그인한 뒤 모델 목록을 새로고침해 주세요.",
+  sign_in: "로그인이 끝나지 않았어요. 다시 해 주세요.",
   registry: "프로바이더 목록을 받지 못했어요. 인터넷 연결을 확인한 뒤 다시 해 주세요.",
   choice: "이미 있는 프로바이더예요.",
   missing: "이 프로바이더는 설치되어 있지 않아요.",
   terminal: "설치할 터미널 탭을 열지 못했어요. 워크스페이스를 하나 연 뒤 다시 해 주세요.",
   install_failed: "설치 명령이 실패했거나 도중에 끝났어요. 터미널 탭에서 오류를 확인한 뒤 다시 해 주세요.",
-  install: "설치 명령은 끝났지만 프로그램을 찾지 못했어요. 터미널 탭에서 결과를 보고, 설치됐으면 앱을 다시 켜 주세요.",
+  install: "설치 명령은 끝났지만 프로그램을 찾지 못했어요. 터미널 탭에서 결과를 보고, 설치됐으면 프로바이더 목록을 새로고침해 주세요.",
 };
 /** Why a step failed: a code of ours, or what the agent said (an `AgentProblem`). */
 function reason(e: unknown) {
@@ -35,9 +40,17 @@ const [open, setOpen] = createSignal<string | null>(null);
 const [reloading, setReloading] = createSignal(false);
 const [refreshing, setRefreshing] = createSignal<string | null>(null);
 const [asking, setAsking] = createSignal<string | null>(null);
+const [query, setQuery] = createSignal("");
+const [more, setMore] = createSignal(false);
+/** What the user has providers doing now, by key. */
+const [busy, setBusy] = createSignal<Readonly<Record<string, "connect" | "sign_in">>>({});
 
 /** The settings window opens on the list. */
-export const resetProviderModels = () => setOpen(() => null);
+export function resetProviderModels() {
+  setOpen(() => null);
+  setQuery(() => "");
+  setMore(() => false);
+}
 
 /** The agents tab's providers and models, read from the registry; `fail` says why a step did not happen,
  * and `allowed` says (through `fail`) when this device may not change them. */
@@ -55,11 +68,23 @@ export function providerModels(fail: (text: string) => void, allowed: () => bool
     setRefreshing(() => agent);
     try { await refreshOptions(agent); } finally { setRefreshing(() => null); }
   };
-  return {
-    list: (known?.agents ?? []).map((a) => ({
+  const during = async (agent: string, what: "connect" | "sign_in", act: () => Promise<unknown>) => {
+    if (busy()[agent]) return;
+    setBusy((all) => ({ ...all, [agent]: what }));
+    try { await act(); } finally { setBusy(({ [agent]: _, ...rest }) => rest); }
+  };
+  const openPage = (url: string | undefined | null) => { if (url) window.open(url, "_blank", "noopener,noreferrer"); };
+  const connected = (known?.agents ?? []).map((a) => ({
       key: a.key,
       name: a.name,
+      connected: true,
       installed: a.installed,
+      here: false,
+      page: null,
+      need: known?.needs[a.key] ?? null,
+      trouble: known?.troubles[a.key] ?? null,
+      signIns: a.login ? [] : known?.sign_ins[a.key] ?? [],
+      busy: busy()[a.key] ?? null,
       install: a.install,
       updates: a.updates,
       updated: a.updated ? ago(a.updated, now) : null,
@@ -71,8 +96,18 @@ export function providerModels(fail: (text: string) => void, allowed: () => bool
         description: c.description,
         custom: !!c.custom,
       })),
-    })),
-    addable: catalog()?.addable ?? [],
+    }));
+  const listed = (catalog()?.listed ?? []).filter((a) => connected.every((b) => b.key !== a.key)).map((a) => ({
+    ...a, connected: false, installed: false, trouble: null, signIns: [], busy: busy()[a.key] ?? null,
+    install: null, updates: false, updated: null, installing: !!installOf(a.key), custom: false, models: [],
+  }));
+  const entry = (agent: string) => [...connected, ...listed].find((a) => a.key === agent);
+  return {
+    list: known ? [...connected, ...listed] : [],
+    query: query(),
+    find: (text) => { fail(""); setQuery(() => text); },
+    more: more(),
+    setMore: (next) => setMore(() => next),
     reloading: reloading(),
     reload: () => run(async () => {
       setReloading(() => true);
@@ -81,7 +116,7 @@ export function providerModels(fail: (text: string) => void, allowed: () => bool
     open: open(),
     refreshing: refreshing(),
     asking: asking(),
-    select: (agent) => { fail(""); setOpen(() => agent); },
+    select: (agent) => { fail(""); setQuery(() => ""); setOpen(() => agent); },
     refresh: (agent) => run(() => refresh(agent)),
     install: (agent) => {
       const terminal = installOf(agent);
@@ -89,12 +124,21 @@ export function providerModels(fail: (text: string) => void, allowed: () => bool
       const command = known?.agents.find((a) => a.key === agent)?.install;
       if (command) run(() => installAgent(agent, command));
     },
-    add: (name) => run(async () => {
-      const added = await addProvider(name);
-      if (!added) return;
-      setOpen(() => added.key);
-      if (added.installed) await refresh(added.key);
+    installNeed: (agent) => {
+      const need = entry(agent)?.need;
+      if (need?.line) { const { line } = need; run(() => installNeed(agent, line)); } else openPage(need?.page);
+    },
+    connect: (agent) => run(() => during(agent, "connect", async () => {
+      if (!entry(agent)?.connected) await addProvider({ listed: agent });
+      await refreshOptions(agent);
+    })),
+    connectLine: (line) => run(async () => {
+      const key = await addProvider({ line });
+      setQuery(() => "");
+      await during(key, "connect", () => refreshOptions(key));
     }),
+    signIn: (agent, way) => run(() => during(agent, "sign_in", () => signInProvider(agent, way))),
+    openPage: (agent) => openPage(entry(agent)?.page),
     remove: (agent) => run(async () => {
       await removeProvider(agent);
       if (open() === agent) setOpen(() => null);

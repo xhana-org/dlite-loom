@@ -114,10 +114,16 @@ export type AgentInfo = { key:string; name:string; installed:boolean; install:st
 export type XhanaRule = { present:boolean; file:string; rule:string };
 /** What the user last used: models, newest first, and the role last started with (`standalone` for none; null before the first start). */
 export type LastUsed = { models:ModelKey[]; role:string|null };
+/** Why an installed agent cannot be used as it is, as it last said. */
+export type Trouble = "signed_out" | "failed";
+/** A way an agent lets the user sign in. */
+export type SignIn = { id:string; name:string; description:string|null };
+/** A program to install before an agent: the line that does it (null: none for this computer), and the maker's page. */
+export type Need = { name:string; line:string|null; page:string };
 /** The agents the app starts, each one's settings as its last session reported them, whether each deletes its own
  * sessions as its last connection said (absent: not connected to yet), the rules file of each that keeps one,
- * and what the user last used. */
-export type Registry = { agents:AgentInfo[]; options:Record<string, ConfigOption[]>; deletes:Record<string, boolean>;
+ * and what the user last used. `troubles`: the installed ones that did not open a session, and `sign_ins` how each of them signs in; `needs`: what the others wait for. */
+export type Registry = { agents:AgentInfo[]; troubles:Record<string, Trouble>; sign_ins:Record<string, SignIn[]>; needs:Record<string, Need>; options:Record<string, ConfigOption[]>; deletes:Record<string, boolean>;
   rules:Record<string, XhanaRule>; last_used:LastUsed };
 /** A setting for a new session: `option` is an option's id, or its category (`model`, `thought_level`). */
 export type Setting = { option:string; value:OptionValue };
@@ -131,19 +137,24 @@ export const modelKeys = (keys:string[]) => call<ModelKey[]>("model_keys",{keys}
 /** The model to open on for a role that prefers `keys` (none: any role); null with nothing to go by. */
 export const modelPick = (keys:string[]) => call<ModelKey|null>("model_pick",{keys});
 export const refreshAgentOptions = (agent?:string, directory?:string|null) =>
-  call<Registry>("agent_refresh_options",{agent:agent||undefined,directory:directory??undefined});
+  call<Registry>("agent_refresh_options",{agent:agent||undefined,directory:directory??undefined},"extended");
 export const onRegistryChanged = (changed:()=>void) => listen<unknown>("agent-registry-changed",changed);
 /** On the user's yes: adds the rule that lets `xhana` run without asking to the agent's rules file. */
 export const allowXhana = (agent:string) => call<Registry>("agent_allow_xhana",{agent});
 export const forgetChoice = (agent:string, id:string, value:string) => call<Registry>("agent_forget_choice",{agent,id,value});
-/** What the host keeps of the ACP registry: each agent's icon (SVG, by key), and the names that can be added. */
-export type AgentCatalog = { icons:Record<string,string>; addable:string[] };
+/** An agent of the ACP registry the app is not connected to. `here`: the user has installed it already.
+ * `page`: where to get it, for one that nothing fetches (null: it is fetched as it connects). */
+export type ListedAgent = { key:string; name:string; page:string|null; here:boolean; need:Need|null };
+/** What the host keeps of the ACP registry: each agent's icon (SVG, by key), and the agents not connected yet. */
+export type AgentCatalog = { icons:Record<string,string>; listed:ListedAgent[] };
 export const loadCatalog = () => call<AgentCatalog>("agent_catalog");
 /** Reads the ACP registry again. */
 export const refreshCatalog = () => call<void>("agent_catalog_refresh");
 export const onCatalogChanged = (changed:()=>void) => listen<unknown>("agent-catalog-changed",changed);
-/** Adds an agent of the ACP registry by its name; resolves to its key. */
-export const addAgent = (name:string) => call<string>("agent_add",{name});
+/** Has the app start an agent from now on: one the registry lists, or any by the command line that starts it. Resolves to its key. */
+export const addAgent = (which:{ listed:string } | { line:string }) => call<string>("agent_add",which);
+/** Signs in to the agent by one of its ways: resolves once the user is through it (on the desktop), or to what to type in a terminal for it. */
+export const signInAgent = (agent:string, way:string) => call<{ command:string; env:[string,string][] }|null>("agent_sign_in",{agent,way},"extended");
 export const removeAgent = (agent:string) => call<void>("agent_remove",{agent});
 /** Asks `agent` for a model by its ID as typed. Resolves to the model it says it is on, offered from then on;
  * rejects with the agent's refusal (an `AgentProblem`), and nothing is kept. */

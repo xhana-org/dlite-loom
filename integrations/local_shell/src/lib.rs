@@ -138,6 +138,11 @@ pub fn quote_paths(shell: &str, paths: &[std::path::PathBuf]) -> Result<String, 
     if line.is_empty() { Err("drop") } else { Ok(line) }
 }
 
+/// A command line as the shell an app's own terminal tab opens reads it.
+pub fn command_line(words: &[String]) -> String {
+    shells::command_line("", words)
+}
+
 #[test]
 fn dropped_paths_are_one_line_and_control_characters_are_refused() {
     let line = |paths: &[&str]| quote_paths("", &paths.iter().map(std::path::PathBuf::from).collect::<Vec<_>>());
