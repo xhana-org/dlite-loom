@@ -1,4 +1,5 @@
 kind = "Command"
+all = true
 
 [[commands]]
 id = "talk"
@@ -9,5 +10,5 @@ id = "askuser"
 inline = true
 
 [[commands]]
-id = "plugin"
+id = "extension"
 inline = true

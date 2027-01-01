@@ -135,6 +135,8 @@ struct Placing {
     place: Option<String>,
     scope: Option<String>,
     role: Option<String>,
+    #[serde(default)]
+    agent: Vec<String>,
 }
 
 fn refusal(code: &'static str, detail: &str) -> Value {
@@ -150,12 +152,18 @@ fn role_named(core: &Core, tab: &str, word: &str) -> Result<Option<String>, Valu
     roles.into_iter().find(|role| role == word).map(Some).ok_or_else(|| refusal("NO_ROLE", word))
 }
 
+/// A specific role in the caller's preset (never `all`).
+fn specific_role(core: &Core, tab: &str, word: &str) -> Result<String, Value> {
+    let roles = core.presets.roles(&core.agents.preset_of(tab).map_err(refused)?);
+    roles.into_iter().find(|role| role == word).ok_or_else(|| refusal("NO_ROLE", word))
+}
+
 /// What `word`, when one is said, names; `code` refuses one that names nothing.
 fn named<T: serde::de::DeserializeOwned>(word: Option<&str>, code: &'static str) -> Result<Option<T>, Value> {
     word.map(|word| serde_json::from_value(json!(word)).map_err(|_| refusal(code, word))).transpose()
 }
 
-/// Places a plugin for the sessions the caller says, or turns it off for them, as the session it works for has it.
+/// Places a plugin on screen (or background) and optionally grants/revokes a specific role's agent access in the preset.
 fn place(core: &Core, tab: &str, a: &Placing) -> Answer {
     use loom_workspace::{Refused, Scope, Wish};
     let name = a.plugin.strip_prefix(PLUGINS).unwrap_or(&a.plugin);
@@ -164,13 +172,13 @@ fn place(core: &Core, tab: &str, a: &Placing) -> Answer {
         return Err(refusal("NOT_INSTALLED", name));
     }
     let state = core.scripts.state(name);
+    let agent_roles: Vec<String> = a.agent.iter().map(|word| specific_role(core, tab, word)).collect::<Result<_, _>>()?;
     let wish = Wish {
         name,
         side: named(a.place.as_deref(), "NO_PLACE")?,
         has_view: shelf.has_view(name),
         reach: named::<Span>(a.scope.as_deref(), "NO_SCOPE")?,
         role: a.role.as_deref().map(|word| role_named(core, tab, word)).transpose()?,
-        used: core.presets.plugins().iter().any(|p| p.name == name),
         at: crate::now_ms(),
     };
     let changed = crate::pins::change(core, None, |layout, pins| {
@@ -178,16 +186,25 @@ fn place(core: &Core, tab: &str, a: &Placing) -> Answer {
         let here = layout.root_of(tab).ok_or_else(|| code("NO_SEAT"))?;
         pins.grant(wish, here, &home).map_err(|why| match why {
             Refused::NotPlaced => refusal("NOT_PLACED", name),
-            Refused::Role => refusal("WHICH_ROLE", name),
             Refused::Taken(there) => refusal("PLACE_TAKEN", ["name", "path", "url", "kind"].iter().find_map(|key| there[key].as_str()).unwrap_or_default()),
         })
     });
     let (_, pin) = changed.map_err(|failed| refusal("NO_RECORD", failed))??;
-    // Placed for a role, it is one of those the role uses.
-    if pin.on && a.role.is_some() && !matches!(pin.audience.scope, Scope::Session(_)) {
+    // Update the preset's `.plugins.toml` only for roles explicitly passed via `--agent`.
+    if !agent_roles.is_empty() {
         let preset = core.agents.preset_of(tab).map_err(refused)?;
-        let listed = core.presets.list_plugin(&preset, pin.audience.role.as_deref(), name).map_err(|failed| refusal("NO_RECORD", failed))?;
-        if let Some(revision) = listed {
+        let mut last_revision = None;
+        for role in &agent_roles {
+            let edited = if pin.on {
+                core.presets.list_plugin(&preset, role, name)
+            } else {
+                core.presets.unlist_plugin(&preset, role, name)
+            }.map_err(|failed| refusal("NO_RECORD", failed))?;
+            if edited.is_some() {
+                last_revision = edited;
+            }
+        }
+        if let Some(revision) = last_revision {
             core.publish("presets-changed", loom_contract::Access::Device(loom_contract::Scope::View), json!(revision));
         }
     }
@@ -197,9 +214,15 @@ fn place(core: &Core, tab: &str, a: &Placing) -> Answer {
         Scope::Workspace(_) => "this workspace",
         Scope::All => "all workspaces",
     };
+    let agent_note = if agent_roles.is_empty() {
+        String::new()
+    } else if pin.on {
+        format!(", agent access: {}", agent_roles.join(", "))
+    } else {
+        format!(", agent access removed: {}", agent_roles.join(", "))
+    };
     let lines = [
-        Some(format!("{name}: {where_to} in {sessions}, for {}", pin.audience.role.as_deref().unwrap_or("every role"))),
-        (pin.on && !state.known).then(|| "Next: the app tells the user of this new plugin; its scripts run and agents read it once they let it.".into()),
+        Some(format!("{name}: {where_to} in {sessions}, screen: {}{agent_note}", pin.audience.role.as_deref().unwrap_or("all"))),
         state.problem.filter(|_| pin.on).map(|why| format!("Its plugin.toml cannot be used: {why}.")),
     ];
     Ok(Value::String(lines.into_iter().flatten().collect::<Vec<_>>().join("\n")))

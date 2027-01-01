@@ -167,12 +167,9 @@ pub struct Preset {
     pub(crate) plugins: IndexMap<String, PluginList>,
     #[serde(default)]
     pub(crate) models: IndexMap<String, ModelList>,
-    /// What the plugins on where a seat is say to it, by name, and those there for its session alone, which it
-    /// reads listed or not: only in the copy that bakes (`fill_plugins`).
+    /// What the approved plugins on this computer say to agents, by name: filled into the copy that bakes (`fill_plugins`).
     #[serde(skip)]
     pub(crate) guides: IndexMap<String, Doc>,
-    #[serde(skip)]
-    pub(crate) given: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) edges: Vec<Edge>,
 }
@@ -183,6 +180,9 @@ pub struct Preset {
 pub(crate) struct CommandList {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) position: Option<Point>,
+    /// Every shipped command is always included, including commands added in later builds.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) all: bool,
     #[serde(default)]
     pub(crate) commands: IndexMap<String, Doc>,
 }

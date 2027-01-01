@@ -34,7 +34,17 @@ impl Preset {
     }
 
     /// Gives each command its lists name the words the app tells it in, where the list has none of its own.
+    /// Lists with `all = true` automatically include every shipped command (non-inline unless overridden).
     pub(crate) fn fill_commands(&mut self, told: &IndexMap<String, Doc>) {
+        for list in self.commands.values_mut().filter(|list| list.all) {
+            let mut merged = IndexMap::new();
+            for (id, doc) in told {
+                let entry = list.commands.shift_remove(id).unwrap_or_else(|| Doc { inline: false, ..doc.clone() });
+                merged.insert(id.clone(), entry);
+            }
+            merged.extend(list.commands.drain(..));
+            list.commands = merged;
+        }
         for (doc, told) in self.listed_commands(told) {
             if doc.description.is_empty() { doc.description = told.description.clone(); }
             if doc.blocks.is_empty() { doc.blocks = told.blocks.clone(); }
@@ -46,6 +56,11 @@ impl Preset {
         for (doc, told) in self.listed_commands(told) {
             if json!(doc.description) == json!(told.description) { doc.description = Default::default(); }
             if json!(doc.blocks) == json!(told.blocks) { doc.blocks.clear(); }
+        }
+        for list in self.commands.values_mut().filter(|list| list.all) {
+            list.commands.retain(|id, doc| {
+                !told.contains_key(id) || doc.inline || !doc.description.is_empty() || !doc.blocks.is_empty() || !doc.settings.is_unset()
+            });
         }
     }
 

@@ -4,7 +4,7 @@ use crate::Core;
 use loom_contract::{Access, Scope as Level};
 use loom_storage_io::{AppData, Record, Revision};
 use loom_plugins::Placed;
-use loom_workspace::{Audience, Here, Layout, Pin, Pins, Scope, Side};
+use loom_workspace::{Audience, Layout, Pin, Pins, Scope, Side};
 use serde_json::json;
 
 fn layout(data: &AppData) -> Result<Layout, &'static str> {
@@ -27,15 +27,6 @@ fn gone(data: &AppData, pin: &Pin) -> bool {
 fn present(data: &AppData) -> Result<(Pins, Vec<(usize, Pin)>), &'static str> {
     let (away, here): (Vec<_>, Vec<_>) = kept(data)?.0.into_iter().enumerate().partition(|(_, pin)| gone(data, pin));
     Ok((Pins(here.into_iter().map(|(_, pin)| pin).collect()), away))
-}
-
-/// The plugins shown to the seat of `role` on `tab`.
-pub(crate) fn placed(data: &AppData, tab: &str, role: &str) -> skill_bake::Placed {
-    let (Ok(layout), Ok((pins, _))) = (layout(data), present(data)) else { return Default::default() };
-    layout.here(tab).map(|here| {
-        let here = Here { role: Some(role), ..here };
-        skill_bake::Placed { on: pins.plugins(here), given: pins.given(here) }
-    }).unwrap_or_default()
 }
 
 /// The workspace tab `tab` is in.
@@ -69,11 +60,10 @@ pub(crate) fn reread(core: &Core) {
     }
 }
 
-/// The present pins before and after a change, and what the change answered.
+/// The present pins after a change, and what the change answered.
 struct Edited<T> {
     revision: u64,
-    layout: Layout,
-    before: Pins,
+    #[cfg(test)]
     after: Pins,
     answer: T,
 }
@@ -83,10 +73,11 @@ struct Edited<T> {
 fn edit<T, E>(data: &AppData, record: &Revision, on: Option<u64>, change: impl FnOnce(&Layout, &mut Pins) -> Result<T, E>) -> Result<Result<Edited<T>, E>, &'static str> {
     let layout = layout(data)?;
     let mut answer = None;
-    let mut both = (Pins::default(), Pins::default());
+    #[cfg(test)]
+    let mut saved = Pins::default();
     let write = || {
         let (before, away) = present(data)?;
-        let mut after = before.clone();
+        let mut after = before;
         let refused = answer.insert(change(&layout, &mut after)).is_err();
         if refused {
             return Err("REFUSED");
@@ -98,7 +89,8 @@ fn edit<T, E>(data: &AppData, record: &Revision, on: Option<u64>, change: impl F
             whole.0.insert(at.min(whole.0.len()), pin);
         }
         data.access(Record::Pins, |path| local_files::write_app_json(path, &whole))?;
-        both = (before, after);
+        #[cfg(test)]
+        { saved = after; }
         Ok(())
     };
     let kept = match on {
@@ -107,28 +99,19 @@ fn edit<T, E>(data: &AppData, record: &Revision, on: Option<u64>, change: impl F
     };
     match (kept, answer) {
         (_, Some(Err(refused))) => Ok(Err(refused)),
-        (Ok(revision), Some(Ok(answer))) => Ok(Ok(Edited { revision, layout, before: both.0, after: both.1, answer })),
+        (Ok(revision), Some(Ok(answer))) => Ok(Ok(Edited { revision, #[cfg(test)] after: saved, answer })),
         (Err(failed), _) => Err(failed),
         (Ok(_), None) => Err("WRITE"),
     }
 }
 
-/// Changes the record (`edit`), tells the screens, and has each seat that shows other plugins by it read its
-/// documents again. Answers the new version with what `change` did.
+/// Changes the record (`edit`), tells the screens, and settles scripts. Answers the new version with what `change` did.
 pub(crate) fn change<T, E>(core: &Core, on: Option<u64>, change: impl FnOnce(&Layout, &mut Pins) -> Result<T, E>) -> Result<Result<(u64, T), E>, &'static str> {
     let edited = match edit(&core.data(), &core.pins, on, change)? {
         Ok(edited) => edited,
         Err(refused) => return Ok(Err(refused)),
     };
     core.publish("pins-changed", Access::Device(Level::View), json!(edited.revision));
-    for (tab, _, role) in core.agents.seated() {
-        let Some(here) = edited.layout.here(&tab) else { continue };
-        let here = Here { role: Some(&role), ..here };
-        let (before, after) = (edited.before.plugins(here), edited.after.plugins(here));
-        if before != after {
-            core.agents.reread_by(&tab);
-        }
-    }
     core.scripts.soon();
     Ok(Ok((edited.revision, edited.answer)))
 }

@@ -170,8 +170,6 @@ struct Bake {
     key: String,
     preset: skill_bake::Preset,
     path: String,
-    /// Where the role is read: the plugins placed there are its own.
-    workspace: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -723,13 +721,7 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         "preset_plugins" => ok(core.presets.plugins()),
         "bake" => {
             let a: Bake = args(a)?;
-            let placed = a.workspace.and_then(|workspace| {
-                let (_, pins) = crate::pins::read(core).ok()?;
-                // A plugin list is read by the role it is stacked on.
-                let role = a.preset.role_of(&a.path);
-                Some(skill_bake::Placed { on: pins.plugins(loom_workspace::Here { session: None, workspace: &workspace, role: Some(&role) }), ..Default::default() })
-            });
-            done(core.presets.preview(&a.key, &a.preset, &a.path, placed.unwrap_or_default()))
+            done(core.presets.preview(&a.key, &a.preset, &a.path))
         }
         "presets" => done(presets(core)),
         "apply_preset" => {

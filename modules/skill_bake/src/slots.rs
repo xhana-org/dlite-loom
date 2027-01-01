@@ -69,7 +69,6 @@ pub(crate) fn attached<'a>(p: &'a Preset, n: &Node<'a>) -> Vec<Node<'a>> {
         if let Some(entry) = p.node("entry") {
             paths.extend(attached(p, &entry).into_iter().map(|node| node.path));
         }
-        paths.extend(p.given.iter().map(|name| format!("{PLUGINS}{name}")));
     }
     let mut list: Vec<Node<'a>> = Vec::new();
     for node in paths.iter().filter_map(|path| p.node(path)) {

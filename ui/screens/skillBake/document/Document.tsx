@@ -21,7 +21,6 @@ import * as css from "./Document.css";
 import { DocumentPage, MetaField } from "./DocumentPage";
 import { PluginListPage, PluginPage } from "./PluginPage";
 import { shownWorkspace } from "../../../shared/state/presets";
-import { pluginsOf } from "../../../shared/state/pins";
 import { RoleModels } from "./RoleModels";
 import { SourceView } from "../../session/SourcePreview";
 import { isAbsolute } from "../../session/preview/markdownFile";
@@ -177,7 +176,7 @@ function Editor(props: { id: string }) {
     const preset = w.capture();
     if (!at(preset, id)) return;
     try {
-      const next = await bake(w.presetKey(), preset, id, shownWorkspace()?.id);
+      const next = await bake(w.presetKey(), preset, id);
       if (ticket !== revision || w.page?.path !== id) return;
       setResult(() => next);
       setError(() => (next?.issues.length ? "연결 또는 문서 값을 확인하세요" : ""));
@@ -186,7 +185,7 @@ function Editor(props: { id: string }) {
     }
   }
 
-  createEffect(() => [w.state.revision, preview(), inactive(), shownWorkspace()?.id, pluginsOf(props.id).join()], () => {
+  createEffect(() => [w.state.revision, preview(), inactive()], () => {
     const timer = setTimeout(() => void refresh(), 50);
     return () => clearTimeout(timer);
   });

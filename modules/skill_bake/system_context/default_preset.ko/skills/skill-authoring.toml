@@ -4,183 +4,147 @@ description = { text = "스킬 빌드법. 스킬 프리셋(`.loom`과 노드 `.t
 [[blocks]]
 title = { text = "스킬 빌드법" }
 body = { text = """
-프리셋은 폴더 하나다. 노드마다 `.toml` 한 장이 글과 설정을 갖고, `pipeline.loom`이 좌표·스택·연결을 갖는다.
+스킬 프리셋은 폴더 하나다. 노드마다 `.toml` 파일 한 장이 내용과 설정을 담고, `pipeline.loom`이 노드의 배치·스택·연결을 정의한다. 명세에 없는 필드는 앱이 읽지 않고 다음 저장 때 사라진다.
 """ }
 
 [[blocks]]
-title = { text = "1. 구조" }
-body = { text = """
-| 파일 | 노드 (`kind`) | 담는 것 |
-|---|---|---|
-| `pipeline.loom` | | 좌표, 스택, 연결 |
-| `entry.toml` | `Entry` | 모든 역할의 공통 규칙 |
-| `roles/<id>.toml` | `Role` | 역할의 상시 책임과 규칙 |
-| `roles/<id>.commands.toml` | `Command` | 역할이 쓰는 `xhana` 명령 |
-| `roles/<id>.plugins.toml` | `Plugin` | 역할이 쓰는 플러그인의 폴더 이름 |
-| `roles/<id>.modelPref.toml` | `Model` | 역할을 열 때 추천할 모델 키 |
-| `skills/<id>.toml` | `Skill` | 필요할 때 읽는 작업 절차 |
-| `docs/<id>.toml` | `Docs` | 참고 정보와 사용자 문서의 경로(`path`) |
-
-- 노드의 경로는 파일 위치의 `/`를 `.`으로 바꾼 것이다: `roles/worker.commands.toml` → `roles.worker.commands`.
-- `id`는 `^[a-z][a-z0-9-]{0,63}$`.
-- 에이전트는 자기 역할에 이어진 노드만 읽는다. 상위 문서에는 `description` 한 줄이 실리므로 **언제 읽는지**를 적는다.
-""" }
-
-[[blocks]]
-title = { text = "2. 명세" }
+title = { text = "1. 파일 구조와 `kind`" }
 body = { text = '''
-명세에 없는 필드는 앱이 읽지 않고, 다음 저장 때 사라진다. 쓰지 않는 필드는 생략한다.
+| 파일 | `kind` | 역할 및 허용 필드 |
+|---|---|---|
+| `pipeline.loom` | — | 프리셋 `name`·`description`, 노드 `position`·`stack`, `edges` |
+| `entry.toml` | `Entry` | 모든 역할의 공통 규칙. `blocks`, `[settings]` (`description` 금지) |
+| `roles/<id>.toml` | `Role` | 역할의 책임·규칙. `description`, `blocks`, `[settings]` |
+| `skills/<id>.toml` | `Skill` | 필요할 때 `xhana read`로 읽는 절차. `description`, `blocks`, `[settings]` |
+| `docs/<id>.toml` | `Docs` | 참고 문서·외부 파일 경로. `description`, `path`, `blocks`, `[settings]` |
+| `roles/<id>.commands.toml` | `Command` | 역할이 쓰는 `xhana` 명령 목록. `all`, `[[commands]]`만 허용 |
+| `roles/<id>.plugins.toml` | `Plugin` | 역할이 쓰는 플러그인 폴더 이름 목록. `plugins`만 허용 |
+| `roles/<id>.modelPref.toml` | `Model` | 역할 추천 모델 목록. `modelPref`만 허용 |
 
+- **저장 위치:** `<앱 데이터 폴더>/sources/presets/<프리셋 키>/` (Windows: `%APPDATA%\xhana.dlightloom\sources\presets\<프리셋 키>\`). 이 폴더 아래에 프리셋 폴더를 두면 앱이 직접 읽는다.
+- **노드 경로:** 파일 경로에서 `.toml`을 떼고 `/`를 `.`으로 바꾼다 (`roles/worker.commands.toml` → `roles.worker.commands`).
+- **`<id>` 규칙:** `^[a-z][a-z0-9-]{0,63}$`.
+- **리스트 노드(`Command`·`Plugin`·`Model`):** `description`·`blocks`·`settings`를 넣으면 거부된다. 역할 귀속은 파일명이 아니라 `stack`으로 결정되며, 루트(`commands.toml` 등)나 번호 접미사(`roles/<id>.commands-2.toml`)도 쓸 수 있다.
+''' }
+
+[[blocks]]
+title = { text = "2. 연결과 주입 방식 (`pipeline.loom`)" }
+body = { text = '''
 ```toml
-# pipeline.loom
 name = "기본"
+description = "프리셋 한 줄 설명"
 edges = [
-    ["entry:8", "roles.worker:1"],
-    ["roles.worker", "roles.reviewer", 9],
+    ["entry", "roles.orchestrator"],
+    ["roles.orchestrator", "roles.worker", 8],
 ]
 
 [nodes.entry]
-position = [159, 6]
+position = [160, 0]
 
-[nodes."roles.worker"]
-position = [358, 119]
+[nodes."roles.orchestrator"]
+position = [160, 150]
 stack = [
-    "roles.worker.commands",
-    "roles.worker.modelPref",
-    "skills.report",
-    "roles.worker.plugins",
+    "roles.orchestrator.commands",
+    "skills.delegate",
+    "docs.guide",
+    "roles.orchestrator.plugins",
 ]
 
-[nodes."roles.reviewer"]
-position = [-45, 118]
+[nodes."roles.worker"]
+position = [360, 150]
+stack = ["roles.worker.commands", "roles.worker.modelPref"]
 ```
 
-- **`stack`:** 역할에는 스킬, docs, 커맨드·플러그인·모델 노드를, 스킬에는 docs를 쌓는다. 쌓인 노드는 좌표가 없고 순서만 있다. 커맨드·플러그인·모델 노드는 역할 하나에 하나씩이고 다른 역할과 함께 쓰지 않는다.
-- **`edges`:** 한 줄이 연결 하나다. `"경로:포트"` 두 개이고 앞뒤에 뜻이 없다. 포트는 생략할 수 있다.
-  - `entry`와 역할: 사용자가 그 역할로 대화를 시작할 수 있다.
-  - 역할과 역할: 서로 대화하고 생성할 수 있다. 끝의 숫자는 왕복 한도(1~100, 기본 5)다.
-  - `entry`·역할·스킬과 스킬·docs: 쌓은 것처럼 읽는다. `entry`는 `stack` 대신 이것을 쓴다. 스킬끼리는 잇지 않는다.
-- 스킬, 문서, 명령, 플러그인, 통신, 지시의 목록은 앱이 제목과 안내를 붙여 본문 뒤에 싣는다. 덧붙일 말은 노드의 `blocks`에 쓴다.
-- **`position`:** 홀로 선 노드의 `[x, y]`. 생략하면 `[0, 0]`이다. 카드 간격은 가로 185, 세로 150 이상, 쌓은 것마다 34를 더한다.
+### 연결 규칙
+- **`stack`:** 노드 아래에 붙여 종속시킨다(쌓인 노드는 `position` 불필요).
+  - `Entry`: `Skill`, `Docs` (여기에 붙은 문서는 프리셋의 **모든 역할에 공통 상속**)
+  - `Role`: `Skill`, `Docs`, `Command`, `Plugin`, `Model` (`Command`·`Plugin`·`Model`은 `edges` 불가, 역할당 종류별 최대 1개, 다른 역할과 공유 불가)
+  - `Skill`: `Docs`
+- **`edges`:** `["경로", "경로"]` (앞뒤 순서 무관, 포트 `:0~11`는 캔버스 연결점으로 생략 가능).
+  - `Entry` ↔ `Role`: 사용자가 해당 역할로 새 대화를 시작할 수 있음.
+  - `Role` ↔ `Role`: 두 역할이 서로 대화·생성할 수 있음. 세 번째 숫자는 왕복 한도(`1~100`, 생략 시 `5`). 역할은 간선으로 연결된 역할과 자기 자신끼리만 통신한다.
+  - `Entry`·`Role`·`Skill` ↔ `Skill`·`Docs`: `stack`과 동일하게 문서를 붙임(`Skill`끼리는 연결 불가).
+- **`position`:** 홀로 서는 노드의 `[x, y]` 좌표(생략 시 `[0, 0]`). 겹치지 않게 가로 200·세로 150 이상 간격으로 배치한다.
 
-```toml
-# entry.toml
-kind = "Entry"
+### 에이전트 주입 방식
+세션이 시작될 때 에이전트는 **`entry` 본문 + 자기 `Role` 본문 + `inline = true` 커맨드 전문**을 받고, 그 뒤에 아래 목록이 자동 부착된다.
+- **Skills / Docs / `inline = false` 커맨드:** `description` 한 줄만 노출되며, 필요할 때 `xhana read <경로>`로 전문을 읽는다. 따라서 `description`에는 **언제 읽는지**를 적는다.
+- **배치된 Plugins:** 접근 가능한 플러그인이 있을 때만 진입점(`xhana read plugin`) 1줄이 노출된다. 에이전트는 `xhana read plugin`으로 목록·설명을 확인한 뒤 `xhana read plugins.<이름>`으로 전문을 읽는다.
+- **Communication:** `Role ↔ Role` 간선으로 연결된 상대 역할의 `description`, 상대 역할의 `modelPref`, 내 역할의 `messageLang`·`messageFormat`이 자동 주입된다.
+- **Instructions:** `thinking` 설정이 있으면 생각하는 언어 지시가 붙는다.
+''' }
 
 [[blocks]]
-title = { text = "공통 규칙" }
-body = { text = """
-- 요청범위에 필요한 문서만 read한다.
-""" }
-```
-
+title = { text = "3. 노드 `.toml` 작성법" }
+body = { text = '''
+### 문서 노드 (`Entry`·`Role`·`Skill`·`Docs`)
 ```toml
-# roles/worker.toml
 kind = "Role"
-description = { text = "일반적인 조사,구현 작업을 위임받고 수행하는 범용 에이전트" }
+description = { text = "작업을 위임받아 구현하는 범용 워커", en = "General-purpose worker that implements delegated tasks" }
 
 [settings]
+thinking = "English"
 messageLang = "English"
 messageFormat = "md"
-thinking = "English"
 
 [[blocks]]
 title = { text = "역할" }
-body = { text = "위임 받은 작업을 수행하고 위임 대상에게 결과를 보고한다." }
+body = { text = "위임받은 작업을 수행하고 결과를 보고한다." }
 ```
 
-`skills/<id>.toml`과 `docs/<id>.toml`도 `kind`만 다르고 모양이 같다. docs에는 `path`를 더 적을 수 있다.
-
-```toml
-# docs/api-guide.toml
-kind = "Docs"
-description = { text = "API를 추가하거나 바꾸기 전에 읽는다." }
-path = 'C:\Users\me\Documents\api-guide.pdf'
-```
-
-- **`path`:** 사용자의 컴퓨터에 있는 문서의 절대 경로. 에이전트가 `xhana read docs.<id>`를 하면 `blocks` 뒤에 이 경로가 실리고, 문서는 에이전트가 직접 연다. 역슬래시가 있으면 작은따옴표로 감싼다. 생략하면 앱이 앱 데이터에 빈 `<id>.md`를 만들고 그 경로를 적어 넣는다. 내보낸 파일에는 빠진다.
-
-- **글:** `{ text, en }`. `en`은 선택이고, 있으면 에이전트가 이것을 읽는다. `text`를 고치면 `en`도 고치거나 지운다.
+- **글 (`Words`):** `{ text = "..." }` 또는 `{ text = "...", en = "..." }`. `text`가 항상 원본(진실)이고 `en`은 `text`의 영문 번역본(선택)이다. `en`이 있으면 에이전트는 `text` 대신 `en`을 읽으므로, `en`은 반드시 `text`에 맞춰 작성하고 `text`를 고치면 `en`도 함께 고치거나 지운다(`text` 없이 `en`만 쓰면 오류).
+- **`Docs`의 `path`:** 문서 파일의 절대 경로 또는 워크스페이스 기준 상대 경로(Windows 경로는 작은따옴표 `'C:\...'` 사용). `xhana read docs.<id>` 시 경로가 실리며, 256 KiB 이하 텍스트 파일이면 앱이 본문 내용까지 실시간으로 이어 붙여 준다. 생략하면 앱이 빈 `<id>.md`를 자동 생성한다.
 - **`[settings]`**
 
-| 필드 | 노드 | 값 |
+| 필드 | 대상 `kind` | 값 |
 |---|---|---|
-| `thinking` | `entry`, 역할, 스킬, docs | 생각하는 언어 |
-| `messageLang` | 역할 | 다른 에이전트에게 쓰는 언어 |
-| `messageFormat` | 역할 | `md`(기본) `inline` `yaml` `txt` `json` |
-| `notifyDone` | 역할 | `true`면 턴이 끝날 때 사용자에게 알린다 |
-| `peerRoundTrips` | 역할 | 같은 역할끼리의 왕복 한도 |
-| `messageDirectory` | `entry` | 파일로 주고받는 메시지의 폴더 |
+| `thinking` | `Entry`, `Role`, `Skill`, `Docs` | 생각하는 언어 |
+| `messageLang` | `Role` | 다른 에이전트에게 쓰는 언어 |
+| `messageFormat` | `Role` | `md`(기본), `inline`, `yaml`, `txt`, `json` (`inline` 외에는 파일로 전달) |
+| `notifyDone` | `Role` | `true`면 턴 종료 시 사용자 알림 |
+| `peerRoundTrips` | `Role` | 같은 역할 워커끼리의 왕복 한도(`1~100`) |
+| `messageDirectory` | `Entry` | 파일 전달 메시지 저장 폴더 |
 
+### 리스트 노드 (`Command`·`Plugin`·`Model`)
 ```toml
-# roles/worker.commands.toml
+# Command — id만 적으면 내장 명세 사용, description·blocks를 적으면 해당 항목만 덮어씀
 kind = "Command"
+# all = true  # 모든 내장 명령을 상시 포함(기본 점진적 공개, 아래 [[commands]]로 inline 등 개별 지정 가능)
 
 [[commands]]
 id = "talk"
 inline = true
 
 [[commands]]
-id = "quota"
-description = { text = "에이전트별 사용량과 리셋까지 남은 시간을 본다." }
-blocks = [
-    { title = { text = "quota" }, body = { text = "xhana quota" } },
-]
+id = "custom-cmd"
+description = { text = "커스텀 명령 설명" }
+blocks = [{ title = { text = "사용법" }, body = { text = "..." } }]
 ```
 
-`id`만 적으면 앱에 든 그 명령의 명세가 실린다. `description`이나 `blocks`를 적으면 적은 것만 바뀐다. 앱에 없는 명령은 둘 다 적는다. `inline = true`면 앱이 명령의 전문을 역할 문서와 함께 싣는다.
+- **내장 커맨드 확인:** 사용 가능한 내장 커맨드 `id`와 상세 스펙은 자기 역할에 제공된 커맨드 목록(`xhana read commands.<id>`)을 직접 읽어 확인한 뒤, 새 역할에 필요한 `id`만 골라 넣는다.
+- `inline = true`면 명령 전문이 역할 문서에 함께 주입되고, 생략(`false`)하면 `xhana read commands.<id>`로 필요할 때만 읽는다.
 
 ```toml
-# roles/worker.plugins.toml
+# Plugin
 kind = "Plugin"
 plugins = ["next-task"]
 ```
 
 ```toml
-# roles/worker.modelPref.toml
+# Model — 문자열 또는 { key, note } 객체. 사용자가 준 모델 키만 사용
 kind = "Model"
-modelPref = ["claude/opus/high"]
+modelPref = [
+    "claude/opus/high",
+    { key = "claude/sonnet", note = "빠른 단순 수정" },
+]
 ```
-
-모델 키는 `에이전트/모델[/강도]`이고, 사용자가 주었거나 기존 파일에 있는 것만 쓴다.
 ''' }
 
 [[blocks]]
-title = { text = "3. `xhana` 명령" }
-body = { text = '''
-커맨드 노드에 적을 수 있는 명령이다. `xhana read`는 앱이 안내한다.
-
-| 명령 | 설명 |
-|---|---|
-| `xhana peers` | 대화 가능한 좌석과 상태 조회 |
-| `xhana create <역할 경로> --model <모델 키> [--branch <브랜치>]` | 새 워커 생성 후 주소 반환 |
-| `xhana request <주소> [--wait <초>] [--file <파일>]... [메시지 \| -]` | 작업·질문 전송 (`--wait`는 응답을 그 시간까지 기다려 바로 출력, 늦은 응답은 새 메시지로 도착). 플러그인은 `plugins.<이름>` |
-| `xhana respond <주소> [--file <파일>]... [메시지 \| -]` | 요청 응답 (`Reply to` 주소 사용) |
-| `xhana peek <주소> [-n <줄 수>]` | 워커 최근 활동 조회 |
-| `xhana compact <주소>` | 컨텍스트 압축 |
-| `xhana resume <주소> [--in <분>]` | 중단된 워커 재개 예약 |
-| `xhana relay <주소> <계정>[/<모델>[/<강도>]] [--turn <수>] \| off` | 한도 도달 시 계정 릴레이 |
-| `xhana close <주소>` / `xhana delete <주소>` | 워커 종료 / 종료 및 기록 삭제 |
-| `xhana quota` | 에이전트별 잔여 사용량 |
-| `xhana notify [--in <분>] <메시지>` | 사용자 기기로 알림 전송 (`--in`은 그 분 뒤, 최대 7일) |
-| `xhana code def\|ref\|impl <이름 \| 경로:줄[:열]> [문맥 파일] [-n <개수>] [--all]` / `xhana code outline <파일> [-n <개수>]` | 작업 폴더 코드의 정의·참조·구현 위치와 앞뒤 줄 / 파일의 정의·구현 구조와 줄 범위 |
-| `xhana askuser --question "<질문>" [--suggest "<답>"...] [--why "<이유>"]` | 사용자 의사결정 요청 |
-| `xhana askuser --model <역할 경로> [--suggest "<모델 키>"] [--why "<이유>"]` | 해당 역할에 사용할 모델 키 질의 |
-| `xhana place-plugin <플러그인> <자리> [--scope <범위>] [--role <역할 경로>]` | 플러그인 배치. 자리는 `header` `composer` `sidebar_right` `footer` `background`, 범위는 `session` `workspace` `all` |
-| `xhana unplace-plugin <플러그인> [--scope <범위>] [--role <역할 경로>]` | 플러그인 해제 |
-''' }
-
-[[blocks]]
-title = { text = "4. 만들고 넘기기" }
+title = { text = "4. 파일 작업 규칙" }
 body = { text = """
-- 사용자가 주지 않은 규칙이나 역할은 지어내지 않고 묻는다.
-- 있는 프리셋은 사용자가 스킬 화면 ⋯ 메뉴의 **구성 폴더로 내보내기**로 준 폴더에서 고친다. 요청과 무관한 글은 그대로 둔다.
-- 이름을 바꾸거나 지우면 파일과 `.loom`의 경로를 함께 고친다.
-- 폴더는 **구성 가져오기(.loom)**로, 노드 한 장은 **노드 가져오기(.toml)**로 사용자가 적용한다. 폴더나 파일의 경로와 바뀐 점을 알린다.
-
-| 가져올 때의 오류 | 볼 곳 |
-|---|---|
-| `FORMAT` | TOML 문법, 종류에 맞지 않는 내용, 빈 `path`, 파일 위치와 다른 `kind`, `text` 없는 `en`, 모델 키 |
-| `ID` | `id` 규칙 |
-| `REFERENCE` | 없는 경로, 이을 수 없는 조합, 중복, 포트(0~11) |
+- 사용자가 주지 않은 역할·규칙·모델 키는 지어내지 않고 묻는다.
+- **기존 프리셋 찾기:** UI에서 만든 프리셋은 폴더명이 임의 키일 수 있다. 폴더 전체를 열어보지 말고 `sources/presets/*/pipeline.loom`의 `name` 줄만 검색해 대상 폴더를 찾은 뒤, 요청과 관련된 파일만 수정한다.
+- **새 프리셋 만들기:** `sources/presets/` 아래 기존 폴더명과 겹치지 않는 영문 소문자·숫자·`-` 슬러그 폴더(예: `code-review`)를 만들어 작성한다.
+- 노드 이름을 바꾸거나 지우면 파일명과 `pipeline.loom`의 경로(`nodes`, `stack`, `edges`)를 함께 고친다.
 """ }

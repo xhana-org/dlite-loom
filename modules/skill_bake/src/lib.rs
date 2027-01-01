@@ -28,7 +28,7 @@ pub use files::{Loom, Loose, NodeFile};
 pub use graph::{GraphRules, graph_rules};
 pub use model::{AutoSlot, Kind, Preset};
 pub use output::{Output, SlotItem};
-pub use plugins::{Guide, Listed, Offer, Placed, Standing};
+pub use plugins::{Guide, Listed, Offer, Standing};
 pub use project_file::Invalid;
 pub use serve::{PresetFiles, Refused, SHIPPED, ServedPresets};
 pub use system_preset::{SECURITY_REVIEW, SECURITY_REVIEW_ROLE, SHIPPED_COMMANDS};

@@ -447,6 +447,7 @@ export const work = {
     set((s) => {
       const list = listOf(s, "Command");
       if (!list || Object.hasOwn(list.commands, id) === on) return;
+      if (!on && list.all && work.shippedCommand(id)) return;
       const key = takenFrom(s.session.document) + id;
       if (!on) {
         taken.set(key, plain(list.commands[id]!));
@@ -459,6 +460,34 @@ export const work = {
       const after = entries.findIndex(([held]) => ids.indexOf(held) > ids.indexOf(id));
       entries.splice(after < 0 ? entries.length : after, 0, [id, plain(doc)]);
       list.commands = Object.fromEntries(entries);
+    });
+  },
+  /** Includes every shipped command permanently on the list, or returns to per-command selection. */
+  allCommands(on: boolean) {
+    const shipped = appCommands();
+    set((s) => {
+      const list = listOf(s, "Command");
+      if (!list || !!list.all === on) return;
+      if (!on) {
+        delete list.all;
+        return;
+      }
+      list.all = true;
+      const merged: Record<string, Doc> = {};
+      for (const [id, doc] of Object.entries(shipped)) {
+        const existing = list.commands[id];
+        if (existing) {
+          merged[id] = existing;
+        } else {
+          const copy = plain(doc);
+          delete copy.inline;
+          merged[id] = copy;
+        }
+      }
+      for (const [id, doc] of Object.entries(list.commands)) {
+        if (!Object.hasOwn(merged, id)) merged[id] = doc;
+      }
+      list.commands = merged;
     });
   },
   /** Deletes a command of the user's own from the list that is the document. */

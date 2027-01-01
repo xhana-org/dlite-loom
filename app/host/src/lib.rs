@@ -505,7 +505,6 @@ pub(crate) fn preset_files(data: AppData) -> skill_bake::PresetFiles {
     let kept = source.clone();
     let installed = source.clone();
     let (kept_keys, layout) = (source.clone(), source.clone());
-    let places = source.clone();
     let copies = source.clone();
     let docs = source.clone();
     let doc_reader = source.clone();
@@ -533,7 +532,6 @@ pub(crate) fn preset_files(data: AppData) -> skill_bake::PresetFiles {
             let layout: loom_workspace::Layout = layout.access(Record::Workspaces, local_files::read_app_json).unwrap_or_default();
             layout.preset.unwrap_or_else(|| skill_bake::SHIPPED.to_owned())
         }),
-        placed: Box::new(move |tab: &str, role: &str| pins::placed(&places, tab, role)),
         document: Box::new(move |id: &str| docs.doc_file(id).display().to_string()),
         plugins: Box::new(move || plugins::offers(&installed)),
         copies: Box::new(move |tab: &str, plugin: &str| plugins::copies(&copies, tab, plugin)),

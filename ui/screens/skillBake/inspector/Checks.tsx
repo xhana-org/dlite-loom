@@ -10,17 +10,18 @@ export function Checks(props: {
   section: string;
   ids: readonly string[];
   checked: (id: string) => boolean;
-  disabled?: boolean;
+  disabled?: boolean | ((id: string) => boolean);
   onCheck: (id: string, on: boolean) => void;
   /** What stands beside a name. */
   beside?: (id: string) => JSX.Element;
 }) {
   const path = (id: string) => `${props.section}.${id}`;
+  const isDisabled = (id: string) => typeof props.disabled === "function" ? props.disabled(id) : props.disabled;
   return (
     <ul class={css.list} aria-label={props.label}>
       <For each={props.ids}>{(id) => (
         <li class={css.item}>
-          <input type="checkbox" aria-label={`${id} 읽기`} checked={props.checked(id)} disabled={props.disabled}
+          <input type="checkbox" aria-label={`${id} 읽기`} checked={props.checked(id)} disabled={isDisabled(id)}
             onChange={(e) => props.onCheck(id, e.currentTarget.checked)} />
           <button class={css.name} aria-current={w.state.session.page === path(id) ? "true" : "false"}
             onClick={() => w.openDoc(path(id))}>{id}</button>

@@ -13,7 +13,7 @@
   },
   "plugins": {
     "title": "사용 가능한 플러그인",
-    "description": "Use each when its line says so; read its document first."
+    "description": "Run `xhana read plugin` before starting work to check available plugins and when to use them."
   },
   "communication": {
     "title": "통신",

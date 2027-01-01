@@ -26,5 +26,8 @@ id = "quota"
 id = "notify"
 
 [[commands]]
-id = "plugin"
+id = "extension"
+
+[[commands]]
+id = "code"
 inline = true

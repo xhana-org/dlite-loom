@@ -43,7 +43,7 @@ export type Doc = { position?: Position; description?: Words; stack?: string[]; 
   inline?: boolean };
 /** The nodes that hold a list: the commands a role runs, with all it takes to use each; the plugins it uses, by name; the
  * models pointed out when the user picks one for it. */
-export type CommandList = { position?: Position; commands: Record<string, Doc> };
+export type CommandList = { position?: Position; all?: boolean; commands: Record<string, Doc> };
 export type PluginList = { position?: Position; plugins: string[] };
 export type ModelList = { position?: Position; modelPref: Preferences };
 /** An edge, known by its two ends: one edge a way, and one a pair for roles. */
@@ -103,4 +103,4 @@ export const graphRules = () => call<GraphRules>("graph_rules");
 export type PresetPlugin = { name: string; description: Words; state: "ready" | "review" | "broken"; has_view: boolean };
 export const presetPlugins = () => call<PresetPlugin[]>("preset_plugins");
 /** Node `path` of unsaved preset `key` as seats would read it once saved. */
-export const bake = (key: string, preset: Preset, path: string, workspace?: string) => call<Result>("bake", { key, preset, path, workspace });
+export const bake = (key: string, preset: Preset, path: string) => call<Result>("bake", { key, preset, path });

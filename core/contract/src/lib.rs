@@ -1145,12 +1145,23 @@ pub const XHANA: &[XhanaVerb] = &[
     XhanaVerb {
         word: "place-plugin",
         command: "agent_place_plugin",
-        args: &[arg(ArgForm::Word, "plugin", true), arg(ArgForm::Word, "place", true), arg(ArgForm::Flag("--scope"), "scope", false), arg(ArgForm::Flag("--role"), "role", false)],
+        args: &[
+            arg(ArgForm::Word, "plugin", true),
+            arg(ArgForm::Word, "place", true),
+            arg(ArgForm::Flag("--scope"), "scope", false),
+            arg(ArgForm::Flag("--role"), "role", false),
+            arg(ArgForm::Many("--agent"), "agent", false),
+        ],
     },
     XhanaVerb {
         word: "unplace-plugin",
         command: "agent_unplace_plugin",
-        args: &[arg(ArgForm::Word, "plugin", true), arg(ArgForm::Flag("--scope"), "scope", false), arg(ArgForm::Flag("--role"), "role", false)],
+        args: &[
+            arg(ArgForm::Word, "plugin", true),
+            arg(ArgForm::Flag("--scope"), "scope", false),
+            arg(ArgForm::Flag("--role"), "role", false),
+            arg(ArgForm::Many("--agent"), "agent", false),
+        ],
     },
 ];
 

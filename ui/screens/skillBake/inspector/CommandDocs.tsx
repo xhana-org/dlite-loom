@@ -1,6 +1,7 @@
 import Trash from "@lucide/solid/icons/trash";
 import { Show } from "solid-js";
 import { CyclePicker } from "../../../shared/components/CyclePicker";
+import { MatrixToggle } from "../../../shared/components/MatrixToggle";
 import { work as w } from "../state/workspaceStore";
 import { Checks } from "./Checks";
 import * as css from "./CommandDocs.css";
@@ -12,10 +13,16 @@ const INLINE_MODES = [
 
 /** The commands a list may hold. One the app comes with is put on or taken off; only a user's own is deleted. */
 export function CommandDocs() {
+  const all = () => w.node?.kind === "Command" && !!w.node.list.all;
   const picks = (): string[] => (w.node?.kind === "Command" ? Object.keys(w.node.list.commands) : []);
   return (
     <div class={css.section}>
+      <div class={css.row}>
+        <span>모든 내장 명령 포함</span>
+        <MatrixToggle label="모든 내장 명령 포함" checked={all()} toggle={(on) => w.allCommands(on)} />
+      </div>
       <Checks label="명령 문서" section={w.node?.path ?? ""} ids={w.commandIds()} checked={(id) => picks().includes(id)}
+        disabled={(id) => all() && w.shippedCommand(id)}
         onCheck={w.check} beside={(id) =>
         <>
           <CyclePicker

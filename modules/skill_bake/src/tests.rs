@@ -45,22 +45,17 @@ fn memory_presets(
     shipped: impl Fn() -> Option<Preset> + Send + Sync + 'static,
     changed: impl Fn(&str, &[String]) + Send + Sync + 'static,
 ) -> ServedPresets {
-    plugin_presets(saved, shipped, changed, Vec::new, |_| Vec::new())
+    plugin_presets(saved, shipped, changed, Vec::new)
 }
 
-/// The same, on a computer with these plugins, `placed` where a tab is.
+/// The same, on a computer with these plugins.
 fn plugin_presets(
     saved: impl Fn() -> Option<Preset> + Send + Sync + 'static,
     shipped: impl Fn() -> Option<Preset> + Send + Sync + 'static,
     changed: impl Fn(&str, &[String]) + Send + Sync + 'static,
     plugins: impl Fn() -> Vec<Offer> + Send + Sync + 'static,
-    placed: impl Fn(&str) -> Vec<String> + Send + Sync + 'static,
 ) -> ServedPresets {
-    ServedPresets::new(PresetFiles { placed: Box::new(move |tab, _| on(placed(tab))), ..memory_files(saved, shipped, plugins) }, changed)
-}
-
-fn on(names: Vec<String>) -> Placed {
-    Placed { on: names, given: Vec::new() }
+    ServedPresets::new(memory_files(saved, shipped, plugins), changed)
 }
 
 fn memory_files(
@@ -79,7 +74,6 @@ fn memory_files(
         read_matched: Box::new(move |_: &str| Ok(matched.lock().unwrap().clone())),
         write_matched: Box::new(move |_: &str, m: &crate::Matched| { *kept.lock().unwrap() = Some(m.clone()); Ok(()) }),
         plugins: Box::new(plugins),
-        placed: Box::new(|_, _| Placed::default()),
         document: Box::new(|id| format!("app/{id}.md")),
         copies: Box::new(|_, _| Vec::new()),
         read_doc: Box::new(|_, _| None),
@@ -272,21 +266,19 @@ fn offer(name: &str, description: &str, body: &str) -> Offer {
 fn a_plugin_bakes_from_its_folders_guide_and_goes_without_one_the_user_let_run() {
     let p = preset(json!({
         "roles": {"r": {"stack": ["roles.r.plugins"]}, "own": {"blocks": [{"body": "일"}]}},
-        "plugins": {"roles.r.plugins": {"plugins": ["next", "wait", "gone", "bad", "off"]}},
+        "plugins": {"roles.r.plugins": {"plugins": ["next", "wait", "gone", "bad"]}},
         "edges": [{"from": "entry", "to": "roles.r"}]
     }));
     p.validate().unwrap();
     let mut read = p.clone();
-    read.fill_plugins(vec![offer("next", "턴을 끝낼 때", "값을 쓴다"), Offer { known: false, ..offer("wait", "a", "b") }, Offer { guide: Err("FORMAT"), ..offer("bad", "a", "b") }, offer("off", "a", "안 놓임"), offer("other", "이 세션에서", "쓴다")], &Placed { on: ["next", "wait", "gone", "bad", "other"].map(str::to_owned).to_vec(), given: Vec::new() });
+    read.fill_plugins(vec![offer("next", "턴을 끝낼 때", "값을 쓴다"), Offer { known: false, ..offer("wait", "a", "b") }, Offer { guide: Err("FORMAT"), ..offer("bad", "a", "b") }, offer("other", "다른 역할", "쓴다")]);
     let role = bake(&read, "roles.r");
     assert!(role.issues.is_empty());
     assert_eq!(texts(&role, "plugins"), "- `xhana read plugins.next`: 턴을 끝낼 때", "only the one let run, and the role still bakes");
+    assert!(role.text.contains("- `xhana read plugin` (`next`)"), "role bakes one-line entry point");
     assert!(bake(&read, "plugins.next").text.starts_with("# plugins.next\n\n값을 쓴다"));
-    assert!(!read.nodes().any(|n| n.path == "plugins.off"), "one not placed is no one's to read");
     assert_eq!(texts(&bake(&read, "roles.r.plugins"), "plugins"), texts(&role, "plugins"), "the list shows what its role reads");
-    assert!(!bake(&read, "roles.own").text.contains("plugins."), "a role that lists none reads none");
-    read.given = vec!["other".into()];
-    assert!(bake(&read, "roles.own").text.contains("- `xhana read plugins.other`: 이 세션에서"), "one put there for the session alone is read whatever the role lists");
+    assert!(!bake(&read, "roles.own").text.contains("xhana read plugin"), "a role that lists none has no plugin entry");
     // The preset keeps none of a plugin's words.
     assert!(!serde_json::to_string(&read).unwrap().contains("값을 쓴다"));
     assert!(serde_json::from_value::<Preset>(json!({"entry": {}, "guides": {"x": {}}})).is_err());
@@ -306,37 +298,15 @@ fn approving_a_plugin_serves_it_to_seats_and_names_what_changed() {
     let (now, hear) = (known.clone(), heard.clone());
     let data = || preset(json!({"roles": {"r": {"stack": ["plugins"]}}, "plugins": {"plugins": {"plugins": ["next"]}}, "edges": [{"from": "entry", "to": "roles.r"}]}));
     let presets = plugin_presets(move || Some(data()), || None, move |_, ids| hear.lock().unwrap().extend_from_slice(ids),
-        move || vec![Offer { known: *now.lock().unwrap(), ..offer("next", "제안", "쓴다") }], |_| vec!["next".into()]);
+        move || vec![Offer { known: *now.lock().unwrap(), ..offer("next", "제안", "쓴다") }]);
     assert_eq!(presets.read("p", "roles.r", "tab", "plugins.next"), Err("UNKNOWN_ID"), "the seat opens without it");
+    assert_eq!(presets.read("p", "roles.r", "tab", "plugin").unwrap(), "No accessible plugins.\n");
     assert_eq!(serde_json::to_value(presets.plugins()).unwrap(), json!([{"name": "next", "description": {"text": "제안"}, "state": "review", "has_view": true}]));
     *known.lock().unwrap() = true;
     presets.refresh();
+    assert_eq!(presets.read("p", "roles.r", "tab", "plugin").unwrap(), "- `xhana read plugins.next`: 제안\n");
     assert!(presets.read("p", "roles.r", "tab", "plugins.next").unwrap().contains("쓴다"));
     assert_eq!(*heard.lock().unwrap(), ["plugins", "plugins.next", "roles.r"]);
-}
-
-#[test]
-fn seats_of_one_role_read_the_plugins_placed_where_each_is() {
-    use loom_contract::SeatPresets;
-    let version = |body: &str| preset(json!({"roles": {"r": {"description": body, "stack": ["plugins"]}}, "plugins": {"plugins": {"plugins": ["a", "b"]}}, "edges": [{"from": "entry", "to": "roles.r"}]}));
-    let heard: Arc<Mutex<Vec<String>>> = Arc::default();
-    let hear = heard.clone();
-    let presets = plugin_presets(move || Some(version("하나")), || None, move |_, ids| hear.lock().unwrap().extend_from_slice(ids),
-        || vec![offer("a", "가", "글"), offer("b", "나", "글")], |tab| if tab == "here" { vec!["b".into(), "a".into()] } else { Vec::new() });
-    let role = |tab: &str| presets.read("p", "roles.r", tab, "roles.r").unwrap();
-    assert!(role("here").contains("plugins.a") && role("here").contains("plugins.b") && !role("there").contains("plugins."));
-    assert_eq!(presets.read("p", "roles.r", "there", "plugins.a"), Err("UNKNOWN_ID"));
-    let versions = |tab: &str| presets.documents("p", "roles.r", tab).unwrap().versions;
-    let here = versions("here");
-    let there = versions("there");
-    assert_ne!(here["roles.r"], there["roles.r"]);
-    assert!(here.contains_key("plugins.a") && !there.contains_key("plugins.a"));
-    // A new version reaches both.
-    presets.serve("p", &preset(json!({"roles": {"r": {"blocks": [{"body": "둘"}], "stack": ["plugins"]}}, "plugins": {"plugins": {"plugins": ["a", "b"]}}, "edges": [{"from": "entry", "to": "roles.r"}]}))).unwrap();
-    assert_ne!(here["roles.r"], versions("here")["roles.r"]);
-    assert_eq!(here["plugins.a"], versions("here")["plugins.a"]);
-    assert!(role("here").contains("둘") && role("here").contains("plugins.a") && role("there").contains("둘"));
-    assert_eq!(*heard.lock().unwrap(), ["roles.r"]);
 }
 
 #[test]
@@ -347,7 +317,6 @@ fn a_seat_reads_how_a_plugins_data_is_written_and_where_its_own_is() {
         Offer { data: vec![("next.jsonc".into(), Some("{ \"next\": [] /* one line each */ }\n".into())), ("all.json".into(), None)], ..offer("next", "제안", "쓴다") },
         offer("mcp", "조회", "묻는다"),
     ]);
-    files.placed = Box::new(|_, _| on(vec!["next".into(), "mcp".into()]));
     files.copies = Box::new(|tab, plugin| if plugin == "next" { vec![("next.jsonc".into(), format!("C:/{tab}/next.jsonc").into()), ("all.json".into(), "C:/all.json".into())] } else { Vec::new() });
     let presets = ServedPresets::new(files, |_, _| {});
     let read = |tab: &str, id: &str| presets.read("p", "roles.r", tab, id).unwrap();
@@ -496,7 +465,7 @@ fn a_docs_node_gives_where_the_users_document_is() {
     presets.serve("p", &p).unwrap();
     assert!(presets.read("p", "roles.lead", "tab", "roles.lead").unwrap().contains("`xhana read docs.guide`: API를 바꾸기 전에 읽는다"));
     let text = presets.read("p", "roles.lead", "tab", "docs.guide").unwrap();
-    assert_eq!(text, presets.preview("p", &p, "docs.guide", Placed::default()).unwrap().text);
+    assert_eq!(text, presets.preview("p", &p, "docs.guide").unwrap().text);
     assert!(text.contains(&format!("`{at}`")), "{text}");
 
     let (loom, files) = p.files();
@@ -609,21 +578,22 @@ fn a_plugin_placed_for_a_role_joins_what_it_uses_at_once_and_releases_no_edit() 
     let mut files = memory_files(|| None, || None, || vec![offer("x", "가", "글"), offer("y", "나", "글")]);
     files.read = Box::new(move |_| Ok(read.lock().unwrap().clone().map(preset)));
     files.write = Box::new(move |_, p| { *write.lock().unwrap() = Some(serde_json::to_value(p).unwrap()); Ok(()) });
-    files.placed = Box::new(|_, _| on(vec!["x".into(), "y".into()]));
     let presets = ServedPresets::new(files, |_, _| {});
     assert!(presets.read("p", "roles.a", "t", "roles.a").is_ok());
     let (revision, mut edits) = presets.open("p").unwrap();
     edits.roles["a"].blocks = vec![serde_json::from_value(json!({"body": {"text": "고치는 중"}})).unwrap()];
     let (revision, ..) = presets.save("p", revision, &edits).unwrap();
-    let next = presets.list_plugin("p", Some("roles.a"), "y").unwrap().unwrap();
+    let next = presets.list_plugin("p", "roles.a", "y").unwrap().unwrap();
     assert!(next > revision && presets.read("p", "roles.a", "t", "plugins.y").is_ok());
     assert_eq!(presets.read("p", "roles.a", "t", "plugins.x"), Err("UNKNOWN_ID"));
     assert!(!presets.read("p", "roles.a", "t", "roles.a").unwrap().contains("고치는 중"), "it takes no edit along");
     let (_, edits) = presets.open("p").unwrap();
     assert!(edits.roles["a"].blocks[0].body.text == "고치는 중" && edits.plugins["roles.a.plugins"].plugins == ["y"]);
-    presets.list_plugin("p", None, "y").unwrap().unwrap();
+    presets.list_plugin("p", "roles.b", "y").unwrap().unwrap();
     assert!(presets.read("p", "roles.b", "t", "plugins.y").is_ok() && presets.read("p", "roles.b", "t", "plugins.x").is_ok());
-    assert_eq!(presets.list_plugin("p", None, "y"), Ok(None), "listed already, nothing is written");
+    assert_eq!(presets.list_plugin("p", "roles.b", "y"), Ok(None), "listed already, nothing is written");
+    presets.unlist_plugin("p", "roles.b", "y").unwrap().unwrap();
+    assert_eq!(presets.read("p", "roles.b", "t", "plugins.y"), Err("UNKNOWN_ID"));
 }
 
 #[test]
@@ -791,11 +761,11 @@ fn words_whose_text_moved_past_their_english_bake_from_the_text_until_translated
     assert_eq!(save(&presets, &project("안녕", "Hello")), Vec::<String>::new());
     assert!(read(&presets).contains("Hello"));
     // The editor previews unsaved edits as seats will read them.
-    let preview = |p: &Preset| presets.preview("p", p, "roles.lead", Placed::default()).unwrap().text;
+    let preview = |p: &Preset| presets.preview("p", p, "roles.lead").unwrap().text;
     assert!(preview(&project("안녕하세요", "Hello")).contains("안녕하세요"));
     assert!(preview(&project("안녕하세요", "Hi there")).contains("Hi there"));
     // It names the block whose text moved past its English, and none while the English holds.
-    let stale = |p: &Preset| presets.preview("p", p, "roles.lead", Placed::default()).unwrap().stale;
+    let stale = |p: &Preset| presets.preview("p", p, "roles.lead").unwrap().stale;
     assert_eq!(stale(&project("안녕하세요", "Hello")), [crate::Stale::Block(0)]);
     assert_eq!(stale(&project("안녕", "Hello")), []);
     assert_eq!(serde_json::to_value([crate::Stale::Description, crate::Stale::Block(2)]).unwrap(), json!(["description", {"block": 2}]));

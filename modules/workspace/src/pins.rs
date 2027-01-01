@@ -131,10 +131,8 @@ pub struct Wish<'a> {
     /// It has something to show. One with nothing stands in the background, wherever it is put.
     pub has_view: bool,
     pub reach: Option<Span>,
-    /// For which role; `Some(None)`: any.
+    /// For which role's screen; `Some(None)`: any.
     pub role: Option<Option<String>>,
-    /// Agents use it, so it says for which role.
-    pub used: bool,
     /// Now, in Unix ms.
     pub at: u64,
 }
@@ -144,8 +142,6 @@ pub struct Wish<'a> {
 pub enum Refused {
     /// To turn off what is on nowhere here.
     NotPlaced,
-    /// It does not say for which role.
-    Role,
     /// This view is there, and one of the two would hide the other.
     Taken(Value),
 }
@@ -216,7 +212,6 @@ impl Pins {
             _ if matches!(scope, Scope::Session(_)) => None,
             (Some(role), _) => role,
             (None, Some(last)) => last.audience.role.clone(),
-            (None, None) if wish.used => return Err(Refused::Role),
             (None, None) => None,
         };
         let since = matches!(scope, Scope::Session(_)).then_some(wish.at);
@@ -305,20 +300,19 @@ mod tests {
         const WORKER: &str = "roles.worker";
         let here = Here { session: Some("t1"), workspace: "w1", role: None };
         let mut pins = Pins(vec![read("cpu header workspace:w1 any on"), read("next composer all roles.lead on")]);
-        let mut ask = |name, side: Option<Side>, reach, role: Option<&str>, used| {
+        let mut ask = |name, side: Option<Side>, reach, role: Option<&str>| {
             let role = role.map(|role| Some(role.to_owned()).filter(|role| role != "any"));
-            pins.grant(Wish { name, side, has_view: true, reach, role, used, at: 7 }, here, &|_| None).map(|pin| Pin { since: None, ..pin })
+            pins.grant(Wish { name, side, has_view: true, reach, role, at: 7 }, here, &|_| None).map(|pin| Pin { since: None, ..pin })
         };
         let cpu = read("cpu header workspace:w1 any on").view;
-        assert_eq!(ask("new", Some(Side::Footer), None, None, true), Err(Refused::Role), "agents use it, so it says whose");
-        assert_eq!(ask("new", Some(Side::Footer), None, Some(WORKER), true), Ok(read("new footer workspace:w1 roles.worker on")), "for the workspace");
-        assert_eq!(ask("next", Some(Side::SidebarRight), None, None, true), Ok(read("next sidebar_right all roles.lead on")), "moved, for whom it was");
+        assert_eq!(ask("new", Some(Side::Footer), None, Some(WORKER)), Ok(read("new footer workspace:w1 roles.worker on")), "for the workspace");
+        assert_eq!(ask("next", Some(Side::SidebarRight), None, None), Ok(read("next sidebar_right all roles.lead on")), "moved, for whom it was");
         for reach in [None, Some(Span::All)] {
-            assert_eq!(ask("done", Some(Side::Header), reach, None, false), Err(Refused::Taken(cpu.clone())), "the other would hide it, or it the other");
+            assert_eq!(ask("done", Some(Side::Header), reach, None), Err(Refused::Taken(cpu.clone())), "the other would hide it, or it the other");
         }
-        assert_eq!(ask("done", Some(Side::Header), Some(Span::Session), Some(WORKER), true), Ok(read("done header session:t1 any on")), "a session has one role");
-        assert_eq!(ask("next", None, Some(Span::Workspace), None, true), Ok(read("next sidebar_right workspace:w1 roles.lead off")), "off here alone");
-        assert_eq!(ask("gone", None, None, None, false), Err(Refused::NotPlaced));
+        assert_eq!(ask("done", Some(Side::Header), Some(Span::Session), Some(WORKER)), Ok(read("done header session:t1 any on")), "a session has one role");
+        assert_eq!(ask("next", None, Some(Span::Workspace), None), Ok(read("next sidebar_right workspace:w1 roles.lead off")), "off here alone");
+        assert_eq!(ask("gone", None, None, None), Err(Refused::NotPlaced));
         assert_eq!(pins.plugins(here), ["done"], "over the workspace's");
         assert_eq!(serde_json::to_value(&pins.0[1]).unwrap(), json!({"side": "sidebar_right", "scope": "all", "role": "roles.lead", "on": true, "weight": 1.0, "view": {"kind": "plugin", "name": "next"}}));
     }
@@ -327,7 +321,7 @@ mod tests {
     fn placed_again_it_stays_at_the_end_of_the_footer_the_user_dragged_it_to() {
         let mut pins = Pins(vec![Pin { end: true, ..read("cpu footer all any on") }, read("clock footer all any on")]);
         let here = Here { session: Some("t1"), workspace: "w1", role: None };
-        let wish = Wish { name: "cpu", side: Some(Side::Footer), has_view: true, reach: Some(Span::All), role: None, used: false, at: 7 };
+        let wish = Wish { name: "cpu", side: Some(Side::Footer), has_view: true, reach: Some(Span::All), role: None, at: 7 };
         assert!(pins.grant(wish, here, &|_| None).unwrap().end);
         assert_eq!(pins.plugins(here), ["cpu", "clock"], "neither hides the other");
         assert_eq!(serde_json::to_value(&pins.0[1]).unwrap().get("end"), None);
@@ -340,7 +334,7 @@ mod tests {
         let mut pins = Pins(vec![read("a header all any on")]);
         let mut put = |session, on: bool, reach, at| {
             let here = Here { session: Some(session), workspace: "w1", role: None };
-            let pin = pins.grant(Wish { name: "mcp", side: on.then_some(Side::Header), has_view: false, reach: Some(reach), role: None, used: false, at }, here, &|_| None).unwrap();
+            let pin = pins.grant(Wish { name: "mcp", side: on.then_some(Side::Header), has_view: false, reach: Some(reach), role: None, at }, here, &|_| None).unwrap();
             assert_eq!(pin.side, Side::Background, "beside any other, wherever it is put");
             (pins.plugins(here).len(), pins.owner(&both, "mcp").map(str::to_owned))
         };

@@ -84,11 +84,22 @@ pub(crate) fn document(node: &Node, slots: &SlotItems) -> String {
     };
     let named = path.map(|path| (phrases().document.clone(), fill(&phrases().document_file, &[("path", path)])));
     let filled = AutoSlot::ALL.into_iter().filter_map(|slot| {
-        let items = slots.get(slot.as_str()).filter(|v| !v.is_empty())?.iter().map(|i| i.text.as_str()).collect::<Vec<_>>().join("\n");
+        let list = slots.get(slot.as_str()).filter(|v| !v.is_empty())?;
         let words = templates().slots.get(&slot)?;
-        // The commands' lead-in is on reading them: with every one here already, there is none to read.
-        let read = slot != AutoSlot::Commands || items.contains(&format!("`{READ} "));
-        let body = if read { format!("{}\n\n{items}", words.description) } else { items };
+        let body = if slot == AutoSlot::Plugins {
+            let names: Vec<&str> = list.iter().filter_map(|i| i.target.as_deref()?.strip_prefix(loom_contract::PLUGINS)).collect();
+            let entry = if names.is_empty() {
+                format!("- `{READ} plugin`")
+            } else {
+                format!("- `{READ} plugin` ({})", names.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", "))
+            };
+            format!("{}\n\n{entry}", words.description)
+        } else {
+            let items = list.iter().map(|i| i.text.as_str()).collect::<Vec<_>>().join("\n");
+            // The commands' lead-in is on reading them: with every one here already, there is none to read.
+            let read = slot != AutoSlot::Commands || items.contains(&format!("`{READ} "));
+            if read { format!("{}\n\n{items}", words.description) } else { items }
+        };
         Some((words.title.clone(), body))
     });
     let sections = texts.chain(named).chain(filled).filter_map(|(heading, body)| match (heading.is_empty(), body.is_empty()) {

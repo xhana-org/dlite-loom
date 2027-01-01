@@ -2,8 +2,6 @@ import { createEffect, createSignal, Show } from "solid-js";
 import { bake, presetPlugins, type PresetPlugin } from "../../../services/bake";
 import { hostOf, idOf } from "../state/graph";
 import { work as w } from "../state/workspaceStore";
-import { pluginsOf } from "../../../shared/state/pins";
-import { shownWorkspace } from "../../../shared/state/presets";
 import { DocumentPage, MetaField } from "./DocumentPage";
 import * as css from "./PluginPage.css";
 
@@ -66,14 +64,14 @@ export function PluginPage(props: { path: string }) {
   );
 }
 
-/** A plugin list: the plugins its role reads in the shown workspace, as they are written into the role's document. */
+/** A plugin list: the plugins its role reads, as written into the role's document. */
 export function PluginListPage(props: { path: string }) {
   const [text, setText] = createSignal("");
   const host = () => hostOf(w.state.preset, props.path);
-  const request = () => ({ path: props.path, key: w.presetKey(), preset: w.capture(), workspace: shownWorkspace()?.id, on: pluginsOf(host() ?? "").join() });
-  createEffect(request, ({ path, key, preset, workspace }) => {
+  const request = () => ({ path: props.path, key: w.presetKey(), preset: w.capture() });
+  createEffect(request, ({ path, key, preset }) => {
     let gone = false;
-    bake(key, preset, path, workspace).then((baked) => { if (!gone) setText(() => baked.slots.plugins?.map((item) => item.text).join("\n") ?? ""); },
+    bake(key, preset, path).then((baked) => { if (!gone) setText(() => baked.slots.plugins?.map((item) => item.text).join("\n") ?? ""); },
       () => { if (!gone) setText(() => ""); });
     return () => { gone = true; };
   });
@@ -83,13 +81,13 @@ export function PluginListPage(props: { path: string }) {
       info={
         <MetaField
           label="플러그인 목록"
-          hint={host() ? `${idOf(host()!)} 역할의 문서에 자동으로 실리는 플러그인` : "역할 위에 붙이면 그 역할이 고른 플러그인을 씁니다."}
+          hint={host() ? `${idOf(host()!)} 역할이 접근할 수 있는 플러그인` : "역할 위에 붙이면 그 역할이 고른 플러그인을 씁니다."}
         >
           <span class={css.titleText}>{host() ? `${idOf(host()!)} · plugins` : idOf(props.path)}</span>
         </MetaField>
       }
     >
-      <Show when={text()} fallback={<p class={css.hint}>속성에서 플러그인을 고르세요. 이 워크스페이스에 켜진 것만 실립니다.</p>}>
+      <Show when={text()} fallback={<p class={css.hint}>속성에서 에이전트가 쓸 플러그인을 고르세요.</p>}>
         <pre class={css.guide}>{text()}</pre>
       </Show>
     </DocumentPage>

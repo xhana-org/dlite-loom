@@ -88,6 +88,8 @@ pub struct NodeFile {
     plugins: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     model_pref: Option<Preferences>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    all: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     commands: Option<Vec<Command>>,
 }
@@ -142,7 +144,7 @@ fn unset<T: Default + for<'a> Deserialize<'a>>(settings: Value) -> Result<T> {
 
 impl NodeFile {
     fn of(kind: Kind) -> Self {
-        Self { kind, description: Words::default(), path: None, settings: Value::Null, blocks: Vec::new(), plugins: None, model_pref: None, commands: None }
+        Self { kind, description: Words::default(), path: None, settings: Value::Null, blocks: Vec::new(), plugins: None, model_pref: None, all: false, commands: None }
     }
 
     fn words(kind: Kind, description: &Words, settings: Value, blocks: &[TextBlock]) -> Self {
@@ -155,11 +157,14 @@ impl NodeFile {
         if self.path.is_some() && self.kind != Kind::Docs {
             return false;
         }
+        if self.all && self.kind != Kind::Command {
+            return false;
+        }
         let wordless = self.description.is_empty() && self.blocks.is_empty() && self.settings.is_null();
         match self.kind {
             Kind::Entry => self.description.is_empty() && lists == [false; 3],
             Kind::Role | Kind::Skill | Kind::Docs => lists == [false; 3],
-            Kind::Command => wordless && lists == [true, false, false],
+            Kind::Command => wordless && (self.all || self.commands.is_some()) && self.plugins.is_none() && self.model_pref.is_none(),
             Kind::Plugin => wordless && lists == [false, true, false],
             Kind::Model => wordless && lists == [false, false, true],
             Kind::CommandDoc | Kind::PluginDoc => false,
@@ -170,7 +175,7 @@ impl NodeFile {
 impl Preset {
     /// Puts the node at `path`, as its file and the `.loom` have it.
     pub(crate) fn put(&mut self, path: &str, file: NodeFile, at: Placed) -> Result<()> {
-        let NodeFile { description, path: document, settings, blocks, plugins, model_pref, commands, kind } = file;
+        let NodeFile { description, path: document, settings, blocks, plugins, model_pref, all, commands, kind } = file;
         let Placed { position, stack } = at;
         let id = path.split_once('.').map_or(path, |(_, id)| id).to_owned();
         if !matches!(kind, Kind::Entry | Kind::Role | Kind::Skill) && !stack.is_empty() {
@@ -190,7 +195,7 @@ impl Preset {
                         return Err("FORMAT");
                     }
                 }
-                self.commands.insert(path.to_owned(), CommandList { position, commands: held });
+                self.commands.insert(path.to_owned(), CommandList { position, all, commands: held });
             }
             Kind::Plugin => { self.plugins.insert(path.to_owned(), PluginList { position, plugins: plugins.unwrap_or_default() }); }
             Kind::Model => { self.models.insert(path.to_owned(), ModelList { position, model_pref: model_pref.unwrap_or_default() }); }
@@ -268,12 +273,16 @@ impl Preset {
         use crate::model::Of;
         let node = self.node(path)?;
         Some(match node.of {
-            Of::Commands(list) => NodeFile {
-                commands: Some(list.commands.iter().map(|(id, doc)| Command {
+            Of::Commands(list) => {
+                let commands: Vec<Command> = list.commands.iter().map(|(id, doc)| Command {
                     id: id.clone(), inline: doc.inline, description: doc.description.clone(), settings: set(&doc.settings), blocks: doc.blocks.clone(),
-                }).collect()),
-                ..NodeFile::of(node.kind)
-            },
+                }).collect();
+                NodeFile {
+                    all: list.all,
+                    commands: (!list.all || !commands.is_empty()).then_some(commands),
+                    ..NodeFile::of(node.kind)
+                }
+            }
             Of::Plugins(list) => NodeFile { plugins: Some(list.plugins.clone()), ..NodeFile::of(node.kind) },
             Of::Models(keys) => NodeFile { model_pref: Some(keys.to_vec()), ..NodeFile::of(node.kind) },
             Of::Entry(e) => NodeFile::words(node.kind, node.description(), set(&e.settings), node.blocks()),

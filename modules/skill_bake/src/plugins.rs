@@ -84,24 +84,15 @@ pub(crate) fn listed(offers: Vec<Offer>) -> Vec<Listed> {
     }).collect()
 }
 
-/// The plugins on where a seat is.
-#[derive(Clone, Default, PartialEq, Eq, Hash)]
-pub struct Placed {
-    /// Read by the roles whose list names them.
-    pub on: Vec<String>,
-    /// Put there for the seat's session alone, so it reads them whatever its role lists.
-    pub given: Vec<String>,
-}
-
 impl Preset {
-    /// Gives the user's roles a document for each plugin of `placed` the user let run.
-    pub(crate) fn fill_plugins(&mut self, offers: Vec<Offer>, placed: &Placed) {
-        for Offer { name, guide, data, .. } in offers.into_iter().filter(|o| o.known && (placed.on.contains(&o.name) || placed.given.contains(&o.name))) {
+    /// Gives the preset the guides of every approved plugin on this computer; each role reads only the ones
+    /// listed in its own `Plugin` node.
+    pub(crate) fn fill_plugins(&mut self, offers: Vec<Offer>) {
+        for Offer { name, guide, data, .. } in offers.into_iter().filter(|o| o.known) {
             let Ok(Guide { description, blocks }) = guide else { continue };
             let forms = data.into_iter().filter_map(|(file, copy)| Some(form(&file, &copy?)));
             self.guides.insert(name, Doc { description, blocks: blocks.into_iter().chain(forms).collect(), ..Doc::default() });
         }
-        self.given = placed.given.clone();
     }
 
     /// The role node `path` belongs to: the one it is stacked on, else itself.
@@ -109,24 +100,36 @@ impl Preset {
         self.roles().find(|(_, role)| role.stack.iter().any(|held| held == path)).map_or_else(|| path.to_owned(), |(role, _)| role)
     }
 
-    /// Lists plugin `name` for `role`, or every role with none named. False when each lists it.
-    pub(crate) fn list_plugin(&mut self, role: Option<&str>, name: &str) -> bool {
-        let mut changed = false;
-        let roles: Vec<String> = self.roles.keys().map(|id| Kind::Role.path(id)).filter(|path| role.is_none_or(|role| role == path)).collect();
-        for path in roles {
-            let id = path.trim_start_matches("roles.");
-            if let Some(list) = self.list_of(&self.roles[id], Kind::Plugin).map(|node| node.path) {
-                let held = &mut self.plugins[&list].plugins;
-                if held.iter().any(|held| held == name) { continue; }
-                held.push(name.to_owned());
-            } else {
-                let own = format!("{path}.plugins");
-                let list = std::iter::once(own.clone()).chain((2..).map(|n| format!("{own}-{n}"))).find(|p| !self.plugins.contains_key(p)).unwrap_or(own);
-                self.plugins.insert(list.clone(), PluginList { position: None, plugins: vec![name.to_owned()] });
-                self.roles[id].stack.push(list);
-            }
-            changed = true;
+    /// Adds plugin `name` to `role`'s plugin list (creating the list node when absent). False when already listed.
+    pub(crate) fn list_plugin(&mut self, role: &str, name: &str) -> bool {
+        let Some(id) = role.strip_prefix("roles.") else { return false };
+        if !self.roles.contains_key(id) {
+            return false;
         }
-        changed
+        if let Some(list) = self.list_of(&self.roles[id], Kind::Plugin).map(|node| node.path) {
+            let held = &mut self.plugins[&list].plugins;
+            if held.iter().any(|held| held == name) {
+                return false;
+            }
+            held.push(name.to_owned());
+        } else {
+            let own = format!("{role}.plugins");
+            let list = std::iter::once(own.clone()).chain((2..).map(|n| format!("{own}-{n}"))).find(|p| !self.plugins.contains_key(p)).unwrap_or(own);
+            self.plugins.insert(list.clone(), PluginList { position: None, plugins: vec![name.to_owned()] });
+            self.roles[id].stack.push(list);
+        }
+        true
+    }
+
+    /// Removes plugin `name` from `role`'s plugin list. False when not listed.
+    pub(crate) fn unlist_plugin(&mut self, role: &str, name: &str) -> bool {
+        let Some(id) = role.strip_prefix("roles.") else { return false };
+        let Some(list) = self.roles.get(id).and_then(|r| self.list_of(r, Kind::Plugin)).map(|node| node.path) else {
+            return false;
+        };
+        let held = &mut self.plugins[&list].plugins;
+        let before = held.len();
+        held.retain(|item| item != name);
+        held.len() != before
     }
 }

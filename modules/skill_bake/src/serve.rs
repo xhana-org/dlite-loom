@@ -5,7 +5,7 @@
 use crate::english::Matched;
 use crate::graph::Link;
 use crate::model::{Kind, Preset, Node, Words};
-use crate::plugins::{Listed, Offer, Placed, files, listed};
+use crate::plugins::{Listed, Offer, files, listed};
 use crate::project_file::Invalid;
 use crate::system_preset::{embedded, is_system};
 use crate::slots::{attached, included};
@@ -56,8 +56,6 @@ pub struct PresetFiles {
     pub security_review: NodeFile,
     /// The plugins on this computer that have a guide.
     pub plugins: Box<dyn Fn() -> Vec<Offer> + Send + Sync>,
-    /// The plugins on where the seat of a role on a tab is: `placed(tab, role)`.
-    pub placed: Box<dyn Fn(&str, &str) -> Placed + Send + Sync>,
     /// The data files of a plugin as the seat on a tab has them, each there to read and write: `copies(tab, plugin)`.
     pub copies: Box<dyn Fn(&str, &str) -> Vec<(String, PathBuf)> + Send + Sync>,
     /// Reads a `Docs` node's external file live for `xhana read`: `read_doc(tab, path)`.
@@ -71,8 +69,6 @@ pub enum Refused {
     Store(&'static str),
 }
 
-/// A preset by its key, and the plugins placed where its seats are: what one copy is baked of.
-type Copy = (String, Placed);
 type Changed = dyn Fn(&str, &[String]) + Send + Sync;
 
 /// Every preset, by its key.
@@ -82,7 +78,7 @@ pub struct ServedPresets {
     /// One version for all presets' files, as the editor holds them.
     revision: Arc<Revision>,
     changed: Arc<Changed>,
-    served: Arc<Mutex<HashMap<Copy, Arc<Served>>>>,
+    served: Arc<Mutex<HashMap<String, Arc<Served>>>>,
     /// Each preset seats read, as it was last released to them.
     released: Arc<Mutex<HashMap<String, Released>>>,
     /// The presets saved since: seats do not read those saves yet.
@@ -132,6 +128,8 @@ pub(crate) struct Served {
     pub(crate) entries: HashMap<String, String>,
     /// External file path of each `Docs` node, by its node path, read live on `xhana read`.
     pub(crate) doc_paths: HashMap<String, String>,
+    /// One-line description of each plugin guide, by its `plugins.<name>` path.
+    pub(crate) plugin_descriptions: HashMap<String, String>,
     pub(crate) wiring: PresetWiring,
 }
 
@@ -285,7 +283,7 @@ impl ServedPresets {
                 return Err("NAME");
             }
             let matched = data.matched(&self.matched(key, now.as_ref().unwrap_or(data))?);
-            let (_, read) = self.as_read(data, &matched, &Placed::default()).map_err(|_| "INVALID")?;
+            let (_, read) = self.as_read(data, &matched).map_err(|_| "INVALID")?;
             left = untranslated(data, &read);
             self.store(key, data, &matched)
         }).map_err(Refused::Store)?;
@@ -298,7 +296,7 @@ impl ServedPresets {
     pub fn release(&self) {
         for key in std::mem::take(&mut *lock(&self.edited)) {
             // No seat reads it yet: the first to do so reads it as it stands.
-            if lock(&self.served).keys().any(|(held, _)| *held == key) {
+            if lock(&self.served).contains_key(&key) {
                 let _ = self.current(&key).and_then(|data| self.serve(&key, &data));
             }
         }
@@ -324,7 +322,7 @@ impl ServedPresets {
             return Err("MISSING");
         }
         let revision = self.revision.change(|| (self.files.delete)(key))?;
-        lock(&self.served).retain(|(k, _), _| k != key);
+        lock(&self.served).remove(key);
         lock(&self.released).remove(key);
         lock(&self.edited).remove(key);
         Ok(revision)
@@ -339,17 +337,27 @@ impl ServedPresets {
         Ok(())
     }
 
-    /// Lists plugin `name` for `role` of preset `key`, or for all with none named, in the preset and in what seats
-    /// read of it now. The new version, when that changed something.
-    pub fn list_plugin(&self, key: &str, role: Option<&str>, name: &str) -> Result<Option<u64>, &'static str> {
+    /// Lists plugin `name` for `role` of preset `key`, in the preset and in what seats read of it now.
+    /// The new version, when that changed something.
+    pub fn list_plugin(&self, key: &str, role: &str, name: &str) -> Result<Option<u64>, &'static str> {
+        self.edit_plugin(key, |preset| preset.list_plugin(role, name))
+    }
+
+    /// Removes plugin `name` from `role` of preset `key`, in the preset and in what seats read of it now.
+    /// The new version, when that changed something.
+    pub fn unlist_plugin(&self, key: &str, role: &str, name: &str) -> Result<Option<u64>, &'static str> {
+        self.edit_plugin(key, |preset| preset.unlist_plugin(role, name))
+    }
+
+    fn edit_plugin(&self, key: &str, edit: impl Fn(&mut Preset) -> bool) -> Result<Option<u64>, &'static str> {
         let key = &self.standing(key);
         let mut now = self.current(key)?;
-        let revision = now.list_plugin(role, name).then(|| self.revision.change(|| {
+        let revision = edit(&mut now).then(|| self.revision.change(|| {
             let matched = self.matched(key, &now)?;
             self.store(key, &now, &matched)
         })).transpose()?;
         let released = lock(&self.released).get(key).cloned();
-        if let Some(mut released) = released && released.preset.list_plugin(role, name) {
+        if let Some(mut released) = released && edit(&mut released.preset) {
             self.put(key, released)?;
         }
         Ok(revision)
@@ -363,23 +371,13 @@ impl ServedPresets {
 
     fn put(&self, key: &str, released: Released) -> Result<(), &'static str> {
         let mut served = lock(&self.served);
-        let mut copies: Vec<Copy> = served.keys().filter(|(k, _)| k == key).cloned().collect();
-        let first = copies.is_empty();
-        if first {
-            copies.push((key.to_owned(), Placed::default()));
-        }
-        let baked = copies.into_iter().map(|copy| Ok((Arc::new(self.baked(&released, &copy.1)?), copy))).collect::<Result<Vec<_>, &'static str>>()?;
+        let first = !served.contains_key(key);
+        let now = Arc::new(self.baked(&released)?);
         lock(&self.released).insert(key.to_owned(), released);
-        let mut rebaked: Vec<String> = Vec::new();
-        for (now, copy) in baked {
-            if let Some(before) = served.insert(copy, now.clone()) {
-                rebaked.extend(now.rebaked(&before));
-            }
-        }
+        let mut rebaked: Vec<String> = served.insert(key.to_owned(), now.clone()).map(|before| now.rebaked(&before).collect()).unwrap_or_default();
         drop(served);
         if !first {
             rebaked.sort();
-            rebaked.dedup();
             (self.changed)(key, &rebaked);
         }
         Ok(())
@@ -406,9 +404,8 @@ impl ServedPresets {
     }
 
     /// Node `path` of `data`, unsaved edits of preset `key`, as seats would read it once saved: words
-    /// whose text moved past their English bake from the text, and the output names their fields. A role
-    /// lists the plugins `placed`; a plugin's own document is there placed or not.
-    pub fn preview(&self, key: &str, data: &Preset, path: &str, mut placed: Placed) -> Result<Output, &'static str> {
+    /// whose text moved past their English bake from the text, and the output names their fields.
+    pub fn preview(&self, key: &str, data: &Preset, path: &str) -> Result<Output, &'static str> {
         if is_system(path) {
             return Ok(bake(&self.embedded, path));
         }
@@ -417,52 +414,47 @@ impl ServedPresets {
         let stale = data.node(path).map(|node| crate::english::stale(&node, &matched)).unwrap_or_default();
         let mut read = self.whole(data.clone());
         read.drop_moved(&matched);
-        placed.on.extend(path.strip_prefix(PLUGINS).map(str::to_owned));
-        read.fill_plugins((self.files.plugins)(), &placed);
+        read.fill_plugins((self.files.plugins)());
         Ok(Output { stale, ..bake(&read, path) })
     }
 
-    /// `released` as its seats read it where plugins `placed` are, when it passes.
-    fn baked(&self, released: &Released, placed: &Placed) -> Result<Served, &'static str> {
-        Ok(self.as_read(&released.preset, &released.matched, placed)?.0)
+    /// `released` as its seats read it, when it passes.
+    fn baked(&self, released: &Released) -> Result<Served, &'static str> {
+        Ok(self.as_read(&released.preset, &released.matched)?.0)
     }
 
-    fn as_read(&self, data: &Preset, matched: &Matched, placed: &Placed) -> Result<(Served, Preset), &'static str> {
+    fn as_read(&self, data: &Preset, matched: &Matched) -> Result<(Served, Preset), &'static str> {
         data.check()?;
         let mut read = self.whole(data.clone());
         read.drop_moved(matched);
-        read.fill_plugins((self.files.plugins)(), placed);
+        read.fill_plugins((self.files.plugins)());
         Ok((passed(&read)?, read))
     }
 
-    /// Preset `key` as its seats read it where plugins `placed` are.
-    fn served(&self, key: &str, mut placed: Placed) -> Result<Arc<Served>, &'static str> {
+    /// Preset `key` as its seats read it.
+    fn served(&self, key: &str) -> Result<Arc<Served>, &'static str> {
         if key == BUILTIN {
             // Its roles are system roles, read from the system preset ([`Self::read_from`]).
             return Err("UNAVAILABLE");
         }
-        for names in [&mut placed.on, &mut placed.given] {
-            names.sort();
-            names.dedup();
-        }
-        let copy = (self.standing(key), placed);
+        let key = self.standing(key);
         let mut served = lock(&self.served);
-        if let Some(preset) = served.get(&copy) {
+        if let Some(preset) = served.get(&key) {
             return Ok(preset.clone());
         }
         // Why it did not pass is the user's to see in the editor, not the seat's.
-        let kept = lock(&self.released).get(&copy.0).cloned();
+        let kept = lock(&self.released).get(&key).cloned();
         let released = match kept {
             Some(released) => released,
             None => {
-                let preset = self.current(&copy.0).map_err(|_| "UNAVAILABLE")?;
-                let matched = self.matched(&copy.0, &preset).map_err(|_| "UNAVAILABLE")?;
+                let preset = self.current(&key).map_err(|_| "UNAVAILABLE")?;
+                let matched = self.matched(&key, &preset).map_err(|_| "UNAVAILABLE")?;
                 Released { matched, preset }
             }
         };
-        let preset = Arc::new(self.baked(&released, &copy.1).map_err(|_| "UNAVAILABLE")?);
-        lock(&self.released).insert(copy.0.clone(), released);
-        served.insert(copy, preset.clone());
+        let preset = Arc::new(self.baked(&released).map_err(|_| "UNAVAILABLE")?);
+        lock(&self.released).insert(key.clone(), released);
+        served.insert(key, preset.clone());
         Ok(preset)
     }
 
@@ -480,17 +472,12 @@ impl ServedPresets {
 impl ServedPresets {
     /// The roles of preset `key`, its own alone.
     pub fn roles(&self, key: &str) -> Vec<String> {
-        self.served(key, Placed::default()).map(|preset| preset.wiring.peers.keys().filter(|role| !is_system(role)).cloned().collect()).unwrap_or_default()
+        self.served(key).map(|preset| preset.wiring.peers.keys().filter(|role| !is_system(role)).cloned().collect()).unwrap_or_default()
     }
 
-    /// What seats of `role` in the preset of key `preset` read from, where plugins `placed` are.
-    fn read_from(&self, preset: &str, role: &str, placed: Placed) -> Result<Arc<Served>, &'static str> {
-        if is_system(role) { Ok(self.system.clone()) } else { self.served(preset, placed) }
-    }
-
-    /// What the seat of `role` on `tab` reads from.
-    fn seated(&self, preset: &str, role: &str, tab: &str) -> Result<Arc<Served>, &'static str> {
-        self.read_from(preset, role, (self.files.placed)(tab, role))
+    /// What seats of `role` in the preset of key `preset` read from.
+    fn seated(&self, preset: &str, role: &str) -> Result<Arc<Served>, &'static str> {
+        if is_system(role) { Ok(self.system.clone()) } else { self.served(preset) }
     }
 }
 
@@ -499,13 +486,27 @@ impl SeatPresets for ServedPresets {
     type Docs = Vec<String>;
     type Wiring = PresetWiring;
 
-    fn list(&self, preset: &str, role: &str, tab: &str) -> Result<Self::Docs, &'static str> {
-        self.seated(preset, role, tab)?.reads.get(role).map(|docs| docs.keys().cloned().collect()).ok_or("UNAVAILABLE")
+    fn list(&self, preset: &str, role: &str, _tab: &str) -> Result<Self::Docs, &'static str> {
+        self.seated(preset, role)?.reads.get(role).map(|docs| docs.keys().cloned().collect()).ok_or("UNAVAILABLE")
     }
 
     fn read(&self, preset: &str, role: &str, tab: &str, id: &str) -> Result<String, &'static str> {
-        let served = self.seated(preset, role, tab)?;
-        let path = served.reads.get(role).ok_or("UNAVAILABLE")?.get(id).ok_or("UNKNOWN_ID")?;
+        let served = self.seated(preset, role)?;
+        let reads = served.reads.get(role).ok_or("UNAVAILABLE")?;
+        if id == "plugin" {
+            let lines: Vec<String> = reads.keys().filter(|doc_id| doc_id.starts_with(PLUGINS)).map(|doc_id| {
+                match served.plugin_descriptions.get(doc_id).map(String::as_str).unwrap_or("").trim() {
+                    "" => format!("- `{READ} {doc_id}`"),
+                    desc => format!("- `{READ} {doc_id}`: {desc}"),
+                }
+            }).collect();
+            return Ok(if lines.is_empty() {
+                "No accessible plugins.\n".to_owned()
+            } else {
+                format!("{}\n", lines.join("\n"))
+            });
+        }
+        let path = reads.get(id).ok_or("UNKNOWN_ID")?;
         let mut text = served.told(path).ok_or("UNKNOWN_ID")?;
         if let Some(doc_path) = served.doc_paths.get(path)
             && let Some(body) = (self.files.read_doc)(tab, doc_path)
@@ -522,8 +523,8 @@ impl SeatPresets for ServedPresets {
 
     type Versions = std::collections::BTreeMap<String, u64>;
 
-    fn documents(&self, preset: &str, role: &str, tab: &str) -> Result<loom_contract::RoleDocuments<String, Self::Versions>, &'static str> {
-        let served = self.seated(preset, role, tab)?;
+    fn documents(&self, preset: &str, role: &str, _tab: &str) -> Result<loom_contract::RoleDocuments<String, Self::Versions>, &'static str> {
+        let served = self.seated(preset, role)?;
         let ids = served.reads.get(role).ok_or("UNAVAILABLE")?;
         let mut versions = Self::Versions::new();
         for (id, path) in ids {
@@ -542,7 +543,7 @@ impl SeatPresets for ServedPresets {
         if preset == BUILTIN {
             return Some(PresetWiring::default());
         }
-        Some(self.served(preset, Placed::default()).ok()?.wiring.clone())
+        Some(self.served(preset).ok()?.wiring.clone())
     }
 }
 
@@ -560,7 +561,8 @@ fn passed(data: &Preset) -> Result<Served, &'static str> {
     let entries = data.roles().filter_map(|(role, _)| Some((role.clone(), entry_of(data, &role)?.path))).collect();
     let included = data.nodes().filter(|n| n.kind == Kind::Role).map(|n| (n.path.clone(), included(data, &n).into_iter().map(|d| d.path).collect())).collect();
     let doc_paths = data.docs.iter().filter_map(|(id, doc)| Some((format!("docs.{id}"), doc.path.clone()?))).collect();
-    Ok(Served { texts, reads, included, entries, doc_paths, wiring: wiring(data) })
+    let plugin_descriptions = data.guides.iter().map(|(id, doc)| (format!("{PLUGINS}{id}"), doc.description.baked().trim().to_owned())).collect();
+    Ok(Served { texts, reads, included, entries, doc_paths, plugin_descriptions, wiring: wiring(data) })
 }
 
 /// The command seats read document `path` of `p` by, when some role's seats read it.
