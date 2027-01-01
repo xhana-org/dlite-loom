@@ -37,7 +37,7 @@ export const capsule = style({
   "@media": {
     [compact]: {
       flex: "1 1 auto",
-      height: size[10],
+      height: size[12],
       pointerEvents: "auto",
       ...glassSurface(),
     },
@@ -87,7 +87,7 @@ globalStyle(`${capsule} button.${toggle}${toggle}`, {
 globalStyle(`${capsule} button.${toggle}${toggle}[aria-label] > svg.lucide`, {
   width: icon.md,
   height: icon.md,
-  "@media": { [compact]: { width: icon.lg, height: icon.lg } },
+  "@media": { [compact]: { width: icon.xl, height: icon.xl } },
 });
 
 export const send = style({});
@@ -119,7 +119,7 @@ globalStyle(`${capsule} button.${send}${send}`, {
 globalStyle(`${capsule} button.${send}${send}[aria-label] > svg.lucide`, {
   width: icon.md,
   height: icon.md,
-  "@media": { [compact]: { width: icon.lg, height: icon.lg } },
+  "@media": { [compact]: { width: icon.xl, height: icon.xl } },
 });
 
 /** The field with its clear button inside, at the right end. */
@@ -170,7 +170,7 @@ globalStyle(`${capsule} input.${field}${field}`, {
   borderRadius: 0,
   background: "transparent",
   "@media": {
-    [compact]: { padding: `0 ${size[8]} 0 ${space[1.5]}` },
+    [compact]: { padding: `0 ${size[10]} 0 ${space[1.5]}` },
     [touch]: { fontSize: `max(16px, ${font.size.sm})` },
   },
 });

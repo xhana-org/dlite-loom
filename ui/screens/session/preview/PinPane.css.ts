@@ -95,6 +95,9 @@ globalStyle(`button.${tool}${tool}[data-reach=session]`, { color: color.text });
 globalStyle(`button.${tool}${tool}[data-reach=workspace]:enabled`, { color: color.accent });
 globalStyle(`button.${tool}${tool}[data-reach=all]:enabled`, { background: color.accent, color: "white" });
 
+// A line-high place lays no ground: only what the view draws shows over what is behind.
+globalStyle(`${pin}:is([data-side=composer], [data-side=footer])`, { background: "transparent" });
+
 // Above the composer the pane is a line high: all of it is the view's, and its edge and bar stand on top.
 globalStyle(`${pin}[data-side=composer] > button.${edge}`, { position: "absolute", insetInline: 0, bottom: "100%", vars: { [line]: "transparent" } });
 globalStyle(`${pin}:is([data-side=composer], [data-side=footer]) > .${bar}`, {

@@ -10,7 +10,8 @@ export const frame = style({
   minHeight: 0,
   flex: 1,
   border: 0,
-  background: color.bg,
+  // The place it stands in lays the ground; the view draws only on it.
+  background: "transparent",
 });
 
 export const list = style({

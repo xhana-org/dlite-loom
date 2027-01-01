@@ -5,6 +5,7 @@ description = { text = "작업을 위임하고 질문에 답변합니다." }
 messageLang = "English"
 messageFormat = "inline"
 notifyDone = true
+builder = true
 
 [[blocks]]
 title = { text = "역할" }

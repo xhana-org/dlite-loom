@@ -59,7 +59,7 @@ pub(crate) fn attached<'a>(p: &'a Preset, n: &Node<'a>) -> Vec<Node<'a>> {
     }
     hosts.extend(p.edges.iter().filter(|e| e.from == n.path && rules.link_of(p, e) == Some(Link::Attach)).filter_map(|e| p.node(&e.to)));
     let mut paths: Vec<String> = hosts.into_iter().flat_map(|host| match host.of {
-        Of::Commands(list) => list.commands.keys().map(|id| format!("{}.{id}", host.path)).collect(),
+        Of::Commands(list) => list.picks(&p.catalog).into_iter().map(|(id, _)| format!("{}.{id}", host.path)).collect(),
         Of::Plugins(list) => list.plugins.iter().map(|name| format!("{PLUGINS}{name}")).collect(),
         Of::Models(_) => Vec::new(),
         _ => vec![host.path],
@@ -81,7 +81,7 @@ pub(crate) fn attached<'a>(p: &'a Preset, n: &Node<'a>) -> Vec<Node<'a>> {
 
 /// The documents that come with node `n`'s own, in order.
 pub(crate) fn included<'a>(p: &'a Preset, n: &Node<'a>) -> Vec<Node<'a>> {
-    attached(p, n).into_iter().filter(|doc| matches!(doc.of, Of::Doc(d) if d.inline)).collect()
+    attached(p, n).into_iter().filter(Node::inline).collect()
 }
 
 pub(crate) fn collect(p: &Preset, node: &Node, out: &mut Output) -> Slots {
@@ -104,8 +104,7 @@ pub(crate) fn collect(p: &Preset, node: &Node, out: &mut Output) -> Slots {
     }
     for doc in attached(p, node) {
         let (path, description) = (doc.name.clone(), doc.description().baked().to_owned());
-        let inline = matches!(doc.of, Of::Doc(d) if d.inline);
-        let listed = Listed::of(if inline { Entry::Included { path, description } } else { Entry::Document { path, description } }, &doc);
+        let listed = Listed::of(if doc.inline() { Entry::Included { path, description } } else { Entry::Document { path, description } }, &doc);
         match doc.kind {
             Kind::Skill => slots.skills.push(listed),
             Kind::Docs => slots.docs.push(listed),

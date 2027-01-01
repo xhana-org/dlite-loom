@@ -3,7 +3,7 @@
 //! `roles/worker.toml`, `roles/worker.commands.toml`, `skills/delegate.toml`, `commands.toml`. A file the
 //! `.loom` does not name is a node with no relation. A field the app does not know is read past, so a node made
 //! with another build opens.
-use crate::model::{CommandList, Doc, Edge, Kind, ModelList, PluginList, Point, Preferences, Preset, TextBlock, Words, list_kind};
+use crate::model::{CommandList, Doc, Edge, Kind, ModelList, Pick, PluginList, Point, Preferences, Preset, TextBlock, Words, list_kind};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -94,17 +94,12 @@ pub struct NodeFile {
     commands: Option<Vec<Command>>,
 }
 
+/// A command of the app's a list picks, by its id.
 #[derive(Clone, Deserialize, Serialize)]
 struct Command {
     id: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     inline: bool,
-    #[serde(default, skip_serializing_if = "Words::is_empty")]
-    description: Words,
-    #[serde(default, skip_serializing_if = "Value::is_null")]
-    settings: Value,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    blocks: Vec<TextBlock>,
 }
 
 /// A node on its own, as the editor takes it in: its kind, a name for it and what the preset would hold.
@@ -185,13 +180,13 @@ impl Preset {
             Kind::Entry => self.entry = crate::model::Entry { position, stack, blocks, settings: unset(settings)? },
             Kind::Role => { self.roles.insert(id, crate::model::Role { position, description, stack, blocks, settings: unset(settings)? }); }
             Kind::Skill | Kind::Docs => {
-                let doc = Doc { position, description, path: document, stack, blocks, settings: unset(settings)?, inline: false };
+                let doc = Doc { position, description, path: document, stack, blocks, settings: unset(settings)? };
                 if kind == Kind::Skill { &mut self.skills } else { &mut self.docs }.insert(id, doc);
             }
             Kind::Command => {
                 let mut held = IndexMap::new();
-                for Command { id, inline, description, settings, blocks } in commands.unwrap_or_default() {
-                    if held.insert(id, Doc { inline, description, blocks, settings: unset(settings)?, ..Doc::default() }).is_some() {
+                for Command { id, inline } in commands.unwrap_or_default() {
+                    if held.insert(id, Pick { inline }).is_some() {
                         return Err("FORMAT");
                     }
                 }
@@ -207,6 +202,12 @@ impl Preset {
     /// The preset its files hold, once it holds to the schema; a bare code when not.
     pub fn open_files(loom: Loom, files: Vec<(String, NodeFile)>) -> Result<Self> {
         Self::gather(loom, files)?.open()
+    }
+
+    /// The app's own nodes its files hold (`embedded/system_preset/`). Their ids are the app's, which no preset of a
+    /// user's may hold, so the schema a user's preset is checked by does not apply.
+    pub fn open_system(loom: Loom, files: Vec<(String, NodeFile)>) -> Result<Self> {
+        Self::gather(loom, files)
     }
 
     fn gather(loom: Loom, files: Vec<(String, NodeFile)>) -> Result<Self> {
@@ -274,9 +275,7 @@ impl Preset {
         let node = self.node(path)?;
         Some(match node.of {
             Of::Commands(list) => {
-                let commands: Vec<Command> = list.commands.iter().map(|(id, doc)| Command {
-                    id: id.clone(), inline: doc.inline, description: doc.description.clone(), settings: set(&doc.settings), blocks: doc.blocks.clone(),
-                }).collect();
+                let commands: Vec<Command> = list.commands.iter().map(|(id, pick)| Command { id: id.clone(), inline: pick.inline }).collect();
                 NodeFile {
                     all: list.all,
                     commands: (!list.all || !commands.is_empty()).then_some(commands),
@@ -288,6 +287,7 @@ impl Preset {
             Of::Entry(e) => NodeFile::words(node.kind, node.description(), set(&e.settings), node.blocks()),
             Of::Role(r) => NodeFile::words(node.kind, node.description(), set(&r.settings), node.blocks()),
             Of::Doc(d) => NodeFile { path: d.path.clone(), ..NodeFile::words(node.kind, node.description(), set(&d.settings), node.blocks()) },
+            Of::CommandDoc(..) => return None,
         })
     }
 
@@ -311,8 +311,8 @@ impl Preset {
     }
 }
 
-/// A node's file from elsewhere, named `name`, as a node on its own, its commands in the words of `told` where it has none.
-pub(crate) fn open_node(name: &str, file: NodeFile, told: &IndexMap<String, Doc>) -> Result<Loose> {
+/// A node's file from elsewhere, named `name`, as a node on its own.
+pub(crate) fn open_node(name: &str, file: NodeFile) -> Result<Loose> {
     let kind = file.kind;
     if kind == Kind::Entry || !file.holds() {
         return Err("FORMAT");
@@ -323,7 +323,6 @@ pub(crate) fn open_node(name: &str, file: NodeFile, told: &IndexMap<String, Doc>
     let mut preset = Preset::default();
     preset.put(&path, file, Placed::default())?;
     preset.check()?;
-    preset.fill_commands(told);
     let node = match preset.node(&path).ok_or("FORMAT")?.of {
         crate::model::Of::Role(role) => json!(role),
         crate::model::Of::Doc(doc) => json!(doc),

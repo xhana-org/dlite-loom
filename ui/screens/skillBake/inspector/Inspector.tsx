@@ -25,6 +25,7 @@ export function Inspector() {
   /** A node in a section is named by its id there; the entry and the lists are named by what they are. */
   const named = () => !!w.node && !!sectionOf(w.node.kind);
   const notifyDone = () => Boolean(w.settingOf(path(), "notifyDone"));
+  const builder = () => Boolean(w.settingOf(path(), "builder"));
   const peerRoundTrips = () => {
     const raw = w.settingOf(path(), "peerRoundTrips");
     return typeof raw === "number" ? raw : ROUND_TRIPS;
@@ -131,6 +132,23 @@ export function Inspector() {
                     label="작업 완료 알림"
                     checked={notifyDone()}
                     toggle={on => w.setting(path(), "notifyDone", on)}
+                  />
+                </div>
+                <div class={css.property}>
+                  <span class={css.propertyName}>
+                    <span class={css.titleLine}>
+                      <b>익스텐션 빌더 연결</b>
+                      <button type="button" class={css.inlineStatus}
+                        onClick={() => w.setting(path(), "builder", !builder())}>
+                        {builder() ? "On" : "Off"}
+                      </button>
+                    </span>
+                    <small>앱 내장 빌더와 통신</small>
+                  </span>
+                  <MatrixToggle
+                    label="익스텐션 빌더 연결"
+                    checked={builder()}
+                    toggle={on => w.setting(path(), "builder", on)}
                   />
                 </div>
               </div>

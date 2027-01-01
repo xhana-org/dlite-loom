@@ -1405,7 +1405,7 @@ mod tests {
     }
 
     #[test]
-    fn embedded_documents_stand_alone_without_a_system_preset_graph() {
+    fn the_security_review_stands_alone_outside_every_preset() {
         use loom_contract::{BUILTIN, SeatPresets};
         let review = skill_bake::SECURITY_REVIEW_ROLE;
         let dir = tempfile::tempdir().unwrap();
@@ -1425,14 +1425,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let data = loom_storage_io::AppData(dir.path().to_path_buf());
         let presets = skill_bake::ServedPresets::new(crate::preset_files(loom_storage_io::AppData(dir.path().to_path_buf())), |_, _| {});
-        let read = |id: &str| presets.read("new", "roles.builder", "tab", id).unwrap();
+        let builder = skill_bake::BUILDER_ROLE;
+        let read = |id: &str| presets.read("new", builder, "tab", id).unwrap();
         // Its own document names the two authoring guides and inlines its commands.
-        let role = presets.read("new", "roles.builder", "tab", "roles.builder").unwrap();
-        let guides = ["skills.plugin-authoring", "skills.skill-authoring"];
+        let role = read(builder);
+        let guides = ["skills.system_plugin-authoring", "skills.system_skill-authoring"];
         for guide in guides { assert!(role.contains(&format!("- `xhana read {guide}`: ")), "{role}"); }
-        // The commands it talks by are written out in it, in the words every list has them in.
+        // The commands it talks by are written out in it, in the app's words every list has them in.
         let shipped = |id: &str| presets.read("new", "roles.orchestrator", "tab", &format!("commands.{id}")).unwrap();
-        for id in ["talk", "askuser", "plugin"] {
+        for id in ["talk", "askuser", "extension"] {
             let told = shipped(id);
             assert!(role.contains(&told) && told.lines().count() > 5, "{id}: {role}");
         }
@@ -1467,10 +1468,11 @@ mod tests {
             shown.push((name.into(), format!("kind = \"{kind}\"\n")));
         }
         local_files::decode_bundle(&shown, skill_bake::Preset::open_files).unwrap();
-        // The shipped preset connects orchestrator to builder as normal nodes.
+        // The builder is the app's: the entry enters it, and the orchestrator talks with it.
         assert!(skill_bake::default_preset("ko").iter().all(|(_, text)| !text.contains("system_")));
-        assert!(presets.read("new", "roles.orchestrator", "tab", "roles.orchestrator").unwrap().contains("- roles.builder · "));
-        assert!(!presets.read("new", "roles.worker", "tab", "roles.worker").unwrap().contains("roles.builder"));
+        assert!(presets.read("new", "roles.orchestrator", "tab", "roles.orchestrator").unwrap().contains("- roles.system_builder · "));
+        assert!(!presets.read("new", "roles.worker", "tab", "roles.worker").unwrap().contains("roles.system_builder"));
+        assert!(presets.wiring("new").unwrap().seats.contains(&builder.to_owned()));
     }
 
     #[test]

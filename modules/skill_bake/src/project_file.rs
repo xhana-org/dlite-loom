@@ -1,6 +1,6 @@
 use crate::graph::Link;
 use loom_contract::is_node_id;
-use crate::model::{Doc, Kind, LISTS, Of, Preset, list_kind};
+use crate::model::{Kind, LISTS, Of, Preset, list_kind};
 use serde::Serialize;
 use std::collections::HashSet;
 
@@ -32,13 +32,7 @@ fn list(at: &str, of: Of) -> Result<(), Invalid> {
     let broken = |code, what: &str| Err(invalid(code, format!("{at} · {what}")));
     let mut seen = HashSet::new();
     match of {
-        Of::Commands(held) => {
-            for (id, Doc { position, stack, .. }) in &held.commands {
-                if !is_node_id(id) { return broken("ID", id); }
-                if position.is_some() || !stack.is_empty() { return broken("FORMAT", id); }
-            }
-            Ok(())
-        }
+        Of::Commands(held) => held.commands.keys().find(|id| !is_node_id(id)).map_or(Ok(()), |id| broken("ID", id)),
         Of::Plugins(held) => held.plugins.iter().find(|name| name.trim().is_empty() || !seen.insert(*name)).map_or(Ok(()), |name| broken("FORMAT", name)),
         Of::Models(prefs) => prefs.iter().find(|pref| !model_key(&pref.key) || !seen.insert(&pref.key)).map_or(Ok(()), |pref| broken("FORMAT", &pref.key)),
         _ => Ok(()),
@@ -68,9 +62,6 @@ impl Preset {
             // The text is the truth; an English translation of nothing has nothing to translate.
             if let Some((field, _)) = node.words().find(|(_, w)| w.en.is_some() && w.text.trim().is_empty()) {
                 return Err(invalid("FORMAT", format!("{} · {field}", at())));
-            }
-            if matches!(node.of, Of::Doc(d) if d.inline) && node.kind != Kind::CommandDoc {
-                return Err(invalid("FORMAT", at()));
             }
             // Where a document is, a docs node alone says.
             if matches!(node.of, Of::Doc(d) if d.path.as_ref().is_some_and(|path| node.kind != Kind::Docs || path.trim().is_empty())) {

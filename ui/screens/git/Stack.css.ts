@@ -95,7 +95,7 @@ export const listPane = style({
     [compact]: {
       position: "absolute",
       inset: 0,
-      paddingBottom: `calc(${size[12]} + ${space[6]})`,
+      paddingBottom: `calc(${size[12]} + ${space[8]})`,
       transition: slide,
       selectors: {
         [`${stage}[data-diff-open] > &`]: { transform: "translateX(-100%)" },
@@ -611,7 +611,7 @@ export const diffBody = style({
 globalStyle(`${diffBody} > *`, {
   "@media": {
     [compact]: {
-      paddingBottom: `calc(${size[12]} + ${space[6]})`,
+      paddingBottom: `calc(${size[12]} + ${space[8]})`,
     },
   },
 });

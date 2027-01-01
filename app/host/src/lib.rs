@@ -523,8 +523,8 @@ pub(crate) fn preset_files(data: AppData) -> skill_bake::PresetFiles {
             Ok(())
         }),
         decode: Box::new(|files| local_files::decode_bundle(files, skill_bake::Preset::open_files)),
-        commands: local_files::decode_project(skill_bake::SHIPPED_COMMANDS, Ok).expect("default_preset.ko/commands.toml"),
-        security_review: local_files::decode_project(skill_bake::SECURITY_REVIEW, Ok).expect("embedded/security-review.toml"),
+        commands: local_files::decode_project(skill_bake::SHIPPED_COMMANDS, Ok).expect("embedded/commands.toml"),
+        system: local_files::decode_bundle(skill_bake::SYSTEM_PRESET, skill_bake::Preset::open_system).expect("embedded/system_preset"),
         read_matched: Box::new(move |key: &str| local_files::read_app_json(&english.preset_english(key))),
         write_matched: Box::new(move |key: &str, matched: &skill_bake::Matched| local_files::write_app_json(&kept.preset_english(key), matched)),
         keys: Box::new(move || local_files::bundle_keys(&kept_keys.presets())),

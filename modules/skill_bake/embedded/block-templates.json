@@ -28,7 +28,6 @@
     "Role": "role",
     "Skill": "document",
     "Docs": "document",
-    "PluginDoc": "document",
-    "CommandDoc": "document"
+    "PluginDoc": "document"
   }
 }

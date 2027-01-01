@@ -50,11 +50,8 @@ function shippedPreset() {
 const [shippedData, setShippedData] = createSignal<Preset | undefined>();
 let commandsRead: Promise<void> | undefined;
 const [appCommands, setAppCommands] = createSignal<Readonly<Record<string, Doc>>>({});
-/** The commands the app comes with, read once. */
+/** The commands the app has, read once. */
 const readCommands = () => commandsRead ??= shippedCommands().then((all) => { setAppCommands(() => all); }, () => { commandsRead = undefined; });
-/** Commands taken off a list in this editor, as they were written: put back, they come back so. */
-const taken = new Map<string, Doc>();
-const takenFrom = (list: string) => `${presetKey} ${list}.`;
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 /** Whether the editor shows and writes the English translation instead of the text as written. */
 const [english, setEnglish] = createSignal(false);
@@ -92,27 +89,25 @@ function blocksOf(n: Page, kind: Kind): TextBlock[] {
   return n.blocks;
 }
 /** The document the editor shows: the open one of those the list at the node names, else the node. */
-function pageOf(s: { preset: Preset; session: import("./session").Session }): (At & { path: string; inactive?: boolean }) | undefined {
+function pageOf(s: { preset: Preset; session: import("./session").Session }): (At & { path: string }) | undefined {
   const { document, page: opened } = s.session;
   const n = at(s.preset, document);
   const under = n?.kind === "Command" ? document : n?.kind === "Plugin" ? PLUGINS : undefined;
   const open = under && opened?.startsWith(under + ".") ? at(s.preset, opened) : undefined;
   if (open) return { ...open, path: opened! };
-  if (n?.kind === "Command" && opened?.startsWith(document + ".")) {
-    void readCommands();
-    const id = opened.slice(document.length + 1);
-    const inactiveDoc = taken.get(takenFrom(document) + id) ?? appCommands()[id];
-    if (inactiveDoc) return { kind: "CommandDoc", node: inactiveDoc, id, path: opened, inactive: true };
-  }
+  // Every command of the app's opens to read, picked or not.
+  if (n?.kind === "Command" && opened?.startsWith(document + ".")) return { kind: "CommandDoc", id: opened.slice(document.length + 1), path: opened };
   return n && { ...n, path: document };
 }
 /** Edits the document the editor shows. */
 function write(fn: (n: Page, kind: Kind) => void) {
   set((s) => {
     const page = pageOf(s);
-    if (page && "node" in page && !page.inactive) fn(page.node, page.kind);
+    if (page && "node" in page) fn(page.node, page.kind);
   });
 }
+/** The ids of the app's commands, in its order. */
+const commandIds = () => { void readCommands(); return Object.keys(appCommands()); };
 /** Edits node `path`'s settings, leaving out what is unset. */
 function setting(path: string, key: string, value: unknown) {
   set((s) => {
@@ -170,10 +165,11 @@ export const work = {
       transition(s.session, e, at);
     });
   },
-  /** Adds a node. A command list starts with every command the app comes with. */
+  /** Adds a node. A command list starts picking every command the app has, none of them inline. */
   async add(kind: Kind, place?: { point?: Point; host?: string; before?: string }) {
     if (kind === "Command") await readCommands();
-    set((s) => { addNode(s, kind, kind === "Command" ? { id: "", node: { commands: plain(appCommands()) } } : undefined, place); });
+    const commands = () => Object.fromEntries(commandIds().map((id) => [id, {}]));
+    set((s) => { addNode(s, kind, kind === "Command" ? { id: "", node: { commands: commands() } } : undefined, place); });
   },
   pick(id: string, point?: Point, additive = false) {
     update((s) => {
@@ -284,10 +280,9 @@ export const work = {
   /** What the document shown says in the shipped pipeline, when it is there and the document differs from it. */
   original(): Said | undefined {
     void shippedPreset().catch(() => {});
-    void readCommands();
     const [page, shipped] = [pageOf(state), shippedData()];
     if (!page || !("node" in page) || !shipped) return undefined;
-    const said = originalOf(shipped, appCommands(), page.path);
+    const said = originalOf(shipped, page.path);
     return said && !sameSaid(page.node as Said, said) ? said : undefined;
   },
   /** Puts the words of the document shown back as the shipped pipeline has them. How it is set, stacked and joined stays. */
@@ -421,87 +416,41 @@ export const work = {
   openDoc(path: string) {
     update((s) => { transition(s.session, { type: "page", id: path }); });
   },
-  /** Adds a command to the list that is the document, and opens it. */
-  addDoc() {
-    set((s) => {
-      const list = listOf(s, "Command");
-      if (!list) return;
-      const id = free(list.commands, "command-doc");
-      list.commands[id] = { blocks: defaultBlocksFor("CommandDoc") };
-      transition(s.session, { type: "page", id: `${s.session.document}.${id}` });
-    });
+  /** The app's commands, in its order: what the list that is the document picks from. */
+  commandIds,
+  /** What the app says of command `id`. */
+  appCommand: (id: string): Doc | undefined => appCommands()[id],
+  /** Whether the list that is the document picks command `id`: one that picks them all picks every command. */
+  picked(id: string) {
+    const list = listOf(state, "Command");
+    return !!list && (Object.hasOwn(list.commands, id) || (!!list.all && Object.hasOwn(appCommands(), id)));
   },
-  /** The commands the list that is the document may hold: those the app comes with, then its own. */
-  commandIds(): string[] {
-    void readCommands();
-    const own = Object.keys(listOf(state, "Command")?.commands ?? {});
-    const list = takenFrom(state.session.document);
-    const off = [...taken.keys()].filter((key) => key.startsWith(list)).map((key) => key.slice(list.length));
-    return [...new Set([...Object.keys(appCommands()), ...own, ...off])];
-  },
-  /** Whether the app comes with command `id`. */
-  shippedCommand: (id: string) => Object.hasOwn(appCommands(), id),
-  /** Puts command `id` on the list that is the document, as it was there last or as the app words it, or takes it off. */
+  /** Picks command `id` on the list that is the document, in the app's order, or takes it off. */
   check(id: string, on: boolean) {
-    const ids = work.commandIds();
+    const ids = commandIds();
     set((s) => {
       const list = listOf(s, "Command");
-      if (!list || Object.hasOwn(list.commands, id) === on) return;
-      if (!on && list.all && work.shippedCommand(id)) return;
-      const key = takenFrom(s.session.document) + id;
+      if (!list || list.all || Object.hasOwn(list.commands, id) === on) return;
       if (!on) {
-        taken.set(key, plain(list.commands[id]!));
         delete list.commands[id];
         return;
       }
-      const doc = taken.get(key) ?? appCommands()[id];
-      if (!doc) return;
       const entries = Object.entries(list.commands);
       const after = entries.findIndex(([held]) => ids.indexOf(held) > ids.indexOf(id));
-      entries.splice(after < 0 ? entries.length : after, 0, [id, plain(doc)]);
+      entries.splice(after < 0 ? entries.length : after, 0, [id, {}]);
       list.commands = Object.fromEntries(entries);
     });
-  },
-  /** Includes every shipped command permanently on the list, or returns to per-command selection. */
-  allCommands(on: boolean) {
-    const shipped = appCommands();
-    set((s) => {
-      const list = listOf(s, "Command");
-      if (!list || !!list.all === on) return;
-      if (!on) {
-        delete list.all;
-        return;
-      }
-      list.all = true;
-      const merged: Record<string, Doc> = {};
-      for (const [id, doc] of Object.entries(shipped)) {
-        const existing = list.commands[id];
-        if (existing) {
-          merged[id] = existing;
-        } else {
-          const copy = plain(doc);
-          delete copy.inline;
-          merged[id] = copy;
-        }
-      }
-      for (const [id, doc] of Object.entries(list.commands)) {
-        if (!Object.hasOwn(merged, id)) merged[id] = doc;
-      }
-      list.commands = merged;
-    });
-  },
-  /** Deletes a command of the user's own from the list that is the document. */
-  removeDoc(id: string) {
-    work.check(id, false);
-    taken.delete(takenFrom(state.session.document) + id);
   },
   /** Whether a command's document comes with the role's own, on the list that is the document. */
   inlineCommand(id: string, on: boolean) {
     set((s) => {
-      const doc = listOf(s, "Command")?.commands[id];
-      if (!doc) return;
-      if (on) doc.inline = true;
-      else delete doc.inline;
+      const list = listOf(s, "Command");
+      if (!list) return;
+      const pick = list.commands[id];
+      if (on) list.commands[id] = { ...pick, inline: true };
+      // One that picks them all says only what it picks otherwise.
+      else if (pick && list.all) delete list.commands[id];
+      else if (pick) delete pick.inline;
     });
   },
   /** Puts a plugin on the list that is the document, or takes it off. */

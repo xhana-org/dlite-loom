@@ -1,7 +1,7 @@
 //! The preset: one shape for the editor and the bake, which its files (`files`) hold node by node. Each
 //! node is named by its path: `entry`, `roles.worker`, `skills.ask`, `docs.<id>`. A list node is named by
 //! its kind's word, after the role it is made for (`roles.worker.commands`), or alone (`commands`); what a
-//! role reads is by its stack, never by the name. A command list holds its commands
+//! role reads is by its stack, never by the name. A command list picks from the app's commands
 //! (`roles.worker.commands.talk`), which seats read as `commands.talk`; a plugin is read as `plugins.<name>`.
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -170,21 +170,44 @@ pub struct Preset {
     /// What the approved plugins on this computer say to agents, by name: filled into the copy that bakes (`fill_plugins`).
     #[serde(skip)]
     pub(crate) guides: IndexMap<String, Doc>,
+    /// The app's commands, each with all it takes to use it, by id: filled into the copy that bakes (`fill_commands`).
+    #[serde(skip)]
+    pub(crate) catalog: IndexMap<String, Doc>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) edges: Vec<Edge>,
 }
 
-/// The commands a role runs, each with all it takes to use it.
+/// The app's commands a role runs, by id, each with how it comes to the role.
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CommandList {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) position: Option<Point>,
-    /// Every shipped command is always included, including commands added in later builds.
+    /// Every command the app has is picked, those a later build adds too.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) all: bool,
     #[serde(default)]
-    pub(crate) commands: IndexMap<String, Doc>,
+    pub(crate) commands: IndexMap<String, Pick>,
+}
+
+/// How a picked command comes to the role.
+#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Pick {
+    /// Its document comes with the role's own, with no reading of its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) inline: bool,
+}
+
+impl CommandList {
+    /// The commands it picks of `catalog`, in its order, or the catalog's when it picks them all.
+    pub(crate) fn picks<'a>(&'a self, catalog: &'a IndexMap<String, Doc>) -> Vec<(&'a String, Pick)> {
+        if self.all {
+            catalog.keys().map(|id| (id, self.commands.get(id).copied().unwrap_or_default())).collect()
+        } else {
+            self.commands.iter().filter(|(id, _)| catalog.contains_key(*id)).map(|(id, pick)| (id, *pick)).collect()
+        }
+    }
 }
 
 /// The plugins a role uses. Where each is on and shown is the pins' to say; what it is, its folder's.
@@ -266,9 +289,12 @@ pub(crate) struct RoleSettings {
     /// Turnarounds two worker seats of this role get (`ROUND_TRIPS` when unset).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) peer_round_trips: Option<u8>,
+    /// Its seats talk with the app's extension builder.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) builder: bool,
 }
 
-/// A skill, a command, a docs node or a plugin: words, blocks, and for a skill what is stacked on it.
+/// A skill, a docs node, a command or a plugin: words, blocks, and for a skill what is stacked on it.
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Doc {
@@ -285,9 +311,6 @@ pub(crate) struct Doc {
     pub(crate) blocks: Vec<TextBlock>,
     #[serde(default, skip_serializing_if = "DocSettings::is_unset")]
     pub(crate) settings: DocSettings,
-    /// A command: its document comes with the role's own, with no reading of its own.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) inline: bool,
 }
 
 #[derive(Clone, Default, PartialEq, Deserialize, Serialize)]
@@ -323,6 +346,8 @@ pub(crate) enum Of<'a> {
     Entry(&'a Entry),
     Role(&'a Role),
     Doc(&'a Doc),
+    /// A command of the app's, as a list picks it.
+    CommandDoc(&'a Doc, Pick),
     Commands(&'a CommandList),
     Plugins(&'a PluginList),
     Models(&'a [ModelPref]),
@@ -342,7 +367,7 @@ impl<'a> Node<'a> {
     pub(crate) fn description(&self) -> &'a Words {
         match self.of {
             Of::Role(r) => &r.description,
-            Of::Doc(d) => &d.description,
+            Of::Doc(d) | Of::CommandDoc(d, _) => &d.description,
             _ => &NO_WORDS,
         }
     }
@@ -351,9 +376,14 @@ impl<'a> Node<'a> {
         match self.of {
             Of::Entry(e) => &e.blocks,
             Of::Role(r) => &r.blocks,
-            Of::Doc(d) => &d.blocks,
+            Of::Doc(d) | Of::CommandDoc(d, _) => &d.blocks,
             _ => &[],
         }
+    }
+
+    /// Whether its document comes with the one it is listed in.
+    pub(crate) fn inline(&self) -> bool {
+        matches!(self.of, Of::CommandDoc(_, pick) if pick.inline)
     }
 
     pub(crate) fn stack(&self) -> &'a [String] {
@@ -370,7 +400,7 @@ impl<'a> Node<'a> {
         match self.of {
             Of::Entry(e) => &e.settings.thinking,
             Of::Role(r) => &r.settings.thinking,
-            Of::Doc(d) => &d.settings.thinking,
+            Of::Doc(d) | Of::CommandDoc(d, _) => &d.settings.thinking,
             _ => "",
         }
     }
@@ -410,7 +440,8 @@ impl Preset {
         }
         let (host, id) = path.rsplit_once('.')?;
         if let Some(list) = self.commands.get(host) {
-            let of = Of::Doc(list.commands.get(id)?);
+            let (_, pick) = list.picks(&self.catalog).into_iter().find(|(own, _)| *own == id)?;
+            let of = Of::CommandDoc(self.catalog.get(id)?, pick);
             return Some(Node { path: path.to_owned(), name: format!("{COMMAND}.{id}"), kind: Kind::CommandDoc, of });
         }
         if host == PLUGIN {
@@ -420,12 +451,12 @@ impl Preset {
         if kind == Kind::Role { node(kind, Of::Role(self.roles.get(id)?)) } else { node(kind, Of::Doc(self.section(kind)?.get(id)?)) }
     }
 
-    /// Every node: the entry, the roles, the documents, the lists with the commands they hold, then what plugins say.
+    /// Every node: the entry, the roles, the documents, the lists with the commands they pick, then what plugins say.
     pub(crate) fn nodes(&self) -> impl Iterator<Item = Node<'_>> + '_ {
         let named = |kind: Kind, id: &String| kind.path(id);
         let roles = self.roles.keys().map(move |id| named(Kind::Role, id));
         let docs = self.skills.keys().map(move |id| named(Kind::Skill, id)).chain(self.docs.keys().map(move |id| named(Kind::Docs, id)));
-        let commands = self.commands.iter().flat_map(|(path, list)| std::iter::once(path.clone()).chain(list.commands.keys().map(move |id| format!("{path}.{id}"))));
+        let commands = self.commands.iter().flat_map(|(path, list)| std::iter::once(path.clone()).chain(list.picks(&self.catalog).into_iter().map(move |(id, _)| format!("{path}.{id}"))));
         let lists = self.plugins.keys().chain(self.models.keys()).cloned();
         let guides = self.guides.keys().map(|name| format!("{PLUGIN}.{name}"));
         std::iter::once("entry".to_owned()).chain(roles).chain(docs).chain(commands).chain(lists).chain(guides).filter_map(move |path| self.node(&path))

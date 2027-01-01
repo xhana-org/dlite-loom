@@ -103,22 +103,18 @@ body = { text = "위임받은 작업을 수행하고 결과를 보고한다." }
 | `messageFormat` | `Role` | `md`(기본), `inline`, `yaml`, `txt`, `json` (`inline` 외에는 파일로 전달) |
 | `notifyDone` | `Role` | `true`면 턴 종료 시 사용자 알림 |
 | `peerRoundTrips` | `Role` | 같은 역할 워커끼리의 왕복 한도(`1~100`) |
+| `builder` | `Role` | `true`면 앱 내장 익스텐션 빌더(`roles.system_builder`)와 통신한다. 진입점은 항상 빌더로 이어진다 |
 | `messageDirectory` | `Entry` | 파일 전달 메시지 저장 폴더 |
 
 ### 리스트 노드 (`Command`·`Plugin`·`Model`)
 ```toml
-# Command — id만 적으면 내장 명세 사용, description·blocks를 적으면 해당 항목만 덮어씀
+# Command — 내장 명령을 id로 고르고 inline을 정한다
 kind = "Command"
-# all = true  # 모든 내장 명령을 상시 포함(기본 점진적 공개, 아래 [[commands]]로 inline 등 개별 지정 가능)
+# all = true  # 모든 내장 명령을 상시 포함(기본 점진적 공개, 아래 [[commands]]로 inline 개별 지정 가능)
 
 [[commands]]
 id = "talk"
 inline = true
-
-[[commands]]
-id = "custom-cmd"
-description = { text = "커스텀 명령 설명" }
-blocks = [{ title = { text = "사용법" }, body = { text = "..." } }]
 ```
 
 - **내장 커맨드 확인:** 사용 가능한 내장 커맨드 `id`와 상세 스펙은 자기 역할에 제공된 커맨드 목록(`xhana read commands.<id>`)을 직접 읽어 확인한 뒤, 새 역할에 필요한 `id`만 골라 넣는다.

@@ -10,7 +10,7 @@ const addressEmoji = new Map(Object.entries({
 }));
 
 /** The app's own roles, by key. */
-const builtinLabels: Readonly<Record<string, string>> = { "roles.system_security-review": "보안 검토" };
+const builtinLabels: Readonly<Record<string, string>> = { "roles.system_security-review": "보안 검토", "roles.system_builder": "builder" };
 
 /** A role as a label shows it: its path without the section (`roles.worker` → `worker`). */
 export const roleLabel = (key: string) =>

@@ -1,0 +1,6 @@
+[nodes."roles.system_builder"]
+stack = [
+    "roles.system_builder.commands",
+    "skills.system_plugin-authoring",
+    "skills.system_skill-authoring",
+]

@@ -136,6 +136,9 @@ export const statusDock = style({
   pointerEvents: "none",
 });
 
+/** The height of the state's chip; the pinned view beside it is centred on it (ComposerSlot.css.ts). */
+export const stateChipHeight = size[7];
+
 /** The session's state, floating at the feed's bottom-right corner. */
 export const status = style({
   display: "flex",
@@ -143,7 +146,8 @@ export const status = style({
   flexShrink: 0,
   gap: space[2],
   maxWidth: "100%",
-  padding: `${space[1]} ${space[3]}`,
+  height: stateChipHeight,
+  paddingInline: space[3],
   borderRadius: radius.full,
   ...glassSurface({ base: color.bg, alpha: 0.68, blur: vars.glass.blur.md, highlightAlpha: 8, shadow: false }),
   color: color.textMuted,
@@ -176,7 +180,8 @@ globalStyle(`button.${composerToggle}${composerToggle}`, {
   alignItems: "center",
   flexShrink: 0,
   gap: space[1.5],
-  padding: `${space[1]} ${space[3]}`,
+  height: stateChipHeight,
+  padding: `0 ${space[3]}`,
   borderRadius: radius.full,
   ...glassSurface({ base: color.bg, alpha: 0.68, blur: vars.glass.blur.md, highlightAlpha: 8, shadow: false }),
   color: color.text,

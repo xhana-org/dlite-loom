@@ -1,8 +1,5 @@
-kind = "Command"
-
 [[commands]]
 id = "create"
-inline = true
 description = { text = "역할의 새 워커를 열고 그 주소를 받는다." }
 blocks = [
     { title = { text = "사용법" }, body = { text = """
@@ -15,7 +12,6 @@ xhana create <role id>
 
 [[commands]]
 id = "talk"
-inline = true
 description = { text = "다른 좌석에 작업이나 질문을 보내고(request), 받은 요청에 답하거나 결과를 보고한다(respond)." }
 blocks = [
     { title = { text = "request" }, body = { text = """
@@ -33,7 +29,6 @@ xhana respond <address> [message | -]
 
 [[commands]]
 id = "manage"
-inline = true
 description = { text = "워커 목록과 상태(peers), 최근에 한 일(peek), 컨텍스트 압축(compact), 다 쓴 워커 정리(close)와 세션 삭제(delete)." }
 blocks = [
     { title = { text = "peers" }, body = { text = """
@@ -60,7 +55,6 @@ close와 같고, 그 워커의 에이전트 쪽 세션 기록까지 지운다.
 
 [[commands]]
 id = "askuser"
-inline = true
 description = { text = "사용자만 정할 수 있는 결정을 묻는다." }
 blocks = [
     { title = { text = "사용법" }, body = { text = """
@@ -126,14 +120,14 @@ blocks = [
 - 화면: 대시보드·목록·진행 상황·사용자 입력 UI를 앱의 지정 자리에 띄운다.
 - 데이터: 전체 공유·워크스페이스별·세션별 범위로 화면·에이전트·스크립트가 상태를 함께 읽고 쓴다.
 - 스크립트: 화면 열림/배치/앱 실행 중 상주하거나 요청마다 1회 실행되어 MCP·외부 서비스·DB·테스트 하네스·주기 수집을 연동한다. 에이전트와는 `xhana request plugins.<이름>`으로 양방향 통신하며, 키·설정은 환경 변수로 주입된다.
-- 제작·수정은 `roles.builder`에게 목적·필요 요소·배치 조건을 정리해 위임한다.
+- 제작·수정은 `roles.system_builder`에게 목적·필요 요소·배치 조건을 정리해 위임한다.
 """ } },
     { title = { text = "스킬·프리셋" }, body = { text = """
 에이전트 팀의 역할·지식·도구·통신 관계를 노드 그래프로 정의하는 파이프라인이다.
 - 주입 파이프라인: 세션 시작 시 `Entry` 본문, 자기 `Role` 본문, 인라인 지정 `Command` 전문이 기본 주입된다. 그 외 연결된 `Skill`·`Docs`·비인라인 `Command`·배치된 `Plugin`은 1줄 요약만 노출되어 필요할 때 `xhana read`로 점진적 공개된다.
-- 노드 종류: `Entry`(공통 규칙·사용자 진입점), `Role`(역할 책임·메시지 언어/형식·알림), `Skill`(작업 절차), `Docs`(참고 문서·외부 파일 실시간 주입), `Command`(역할별 내장·커스텀 `xhana` 명령), `Plugin`(역할별 사용 플러그인), `Model`(역할별 추천 모델·선택 기준).
+- 노드 종류: `Entry`(공통 규칙·사용자 진입점), `Role`(역할 책임·메시지 언어/형식·알림), `Skill`(작업 절차), `Docs`(참고 문서·외부 파일 실시간 주입), `Command`(역할별 내장 `xhana` 명령), `Plugin`(역할별 사용 플러그인), `Model`(역할별 추천 모델·선택 기준).
 - 관계: 스택(노드에 종속 부착 — `Entry`의 `Skill`·`Docs`는 모든 역할에 공통 상속, `Command`·`Plugin`·`Model`은 역할당 종류별 1개 종속)과 간선(`Entry ↔ Role` 대화 진입 허용, `Role ↔ Role` 상호 대화·워커 생성 권한과 왕복 한도·상대 모델/형식 자동 주입, 문서 연결).
-- 제작·수정은 `roles.builder`에게 목적·역할 구성·협업 흐름을 정리해 위임한다.
+- 제작·수정은 `roles.system_builder`에게 목적·역할 구성·협업 흐름을 정리해 위임한다.
 """ } },
     { title = { text = "place-plugin" }, body = { text = """
 xhana place-plugin <plugin> <place> [--scope <scope>] [--role <role>] [--agent <role>]...
@@ -185,7 +179,6 @@ xhana relay <address> <account>[/<model>[/<effort>]] [--turn N]
 
 [[commands]]
 id = "code"
-inline = true
 description = { text = "작업 폴더의 코드에서 심볼의 정의, 참조, 구현 위치를 앞뒤 줄과 함께 찾고, 파일의 구조를 줄 범위로 본다." }
 blocks = [
     { title = { text = "사용법" }, body = { text = """

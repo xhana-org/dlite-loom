@@ -25,6 +25,8 @@ export type RoleSettings = {
   notifyDone?: boolean;
   /** Turnarounds two worker seats of this role get before a user writes again (5 when unset). */
   peerRoundTrips?: number;
+  /** Its seats talk with the app's extension builder. */
+  builder?: boolean;
 };
 export type DocSettings = { thinking?: string };
 export type Entry = { position?: Position; stack?: string[]; blocks?: TextBlock[]; settings?: EntrySettings };
@@ -38,12 +40,12 @@ export type Role = {
 };
 export type Doc = { position?: Position; description?: Words; stack?: string[]; blocks?: TextBlock[]; settings?: DocSettings;
   /** A docs node: where the user's own document is on the host. */
-  path?: string;
-  /** A command: its document comes with the role's own. */
-  inline?: boolean };
-/** The nodes that hold a list: the commands a role runs, with all it takes to use each; the plugins it uses, by name; the
- * models pointed out when the user picks one for it. */
-export type CommandList = { position?: Position; all?: boolean; commands: Record<string, Doc> };
+  path?: string };
+/** How a picked command comes to the role: `inline`, its document comes with the role's own. */
+export type CommandPick = { inline?: boolean };
+/** The nodes that hold a list: the app's commands a role runs, by id; the plugins it uses, by name; the models pointed out
+ * when the user picks one for it. `all`: every command the app has is picked. */
+export type CommandList = { position?: Position; all?: boolean; commands: Record<string, CommandPick> };
 export type PluginList = { position?: Position; plugins: string[] };
 export type ModelList = { position?: Position; modelPref: Preferences };
 /** An edge, known by its two ends: one edge a way, and one a pair for roles. */

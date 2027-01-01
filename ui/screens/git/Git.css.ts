@@ -146,7 +146,7 @@ export const commit = style({
   "@media": {
     [compact]: {
       flex: "1 1 auto",
-      height: size[10],
+      height: size[12],
       pointerEvents: "auto",
       ...glassSurface(),
     },
@@ -177,7 +177,7 @@ globalStyle(`button.${modeToggle}${modeToggle}:disabled`, { opacity: 0.35, curso
 globalStyle(`button.${modeToggle}${modeToggle} > svg.lucide`, {
   width: icon.md,
   height: icon.md,
-  "@media": { [compact]: { width: icon.lg, height: icon.lg } },
+  "@media": { [compact]: { width: icon.xl, height: icon.xl } },
 });
 
 export const mobileCommitBar = style({
@@ -222,6 +222,7 @@ globalStyle(`button.${commitButton}${commitButton}`, {
   fontWeight: font.weight.semibold,
   cursor: "pointer",
   transition: `filter ${ease}, background ${ease}, color ${ease}`,
+  "@media": { [compact]: { padding: `0 ${space[4]}`, fontSize: font.size.sm } },
 });
 globalStyle(`button.${commitButton}${commitButton}:enabled:hover`, { filter: "brightness(1.08)" });
 globalStyle(`button.${commitButton}${commitButton}:disabled`, {
@@ -359,7 +360,7 @@ export const terminalPane = style({
   "@media": {
     [compact]: {
       paddingInline: space[2.5],
-      paddingBottom: `calc(${size[12]} + ${space[6]})`,
+      paddingBottom: `calc(${size[12]} + ${space[8]})`,
     },
   },
 });

@@ -5,12 +5,10 @@ edges = [
     ["entry:8", "roles.worker:1"],
     ["entry:3", "roles.harnesser:9"],
     ["entry:10", "roles.architect:4"],
-    ["entry", "roles.builder"],
     ["roles.orchestrator", "roles.worker"],
     ["roles.orchestrator", "roles.harnesser"],
     ["roles.orchestrator", "roles.architect"],
     ["roles.orchestrator", "roles.reviewer"],
-    ["roles.orchestrator", "roles.builder"],
     ["roles.worker", "roles.harnesser"],
 ]
 
@@ -43,14 +41,3 @@ position = [359, 7]
 
 [nodes."roles.architect"]
 position = [-46, 8]
-
-[nodes."roles.builder"]
-position = [-260, 8]
-stack = [
-    "roles.builder.commands",
-    "skills.plugin-authoring",
-    "skills.skill-authoring",
-]
-
-[nodes.commands]
-position = [560, 119]

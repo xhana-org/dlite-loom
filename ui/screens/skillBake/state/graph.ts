@@ -47,12 +47,12 @@ export const PLUGINS = "plugins";
 export const sectionOf = (kind: Kind) =>
   (Object.keys(SECTIONS) as Section[]).find((s) => SECTIONS[s] === kind);
 
-/** A node by its path: the entry, a role, a document, a list, or a command a list holds (`<list>.<id>`). */
+/** A node by its path: the entry, a role, a document, a list, or a command of the app's a list picks (`<list>.<id>`). */
 export type At =
   | { kind: "Entry"; node: Entry }
   | { kind: "Role"; node: Role; id: string }
-  | { kind: "Skill" | "Docs" | "CommandDoc"; node: Doc; id: string }
-  | { kind: "PluginDoc"; id: string }
+  | { kind: "Skill" | "Docs"; node: Doc; id: string }
+  | { kind: "CommandDoc" | "PluginDoc"; id: string }
   | { [K in ListKind]: { kind: K; list: ListNode[K] } }[ListKind];
 
 const listsOf = (preset: Preset, kind: ListKind) =>
@@ -79,9 +79,9 @@ export function at(preset: Preset, path: string): At | undefined {
   if (cut < 0) return undefined;
   const [host, id] = [path.slice(0, cut), path.slice(cut + 1)];
   if (Object.hasOwn(preset.commands, host)) {
-    const commands = preset.commands[host]!.commands;
-    return Object.hasOwn(commands, id)
-      ? { kind: "CommandDoc", node: commands[id]!, id }
+    const list = preset.commands[host]!;
+    return list.all || Object.hasOwn(list.commands, id)
+      ? { kind: "CommandDoc", id }
       : undefined;
   }
   if (host === PLUGINS) return { kind: "PluginDoc", id };
@@ -172,9 +172,7 @@ function standing(
 ): { position?: Position } | undefined {
   if ("list" in found)
     return stacked(preset).has(path) ? undefined : found.list;
-  return found.kind === "CommandDoc" || found.kind === "PluginDoc"
-    ? undefined
-    : found.node;
+  return "node" in found ? found.node : undefined;
 }
 
 /** The entry, role or skill at `path` — the kinds that hold a stack. */
@@ -213,8 +211,6 @@ function named(
 ): [Record<string, unknown>, string] | undefined {
   const cut = path.lastIndexOf(".");
   const [host, id] = [path.slice(0, cut), path.slice(cut + 1)];
-  if (Object.hasOwn(preset.commands, host))
-    return [preset.commands[host]!.commands, id];
   return Object.hasOwn(SECTIONS, host)
     ? [preset[host as Section], id]
     : undefined;

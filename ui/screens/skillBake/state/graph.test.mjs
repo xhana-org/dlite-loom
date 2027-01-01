@@ -273,8 +273,6 @@ test("renaming renames every place that names it, within its section", () => {
   assert.ok(s.preset.edges.some((e) => e.to === "roles.doer"));
   assert.deepEqual(s.session.selected, ["roles.doer.commands"], "a list named after it follows");
   assert.deepEqual(s.preset.roles.doer.stack, ["skills.ask-lead", "roles.doer.commands", "roles.doer.modelPref"]);
-  assert.ok(renameId(s, "roles.doer.commands.open", "start"));
-  assert.deepEqual(Object.keys(s.preset.commands["roles.doer.commands"].commands), ["start", "send"]);
   for (const bad of ["작업", "1st", "a_01", "lead"]) assert.equal(renameId(s, "roles.doer", bad), false, bad);
   assert.ok(renameId(s, "skills.delegate", "lead"), "another section may hold the same id");
 });
@@ -311,7 +309,7 @@ test("a role holds one model list, in the order checked", () => {
   });
 });
 
-test("a command list holds its commands with their words, and one taken off comes back as it was", () => {
+test("a command list picks the app's commands by id, and every command opens to read", () => {
   createRoot((dispose) => {
     work.load(routing(), "roles.worker.commands");
     flush();
@@ -319,25 +317,18 @@ test("a command list holds its commands with their words, and one taken off come
     work.inlineCommand("open", true);
     flush();
     assert.deepEqual(list().open, { inline: true });
-    work.openDoc("roles.worker.commands.open");
-    flush();
-    work.describe("직접 쓴 글");
-    flush();
     work.check("open", false);
     flush();
     assert.deepEqual(Object.keys(list()), ["send"]);
+    assert.ok(!work.picked("open") && work.picked("send"));
     work.check("open", true);
     flush();
-    assert.deepEqual(list().open, { inline: true, description: { text: "직접 쓴 글" } }, "no word of it is lost");
-    work.addDoc();
+    assert.deepEqual(list().open, {});
+    work.check("open", false);
     flush();
-    assert.equal(work.page.path, "roles.worker.commands.command-doc", "a new command opens in the editor");
-    assert.ok(work.renameId("roles.worker.commands.command-doc", "mine"));
+    work.openDoc("roles.worker.commands.open");
     flush();
-    assert.equal(work.page.path, "roles.worker.commands.mine");
-    work.removeDoc("mine");
-    flush();
-    assert.ok(!Object.hasOwn(list(), "mine") && !work.commandIds().includes("mine"));
+    assert.deepEqual([work.page.kind, work.page.path], ["CommandDoc", "roles.worker.commands.open"]);
     dispose();
   });
 });
@@ -500,18 +491,12 @@ test("copying a command list in the store gives the other role a list of its own
   });
 });
 
-test("a document the app ships is found by its path, and a command on any list", () => {
-  const talk = { blocks: [{ body: { text: "talk" } }] };
+test("a document the app ships is found by its path", () => {
   const shipped = { ...empty(), entry: { blocks: [{ title: { text: "공통" } }] }, roles: { worker: { description: { text: "일" }, blocks: [] } },
-    commands: { "roles.worker.commands": { commands: { talk } } } };
-  const app = { talk, quota: { blocks: [] } };
-  assert.equal(originalOf(shipped, app, "entry"), shipped.entry);
-  assert.equal(originalOf(shipped, app, "roles.worker"), shipped.roles.worker);
-  assert.equal(originalOf(shipped, app, "roles.worker.commands.talk"), talk);
-  assert.equal(originalOf(shipped, app, "roles.mine.commands-2.quota"), app.quota);
-  assert.equal(originalOf(shipped, app, "commands.mine"), undefined);
-  assert.equal(originalOf(shipped, app, "roles.mine"), undefined);
-  assert.equal(originalOf(shipped, app, "skills.talk"), undefined, "a skill that goes by a command's name is no command");
+    commands: { "roles.worker.commands": { commands: { talk: {} } } } };
+  assert.equal(originalOf(shipped, "entry"), shipped.entry);
+  assert.equal(originalOf(shipped, "roles.worker"), shipped.roles.worker);
+  assert.equal(originalOf(shipped, "roles.mine"), undefined);
 });
 
 test("only what a document says is compared, not how it is set or an empty field", () => {

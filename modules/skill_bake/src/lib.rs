@@ -31,7 +31,7 @@ pub use output::{Output, SlotItem};
 pub use plugins::{Guide, Listed, Offer, Standing};
 pub use project_file::Invalid;
 pub use serve::{PresetFiles, Refused, SHIPPED, ServedPresets};
-pub use system_preset::{SECURITY_REVIEW, SECURITY_REVIEW_ROLE, SHIPPED_COMMANDS};
+pub use system_preset::{BUILDER_ROLE, SECURITY_REVIEW_ROLE, SHIPPED_COMMANDS, SYSTEM_PRESET, ShippedCommands};
 pub use seed::{Templates, default_blocks, templates};
 
 /// A preset's files as the app ships them: each one's place in the preset's folder, and its text.
@@ -47,17 +47,12 @@ const PRESETS: &[(&str, Shipped)] = &[("ko", shipped!["system_context/default_pr
     "roles/reviewer.toml",
     "roles/harnesser.toml",
     "roles/architect.toml",
-    "roles/builder.toml",
     "skills/delegate.toml",
     "skills/manage.toml",
     "skills/report.toml",
-    "skills/plugin-authoring.toml",
-    "skills/skill-authoring.toml",
     "docs/user-pref.toml",
     "roles/orchestrator.commands.toml",
     "roles/worker.commands.toml",
-    "roles/builder.commands.toml",
-    "commands.toml",
     "roles/orchestrator.plugins.toml",
     "roles/worker.modelPref.toml",
 ])];

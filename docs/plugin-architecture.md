@@ -5,9 +5,9 @@
 | 하려는 일 | 읽을 문서 |
 |---|---|
 | 앱의 플러그인 기능을 고친다 | 이 문서 |
-| 플러그인을 만든다. manifest, 화면 API, 스크립트 통신을 본다 | [`skills/plugin-authoring.toml`](../modules/skill_bake/system_context/default_preset.ko/skills/plugin-authoring.toml) |
-| 프리셋(`.loom`과 노드 `.toml`)을 쓴다 | [`skills/skill-authoring.toml`](../modules/skill_bake/system_context/default_preset.ko/skills/skill-authoring.toml) |
-| 받은 플러그인을 검토한다 | [`security-review.toml`](../modules/skill_bake/embedded/security-review.toml) |
+| 플러그인을 만든다. manifest, 화면 API, 스크립트 통신을 본다 | [`skills/system_plugin-authoring.toml`](../modules/skill_bake/embedded/system_preset/skills/system_plugin-authoring.toml) |
+| 프리셋(`.loom`과 노드 `.toml`)을 쓴다 | [`skills/system_skill-authoring.toml`](../modules/skill_bake/embedded/system_preset/skills/system_skill-authoring.toml) |
+| 받은 플러그인을 검토한다 | [`roles/system_security-review.toml`](../modules/skill_bake/embedded/system_preset/roles/system_security-review.toml) |
 
 작성자에게 보이는 규격이 바뀌면 위 문서를 같은 변경에서 고친다. 여기에는 옮겨 적지 않는다.
 
@@ -107,7 +107,7 @@ index.html ──plugin_view──▶ 격리된 프레임 ──loom:save──�
 | 프레임의 이벤트, 색 | `plugin-frame.html`, 플러그인 빌드법 3절 |
 | 고정 자리의 처음 크기 | `dockSizes.ts`, 플러그인 빌드법의 크기 표, `bundled/`의 `@media` |
 | `session`·`workspace`·`all` | `loom_contract::Span`. 핀의 범위와 데이터의 `per`가 함께 쓴다 |
-| `xhana` 명령 | `loom_contract::XHANA`, 스킬 빌드법 3절, 플러그인 빌드법 6절, 기본 프리셋의 명령 문서(빌더도 `talk`·`askuser`·`plugin`은 이것을 읽는다) |
+| `xhana` 명령 | `loom_contract::XHANA`, 스킬 빌드법 3절, 플러그인 빌드법 6절, 앱의 명령 문서 `embedded/commands.toml`(빌더도 이것을 읽는다) |
 | 자리의 이름 | `Side`, `NO_PLACE` 문구, 스킬 빌드법, 플러그인 빌드법, 기본 프리셋의 `commands.plugin`(빌더도 이것을 읽는다) |
 
 테스트: `cargo test -p loom_plugins -p skill_bake -p loom_agent_session -p loom_host`. `the_builders_guides_say_what_the_app_takes`가 문서의 명령 표와 manifest 예제를 실제 앱과 맞춘다.

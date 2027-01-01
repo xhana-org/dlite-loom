@@ -38,6 +38,8 @@
       // The document is installed once. Snapshots and theme changes leave the DOM intact.
       port.onmessage = ({ data }) => {
         if (data.kind === "theme") {
+          // The same scheme as the app's: a frame of another one is painted opaque under its page.
+          document.documentElement.style.colorScheme = data.scheme;
           for (const [key, color] of Object.entries(data.colors)) {
             document.documentElement.style.setProperty("--" + key, color);
           }

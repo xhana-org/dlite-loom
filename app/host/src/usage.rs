@@ -108,7 +108,7 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         data.access(Record::Usage, |path| std::fs::write(path, "{}")).unwrap();
         // As the plugin guide has it.
-        assert!(include_str!("../../../modules/skill_bake/system_context/default_preset.ko/skills/plugin-authoring.toml").contains("`../../usage.json`"));
+        assert!(include_str!("../../../modules/skill_bake/embedded/system_preset/skills/system_plugin-authoring.toml").contains("`../../usage.json`"));
         std::fs::write(folder.join("plugin.toml"), "[[data]]\nfile = \"../../usage.json\"\n").unwrap();
         let copies = crate::plugins::shelf(&data).copies("bar", &loom_plugins::At::default());
         assert_eq!(std::fs::read_to_string(&copies[0].path).unwrap(), "{}");

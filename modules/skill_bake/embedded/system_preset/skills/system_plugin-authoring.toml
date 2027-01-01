@@ -52,6 +52,7 @@ addEventListener("loom:saved", ({ detail: { file, error } }) => { /* 실패 처�
 
 - `loom:open`은 사용자가 화면을 클릭·터치한 직후에만 동작하며, 아니면 `loom:opened`에 `NOT_PRESSED`가 온다.
 - **테마 변수:** 색상은 `--bg`, `--fg`, `--accent`, `--surface`, `--muted`, `--border`만 사용한다.
+- **바탕:** `html`·`body`에는 배경을 칠하지 않는다. 바탕은 앱이 자리마다 깐다(입력창 위·하단바는 투명). 카드 등 내부 요소의 `--surface`는 자유. 글자는 `--fg`, 보조 글자는 `--muted`를 쓴다 — 앱이 그 자리 바탕에 맞는 대비로 준다.
 - **생명주기:** 세션을 전환해도 핀된 화면은 유지되고 새 세션 값으로 `loom:data`가 재발송된다. 비활성 프리뷰 탭이나 닫힌 화면은 언마운트되므로 내부 메모리 상태에 의존하지 않는다.
 - **보안:** 텍스트 삽입은 `textContent`만 사용한다(`innerHTML` 금지).
 

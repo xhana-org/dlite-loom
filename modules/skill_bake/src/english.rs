@@ -68,8 +68,7 @@ impl Preset {
             all.push(&mut role.description);
             held(&mut role.blocks, &mut all);
         }
-        let commands = self.commands.values_mut().flat_map(|list| list.commands.values_mut());
-        for doc in self.skills.values_mut().chain(self.docs.values_mut()).chain(commands) {
+        for doc in self.skills.values_mut().chain(self.docs.values_mut()) {
             let Doc { description, blocks, .. } = doc;
             all.push(description);
             held(blocks, &mut all);

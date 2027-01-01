@@ -202,7 +202,7 @@ function Frame(props: { name: string; session: string | null; workspace: string 
     channel.port1.postMessage({ kind: "theme", colors: {
       bg: read(bg), fg: read(text), accent: read(accent), surface: read(surface),
       muted: read(textMuted), border: read(border),
-    } });
+    }, scheme: style.colorScheme });
   };
   let sent = false;
   let timeout = 0;
@@ -245,7 +245,12 @@ function Frame(props: { name: string; session: string | null; workspace: string 
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-theme"] });
     const scheme = matchMedia("(prefers-color-scheme: dark)");
     scheme.addEventListener("change", theme);
+    // The colors are read where the frame stands; a new place comes with a new size and may give its own.
+    let placed = false;
+    const place = new ResizeObserver(() => { if (placed) theme(); placed = true; });
+    place.observe(frame);
     return () => {
+      place.disconnect();
       observer.disconnect();
       scheme.removeEventListener("change", theme);
       document.removeEventListener("visibilitychange", visibility);

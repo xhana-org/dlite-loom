@@ -87,8 +87,7 @@ function AutoTextarea(props: {
 }
 
 function Editor(props: { id: string }) {
-  const inactive = () => Boolean(w.page?.inactive);
-  const preview = () => !inactive() && w.state.session.mode === "preview";
+  const preview = () => w.state.session.mode === "preview";
   /** The entry node is the starting point: no parent document reads its description. */
   const entry = () => w.page?.kind === "Entry";
   const isDocs = () => w.page?.kind === "Docs";
@@ -135,9 +134,9 @@ function Editor(props: { id: string }) {
    * A block is known by its place in the node, so its place is its handle; what is injected follows them and stays put. */
   function Shell(props: { place: number | AutoSlot; label: string; icon: JSX.Element; head: JSX.Element; tools?: JSX.Element; children: JSX.Element }) {
     return (
-      <div class={css.block} role="group" aria-label={props.label} data-drag-id={!inactive() && typeof props.place === "number" ? String(props.place) : undefined}
+      <div class={css.block} role="group" aria-label={props.label} data-drag-id={typeof props.place === "number" ? String(props.place) : undefined}
         data-stale={stale(props.place) ? "" : undefined} title={stale(props.place) ? STALE : undefined}>
-        <Show when={!inactive() && typeof props.place === "number" ? { index: props.place } : undefined}>{at =>
+        <Show when={typeof props.place === "number" ? { index: props.place } : undefined}>{at =>
           <button type="button" class={css.handle} data-handle={String(at().index)}
             aria-label={`${props.label} 블록 이동 (위·아래 화살표)`}
             onPointerDown={(e) => dragSource(e, { kind: "docBlock", id: String(at().index) })}
@@ -168,11 +167,6 @@ function Editor(props: { id: string }) {
   async function refresh() {
     const id = props.id;
     const ticket = ++revision;
-    if (inactive()) {
-      setResult(() => undefined);
-      setError(() => "");
-      return;
-    }
     const preset = w.capture();
     if (!at(preset, id)) return;
     try {
@@ -185,7 +179,7 @@ function Editor(props: { id: string }) {
     }
   }
 
-  createEffect(() => [w.state.revision, preview(), inactive()], () => {
+  createEffect(() => [w.state.revision, preview()], () => {
     const timer = setTimeout(() => void refresh(), 50);
     return () => clearTimeout(timer);
   });
@@ -196,11 +190,7 @@ function Editor(props: { id: string }) {
 
   const controls = (
     <>
-      <Show when={inactive()}>
-        <span class={css.statusBadge}>비활성</span>
-        <button type="button" class={css.barAction} onClick={() => w.check(idOf(props.id), true)}>이 목록에 추가</button>
-      </Show>
-      <Show when={!inactive() && !preview() && !showingEnglish() && w.original()}>
+      <Show when={!preview() && !showingEnglish() && w.original()}>
         <button type="button" class={css.tool} title="이 문서의 설명과 블록을 앱의 기본값으로 되돌립니다. 설정, 스택, 연결은 그대로입니다."
           onBlur={() => setResetting(() => false)}
           onClick={() => {
@@ -214,13 +204,11 @@ function Editor(props: { id: string }) {
           <button type="button" aria-pressed={showingEnglish() ? "true" : "false"} onClick={() => w.showEnglish(true)}>EN</button>
         </div>
       </Show>
-      <Show when={!inactive()}>
-        <div role="group" aria-label="문서 보기" class={css.toggle} data-second={preview() ? "true" : "false"}>
-          <button type="button" aria-pressed={preview() ? "false" : "true"} onClick={() => w.send({ type: "edit" })}>{isDocs() ? "정보" : "블록뷰"}</button>
-          <button type="button" aria-pressed={preview() ? "true" : "false"}
-            onClick={() => { w.send({ type: "preview" }); void refresh(); }}>{isDocs() ? "문서뷰" : "미리보기"}</button>
-        </div>
-      </Show>
+      <div role="group" aria-label="문서 보기" class={css.toggle} data-second={preview() ? "true" : "false"}>
+        <button type="button" aria-pressed={preview() ? "false" : "true"} onClick={() => w.send({ type: "edit" })}>{isDocs() ? "정보" : "블록뷰"}</button>
+        <button type="button" aria-pressed={preview() ? "true" : "false"}
+          onClick={() => { w.send({ type: "preview" }); void refresh(); }}>{isDocs() ? "문서뷰" : "미리보기"}</button>
+      </div>
     </>
   );
 
@@ -231,7 +219,7 @@ function Editor(props: { id: string }) {
         hint={entry() ? "작업을 분배하는 루트 노드" : <>에이전트가 <code>xhana read</code>로 참조하는 식별자</>}
       >
         <input class={css.titleInput} aria-label="문서 이름" placeholder="이름" data-tip={ID_RULE}
-          readonly={showingEnglish() || entry() || inactive()} value={idOf(props.id)}
+          readonly={showingEnglish() || entry()} value={idOf(props.id)}
           onInput={(e) => checkId(e.currentTarget, props.id)}
           onChange={(e) => commitId(e.currentTarget, props.id)}
           onKeyDown={(e) => { if (!e.isComposing && e.key === "Enter") e.currentTarget.blur(); }} />
@@ -253,7 +241,7 @@ function Editor(props: { id: string }) {
         >
           <input class={css.descriptionInput} aria-label="문서 설명" placeholder={hint("이 문서를 언제 읽어야 하는지 한 줄로 적어주세요")}
             data-stale={stale("description") ? "" : undefined} title={stale("description") ? STALE : undefined}
-            readonly={inactive() || untranslatable(description())}
+            readonly={untranslatable(description())}
             value={text(description())}
             onInput={(e) => w.describe(e.currentTarget.value)} />
         </MetaField>
@@ -263,7 +251,7 @@ function Editor(props: { id: string }) {
 
   return (
     <DocumentPage
-      readPath={inactive() ? props.id : (result()?.read ?? "")}
+      readPath={result()?.read ?? ""}
       error={error()}
       controls={controls}
       info={info}
@@ -281,7 +269,7 @@ function Editor(props: { id: string }) {
         </Show>
       }
       overlay={
-        <Show when={!inactive() && !preview() && !showingEnglish() && !isDocs()}>
+        <Show when={!preview() && !showingEnglish() && !isDocs()}>
           <button type="button" class={css.addBlockFab} aria-label="본문 블록 추가" data-tip="본문 블록 추가"
             onClick={() => w.addBlock()}>
             <Plus aria-hidden="true" />
@@ -292,16 +280,16 @@ function Editor(props: { id: string }) {
       <Show when={!isDocs()}>
         <For each={blocks()}>
           {(block, index) => {
-            const remove = <Show when={!inactive() && !showingEnglish()}>
+            const remove = <Show when={!showingEnglish()}>
               <button type="button" class={css.tool} onClick={() => w.removeBlock(index())}>삭제</button>
             </Show>;
             return (
               <Shell place={index()} label={text(block.title) || "본문"} icon={<AlignLeft />} tools={remove}
                 head={<input class={css.headingInput} aria-label="블록 제목" placeholder={hint("제목 (없으면 본문만)")}
-                  readonly={inactive() || untranslatable(block.title)} value={text(block.title)}
+                  readonly={untranslatable(block.title)} value={text(block.title)}
                   onInput={(e) => w.updateBlock(index(), { title: e.currentTarget.value })} />}>
                 <AutoTextarea class={css.textarea} label="블록 본문" placeholder={hint("내용을 입력하세요")}
-                  readonly={inactive() || untranslatable(block.body)} value={text(block.body)}
+                  readonly={untranslatable(block.body)} value={text(block.body)}
                   onInput={(value) => w.updateBlock(index(), { body: value })} />
               </Shell>
             );
@@ -372,7 +360,6 @@ function Editor(props: { id: string }) {
 
 function CommandListPage(props: { path: string }) {
   const host = () => { const role = hostOf(w.state.preset, props.path); return role && idOf(role); };
-  const picks = () => w.node?.kind === "Command" ? Object.keys(w.node.list.commands) : [];
   return (
     <DocumentPage
       readPath={props.path}
@@ -385,10 +372,10 @@ function CommandListPage(props: { path: string }) {
         </MetaField>
       }
     >
-      <Show when={w.commandIds().length} fallback={<p class={css.hint}>속성에서 명령 문서를 추가하세요.</p>}>
+      <Show when={w.commandIds().length}>
         <ul class={css.commandGrid} aria-label="명령 문서 목록">
           <For each={w.commandIds()}>{(id) => {
-            const active = () => picks().includes(id);
+            const active = () => w.picked(id);
             return (
               <li>
                 <button type="button" class={css.commandItem} data-active={active() ? "true" : "false"}
@@ -407,11 +394,41 @@ function CommandListPage(props: { path: string }) {
   );
 }
 
+/** A command's document: the app's words, the same on every list, to read. */
+function CommandPage(props: { path: string }) {
+  const id = () => idOf(props.path);
+  const told = () => w.appCommand(id());
+  const list = () => props.path.slice(0, props.path.lastIndexOf("."));
+  const blocks = () => (told()?.blocks ?? []).map((block) => [shown(block.title), shown(block.body)].filter((part) => part.trim()).join("\n\n"));
+  return (
+    <DocumentPage
+      readPath={`xhana read commands.${id()}`}
+      controls={<Show when={!w.picked(id())}>
+        <span class={css.statusBadge}>비활성</span>
+        <button type="button" class={css.barAction} onClick={() => w.check(id(), true)}>이 목록에 추가</button>
+      </Show>}
+      info={<>
+        <MetaField label="명령" hint={<>앱이 갖는 <code>xhana</code> 명령 문서</>}>
+          <span class={css.titleText}>{id()}</span>
+        </MetaField>
+        <MetaField label="읽기 기준" hint="상위 에이전트가 이 문서를 언제 읽을지 판단하는 한 줄 안내">
+          <span class={css.titleText}>{shown(told()?.description)}</span>
+        </MetaField>
+      </>}
+    >
+      <Show when={told()} fallback={<p class={css.hint}>앱에 없는 명령입니다.</p>}>
+        <div class={css.paper} aria-label={`${list()} · ${id()}`}>{blocks().join("\n\n")}</div>
+      </Show>
+    </DocumentPage>
+  );
+}
+
 export function Document() {
   return <Show when={w.page?.path} keyed fallback={<p>그래프에 노드를 추가하세요.</p>}>
     {(id) => <Switch fallback={<Editor id={id} />}>
       <Match when={w.page?.kind === "Model"}><RoleModels /></Match>
       <Match when={w.page?.kind === "Command"}><CommandListPage path={id} /></Match>
+      <Match when={w.page?.kind === "CommandDoc"}><CommandPage path={id} /></Match>
       <Match when={w.page?.kind === "Plugin"}><PluginListPage path={id} /></Match>
       <Match when={w.page?.kind === "PluginDoc"}><PluginPage path={id} /></Match>
     </Switch>}

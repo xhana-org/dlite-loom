@@ -7,7 +7,7 @@ use crate::graph::Link;
 use crate::model::{Kind, Preset, Node, Words};
 use crate::plugins::{Listed, Offer, files, listed};
 use crate::project_file::Invalid;
-use crate::system_preset::{embedded, is_system};
+use crate::system_preset::{ShippedCommands, is_system};
 use crate::slots::{attached, included};
 use crate::wiring::{PresetWiring, wiring};
 use crate::output::Output;
@@ -50,10 +50,10 @@ pub struct PresetFiles {
     pub stand_in: Box<dyn Fn() -> String + Send + Sync>,
     /// Where the file for docs node `id` is when it names none.
     pub document: Box<dyn Fn(&str) -> String + Send + Sync>,
-    /// The single canonical shipped commands document ([`crate::SHIPPED_COMMANDS`]).
-    pub commands: NodeFile,
-    /// The standalone embedded security-review role document (`embedded/security-review.toml`).
-    pub security_review: NodeFile,
+    /// Every command the app has ([`crate::SHIPPED_COMMANDS`]).
+    pub commands: ShippedCommands,
+    /// The app's own nodes ([`crate::SYSTEM_PRESET`]).
+    pub system: Preset,
     /// The plugins on this computer that have a guide.
     pub plugins: Box<dyn Fn() -> Vec<Offer> + Send + Sync>,
     /// The data files of a plugin as the seat on a tab has them, each there to read and write: `copies(tab, plugin)`.
@@ -83,8 +83,9 @@ pub struct ServedPresets {
     released: Arc<Mutex<HashMap<String, Released>>>,
     /// The presets saved since: seats do not read those saves yet.
     edited: Arc<Mutex<BTreeSet<String>>>,
-    /// The baked embedded documents (security review role + canonical shipped commands).
+    /// The app's own nodes, with its commands.
     embedded: Arc<Preset>,
+    /// What seats of the app's own roles read when no preset of the user's seats them.
     system: Arc<Served>,
 }
 
@@ -157,7 +158,8 @@ impl ServedPresets {
     /// `changed(key, ids)` hears each newly served save of preset `key`, with the documents it bakes
     /// otherwise than the save served before (none for the first).
     pub fn new(files: PresetFiles, changed: impl Fn(&str, &[String]) + Send + Sync + 'static) -> Self {
-        let embedded = embedded(files.commands.clone(), files.security_review.clone()).expect("embedded documents");
+        let mut embedded = files.system.clone();
+        embedded.fill_commands(&files.commands.0);
         let mut system = passed(&embedded).expect("embedded documents");
         // Its role's own document is what comes ahead of the first prompt.
         for (role, docs) in &mut system.reads {
@@ -220,10 +222,8 @@ impl ServedPresets {
         (self.files.read)(key)?.map_or_else(|| self.shipped(), |preset| Ok(self.whole(preset)))
     }
 
-    /// `preset`, from its files, with the words of the app's commands: files hold only what a list says otherwise, and
-    /// everything else here and in the editor holds them all. A docs node with no `path` is given one.
+    /// `preset`, from its files, as the editor holds it: a docs node with no `path` is given one.
     fn whole(&self, mut preset: Preset) -> Preset {
-        preset.fill_commands(self.embedded.told_commands());
         for (id, doc) in &mut preset.docs {
             doc.path.get_or_insert_with(|| (self.files.document)(id));
         }
@@ -236,26 +236,20 @@ impl ServedPresets {
         (self.files.read)(key).ok().flatten()
     }
 
-    /// `preset` as its files hold it.
-    fn lean(&self, mut preset: Preset) -> Preset {
-        preset.drop_told(self.embedded.told_commands());
-        preset
-    }
-
     /// `preset` as files to hand on, without what holds on this computer alone.
     pub fn handed_on(&self, preset: Preset) -> Result<(Loom, Vec<(String, NodeFile)>), &'static str> {
         preset.check()?;
-        Ok(self.lean(preset.shared()).files())
+        Ok(preset.shared().files())
     }
 
     /// The node at `path` of `preset` as a file of its own to hand on, with a name for it.
     pub fn node_handed_on(&self, preset: Preset, path: &str) -> Result<(String, NodeFile), &'static str> {
-        self.lean(preset).node_file(path)
+        preset.node_file(path)
     }
 
     /// A node's file from elsewhere, named `name`, as a node on its own.
     pub fn open_node(&self, name: &str, file: NodeFile) -> Result<Loose, &'static str> {
-        crate::files::open_node(name, file, self.embedded.told_commands())
+        crate::files::open_node(name, file)
     }
 
     /// Preset `key` as the editor opens it, with the version a save must name.
@@ -263,9 +257,9 @@ impl ServedPresets {
         self.revision.read(|| self.current(key))
     }
 
-    /// Every command the app comes with, in its own words: what a new command list starts from.
+    /// Every command the app has, in its own words: what a command list picks from.
     pub fn shipped_commands(&self) -> impl Serialize + use<> {
-        self.embedded.told_commands().clone()
+        self.embedded.catalog.clone()
     }
 
     /// Stores `data` as preset `key` when it passes and `revision` is the version stored. Seats go on reading it as
@@ -330,7 +324,7 @@ impl ServedPresets {
 
     /// Writes what is new of the preset and of what is kept beside it.
     fn store(&self, key: &str, own: &Preset, matched: &Matched) -> Result<(), &'static str> {
-        (self.files.write)(key, &self.lean(self.whole(own.clone())))?;
+        (self.files.write)(key, &self.whole(own.clone()))?;
         if (self.files.read_matched)(key).map_or(true, |kept| kept.unwrap_or_default() != *matched) {
             (self.files.write_matched)(key, matched)?;
         }
@@ -412,10 +406,7 @@ impl ServedPresets {
         let before = self.matched(key, data)?;
         let matched = data.matched(&before);
         let stale = data.node(path).map(|node| crate::english::stale(&node, &matched)).unwrap_or_default();
-        let mut read = self.whole(data.clone());
-        read.drop_moved(&matched);
-        read.fill_plugins((self.files.plugins)());
-        Ok(Output { stale, ..bake(&read, path) })
+        Ok(Output { stale, ..bake(&self.readable(data, &matched), path) })
     }
 
     /// `released` as its seats read it, when it passes.
@@ -425,10 +416,19 @@ impl ServedPresets {
 
     fn as_read(&self, data: &Preset, matched: &Matched) -> Result<(Served, Preset), &'static str> {
         data.check()?;
+        let read = self.readable(data, matched);
+        Ok((passed(&read)?, read))
+    }
+
+    /// `data` as seats read it: words whose text moved past their English bake from the text, and the app's plugins,
+    /// commands and builder join it.
+    fn readable(&self, data: &Preset, matched: &Matched) -> Preset {
         let mut read = self.whole(data.clone());
         read.drop_moved(matched);
         read.fill_plugins((self.files.plugins)());
-        Ok((passed(&read)?, read))
+        read.fill_commands(&self.embedded.catalog);
+        read.join_builder(&self.embedded);
+        read
     }
 
     /// Preset `key` as its seats read it.
@@ -464,7 +464,8 @@ impl ServedPresets {
         if key == BUILTIN || !lock(&self.edited).contains(&key) {
             return self.wiring(&key);
         }
-        let read = self.current(&key).ok()?;
+        let mut read = self.current(&key).ok()?;
+        read.join_builder(&self.embedded);
         Some(wiring(&read))
     }
 }
@@ -475,9 +476,9 @@ impl ServedPresets {
         self.served(key).map(|preset| preset.wiring.peers.keys().filter(|role| !is_system(role)).cloned().collect()).unwrap_or_default()
     }
 
-    /// What seats of `role` in the preset of key `preset` read from.
-    fn seated(&self, preset: &str, role: &str) -> Result<Arc<Served>, &'static str> {
-        if is_system(role) { Ok(self.system.clone()) } else { self.served(preset) }
+    /// What seats of the preset of key `preset` read from.
+    fn seated(&self, preset: &str) -> Result<Arc<Served>, &'static str> {
+        if preset == BUILTIN { Ok(self.system.clone()) } else { self.served(preset) }
     }
 }
 
@@ -487,11 +488,11 @@ impl SeatPresets for ServedPresets {
     type Wiring = PresetWiring;
 
     fn list(&self, preset: &str, role: &str, _tab: &str) -> Result<Self::Docs, &'static str> {
-        self.seated(preset, role)?.reads.get(role).map(|docs| docs.keys().cloned().collect()).ok_or("UNAVAILABLE")
+        self.seated(preset)?.reads.get(role).map(|docs| docs.keys().cloned().collect()).ok_or("UNAVAILABLE")
     }
 
     fn read(&self, preset: &str, role: &str, tab: &str, id: &str) -> Result<String, &'static str> {
-        let served = self.seated(preset, role)?;
+        let served = self.seated(preset)?;
         let reads = served.reads.get(role).ok_or("UNAVAILABLE")?;
         if id == "plugin" {
             let lines: Vec<String> = reads.keys().filter(|doc_id| doc_id.starts_with(PLUGINS)).map(|doc_id| {
@@ -524,7 +525,7 @@ impl SeatPresets for ServedPresets {
     type Versions = std::collections::BTreeMap<String, u64>;
 
     fn documents(&self, preset: &str, role: &str, _tab: &str) -> Result<loom_contract::RoleDocuments<String, Self::Versions>, &'static str> {
-        let served = self.seated(preset, role)?;
+        let served = self.seated(preset)?;
         let ids = served.reads.get(role).ok_or("UNAVAILABLE")?;
         let mut versions = Self::Versions::new();
         for (id, path) in ids {
@@ -606,6 +607,6 @@ fn untranslated(written: &Preset, read: &Preset) -> Vec<String> {
     if !written.nodes().any(|n| texts(&n).any(english)) {
         return Vec::new();
     }
-    // A system role's words are the app's to translate.
-    read.nodes().filter(|n| !is_system(&n.path) && texts(n).any(|w| !english(w))).map(|n| n.path).collect()
+    // A system role's words and a command's are the app's to translate.
+    read.nodes().filter(|n| !is_system(&n.path) && n.kind != Kind::CommandDoc && texts(n).any(|w| !english(w))).map(|n| n.path).collect()
 }
