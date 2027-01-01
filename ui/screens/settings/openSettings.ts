@@ -19,6 +19,7 @@ import { leave, remoteDevices, revokeDevice, setDeviceScope, thisDevice, watchRe
 import { accountLabel, addAccountFor, allowXhanaFor, ensureRegistry, registry, removeAccountOf } from "../../shared/state/agentRegistry";
 import { runInNewTerminal } from "../../shared/state/terminalRun";
 import { pickRelayTarget } from "./RelayTargetPicker";
+import { openReport } from "../feedback/ReportSheet";
 import {
   pushSubscribed,
   pushSupport,
@@ -304,6 +305,7 @@ export function openSettings(section?: string) {
       },
       cache: inApp ? { step: cacheStep(), clear: () => void clearCache() } : null,
       app: localDesktop ? null : appInstall(install()),
+      report: () => openReport(),
       close: () => closeDialog("settings"),
     }),
     section,

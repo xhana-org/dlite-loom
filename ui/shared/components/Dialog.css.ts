@@ -254,7 +254,7 @@ globalStyle(`${root} ${nav} button[aria-current=true]`, {
   color: color.text,
   fontWeight: font.weight.semibold,
 });
-globalStyle(`${root} ${nav} button[data-bottom=yes]`, {
+globalStyle(`${root} ${nav} button:not([data-bottom=yes]) + button[data-bottom=yes]`, {
   marginTop: "auto",
   "@media": { [compact]: { marginTop: 0 } },
 });

@@ -37,6 +37,8 @@ loom_known_desktops = { path = "../../modules/known_desktops" }
 loom_notice = { path = "../../modules/notice" }
 loom_scheduler = { path = "../../core/scheduler" }
 web_push = { path = "../../integrations/web_push" }
+loom_user_report = { path = "../../modules/user_report" }
+report_relay = { path = "../../integrations/report_relay" }
 os_keystore = { path = "../../integrations/os_keystore" }
 serde.workspace = true
 serde_json.workspace = true

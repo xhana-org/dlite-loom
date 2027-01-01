@@ -54,7 +54,7 @@ export interface DialogBlueprint<Item extends string, Section extends string> {
 const SETTINGS_DIALOG: DialogBlueprint<SettingsDialogItemId, SettingsDialogSectionId> = {
   title: "설정", icon: "settings", size: "wide", nav: true,
   header: ["close"], banner: ["problem"],
-  sections: ["general", "chat", "workspace", "agents", "accounts", "notify", "devices", "licenses"], footer: [],
+  sections: ["general", "chat", "workspace", "agents", "accounts", "notify", "devices", "feedback", "licenses"], footer: [],
 };
 
 /** 에이전트 사용량(하단바를 누르면). 섹션은 보이는 에이전트마다 하나. */
@@ -111,7 +111,7 @@ export function assemble<Item extends string, Section extends string, Ctx>(
     ids.map((id) => specs.items[id](ctx)).filter((item): item is DialogItem => item !== null);
   const sections: DialogSection[] = blueprint.sections
     .flatMap((id) => specs.sections[id](ctx) ?? [])
-    .filter((section) => section.items.length > 0 || (section.groups?.length ?? 0) > 0 || section.empty !== undefined);
+    .filter((section) => section.run !== undefined || section.items.length > 0 || (section.groups?.length ?? 0) > 0 || section.empty !== undefined);
   return {
     title: blueprint.title, icon: blueprint.icon, size: blueprint.size, nav: blueprint.nav, empty: blueprint.empty,
     status: specs.status?.(ctx),

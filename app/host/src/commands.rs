@@ -714,6 +714,10 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             };
             done(core.runtime.block_on(core.notices.test(to, now_ms(), core.save_notices())))
         }
+        "report_send" => {
+            let draft: loom_user_report::Draft = args(a)?;
+            done(core.runtime.block_on(core.reports.send(draft, now_ms())))
+        }
         "templates" => ok(skill_bake::templates()),
         "graph_rules" => ok(skill_bake::graph_rules()),
         "default_preset" => done(core.presets.shipped().map(|preset| core.presets.fresh(preset))),

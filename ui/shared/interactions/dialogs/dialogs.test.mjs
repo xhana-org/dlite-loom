@@ -196,7 +196,7 @@ test("every grouped key has a spec, sits in one group, and shows only while its 
   for (const spec of Object.values(SPECS)) if (spec.when) assert.equal(SPECS[spec.when].kind, "toggle");
   const rules = Object.entries(SPECS).filter(([, s]) => s.kind !== "perAgent").map(([key, s]) => ({ key, kind: s.kind, min: 0, max: 9, default: 0, choices: ["ko", "en"] }));
   const view = buildSettingsDialog(settings({ rules }));
-  assert.deepEqual(view.sections.map((s) => s.id), ["general", "chat", "workspace", "accounts", "notify", "licenses"]);
+  assert.deepEqual(view.sections.map((s) => s.id), ["general", "chat", "workspace", "accounts", "notify", "feedback", "licenses"]);
   assert.ok(view.nav);
 });
 
@@ -336,7 +336,7 @@ test("settings fields follow the backend's rules", () => {
   assert.equal(view.banner[0].tone, "warn");
   assert.equal(view.status, "x");
   // A key the backend does not have gets no field.
-  assert.deepEqual(buildSettingsDialog(settings()).sections.map((s) => s.id), ["notify", "licenses"]);
+  assert.deepEqual(buildSettingsDialog(settings()).sections.map((s) => s.id), ["notify", "feedback", "licenses"]);
 });
 
 test("each installed agent picks the permission mode its sessions open in, from its own modes", () => {

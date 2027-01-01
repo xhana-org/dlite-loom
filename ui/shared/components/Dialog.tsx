@@ -4,6 +4,7 @@ import ChevronLeft from "@lucide/solid/icons/chevron-left";
 import ChevronRight from "@lucide/solid/icons/chevron-right";
 import Bell from "@lucide/solid/icons/bell";
 import Bot from "@lucide/solid/icons/bot";
+import Bug from "@lucide/solid/icons/bug";
 import ChartColumn from "@lucide/solid/icons/chart-column";
 import Clock from "@lucide/solid/icons/clock";
 import GripVertical from "@lucide/solid/icons/grip-vertical";
@@ -46,7 +47,7 @@ export function Dialog() {
 
 const ICONS: Record<DialogIcon, Component<{"aria-hidden"?:"true"}>> = {
   settings: Settings, close: X, refresh: RotateCw, chart: ChartColumn, "text-size": Type, chat: MessagesSquare, usage: Gauge, terminal: SquareTerminal, mobile: Smartphone, notify: Bell, agent: Bot,
-  tailnet: Network, direct: Zap, unlink: Unplug, license: Scale, sun: Sun, moon: Moon,
+  tailnet: Network, direct: Zap, unlink: Unplug, license: Scale, sun: Sun, moon: Moon, bug: Bug,
 };
 /** 섹션 그림(없으면 아무것도). */
 function SectionIcon(props:{icon?:DialogIcon}) {
@@ -101,8 +102,9 @@ function Panel(props:{open:OpenDialog}) {
   /** 지금 보이는 섹션 — 고른 것이 사라졌으면 넓은 화면은 첫 섹션, 좁은 화면은 목차(null). */
   const current = () => {
     const sections = view().sections;
-    const picked = sections.find(section=>section.id===shown());
-    return picked ?? (compact() ? null : sections[0] ?? null);
+    const pages = sections.filter(section=>!section.run);
+    const picked = pages.find(section=>section.id===shown());
+    return picked ?? (compact() ? null : pages[0] ?? null);
   };
   const onList = () => navigable() && compact() && !current();
   function open(id:string) {
@@ -110,7 +112,7 @@ function Panel(props:{open:OpenDialog}) {
     if(list)list.scrollTop = 0;
   }
   const visible = () => {
-    if(!navigable())return view().sections;
+    if(!navigable())return view().sections.filter(section=>!section.run);
     const section = current();
     return section ? [section] : [];
   };
@@ -161,10 +163,10 @@ function Panel(props:{open:OpenDialog}) {
             <For each={view().sections} keyed={section=>section.id}>{section=>(
               <button aria-current={current()?.id===section().id?"true":"false"}
                 data-bottom={section().bottom?"yes":undefined}
-                onClick={()=>open(section().id)}>
+                onClick={()=>{ const run = section().run; if(run)run(); else open(section().id); }}>
                 <SectionIcon icon={section().icon}/>
                 <span class={css.navLabel}>{section().title}</span>
-                <Show when={compact()}><ChevronRight aria-hidden="true"/></Show>
+                <Show when={compact() && !section().run}><ChevronRight aria-hidden="true"/></Show>
               </button>
             )}</For>
             </div>

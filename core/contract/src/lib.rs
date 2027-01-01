@@ -1563,3 +1563,45 @@ pub struct ChatUpdate<Turns, Tail> {
     pub seq: u64,
     pub tail: Option<Tail>,
 }
+
+/// What a user's report is about. Owner: `user_report`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "lowercase"))]
+pub enum ReportKind {
+    Bug,
+    Idea,
+}
+
+/// A picture sent with a report: its file name, its media type and its bytes. Owner: `user_report`.
+pub struct ReportImage<'a> {
+    pub name: &'a str,
+    pub mime: &'a str,
+    pub bytes: &'a [u8],
+}
+
+/// One report as it leaves the app: what the user wrote, the version they run, where it was
+/// written (only when they let it go) and the pictures. Owner: `user_report`.
+pub struct Report<'a> {
+    pub kind: ReportKind,
+    pub text: &'a str,
+    pub version: &'a str,
+    pub device: Option<&'a str>,
+    pub images: &'a [ReportImage<'a>],
+}
+
+/// How sending one report went.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ReportSent {
+    Delivered,
+    /// The receiver takes no more from here for now.
+    Limited,
+    /// The receiver refused the report itself (too large, malformed).
+    Refused,
+    /// Not accepted, or the receiver could not be reached.
+    Failed,
+}
+
+/// Carries a report to the people who make the app. Owner: `user_report`.
+pub trait ReportRelay {
+    fn send(&self, report: Report<'_>) -> impl core::future::Future<Output = ReportSent> + Send;
+}

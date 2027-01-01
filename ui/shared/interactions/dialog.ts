@@ -182,7 +182,7 @@ export interface RowField {
 export type DialogItem = DialogButton | RowField | ActionRowField | ChoiceField | SelectField | CycleField | SwitchField | CountField | TimeField | TextField | NoteField | MeterField | PictureField;
 
 /** 섹션 머리·목차에 서는 그림 이름 — 그림 자체는 껍데기(dialog/Dialog.tsx)가 고른다. */
-export type DialogIcon = "settings" | "close" | "refresh" | "chart" | "text-size" | "chat" | "usage" | "terminal" | "mobile" | "notify" | "agent" | "tailnet" | "direct" | "unlink" | "license" | "sun" | "moon";
+export type DialogIcon = "settings" | "close" | "refresh" | "chart" | "text-size" | "chat" | "usage" | "terminal" | "mobile" | "notify" | "agent" | "tailnet" | "direct" | "unlink" | "license" | "sun" | "moon" | "bug";
 
 /** 섹션 안의 하위 카드 묶음 — 소제목과 독립 카드로 나뉜다. */
 export interface DialogGroup {
@@ -213,6 +213,8 @@ export interface DialogSection {
   empty?: string;
   /** true면 넓은 화면 목차의 좌하단에 고정한다(예: 오픈소스 라이선스). */
   bottom?: boolean;
+  /** 있으면 내용 없는 목차 항목이다: 누르면 섹션을 보이지 않고 이것을 부른다(예: 제보 시트 열기). */
+  run?: () => void;
 }
 
 export interface DialogView {

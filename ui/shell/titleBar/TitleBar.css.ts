@@ -85,6 +85,27 @@ globalStyle(`${layout} ${bar} > button.${versionBtn}[data-error=true]`, {
   color: color.danger,
 });
 
+/** The bug report button after the version: an icon and its words, no border and no background. */
+export const reportBtn = style({});
+globalStyle(`${layout} ${bar} > button.${reportBtn}`, {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: space[1],
+  flexShrink: 0,
+  width: "auto",
+  height: size[6.5],
+  padding: `0 ${space[1.5]}`,
+  border: "none",
+  background: "transparent",
+  color: color.textMuted,
+  fontSize: font.size.xs,
+  whiteSpace: "nowrap",
+  opacity: 0.72,
+  transition: `color ${ease}, opacity ${ease}`,
+});
+globalStyle(`${layout} ${bar} > button.${reportBtn}:hover`, { color: color.text, opacity: 1 });
+globalStyle(`${layout} ${bar} > button.${reportBtn} > svg.lucide`, { width: "14px", height: "14px" });
+
 export const oldVersion = style({
   color: color.textMuted,
   textDecoration: "line-through",

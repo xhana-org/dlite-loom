@@ -1,10 +1,13 @@
-// Easy Connect's public site on Cloudflare Workers Static Assets: the webgate alone (ui/webgate), built
-// here by the deploy itself, no Worker script. A missing path answers 404 (the default).
+// Easy Connect's public site on Cloudflare Workers: the webgate (ui/webgate) as static assets, built here
+// by the deploy itself, and one script (infra/site_worker) for what is not a file. A missing path answers
+// 404. The Discord webhook reports go to is the secret DISCORD_REPORT_WEBHOOK (`wrangler secret put`).
 {
   "name": "dliteloom",
   "compatibility_date": "2026-12-01",
+  "main": "infra/site_worker/index.js",
   "build": { "command": "pnpm build:webgate" },
-  "assets": { "directory": "./dist-site" },
+  "assets": { "directory": "./dist-site", "binding": "ASSETS" },
+  "ratelimits": [{ "name": "REPORT_LIMIT", "namespace_id": "1001", "simple": { "limit": 3, "period": 60 } }],
   "workers_dev": false,
   "routes": [{ "pattern": "app.dliteloom.com", "custom_domain": true }]
 }

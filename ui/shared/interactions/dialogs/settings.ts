@@ -32,6 +32,8 @@ export interface SettingsDialogContext {
   cache: WebCacheContext | null;
   /** 이 기기의 홈 화면 앱(데스크톱 창이면 null). */
   app: AppInstallContext | null;
+  /** 버그·개선 제보 시트를 연다. */
+  report: () => void;
   close: () => void;
 }
 
@@ -107,7 +109,7 @@ function appItems(app: AppInstallContext): DialogItem[] {
   ];
 }
 export type SettingsDialogItemId = "close" | "problem";
-export type SettingsDialogSectionId = "general" | "chat" | "workspace" | "agents" | "accounts" | "notify" | "devices" | "licenses";
+export type SettingsDialogSectionId = "general" | "chat" | "workspace" | "agents" | "accounts" | "notify" | "devices" | "feedback" | "licenses";
 
 /** 연결된 기기 칸 문맥. 등록된 기기를 관리하는 곳은 여기 하나다: 데스크톱 창은 모두를 보고 권한을 바꾸며, 기기는 자기 자신만 본다. */
 export interface DevicesContext {
@@ -572,6 +574,7 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
       ],
       ctx.devices.desktop ? "아직 등록된 기기가 없어요." : undefined,
     ), actions: [{ kind: "button", id: "connect", label: "다른 데스크톱 연결", run: ctx.devices.connect }] }),
+    feedback: (ctx) => ({ ...tabSection("feedback", "버그·개선 제보", "bug", []), bottom: true, run: () => ctx.report() }),
     licenses: () => ({
       ...tabSection("licenses", "오픈소스 라이선스", "license", licenseGroups()),
       bottom: true,

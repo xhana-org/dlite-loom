@@ -189,6 +189,7 @@ pub(crate) struct Core {
     remote: Remote,
     /// Every notification, whoever raised it: kept until its time, let through by the settings, sent to the devices.
     notices: Notices,
+    reports: loom_user_report::Reports<report_relay::SiteRelay>,
     /// The desktops this one reaches; only its own window asks (IPC).
     known_desktops: Arc<loom_known_desktops::KnownDesktops>,
     /// Where the signing keys rest; Settings shows how well it guards them.
@@ -308,6 +309,8 @@ pub fn access(name: &str) -> Option<Access> {
         "notice_key" | "notice_subscribed" | "notice_subscribe" | "notice_unsubscribe" | "notice_test" | "notice_pending" | "notice_schedule" | "notice_cancel" => Access::Device(View),
         // A paired device about itself: what the desktop knows of it, and unpairing itself.
         "remote_device" | "remote_leave" => Access::Device(View),
+        // A bug report or idea from whoever uses the app, to the people who make it.
+        "report_send" => Access::Device(View),
         "terminal_start" | "terminal_input" | "terminal_link"
         | "command_history" | "save_command_history"
         | "desktop_directory" | "host_folders" | "fs_search" | "fs_search_cancel" | "fs_replace" | "fs_write" | "fs_edit_lines" | "fs_rename" | "fs_delete" | "fs_paste" | "file_preview"
@@ -642,6 +645,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
             let weak = weak.clone();
             move || weak.upgrade().is_some_and(|core| core.activity.active())
         }),
+        reports: loom_user_report::Reports::new(report_relay::SiteRelay::new(format!("{OFFICIAL_SITE}report"))),
         known_desktops: Arc::new(loom_known_desktops::KnownDesktops::new(known, keys.clone(), Box::new(move |list| {
             known_data.access(Record::KnownDesktops, |path| local_files::write_app_json(path, &list))
         }))),

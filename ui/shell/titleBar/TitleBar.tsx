@@ -5,15 +5,17 @@ import { pageVersion } from "../../services/host/version";
 import { appUpdate, checkAppUpdate, installAppUpdate } from "../../shared/state/appUpdate";
 import { UPDATE_FAILURES } from "../../shared/interactions/dialogs/settings";
 import { setWindowTitleSlot } from "../../shared/state/windowTitle";
+import { openReport } from "../../screens/feedback/ReportSheet";
 import * as css from "./TitleBar.css";
 
+import Bug from "@lucide/solid/icons/bug";
 import Minus from "@lucide/solid/icons/minus";
 import Square from "@lucide/solid/icons/square";
 import X from "@lucide/solid/icons/x";
 
 const formatVersion = (v: string) => (v.startsWith("v") ? v : `v${v}`);
 
-/** Main-column top drag strip on desktop, hosting the active screen title, version/update badge, and window controls. */
+/** Main-column top drag strip on desktop, hosting the active screen title, version/update badge, the report button, and window controls. */
 export function TitleBar() {
   onSettled(() => () => setWindowTitleSlot(null));
   const current = () => pageVersion();
@@ -61,6 +63,10 @@ export function TitleBar() {
           )}
         </Show>
       )}</Show>
+      <button type="button" class={css.reportBtn} aria-label="버그·개선 제보" data-tip="버그·개선 제보" onClick={() => openReport()}>
+        <Bug aria-hidden="true" />
+        <span>버그/건의</span>
+      </button>
       <Show when={desktop && !nativeWindowControls}>
         <button type="button" class={css.winBtn} aria-label="최소화" data-tip="최소화" onClick={() => void minimize()}><Minus /></button>
         <button type="button" class={css.winBtn} aria-label="최대화 또는 복원" data-tip="최대화 또는 복원" onClick={() => void maximize()}><Square /></button>

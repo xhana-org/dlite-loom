@@ -20,7 +20,8 @@ import { clearNotice, postNotice } from "../../../shared/interactions/notices";
 import { sessionNotices } from "../notices";
 import { useAgent } from "../state/agentContext";
 import { chatFileOverlay } from "../state/chatFileOverlay";
-import { base64, PICKS, shrink, type AttachedItem } from "./attachments";
+import { PICKS, type AttachedItem } from "./attachments";
+import { base64, shrink, shrunkName } from "../../../shared/images/shrink";
 import { choiceName, ModelPicker } from "../../../shared/components/ModelPicker";
 import { accountKey, accountParts } from "../../../shared/accounts";
 import { SessionOptionsSheet, type SessionOptionTab } from "./SessionOptionsSheet";
@@ -162,7 +163,7 @@ export function Composer() {
         postNotice(sessionNotices.agentAttachFailed());
         return;
       }
-      const path = await chat.attach(sent === file ? file.name : file.name.replace(/\.[^.]*$/, "") + ".jpg", data);
+      const path = await chat.attach(shrunkName(file, sent), data);
       if (!path) return;
       setAttached(list => [...list, { text: path, name: file.name, url: sent.type.startsWith("image/") ? URL.createObjectURL(sent) : null }]);
       focus();

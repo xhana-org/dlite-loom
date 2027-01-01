@@ -4026,9 +4026,11 @@ dependencies = [
  "loom_terminal",
  "loom_tree_sitter",
  "loom_user_activity",
+ "loom_user_report",
  "loom_workspace",
  "nostr_signal",
  "os_keystore",
+ "report_relay",
  "rtc_host",
  "rust-embed",
  "script_process",
@@ -4151,6 +4153,16 @@ name = "loom_user_activity"
 version = "0.1.0"
 dependencies = [
  "loom_policy",
+]
+
+[[package]]
+name = "loom_user_report"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "loom_contract",
+ "serde",
+ "tokio",
 ]
 
 [[package]]
@@ -5794,6 +5806,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "report_relay"
+version = "0.1.0"
+dependencies = [
+ "loom_contract",
+ "reqwest",
+ "serde_json",
+]
+
+[[package]]
 name = "reqwest"
 version = "0.13.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5812,6 +5833,7 @@ dependencies = [
  "hyper-util",
  "js-sys",
  "log",
+ "mime_guess",
  "percent-encoding",
  "pin-project-lite",
  "quinn",

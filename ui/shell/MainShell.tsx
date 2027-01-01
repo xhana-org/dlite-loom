@@ -6,6 +6,7 @@ import { openRemote } from "../screens/remoteAccess/openRemote";
 import { PairingRequestDialog } from "../screens/remoteAccess/PairingRequestDialog";
 import { openSettings } from "../screens/settings/openSettings";
 import { RelayTargetPicker } from "../screens/settings/RelayTargetPicker";
+import { ReportSheet } from "../screens/feedback/ReportSheet";
 import { fileSession, startFileSession } from "../screens/skillBake/state/fileSession";
 import { work as w } from "../screens/skillBake/state/workspaceStore";
 import { AgentSession } from "../screens/session/AgentSession";
@@ -521,6 +522,7 @@ export function MainShell(props: { splash: JSX.Element }) {
       <Firewall label="기기 등록 요청"><PairingRequestDialog /></Firewall>
     </Show>
     <Firewall label="릴레이 대상"><RelayTargetPicker /></Firewall>
+    <Firewall label="버그·개선 제보"><ReportSheet /></Firewall>
     <FolderPicker />
     <FileIconPicker />
     <Tooltip />
