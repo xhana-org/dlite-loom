@@ -73,10 +73,12 @@ fn put(path: &std::path::Path, old: &str, text: &str) -> Result<String> {
     Ok(made)
 }
 
-/// Writes the edited text; the file's new revision.
+/// Writes the edited text; the file's new revision. A file that has the text already is as good as written: whoever
+/// lost the answer to a save sends it again.
 pub fn write_text(args: WriteArgs) -> Result<String> {
     let old = read(&args.path)?;
-    if revision(&old).as_ref() != Some(&args.revision) { return Err("CHANGED"); }
+    let now = revision(&old).ok_or("CHANGED")?;
+    if now != args.revision { return if formed(&old, &args.text) == old { Ok(now) } else { Err("CHANGED") }; }
     put(&args.path, &old, &args.text)
 }
 
@@ -119,6 +121,13 @@ mod tests {
         fs::write(&path, "agent\n").unwrap();
         assert_eq!(write(&revision("mine\n").unwrap(), "x"), Err("CHANGED"));
         assert_eq!(fs::read_to_string(&path).unwrap(), "agent\n");
+        // The same save again, its answer lost the first time.
+        fs::write(&path, "a\r\n").unwrap();
+        let first = revision("a\r\n").unwrap();
+        let saved = write(&first, "a\nb\n").unwrap();
+        assert_eq!(write(&first, "a\nb\n"), Ok(saved));
+        assert_eq!(write(&first, "a\nc\n"), Err("CHANGED"));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "a\r\nb\r\n");
         assert_eq!(revision("a\rb"), None);
     }
 

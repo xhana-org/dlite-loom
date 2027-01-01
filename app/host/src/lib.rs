@@ -316,7 +316,7 @@ pub fn access(name: &str) -> Option<Access> {
         | "plugin_open" | "plugin_run" | "plugin_stop" | "plugin_close" | "plugin_review"
         | "save_settings" | "save_workspace_layout" | "save_bookmarks" | "save_preset" | "create_preset" | "delete_preset" | "apply_preset" | "save_pins"
         | "quota_refresh" | "quota_refresh_all" | "git_open" | "git_set_base" | "git_switch" | "git_checkout" | "git_create_branch"
-        | "git_stage" | "git_unstage" | "git_ignore" | "git_commit" | "git_fetch" | "git_remove_worktree"
+        | "git_stage" | "git_unstage" | "git_discard" | "git_ignore" | "git_commit" | "git_fetch" | "git_remove_worktree"
         | "agent_start" | "agent_open_history" | "agent_prepare" | "agent_resume" | "agent_prompt" | "agent_cancel" | "agent_permission" | "agent_answer" | "agent_set_config"
         | "agent_forget_choice" | "agent_add" | "agent_remove" | "agent_try_model" | "agent_allow_xhana" | "agent_attach" | "agent_link" | "agent_refresh_options" | "agent_schedule_retry"
         | "agent_switch_account" | "account_add" | "account_remove" => Access::Device(Manage),

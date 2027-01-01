@@ -303,6 +303,40 @@ impl Repository<Path> for GitCli {
         listing(cmd).map(drop)
     }
 
+    fn discard(&self, root: &Path, paths: &[&str]) -> Result<()> {
+        if paths.is_empty() {
+            // Only restore tracked files if the index is non-empty; otherwise `checkout -- .` refuses.
+            let mut ls = git(root);
+            ls.args(["ls-files", "-z"]);
+            if !listing(ls)?.is_empty() {
+                let mut cmd = git(root);
+                cmd.args(["checkout", "--", "."]);
+                listing(cmd)?;
+            }
+            let mut clean = git(root);
+            clean.args(["clean", "-fd"]);
+            listing(clean).map(drop)
+        } else {
+            // Restore tracked files from the index and remove untracked files/directories.
+            let mut ls = git(root);
+            ls.args(["ls-files", "-z", "--"]).args(paths);
+            let out = listing(ls)?;
+            let tracked: Vec<&str> = out
+                .split(|&b| b == 0)
+                .filter(|s| !s.is_empty())
+                .filter_map(|s| std::str::from_utf8(s).ok())
+                .collect();
+            if !tracked.is_empty() {
+                let mut cmd = git(root);
+                cmd.args(["checkout", "--"]).args(&tracked);
+                listing(cmd)?;
+            }
+            let mut clean = git(root);
+            clean.args(["clean", "-fd", "--"]).args(paths);
+            listing(clean).map(drop)
+        }
+    }
+
     fn ignore(&self, root: &Path, path: &str) -> Result<()> {
         untracked::ignore(root, path)
     }

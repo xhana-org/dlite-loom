@@ -1347,6 +1347,8 @@ pub trait Repository<P: ?Sized> {
     fn stage(&self, root: &P, paths: &[&str]) -> Result<(), GitError<Self::Text>>;
     /// Takes `paths` back out of the index; no paths unstages everything.
     fn unstage(&self, root: &P, paths: &[&str]) -> Result<(), GitError<Self::Text>>;
+    /// Discards unstaged working-tree changes and untracked files for `paths`; no paths discards every unstaged change.
+    fn discard(&self, root: &P, paths: &[&str]) -> Result<(), GitError<Self::Text>>;
     /// Has git ignore the untracked `path` (repository-relative, a folder ending in `/`) from now on.
     fn ignore(&self, root: &P, path: &str) -> Result<(), GitError<Self::Text>>;
     /// Commits the index with `message`; git refuses an empty index or message.

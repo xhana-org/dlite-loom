@@ -8,6 +8,7 @@ import { activeHost, hostStatus, retryNow, startHost, viaEasy, watchStatus } fro
 import { addingHost, followPageVersion, setAddingHost } from "../shared/state/hostNavigation";
 import { followExecutions, hasOtherHosts } from "../shared/state/hostDirectory";
 import { closeDialog } from "../shared/interactions/dialog";
+import { DangerConfirm } from "../shared/components/DangerConfirm";
 import { Dialog } from "../shared/components/Dialog";
 import { StartScreen } from "../shared/components/StartScreen";
 import { hostLabel } from "../shared/state/hostAlias";
@@ -131,6 +132,7 @@ export function App() {
         <div class={`${themeClass} ${css.over}`}><NeedLink message={ADD_HOST} back={() => setAddingHost(() => false)}/></div>
       </Show>
       <Firewall label="다이얼로그"><Dialog /></Firewall>
+      <Firewall label="경고 확인"><DangerConfirm /></Firewall>
       <PullRefresh surface={() => rootEl} />
     </main>
   );

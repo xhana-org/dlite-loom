@@ -13,7 +13,7 @@ import { registerPullRefresh } from "../../shared/interactions/pullRefresh";
 import { setting } from "../../shared/state/settings";
 import { runInNewTerminal } from "../../shared/state/terminalRun";
 import {
-  checkoutCommit, commitStaged, createBranch, gitFetch, ignorePath, removeWorktree, setGitBase, stageFiles, switchBranch, unstageFiles,
+  checkoutCommit, commitStaged, createBranch, discardFiles, gitFetch, ignorePath, removeWorktree, setGitBase, stageFiles, switchBranch, unstageFiles,
   type GitOverview,
 } from "../../services/git";
 import { takeBack } from "../session/state/terminalBack";
@@ -363,6 +363,10 @@ export function Git(props:{
     const r = root();
     if(r && manage() && !busy())await act(()=>ignorePath(r,path));
   }
+  async function discard(paths:string[]) {
+    const r = root();
+    if(r && manage() && !busy())await act(()=>discardFiles(r,paths));
+  }
   async function commit() {
     const r = root(), text = message().trim();
     if(!r || !text || !staged() || !manage())return;
@@ -517,7 +521,7 @@ export function Git(props:{
         {_ => <>
           <div class={css.stackWrap} hidden={props.compact && terminalOpen()}>
             <Stack overview={overview() ?? EMPTY} revision={revision()} compact={props.compact} active={props.active && !(props.compact && terminalOpen())}
-              bindBack={back => { stackBack = back; }} moving={moving()} move={manage() ? move : undefined} ignore={manage() ? ignore : undefined}
+              bindBack={back => { stackBack = back; }} moving={moving()} move={manage() ? move : undefined} discard={manage() ? discard : undefined} ignore={manage() ? ignore : undefined}
               terminalOpen={!!liveTerminal()} renderTerminal={renderTerminalPanel} />
           </div>
           <Show when={props.compact ? liveTerminal() : null}>

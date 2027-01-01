@@ -19,13 +19,14 @@ import { accounts, effortsOf, optionOf, refreshOptions, registry, type Picked } 
 import { clearNotice, postNotice } from "../../../shared/interactions/notices";
 import { sessionNotices } from "../notices";
 import { useAgent } from "../state/agentContext";
+import { chatFileOverlay } from "../state/chatFileOverlay";
 import { base64, PICKS, shrink, type AttachedItem } from "./attachments";
 import { choiceName, ModelPicker } from "../../../shared/components/ModelPicker";
 import { accountKey, accountParts } from "../../../shared/accounts";
 import { SessionOptionsSheet, type SessionOptionTab } from "./SessionOptionsSheet";
 import { StartPanel } from "./StartPanel";
 import { InlineGhost } from "../../../shared/components/InlineGhost";
-import { createPathCompleter, handleInlineCompleteKey, type InlineSuggestion } from "../../../shared/interactions/inlineComplete";
+import { createPathCompleter, handleInlineCompleteKey, matchFileSuggestion, type InlineSuggestion } from "../../../shared/interactions/inlineComplete";
 import { matchSlashCommand } from "./slashComplete";
 import * as css from "./Composer.css";
 
@@ -56,7 +57,9 @@ export function Composer() {
   const suggestion = createMemo<InlineSuggestion | null>(() => {
     if (!ready() || isComposing()) return null;
     const text = draft();
-    return matchSlashCommand(text, status()?.commands ?? []) ?? pathCompleter.match(text);
+    return matchSlashCommand(text, status()?.commands ?? [])
+      ?? pathCompleter.match(text)
+      ?? matchFileSuggestion(text, chat.active() ? chatFileOverlay() : null, chat.directory());
   }, { name: "Composer.suggestion" });
 
   /** What a session's settings hold now, as the picker reads them. */
@@ -333,7 +336,7 @@ export function Composer() {
         </Show>
         <div class={css.inputWrap}>
           <textarea ref={composer} rows={1} disabled={!ready()} aria-label="에이전트에게 보낼 내용"
-            placeholder={touchTyping ? "에이전트에게 보낼 내용" : "에이전트에게 보낼 내용　·　Shift+Enter 줄바꿈"}
+            placeholder={suggestion() ? "" : (touchTyping ? "에이전트에게 보낼 내용" : "에이전트에게 보낼 내용　·　Shift+Enter 줄바꿈")}
             onKeyDown={keydown}
             onInput={e => { setDraft(e.currentTarget.value); fitComposer(); if (e.currentTarget.value) chat.prepareDraft(); }}
             onScroll={e => { if (ghostEl) ghostEl.scrollTop = e.currentTarget.scrollTop; }}

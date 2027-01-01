@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { matchPathEntries, parsePathToken, resolveDirPath } from "./pathMatch.ts";
+import { formatRelativeOrAbsolutePath, matchFileSuggestion, matchPathEntries, parsePathToken, resolveDirPath } from "./pathMatch.ts";
 
 describe("parsePathToken", () => {
   it("parses relative path segments after `/`", () => {
@@ -83,5 +83,62 @@ describe("matchPathEntries", () => {
 
     const exactFile = parsePathToken("docs/UI-Architecture.md");
     assert.equal(matchPathEntries("docs/UI-Architecture.md", exactFile, entries), null);
+  });
+});
+
+describe("formatRelativeOrAbsolutePath", () => {
+  it("prefers relative `/` paths for files inside Windows or POSIX workspace roots", () => {
+    assert.equal(
+      formatRelativeOrAbsolutePath("E:\\Projects\\DliteLoom\\ui\\screens\\session\\chat\\Composer.tsx", "E:\\Projects\\DliteLoom"),
+      "ui/screens/session/chat/Composer.tsx",
+    );
+    assert.equal(
+      formatRelativeOrAbsolutePath("e:/projects/dliteloom/docs/guide.md", "E:\\Projects\\DliteLoom\\"),
+      "docs/guide.md",
+    );
+    assert.equal(
+      formatRelativeOrAbsolutePath("/home/user/repo/src/app.ts", "/home/user/repo"),
+      "src/app.ts",
+    );
+  });
+
+  it("falls back to the absolute path outside the workspace or without a base directory", () => {
+    assert.equal(
+      formatRelativeOrAbsolutePath("E:\\Projects\\DliteLoom2\\foo.ts", "E:\\Projects\\DliteLoom"),
+      "E:\\Projects\\DliteLoom2\\foo.ts",
+    );
+    assert.equal(formatRelativeOrAbsolutePath("C:\\Images\\model.glb", null), "C:\\Images\\model.glb");
+  });
+});
+
+describe("matchFileSuggestion", () => {
+  const base = "E:\\Projects\\DliteLoom";
+  const file = "E:\\Projects\\DliteLoom\\docs\\ui\\scene.glb";
+
+  it("suggests relative path directly on empty input and after trailing whitespace", () => {
+    assert.deepEqual(matchFileSuggestion("", file, base), {
+      typed: "",
+      completion: "docs/ui/scene.glb",
+      accepted: "docs/ui/scene.glb",
+    });
+    assert.deepEqual(matchFileSuggestion("이 파일 확인해줘 ", file, base), {
+      typed: "이 파일 확인해줘 ",
+      completion: "docs/ui/scene.glb",
+      accepted: "이 파일 확인해줘 docs/ui/scene.glb",
+    });
+  });
+
+  it("prepends a space when appending to non-whitespace text", () => {
+    assert.deepEqual(matchFileSuggestion("이 파일 확인해줘", file, base), {
+      typed: "이 파일 확인해줘",
+      completion: " docs/ui/scene.glb",
+      accepted: "이 파일 확인해줘 docs/ui/scene.glb",
+    });
+  });
+
+  it("stops suggesting once the path is already present or no file is open", () => {
+    assert.equal(matchFileSuggestion("이 파일 확인해줘 docs/ui/scene.glb", file, base), null);
+    assert.equal(matchFileSuggestion(`참고: ${file}`, file, base), null);
+    assert.equal(matchFileSuggestion("안녕", null, base), null);
   });
 });

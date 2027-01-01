@@ -6,10 +6,11 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show } from "so
 import { deleteEntry, pasteEntry, renameEntry } from "../../../services/files";
 import { currentStatus } from "../../../services/host";
 import { hostFolders, type Folder as FolderItem } from "../../../services/workspaces";
+import { confirmDanger } from "../../../shared/components/DangerConfirm";
 import { FileIcon } from "../../../shared/components/FileIcon";
 import { PathCrumbs } from "../../../shared/components/PathCrumbs";
 import type { FolderPageState } from "../../../shared/state/folderPage";
-import { openMenu } from "../../../shared/interactions/contextMenu";
+import { openedMenu, openMenu } from "../../../shared/interactions/contextMenu";
 import { dragSource } from "../../../shared/interactions/drag";
 import {
   buildFileItemMenu,
@@ -84,9 +85,16 @@ export function FolderView(props: {
 }) {
   const currentPath = createMemo(() => (props.path === null ? null : props.folder.path() ?? props.path), { name: "FolderView.currentPath" });
   const [renaming, setRenaming] = createSignal<string | null>(null);
+  const [menuPath, setMenuPath] = createSignal<string | null>(null);
+  const [deletingPath, setDeletingPath] = createSignal<string | null>(null);
   const [branchReload, setBranchReload] = createSignal(0);
   const [searchOpen, setSearchOpen] = createSignal(false);
   const effectiveReload = createMemo(() => (props.reloadSeq ?? 0) + branchReload(), { name: "FolderView.effectiveReload" });
+  const isHighlighted = (entryPath: string) => menuPath() === entryPath || deletingPath() === entryPath;
+
+  createEffect(openedMenu, menu => {
+    if (!menu) setMenuPath(() => null);
+  });
 
   const branchCache = new Map<string, CachedBranch>();
   let list!: HTMLDivElement;
@@ -140,13 +148,25 @@ export function FolderView(props: {
         refreshAll();
       }).catch(() => {});
     },
-    remove: path => {
-      void deleteEntry(path).then(() => {
-        forgetFolderPath(props.workspaceId, path);
-        branchCache.delete(path);
-        if (fileClipboard()?.path === path) clearFileClipboard();
-        refreshAll();
-      }).catch(() => {});
+    remove: (path, _name, isDir) => {
+      setDeletingPath(() => path);
+      void confirmDanger({
+        title: isDir ? "1개 폴더를 삭제할까요?" : "1개 파일을 삭제할까요?",
+        description: isDir
+          ? "폴더와 안의 항목이 모두 삭제돼요."
+          : "삭제하면 되돌릴 수 없어요.",
+        confirmLabel: isDir ? "폴더 삭제" : "파일 삭제",
+      }).then(ok => {
+        if (!ok) return;
+        return deleteEntry(path).then(() => {
+          forgetFolderPath(props.workspaceId, path);
+          branchCache.delete(path);
+          if (fileClipboard()?.path === path) clearFileClipboard();
+          refreshAll();
+        }).catch(() => {});
+      }).finally(() => {
+        setDeletingPath(cur => (cur === path ? null : cur));
+      });
     },
   };
 
@@ -163,6 +183,7 @@ export function FolderView(props: {
   const cutPath = () => { const clip = fileClipboard(); return clip?.mode === "cut" ? clip.path : null; };
 
   const openFileMenu = (x: number, y: number, path: string, name: string) => {
+    setMenuPath(() => path);
     const ctx = activeOverlayContext();
     openMenu(x, y, buildFileItemMenu({
       path,
@@ -170,6 +191,18 @@ export function FolderView(props: {
       isImage: isImagePath(path),
       isDefaultIcon: isUsingDefaultIcon(path, false),
       openTarget: ctx ? fileOpenTarget(ctx) : undefined,
+      handlers,
+    }));
+  };
+
+  const openFolderMenu = (x: number, y: number, path: string, name: string, isRoot: boolean, isOpen: boolean) => {
+    setMenuPath(() => path);
+    openMenu(x, y, buildFolderItemMenu({
+      path,
+      name,
+      isRoot,
+      isDefaultIcon: isUsingDefaultIcon(path, true),
+      isOpen,
       handlers,
     }));
   };
@@ -189,7 +222,7 @@ export function FolderView(props: {
         const isOpen = createMemo(() => isFolderExpanded(props.workspaceId, dirPath()), { name: "FolderView.isOpen" });
         return <div class={css.folderGroup}>
           <Show when={renaming() === dirPath()} fallback={
-            <div class={css.folderRow} data-cut={cutPath() === dirPath() ? "yes" : undefined}>
+            <div class={css.folderRow} data-cut={cutPath() === dirPath() ? "yes" : undefined} data-selected={isHighlighted(dirPath()) ? "yes" : undefined}>
               <div role="button" tabindex={0} class={css.folderToggle} aria-expanded={isOpen() ? "true" : "false"}
                 onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleFolderExpanded(props.workspaceId, dirPath()); } }}
                 onClick={() => toggleFolderExpanded(props.workspaceId, dirPath())}
@@ -198,26 +231,12 @@ export function FolderView(props: {
                   const el = e.currentTarget as HTMLElement;
                   dragSource(e, { kind: "folderPath", id: dirPath() }, {
                     copy: () => el,
-                    hold: (x, y) => openMenu(x, y, buildFolderItemMenu({
-                      path: dirPath(),
-                      name: dirName(),
-                      isRoot: p.isRootLevel && currentPath() === null,
-                      isDefaultIcon: isUsingDefaultIcon(dirPath(), true),
-                      isOpen: isOpen(),
-                      handlers,
-                    })),
+                    hold: (x, y) => openFolderMenu(x, y, dirPath(), dirName(), p.isRootLevel && currentPath() === null, isOpen()),
                   });
                 }}
                 onContextMenu={e => {
                   e.preventDefault(); e.stopPropagation();
-                  openMenu(e.clientX, e.clientY, buildFolderItemMenu({
-                    path: dirPath(),
-                    name: dirName(),
-                    isRoot: p.isRootLevel && currentPath() === null,
-                    isDefaultIcon: isUsingDefaultIcon(dirPath(), true),
-                    isOpen: isOpen(),
-                    handlers,
-                  }));
+                  openFolderMenu(e.clientX, e.clientY, dirPath(), dirName(), p.isRootLevel && currentPath() === null, isOpen());
                 }}>
                 <ChevronRight class={css.treeChevron} data-open={isOpen() ? "yes" : undefined} aria-hidden="true" />
                 <span class={css.folderIcon} aria-hidden="true"><FileIcon path={dirPath()} folder open={isOpen()} /></span>
@@ -244,7 +263,7 @@ export function FolderView(props: {
       <For each={p.files} keyed={file => file[0]}>{file => {
         const filePath = () => file()[0], fileName = () => file()[1];
         return <Show when={renaming() === filePath()} fallback={
-          <div role="button" tabindex={0} class={css.fileBtn} data-cut={cutPath() === filePath() ? "yes" : undefined}
+          <div role="button" tabindex={0} class={css.fileBtn} data-cut={cutPath() === filePath() ? "yes" : undefined} data-selected={isHighlighted(filePath()) ? "yes" : undefined}
             onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); props.onOpenFile(filePath()); } }}
             onClick={() => props.onOpenFile(filePath())}
             onPointerDown={e => {

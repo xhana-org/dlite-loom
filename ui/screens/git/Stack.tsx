@@ -11,6 +11,7 @@ import Plus from "@lucide/solid/icons/plus";
 import Undo2 from "@lucide/solid/icons/undo-2";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
+import { confirmDanger } from "../../shared/components/DangerConfirm";
 import { Diff } from "../../shared/components/Diff";
 import { FileIcon } from "../../shared/components/FileIcon";
 import { editLines } from "../../services/files";
@@ -85,6 +86,8 @@ export function Stack(props: {
   moving?: { to: "stage" | "unstage"; paths: string[] } | null;
   /** Stage or unstage files' paths (none: every change); absent where this device may not change the repository. */
   move?: (to: "stage" | "unstage", paths: string[]) => Promise<void>;
+  /** Discards unstaged changes for paths (none: every unstaged change); absent where this device may not change the repository. */
+  discard?: (paths: string[]) => Promise<void>;
   /** Adds an untracked folder to `.gitignore`; absent where this device may not change the repository. */
   ignore?: (path: string) => Promise<void>;
   /** Replaces the desktop right diff pane with the workspace terminal when open. */
@@ -564,14 +567,35 @@ export function Stack(props: {
                         <EyeOff aria-hidden="true" />
                       </button>
                     </Show>
-                    <Show when={dir === "stage"}>
+                    <Show when={dir === "stage" && props.discard}>
                       <button
                         type="button"
                         class={css.rowAction}
-                        aria-label="변경 되돌리기"
-                        data-tip="되돌리기"
+                        aria-label={isFolder() ? "폴더 변경 버리기" : "변경 버리기"}
+                        data-tip="Discard"
                         disabled={!!props.moving}
-                        onClick={e => { e.stopPropagation(); }}
+                        onClick={e => {
+                          e.stopPropagation();
+                          const item = f();
+                          const untrackedFolder = isFolder();
+                          const untrackedFile = !untrackedFolder && item.change === "untracked";
+                          void confirmDanger({
+                            title: untrackedFolder
+                              ? `${item.inside!.toLocaleString()}개 파일을 삭제할까요?`
+                              : untrackedFile
+                                ? "1개 파일을 삭제할까요?"
+                                : "1개 변경을 버릴까요?",
+                            description: untrackedFolder
+                              ? "폴더와 안의 파일이 모두 삭제돼요."
+                              : untrackedFile
+                                ? "삭제하면 되돌릴 수 없어요."
+                                : "수정한 내용이 사라져요.",
+                            confirmLabel: untrackedFolder ? "폴더 삭제" : untrackedFile ? "파일 삭제" : "변경 버리기",
+                          }).then(ok => {
+                            if (!ok) return;
+                            void props.discard?.(item.from ? [item.from, item.path] : [item.path]).then(p.changed);
+                          });
+                        }}
                       >
                         <Undo2 aria-hidden="true" />
                       </button>
@@ -642,14 +666,25 @@ export function Stack(props: {
                     </div>
                     <Show when={props.move && p.direction} keyed>{dir =>
                       <div class={css.rowActions} data-hidden={props.moving ? "yes" : undefined}>
-                        <Show when={dir === "stage"}>
+                        <Show when={dir === "stage" && props.discard}>
                           <button
                             type="button"
                             class={css.rowAction}
-                            aria-label="폴더 변경 되돌리기"
-                            data-tip="되돌리기"
+                            aria-label="폴더 변경 버리기"
+                            data-tip="Discard"
                             disabled={!!props.moving}
-                            onClick={e => { e.stopPropagation(); }}
+                            onClick={e => {
+                              e.stopPropagation();
+                              const targetFolder = folder();
+                              void confirmDanger({
+                                title: `${targetFolder.fileCount.toLocaleString()}개 변경을 버릴까요?`,
+                                description: "폴더 안의 변경이 모두 사라져요.",
+                                confirmLabel: "폴더 버리기",
+                              }).then(ok => {
+                                if (!ok) return;
+                                void props.discard?.(targetFolder.paths);
+                              });
+                            }}
                           >
                             <Undo2 aria-hidden="true" />
                           </button>
@@ -777,14 +812,25 @@ export function Stack(props: {
                         <span class={css.title}>{kind() === "staged" ? "Staged" : "Changes"}</span>
                         <span class={css.count}>{files().reduce((n, f) => n + (f.inside ?? 1), 0)}</span>
                       </div>
-                      <Show when={props.move && to() === "stage" && files().length > 0}>
+                      <Show when={props.discard && to() === "stage" && files().length > 0}>
                         <button
                           type="button"
                           class={css.headAction}
-                          aria-label="Undo All"
-                          data-tip="Undo All"
+                          aria-label="Discard All"
+                          data-tip="Discard All"
                           disabled={!!props.moving}
-                          onClick={e => { e.stopPropagation(); }}
+                          onClick={e => {
+                            e.stopPropagation();
+                            const count = files().reduce((n, f) => n + (f.inside ?? 1), 0);
+                            void confirmDanger({
+                              title: `${count.toLocaleString()}개 변경을 버릴까요?`,
+                              description: "스테이징 전 변경이 모두 사라져요.",
+                              confirmLabel: "모두 버리기",
+                            }).then(ok => {
+                              if (!ok) return;
+                              void props.discard?.([]);
+                            });
+                          }}
                         >
                           <Undo2 aria-hidden="true" />
                         </button>

@@ -59,6 +59,8 @@ export const checkoutCommit = (root:string, commit:string) => call<GitOverview>(
 /** Stage or unstage files by repository path; no paths means every change. */
 export const stageFiles = (root:string, paths:string[]) => call<GitOverview>("git_stage",{root,paths});
 export const unstageFiles = (root:string, paths:string[]) => call<GitOverview>("git_unstage",{root,paths});
+/** Discards unstaged working-tree changes and untracked files; no paths discards every unstaged change. */
+export const discardFiles = (root:string, paths:string[]) => call<GitOverview>("git_discard",{root,paths});
 /** Adds an untracked file or folder to the repository's `.gitignore`. */
 export const ignorePath = (root:string, path:string) => call<GitOverview>("git_ignore",{root,path});
 export const commitStaged = (root:string, message:string) => call<GitOverview>("git_commit",{root,message}, "extended");

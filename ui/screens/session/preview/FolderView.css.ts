@@ -78,6 +78,8 @@ export const folderRow = style({
   ...treeRow,
   selectors: {
     "&:hover": { background: color.hover },
+    "&[data-selected=yes]": { background: tint(color.accent, 14) },
+    "&[data-selected=yes]:hover": { background: tint(color.accent, 18) },
     "&[data-cut=yes]": { opacity: 0.45 },
   },
 });
@@ -98,6 +100,8 @@ export const fileBtn = style({
   transition: `background ${ease}, opacity ${ease}`,
   selectors: {
     "&:hover": { background: color.hover },
+    "&[data-selected=yes]": { background: tint(color.accent, 14) },
+    "&[data-selected=yes]:hover": { background: tint(color.accent, 18) },
     "&:focus-visible": { boxShadow: treeFocusRing },
     "&[data-cut=yes]": { opacity: 0.45 },
     "&[data-afloat]": { background: color.surface },

@@ -109,3 +109,37 @@ export function matchPathEntries(
     accepted: hit.isDir ? `${prefix}${hit.name}/` : `${prefix}${hit.name}`,
   };
 }
+
+/** Formats `filePath` relative to `baseDir` with `/` separators when inside it, else returns `filePath` as-is. */
+export function formatRelativeOrAbsolutePath(filePath: string, baseDir: string | null): string {
+  if (!filePath) return "";
+  if (!baseDir) return filePath;
+
+  const normFile = filePath.replace(/\\/g, "/");
+  const normBase = baseDir.replace(/\\/g, "/").replace(/\/+$/, "");
+  const isWin = /^[A-Za-z]:/.test(normBase);
+  const prefix = `${normBase}/`;
+  const matches = isWin
+    ? normFile.toLowerCase().startsWith(prefix.toLowerCase())
+    : normFile.startsWith(prefix);
+  return matches ? normFile.slice(prefix.length) : filePath;
+}
+
+/** Suggests an open file's path (relative preferred, absolute fallback) at the end of the draft. */
+export function matchFileSuggestion(
+  text: string,
+  filePath: string | null,
+  baseDir: string | null,
+): InlineSuggestion | null {
+  if (!filePath) return null;
+  const display = formatRelativeOrAbsolutePath(filePath, baseDir);
+  if (!display) return null;
+  if (text.includes(display) || (display !== filePath && text.includes(filePath))) return null;
+
+  const completion = text && !/\s$/.test(text) ? ` ${display}` : display;
+  return {
+    typed: text,
+    completion,
+    accepted: `${text}${completion}`,
+  };
+}

@@ -440,6 +440,12 @@ impl<R: Repository<Path>> Workbench<R> {
         Ok(self.repo.unstage(root, &paths)?)
     }
 
+    /// Discards unstaged working-tree changes and untracked files; an empty list discards all unstaged changes.
+    pub fn discard(&self, root: &Path, paths: &[String]) -> Result<()> {
+        let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+        Ok(self.repo.discard(root, &paths)?)
+    }
+
     /// Has git ignore an untracked file or folder from now on.
     pub fn ignore(&self, root: &Path, path: &str) -> Result<()> {
         Ok(self.repo.ignore(root, path)?)

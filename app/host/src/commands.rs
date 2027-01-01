@@ -1224,6 +1224,13 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
                 core.git.overview(&a.root, &git_view(core)?)
             })())
         }
+        "git_discard" => {
+            let a: Paths = args(a)?;
+            done((|| {
+                core.git.discard(&a.root, &a.paths)?;
+                core.git.overview(&a.root, &git_view(core)?)
+            })())
+        }
         "git_ignore" => {
             let a: IgnoreArgs = args(a)?;
             done((|| {

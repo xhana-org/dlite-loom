@@ -77,6 +77,7 @@ impl Repository<Path> for Fake {
     }
     fn stage(&self, _: &Path, _: &[&str]) -> std::result::Result<(), E> { Ok(()) }
     fn unstage(&self, _: &Path, _: &[&str]) -> std::result::Result<(), E> { Ok(()) }
+    fn discard(&self, _: &Path, _: &[&str]) -> std::result::Result<(), E> { Ok(()) }
     fn ignore(&self, _: &Path, _: &str) -> std::result::Result<(), E> { Ok(()) }
     fn commit(&self, _: &Path, _: &str) -> std::result::Result<(), E> { Ok(()) }
     fn fetch(&self, root: &Path) -> std::result::Result<(), E> {

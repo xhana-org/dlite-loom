@@ -1,8 +1,9 @@
 import { createSignal, onSettled, Show } from "solid-js";
 import { findCode, type CodeFound, type CodeQuery } from "../../../services/code";
 import { previewPath, writeText } from "../../../services/files";
+import { watchStatus } from "../../../services/host";
 import { highlightLines, type SyntaxSpan } from "../../../shared/codeHighlight";
-import { postNotice } from "../../../shared/interactions/notices";
+import { clearNotice, postNotice } from "../../../shared/interactions/notices";
 import { beforePageExit } from "../../../shared/state/pageExit";
 import { paintSyntaxBlock } from "../../../shared/syntaxHighlightDom";
 import { CodeJump, placeOf, type JumpAsk } from "./CodeJump";
@@ -25,7 +26,7 @@ const WHY: Record<string, string> = {
   path: "파일을 찾을 수 없어요.",
   large: "파일이 너무 커요.",
   DENIED: "이 기기에는 파일을 고칠 권한이 없어요.",
-  OFFLINE: "연결이 끊겨 있어요.",
+  OFFLINE: "연결이 끊겨 있어요. 이 파일을 열어 두면 다시 연결될 때 저장해요.",
 };
 
 /**
@@ -57,6 +58,8 @@ export function TextEditor(props: {
   let unpaint: (() => void) | undefined;
   let saveTimer = 0, scrollFrame = 0, gone = false, coloring = false;
   let saving: Promise<void> | null = null;
+  /** A text sent whose answer never came: the file may have it or not, so it goes again before anything newer. */
+  let unsure: string | null = null;
   let stopKeyboardWatch: (() => void) | undefined;
 
   // ── Paint ───────────────────────────────────────────────────────────
@@ -152,17 +155,20 @@ export function TextEditor(props: {
     return saving ??= write().finally(() => { saving = null; void color(); });
   }
   async function write() {
-    while (input.value !== saved) {
-      const text = input.value;
+    while (unsure !== null || input.value !== saved) {
+      const text = unsure ?? input.value;
       try {
         revision = await writeText(props.path, revision, text);
       } catch (error) {
-        refused(String(error), text);
+        unsure = error === "OFFLINE" || error === "UNCONFIRMED" ? text : null;
+        refused(String(error), input.value);
         throw error;
       }
+      unsure = null;
       saved = text;
       props.onSaved(text, revision);
     }
+    clearNotice("global", undefined, "text-editor");
   }
   function refused(why: string, text: string) {
     postNotice({
@@ -282,6 +288,7 @@ export function TextEditor(props: {
     goTo(props.line);
     scroller.addEventListener("scroll", onScroll, { passive: true });
     const stopExit = beforePageExit(flush);
+    const stopLink = watchStatus(({ link }) => { if (link === "open" && (unsure !== null || input.value !== saved)) save(); });
     return () => {
       stopKeyboardWatch?.();
       scroller.removeEventListener("scroll", onScroll);
@@ -290,6 +297,7 @@ export function TextEditor(props: {
       gone = true;
       unpaint?.();
       stopExit();
+      stopLink();
     };
   });
 
