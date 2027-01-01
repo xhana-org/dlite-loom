@@ -300,6 +300,9 @@ pub fn run() {
                 api.prevent_exit();
                 request_quit(app);
             }
+            // The Dock icon reaches the running app as this event, never as a second start.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => show_window(app),
             tauri::RunEvent::Exit => {
                 if let Some(host) = app.try_state::<Host>() {
                     host.running.shutdown();
