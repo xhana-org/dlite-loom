@@ -107,7 +107,7 @@ export function useAgentChat(options: AgentChatOptions) {
   let draftCounter = 0;
 
   const agents = () => registry()?.agents ?? [];
-  const agent = createMemo(() => agents().find(a => a.key === tabs.provider(options.tab())) ?? agents().find(a => a.on && a.installed) ?? agents()[0],
+  const agent = createMemo(() => agents().find(a => a.key === tabs.provider(options.tab())) ?? agents().find(a => a.installed) ?? agents()[0],
     { name: "useAgentChat.agent" });
   /** The settings the picked agent offered last, to choose from before it starts. */
   const startOptions = () => registry()?.options[agent()?.key ?? ""] ?? [];
@@ -362,15 +362,10 @@ export function useAgentChat(options: AgentChatOptions) {
     }
   }
 
-  /** Saves a picked file into the project; resolves to its path, or null with the error shown. */
+  /** Saves a picked file into the project (the home folder without one); resolves to its path, or null with the error shown. */
   async function attach(name: string, data: string): Promise<string | null> {
-    const directory = options.directory();
-    if (!directory) {
-      reportNotice(sessionNotices.agentAttachNeedsFolder());
-      return null;
-    }
     try {
-      return await attachFile(directory, name, data);
+      return await attachFile(options.directory(), name, data);
     } catch (e) {
       reportNotice(sessionNotices.agentAttachFailed(e), e);
       return null;

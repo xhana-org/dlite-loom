@@ -1018,6 +1018,24 @@ async fn failed_remote_deletion_keeps_the_session_and_close_still_works() {
 }
 
 #[tokio::test]
+async fn an_agent_known_not_to_delete_is_not_started_to_delete_a_saved_session() {
+    let script = Arc::new(Script { no_delete: true, ..Default::default() });
+    let data = folder("delete-known");
+    let s = sessions(&script, &data);
+    assert_eq!(s.cached_deletes().get("claude"), None);
+    s.start("tab", "claude", None, vec![], None).unwrap();
+    idle_with(&s, 0).await;
+    assert_eq!(s.cached_deletes().get("claude"), Some(&false), "its first connection says so");
+    s.close_all();
+    lock(&script.log).clear();
+    let s = sessions(&script, &data);
+    assert_eq!(s.cached_deletes().get("claude"), Some(&false), "kept across restarts");
+    assert_eq!(s.delete_remote(&["tab"]).await, Err("SESSION_UNSUPPORTED"));
+    assert!(script.log().is_empty(), "{:?}", script.log());
+    s.close("tab").unwrap();
+}
+
+#[tokio::test]
 async fn deleting_a_saved_session_neither_resumes_nor_creates_a_conversation() {
     let (script, data) = (script(true), folder("delete-saved"));
     let s = sessions(&script, &data);

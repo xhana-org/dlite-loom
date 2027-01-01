@@ -69,7 +69,7 @@ struct SwitchAccount {
 
 #[derive(Deserialize)]
 struct Attach {
-    directory: PathBuf,
+    directory: Option<PathBuf>,
     name: String,
     data: String,
 }
@@ -426,50 +426,14 @@ struct NoticeId {
     id: u64,
 }
 
-/// An agent the user typed in: its key, and the command line that starts its ACP adapter.
-#[derive(Serialize, Deserialize)]
-pub(crate) struct CustomAdapter {
-    key: String,
-    command: Vec<String>,
-}
-
-impl CustomAdapter {
-    fn adapter(&self) -> acp_runtime::Adapter {
-        acp_runtime::Adapter { key: self.key.clone(), name: self.key.clone(), command: self.command.clone(), install: None, updates: false, rules: None, accounts: None, on: true, quota: false }
-    }
-}
-
-/// The user's adapters, as saved; the runtime starts them next to the built-in ones.
-pub(crate) fn load_custom_adapters(core: &Core) {
-    let saved: Vec<CustomAdapter> = core.data().access(Record::AgentAdapters, local_files::read_app_json).unwrap_or_default();
-    core.agents.runtime().set_custom(saved.iter().map(CustomAdapter::adapter));
-}
-
-/// Changes the user's adapters; sessions started from then on use them.
-fn save_custom_adapters(core: &Core, change: impl FnOnce(&mut Vec<CustomAdapter>)) -> Answer {
-    core.data().access(Record::AgentAdapters, |path| local_files::update_app_json(path, change)).map_err(|e| json!(e))?;
-    load_custom_adapters(core);
-    agents_changed(core);
-    agent_registry(core)
-}
-
-/// A typed-in command line as an adapter: its key, the program's own name (the first part of a model
-/// key, so without its folder), and its words. They start the program as they are, with no shell of
-/// ours to read them. None when no program is named.
-fn adapter_of(line: &str) -> Option<(String, Vec<String>)> {
-    let words: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
-    let key = words.first()?.rsplit(std::path::is_separator).next().filter(|key| !key.is_empty())?.to_owned();
-    Some((key, words))
-}
-
 #[derive(Deserialize)]
 struct AgentKey {
     agent: String,
 }
 
 #[derive(Deserialize)]
-struct AgentCommand {
-    command: String,
+struct AgentName {
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -479,12 +443,12 @@ struct AgentTry {
     directory: Option<PathBuf>,
 }
 
-/// Host agents, their cached options and command rules, and the last selection.
+/// Host agents, their cached options, whether they delete their sessions, command rules, and the last selection.
 fn agent_registry(core: &Core) -> Answer {
     let agents = core.agents.providers();
     let rules: std::collections::BTreeMap<String, Value> = core.agents.runtime().adapters().into_iter()
         .filter_map(|a| Some((a.key.clone(), xhana_rule(&a, agents.iter().find(|p| p.key == a.key)?)?))).collect();
-    ok(json!({ "agents": agents, "options": core.agents.cached_options(), "rules": rules, "last_used": core.agents.last_used() }))
+    ok(json!({ "agents": agents, "options": core.agents.cached_options(), "deletes": core.agents.cached_deletes(), "rules": rules, "last_used": core.agents.last_used() }))
 }
 
 /// Every client hears that the agents, or what they offer, changed.
@@ -961,23 +925,15 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             let a: AgentSetting = args(a)?;
             done(core.runtime.block_on(core.agents.set_option(&a.tab, &a.id, a.value)))
         }
-        // A provider typed in: the command line that starts an ACP adapter, named by its program.
+        // What the app keeps of the ACP registry: every agent's icon, and the names that can be added.
+        "agent_catalog" => ok(crate::agent_catalog::view(core)),
+        "agent_catalog_refresh" => done(core.runtime.block_on(crate::agent_catalog::refresh(core))),
+        // An agent of the ACP registry added by its name; the answer is its key.
         "agent_add" => {
-            let line = args::<AgentCommand>(a)?.command;
-            let (key, command) = adapter_of(&line).ok_or_else(|| json!("command"))?;
-            if acp_runtime::builtin().iter().any(|a| a.key == key) {
-                return Err(json!("choice"));
-            }
-            save_custom_adapters(core, |saved| {
-                saved.retain(|c| c.key != key);
-                saved.push(CustomAdapter { key, command });
-            })
+            let name = args::<AgentName>(a)?.name;
+            ok(core.runtime.block_on(crate::agent_catalog::add(core, &name))?)
         }
-        // A typed-in provider taken off the list; a session on it goes on until its agent ends.
-        "agent_remove" => {
-            let key = args::<AgentKey>(a)?.agent;
-            save_custom_adapters(core, |saved| saved.retain(|c| c.key != key))
-        }
+        "agent_remove" => done(crate::agent_catalog::remove(core, &args::<AgentKey>(a)?.agent)),
         // A model ID typed in, asked of the agent as typed: the model it says it is on, or its refusal.
         "agent_try_model" => {
             let a: AgentTry = args(a)?;
@@ -1038,10 +994,12 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             let dir = core.agents.status(&a.tab).map(|s| s.directory.clone());
             done(local_files::terminal_link_in(&a.target, dir.as_deref()))
         }
-        // A file from the device's picker, saved into the project; its path goes with a prompt.
+        // A file from the device's picker, saved into the project (the home folder without one); its path goes with a prompt.
         "agent_attach" => {
             let a: Attach = args(a)?;
-            done(local_files::save_attachment(&a.directory, &a.name, &a.data).map(|path| path.display().to_string()))
+            let dir = a.directory.filter(|d| d.is_absolute() && d.is_dir())
+                .or_else(std::env::home_dir).ok_or_else(|| json!("FOLDER"))?;
+            done(local_files::save_attachment(&dir, &a.name, &a.data).map(|path| path.display().to_string()))
         }
         "agent_refresh_options" => {
             let a: AgentRefreshOptions = args(a)?;
@@ -1357,19 +1315,6 @@ mod tests {
     }
 
     #[test]
-    fn a_typed_in_adapter_is_named_by_its_program() {
-        let read = |line: &str| super::adapter_of(line).map(|(key, command)| (key, command.join("|")));
-        assert_eq!(read("my-acp"), Some(("my-acp".into(), "my-acp".into())));
-        assert_eq!(read(" copilot  --acp "), Some(("copilot".into(), "copilot|--acp".into())));
-        assert_eq!(read("/opt/bin/goose acp"), Some(("goose".into(), "/opt/bin/goose|acp".into())));
-        // What the program is given is the user's business.
-        assert_eq!(read("my-acp --flag=a;b"), Some(("my-acp".into(), "my-acp|--flag=a;b".into())));
-        for line in ["", " ", "bin/"] {
-            assert_eq!(read(line), None, "{line}");
-        }
-    }
-
-    #[test]
     fn the_shipped_preset_reads_and_passes_with_no_issue() {
         let shipped = skill_bake::default_preset("ko");
         assert_eq!(skill_bake::default_preset("xx"), shipped, "a language with no preset of its own gets the first one shipped");
@@ -1531,7 +1476,7 @@ mod tests {
         }
         assert_eq!(crate::access("agent_identities"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("agent_activities"), Some(Access::Device(Scope::View)));
-        for name in ["agent_start", "agent_open_history", "agent_prepare", "agent_resume", "agent_prompt", "agent_cancel", "agent_permission", "agent_answer", "agent_set_config", "agent_refresh_options", "agent_schedule_retry", "agent_add", "agent_remove", "agent_try_model"] {
+        for name in ["agent_start", "agent_open_history", "agent_prepare", "agent_resume", "agent_prompt", "agent_cancel", "agent_permission", "agent_answer", "agent_set_config", "agent_refresh_options", "agent_schedule_retry", "agent_catalog_refresh", "agent_add", "agent_remove", "agent_try_model"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)), "{name}");
         }
         assert_eq!(crate::access("save_settings"), Some(Access::Device(Scope::Manage)));

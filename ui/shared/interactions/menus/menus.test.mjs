@@ -104,7 +104,7 @@ test("workspace and tab chip menus follow their target and limits", () => {
   calls.length = 0;
   tab[0].run();
   assert.deepEqual(calls, [["closeTab", "t1"]]);
-  const shellTab = buildTabMenu({ id: "s1", terminal: true, handlers });
+  const shellTab = buildTabMenu({ id: "s1", noDelete: true, handlers });
   assert.deepEqual(ids(shellTab), ["close-tab", "copy-id"]);
 
   assert.deepEqual(ids(buildSidebarMenu({ canAdd: true, handlers })), ["add-workspace-folder", "add-workspace-blank"]);

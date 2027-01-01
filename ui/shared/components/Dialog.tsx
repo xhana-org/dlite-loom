@@ -20,12 +20,14 @@ import Type from "@lucide/solid/icons/type";
 import Network from "@lucide/solid/icons/network";
 import Moon from "@lucide/solid/icons/moon";
 import Sun from "@lucide/solid/icons/sun";
+import Trash from "@lucide/solid/icons/trash";
 import Unplug from "@lucide/solid/icons/unplug";
 import Zap from "@lucide/solid/icons/zap";
 import { responsive } from "../tokens/responsive";
 import { CyclePicker } from "./CyclePicker";
 import { Dropdown } from "./Dropdown";
 import { Led } from "./Led";
+import { InlineGhost } from "./InlineGhost";
 import { MatrixToggle } from "./MatrixToggle";
 import { NumberStepper } from "./NumberStepper";
 import { ProviderIcon } from "./ProviderIcon";
@@ -34,7 +36,9 @@ import { WheelPicker } from "./WheelPicker";
 import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack, type Accessor, type Component } from "solid-js";
 import { closeDialog, openedDialog, type ActionRowField, type ChoiceField, type CountField, type CycleField, type DialogButton, type DialogIcon, type DialogItem, type DialogSection, type MeterField, type NoteField, type OpenDialog, type PictureField, type RowField, type SelectField, type SwitchField, type TextField, type TimeField } from "../interactions/dialog";
 import { dragSource, dropZone } from "../interactions/drag";
+import { handleInlineCompleteKey } from "../interactions/inlineComplete";
 import { attachSheetPull, type SheetPullHandle } from "../interactions/sheetPull";
+import { canPullFrom, followHorizontalDrag, framePull, settlesOpen } from "../interactions/horizontalPull";
 import { moveId } from "../quotaFormat";
 import * as css from "./Dialog.css";
 
@@ -47,7 +51,7 @@ export function Dialog() {
 
 const ICONS: Record<DialogIcon, Component<{"aria-hidden"?:"true"}>> = {
   settings: Settings, close: X, refresh: RotateCw, chart: ChartColumn, "text-size": Type, chat: MessagesSquare, usage: Gauge, terminal: SquareTerminal, mobile: Smartphone, notify: Bell, agent: Bot,
-  tailnet: Network, direct: Zap, unlink: Unplug, license: Scale, sun: Sun, moon: Moon, bug: Bug,
+  tailnet: Network, direct: Zap, unlink: Unplug, license: Scale, sun: Sun, moon: Moon, bug: Bug, trash: Trash,
 };
 /** 섹션 그림(없으면 아무것도). */
 function SectionIcon(props:{icon?:DialogIcon}) {
@@ -205,6 +209,46 @@ function Section(props:{
   status?:string;
   trailing?:DialogItem[];
 }) {
+  // 쪽이 바뀌면 카드 묶음을 새로 그리며, 깊어지면 오른쪽에서, 얕아지면 왼쪽에서 밀려 들어온다.
+  let depth: number | undefined;
+  const slide = () => {
+    const next = untrack(() => props.section().page?.depth);
+    const way = depth === undefined || next === undefined || next === depth ? undefined : next > depth ? "forward" : "back";
+    depth = next;
+    return way;
+  };
+  // 돌아갈 곳이 있는 쪽은 오른쪽으로 끌면 손가락을 따라오고, 놓으면 돌아가거나 제자리로 온다.
+  const pull = framePull();
+  onSettled(() => () => pull.cancel());
+  let drag: ReturnType<typeof followHorizontalDrag> | undefined;
+  function endDrag(e: TouchEvent) {
+    drag?.end(e);
+    drag = undefined;
+  }
+  function beginDrag(e: TouchEvent, page: HTMLElement) {
+    endDrag(e);
+    const back = props.section().page?.back;
+    if (!back || !canPullFrom(e, page)) return;
+    let width = 0, progress = 0;
+    drag = followHorizontalDrag(e, 1, {
+      move(offset) {
+        if (!width) {
+          width = page.clientWidth || 1;
+          delete page.dataset.settling;
+          page.dataset.pulling = "";
+        }
+        progress = Math.min(1, Math.max(0, offset / width));
+        pull.schedule(() => page.style.setProperty("--page-pull", `${progress * width}px`));
+      },
+      release(speed) {
+        pull.cancel();
+        if (width && settlesOpen(progress, speed)) { back(); return; }
+        delete page.dataset.pulling;
+        if (!shouldReduceMotion()) page.dataset.settling = "";
+        page.style.removeProperty("--page-pull");
+      },
+    });
+  }
   return (
     <section class={css.section} data-drag-id={props.section().id}
       aria-label={props.section().title}>
@@ -234,11 +278,24 @@ function Section(props:{
           <div class={css.card}><Items items={props.section().items}/></div>
         </Show>
       }>
-        <div class={css.groupList}>
+        <Show when={props.section().page?.id ?? "-"} keyed>{_page => { const way = slide(); return (
+        <div class={css.groupList} data-slide={way}
+          ref={el => { if (way) requestAnimationFrame(() => el.closest("[data-scroll]")?.scrollTo({ top: 0 })); }}
+          onTouchStart={e => beginDrag(e, e.currentTarget)}
+          onTouchMove={e => drag?.move(e)}
+          onTouchEnd={endDrag}
+          onTouchCancel={endDrag}
+          onTransitionEnd={e => { if (e.target === e.currentTarget) delete e.currentTarget.dataset.settling; }}>
           <For each={props.section().groups} keyed={g => g.id}>{group => (
             <div class={css.group}>
-              <Show when={group().title || group().hint || group().badge || group().actions?.length}>
+              <Show when={group().title || group().hint || group().badge || group().back || group().actions?.length}>
                 <div class={css.groupHead}>
+                  <Show when={group().back}>{back =>
+                    <button class={css.groupBack} type="button" aria-label="뒤로" data-tip="뒤로" onClick={()=>back()()}><ChevronLeft aria-hidden="true"/></button>}
+                  </Show>
+                  <Show when={group().provider}>{provider =>
+                    <ProviderIcon provider={provider()} name={group().title ?? provider()} class={css.providerIcon}/>}
+                  </Show>
                   <Show when={group().badge} keyed>{badge => {
                     const Icon = ICONS[badge.icon];
                     return <span class={css.groupBadge} data-tip={badge.label} role="img" aria-label={badge.label}><Icon aria-hidden="true"/></span>;
@@ -256,6 +313,7 @@ function Section(props:{
             </div>
           )}</For>
         </div>
+        ); }}</Show>
       </Show>
     </section>
   );
@@ -314,10 +372,14 @@ function Row(props:{item:Accessor<RowField>}) {
     <button class={css.pick} disabled={!props.item().run} aria-current={props.item().current?"true":undefined}
       onClick={()=>props.item().run?.()}>
       <Led state={props.item().led} label={props.item().state}/>
+      <Show when={props.item().provider}>{provider=>
+        <ProviderIcon provider={provider()} name={props.item().label} class={css.providerIcon}/>}
+      </Show>
       <span class={css.pickLabel}>{props.item().label}</span>
+      <Show when={props.item().sub}>{sub=><span class={css.pickSub}>{sub()}</span>}</Show>
       <span class={css.pickText}>{props.item().text}</span>
     </button>
-    <Button item={()=>props.item().action}/>
+    <Show when={props.item().action}>{action=><Button item={action}/>}</Show>
   </div>;
 }
 
@@ -439,6 +501,10 @@ function Cycle(props:{item:Accessor<CycleField>}) {
 }
 
 function Switch(props:{item:Accessor<SwitchField>}) {
+  const toggle = () => (
+    <MatrixToggle aria-labelledby={`field-${props.item().id}`} disabled={props.item().disabled}
+      checked={props.item().checked} toggle={next => props.item().toggle(next)} />
+  );
   const status = () => ({
     text: props.item().checked ? (props.item().onLabel ?? "On") : (props.item().offLabel ?? "Off"),
     disabled: props.item().disabled,
@@ -446,8 +512,9 @@ function Switch(props:{item:Accessor<SwitchField>}) {
   });
   return (
     <Labeled id={props.item().id} label={props.item().label} hint={props.item().hint} status={status()}>
-      <MatrixToggle aria-labelledby={`field-${props.item().id}`} disabled={props.item().disabled}
-        checked={props.item().checked} toggle={next => props.item().toggle(next)} />
+      <Show when={props.item().action} fallback={toggle()}>{action=>(
+        <span class={css.switchAction}><Button item={action}/>{toggle()}</span>
+      )}</Show>
     </Labeled>
   );
 }
@@ -532,19 +599,57 @@ function Time(props:{item:Accessor<TimeField>}) {
 }
 
 function Text(props:{item:Accessor<TextField>}) {
-  function commit(input:HTMLInputElement) {
+  let input!:HTMLInputElement;
+  const [typed,setTyped] = createSignal("");
+  /** 쓴 글로 시작하는 말의 나머지. */
+  const suggestion = () => {
+    const text = typed();
+    const word = text && props.item().complete?.find(word => word.toLowerCase().startsWith(text.toLowerCase()));
+    return word && word.length > text.length ? { typed: text, completion: word.slice(text.length), accepted: word } : null;
+  };
+  function accept() {
+    const word = suggestion()?.accepted;
+    if(!word)return;
+    input.value = word;
+    setTyped(()=>word);
+    input.focus();
+  }
+  function commit() {
     if(input.value.trim()!==props.item().value)props.item().save(input.value.trim());
   }
+  /** 보내는 칸: 쓴 것이 있을 때만 보내고 비운다. */
+  function send() {
+    const text = suggestion()?.accepted ?? input.value.trim();
+    if(!text || props.item().disabled)return;
+    props.item().save(text);
+    input.value = "";
+    setTyped(()=>"");
+  }
+  const field = () => (
+    <input ref={input} class={css.textInput} value={props.item().value}
+      aria-labelledby={props.item().submit ? undefined : `field-${props.item().id}`}
+      aria-label={props.item().submit ? props.item().label : undefined}
+      placeholder={props.item().placeholder} autocomplete="off" autocapitalize="none" disabled={props.item().disabled}
+      onInput={e=>{ const text = e.currentTarget.value; setTyped(()=>text); }}
+      onBlur={()=>{ if(!props.item().submit)commit(); }}
+      onKeyDown={e=>{
+        if(e.key==="Enter" && !e.isComposing){ if(props.item().submit)send(); else commit(); }
+        if(handleInlineCompleteKey(e, input, suggestion(), accept))return;
+        if(e.key==="Escape"){ e.stopPropagation(); input.value = props.item().value; setTyped(()=>""); }
+      }}/>
+  );
   return (
-    <Labeled id={props.item().id} label={props.item().label} hint={props.item().hint}>
-      <input class={css.textInput} aria-labelledby={`field-${props.item().id}`} value={props.item().value}
-        placeholder={props.item().placeholder} autocomplete="off"
-        onBlur={e=>commit(e.currentTarget)}
-        onKeyDown={e=>{
-          if(e.key==="Enter" && !e.isComposing)commit(e.currentTarget);
-          if(e.key==="Escape"){ e.stopPropagation(); e.currentTarget.value = props.item().value; }
-        }}/>
-    </Labeled>
+    <Show when={props.item().submit} fallback={
+      <Labeled id={props.item().id} label={props.item().label} hint={props.item().hint}>{field()}</Labeled>
+    }>{label=>(
+      <div class={css.submitRow}>
+        <span class={css.completing}>
+          {field()}
+          <InlineGhost class={css.completion} suggestion={suggestion()} onAccept={accept}/>
+        </span>
+        <button type="button" disabled={!typed().trim() || props.item().disabled} onClick={send}>{label()}</button>
+      </div>
+    )}</Show>
   );
 }
 

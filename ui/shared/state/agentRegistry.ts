@@ -1,13 +1,16 @@
 import { createEffect, createSignal } from "solid-js";
-import { addAccount, addAgent, allowXhana, forgetChoice, loadRegistry, removeAccount, removeAgent, modelKeys, onRegistryChanged, refreshAgentOptions, tryModel, type ConfigOption, type ModelKey, type Registry } from "../../services/agents";
+import { addAccount, addAgent, allowXhana, forgetChoice, loadCatalog, loadRegistry, removeAccount, removeAgent, modelKeys, onCatalogChanged, onRegistryChanged, refreshAgentOptions, tryModel, type AgentCatalog, type ConfigOption, type ModelKey, type Registry } from "../../services/agents";
 import { accountKey, accountName } from "../accounts";
-import { changeSetting, setting } from "./settings";
+import { changeSetting } from "./settings";
 import { runInNewTerminal } from "./terminalRun";
 
 // The agents the app starts and each one's last reported settings: one list for every tab.
 
 const [registry, setRegistry] = createSignal<Registry>();
 export { registry };
+/** Every agent's icon, and the names that can be added: read once, and again when the host says it changed. */
+const [catalog, setCatalog] = createSignal<AgentCatalog>();
+export { catalog };
 
 let loading: Promise<void> | undefined;
 let listening = false;
@@ -16,6 +19,9 @@ function watch() {
   if (listening) return;
   listening = true;
   void onRegistryChanged(() => { void refreshRegistry(); });
+  const readCatalog = () => void loadCatalog().then(next => { setCatalog(() => next); }, () => {});
+  void onCatalogChanged(readCatalog);
+  readCatalog();
 }
 
 /** Reads the list again (after a session that reported new settings). */
@@ -29,9 +35,9 @@ export function ensureRegistry() {
 }
 
 /** Probes installed ACP adapter(s) to refresh cached model/effort options. */
-export async function refreshOptions(agent?: string, directory?: string | null) {
+export async function refreshOptions(agent?: string) {
   watch();
-  const next = await refreshAgentOptions(agent, directory);
+  const next = await refreshAgentOptions(agent);
   setRegistry(() => next);
 }
 
@@ -82,17 +88,17 @@ export async function removeAccountOf(account: string) {
   setRegistry(() => next);
 }
 
-/** A provider typed in by the user: the command line that starts an ACP adapter. The host lists the newest last. */
-export async function addProvider(command: string) {
-  const next = await addAgent(command);
-  setRegistry(() => next);
-  return next.agents.at(-1)!;
+/** Adds an agent of the ACP registry by its name. */
+export async function addProvider(name: string) {
+  const key = await addAgent(name);
+  await refreshRegistry();
+  return registry()?.agents.find(a => a.key === key);
 }
 
-/** Takes a typed-in provider off the list. */
+/** Takes a provider the user added off the list. */
 export async function removeProvider(agent: string) {
-  const next = await removeAgent(agent);
-  setRegistry(() => next);
+  await removeAgent(agent);
+  await refreshRegistry();
 }
 
 /** Asks `agent` for a model by its ID as typed; resolves to the model it is on, listed by then. */
@@ -102,10 +108,6 @@ export async function askModel(agent: string, model: string) {
   return on;
 }
 
-/** Whether the model picker shows a model. */
-export const modelShown = (agent: string, model: string) => setting("agents.shown")?.[`${agent}/${model}`] !== "off";
-/** Turns an agent (its key) or a model (`agent/model`) on or off on this computer. */
-export const show = (key: string, on: boolean) => changeSetting("agents.shown", { [key]: on ? "on" : "off" });
 
 /** Stops offering a value the user typed in for an agent's option. */
 export async function forget(agent: string, id: string, value: string) {

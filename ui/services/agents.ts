@@ -104,8 +104,8 @@ export type Reading = {
 };
 
 /** An agent on the connected host.
- * `install`: the line that installs it, null for a typed-in one; `updates`: whether the same line brings an installed one up to date;
- * `updated`: when the app last ran it, in Unix milliseconds. `custom`: typed in by the user (an ACP adapter's command line). `on`: whether the user has it on: in the model picker, its usage in the status bar.
+ * `install`: the line that installs it, null for one the user added; `updates`: whether the same line brings an installed one up to date;
+ * `updated`: when the app last ran it, in Unix milliseconds. `custom`: added by the user from the ACP registry. `on`: whether its usage is in the status bar.
  * `accounts`: its accounts by number, its own (0) first; `login`: what signs in to one, typed in a terminal pointed at it, null when it can have only its own. */
 export type AgentInfo = { key:string; name:string; installed:boolean; install:string|null; updates:boolean; updated:number|null; custom:boolean; on:boolean;
   accounts:number[]; login:string|null };
@@ -114,9 +114,11 @@ export type AgentInfo = { key:string; name:string; installed:boolean; install:st
 export type XhanaRule = { present:boolean; file:string; rule:string };
 /** What the user last used: models, newest first, and the role last started with (`standalone` for none; null before the first start). */
 export type LastUsed = { models:ModelKey[]; role:string|null };
-/** The agents the app starts, each one's settings as its last session reported them, the rules file of each that
- * keeps one, and what the user last used. */
-export type Registry = { agents:AgentInfo[]; options:Record<string, ConfigOption[]>; rules:Record<string, XhanaRule>; last_used:LastUsed };
+/** The agents the app starts, each one's settings as its last session reported them, whether each deletes its own
+ * sessions as its last connection said (absent: not connected to yet), the rules file of each that keeps one,
+ * and what the user last used. */
+export type Registry = { agents:AgentInfo[]; options:Record<string, ConfigOption[]>; deletes:Record<string, boolean>;
+  rules:Record<string, XhanaRule>; last_used:LastUsed };
 /** A setting for a new session: `option` is an option's id, or its category (`model`, `thought_level`). */
 export type Setting = { option:string; value:OptionValue };
 export type Prompt = { text:string; files:string[] };
@@ -134,9 +136,15 @@ export const onRegistryChanged = (changed:()=>void) => listen<unknown>("agent-re
 /** On the user's yes: adds the rule that lets `xhana` run without asking to the agent's rules file. */
 export const allowXhana = (agent:string) => call<Registry>("agent_allow_xhana",{agent});
 export const forgetChoice = (agent:string, id:string, value:string) => call<Registry>("agent_forget_choice",{agent,id,value});
-/** A provider typed in: the command line that starts an ACP adapter, named by its program. */
-export const addAgent = (command:string) => call<Registry>("agent_add",{command});
-export const removeAgent = (agent:string) => call<Registry>("agent_remove",{agent});
+/** What the host keeps of the ACP registry: each agent's icon (SVG, by key), and the names that can be added. */
+export type AgentCatalog = { icons:Record<string,string>; addable:string[] };
+export const loadCatalog = () => call<AgentCatalog>("agent_catalog");
+/** Reads the ACP registry again. */
+export const refreshCatalog = () => call<void>("agent_catalog_refresh");
+export const onCatalogChanged = (changed:()=>void) => listen<unknown>("agent-catalog-changed",changed);
+/** Adds an agent of the ACP registry by its name; resolves to its key. */
+export const addAgent = (name:string) => call<string>("agent_add",{name});
+export const removeAgent = (agent:string) => call<void>("agent_remove",{agent});
 /** Asks `agent` for a model by its ID as typed. Resolves to the model it says it is on, offered from then on;
  * rejects with the agent's refusal (an `AgentProblem`), and nothing is kept. */
 export const tryModel = (agent:string, model:string) => call<string>("agent_try_model",{agent,model});
@@ -171,7 +179,7 @@ export const readAgent = (tab:string, cursor:ChatCursor, window: {
   live?: number; text?: ChatTextCursor; before?: number;
 }) => call<Reading|null>("agent_chat", { tab, cursor, window });
 /** Saves a picked file (base64) into the project's `.dliteloom/attachments`; resolves to its path, to send with a prompt. */
-export const attachFile = (directory:string, name:string, data:string) => call<string>("agent_attach",{directory,name,data});
+export const attachFile = (directory:string | null, name:string, data:string) => call<string>("agent_attach",{directory,name,data});
 /** Opens a link or file path from the tab's conversation: a web page in the browser (null), a file as a preview. */
 export const openAgentLink = (tab:string, target:string) => call<SourcePreview|null>("agent_link",{tab,target});
 /** Schedules the last rate-limited prompt to re-run automatically at `at_s` (Unix seconds). */

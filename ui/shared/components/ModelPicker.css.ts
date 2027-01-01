@@ -82,7 +82,6 @@ export const closeButton = style({
     [responsive.compact]: { display: "none" },
   },
 });
-const spin = keyframes({ from: { rotate: "0deg" }, to: { rotate: "360deg" } });
 export const bar = style({
   display: "flex",
   alignItems: "center",
@@ -194,10 +193,6 @@ export const icon = style({
   },
 });
 globalStyle(`${icon} svg`, { width: size[4.5], height: size[4.5] });
-globalStyle(`${icon}[data-busy=yes] svg`, {
-  animation: `${spin} ${motion.duration.loop} linear infinite`,
-  "@media": { [responsive.reducedMotion]: { animation: "none" } },
-});
 /** The one input under the panes, with what it offers and what went wrong above it. */
 export const entry = style({ display: "grid", gap: space[1] });
 globalStyle(`${sheet} ${entry} input`, {
@@ -255,8 +250,6 @@ export const track = style({
   selectors: {
     "&[data-stage=all]": { width: "100%" },
     "&[data-stage=efforts]": { translate: "-33.3333% 0" },
-    // Settings: providers take more of the width, each with its switch, and push the models over.
-    "&[data-stage=settings]": { gridTemplateColumns: "minmax(0,11fr) minmax(0,9fr)", width: "100%" },
   },
   "@media": { [responsive.reducedMotion]: { transition: "none" } },
 });
@@ -270,55 +263,12 @@ export const pane = style({
 globalStyle(`${track}:not([data-stage=efforts]) > ${pane}:nth-child(2), ${track}:is([data-stage=efforts], [data-stage=all]) > ${pane}:nth-child(3)`, {
   borderInlineStart: `${stroke[1]} solid ${color.border}`,
 });
-globalStyle(`${track}[data-stage=settings] > ${pane}:nth-child(3)`, { display: "none" });
 // A provider's models come in from the right as it is picked.
 globalStyle(`${pane} [data-enter]`, {
   animation: `${enter} ${slide}`,
   "@media": { [responsive.reducedMotion]: { animation: "none" } },
 });
 
-/** When a provider was last updated, after its name. */
-export const updated = style({
-  flex: "0 1 auto",
-  maxWidth: "55%",
-  minWidth: 0,
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-  color: color.textMuted,
-  fontSize: font.size.xs,
-  fontWeight: font.weight.normal,
-});
-/** A provider's install or update, on its row. */
-export const install = style({ flex: "none", font: "inherit", fontSize: font.size.xs, cursor: "pointer", selectors: { "&:disabled": { opacity: 0.5, cursor: "default" } } });
-globalStyle(`${sheet} ${install}`, {
-  padding: `${space[1]} ${space[2]}`,
-  border: 0,
-  borderRadius: radius.full,
-  background: tint(color.text, 6),
-  color: color.text,
-  fontWeight: font.weight.normal,
-});
-globalStyle(`${sheet} ${install}:is(:hover, :focus-visible):enabled`, { background: tint(color.text, 12), outline: "none" });
-/** A row's switch in settings mode. */
-export const toggle = style({
-  flex: "none",
-  display: "flex",
-  alignItems: "center",
-  width: size[8],
-  height: size[4.5],
-  padding: space[0.5],
-  border: 0,
-  cursor: "pointer",
-  selectors: { "&[aria-checked=true]": { justifyContent: "end" }, "&:disabled": { opacity: 0.5, cursor: "default" } },
-});
-// Under the dialog for the same reason as the rows: the workspace's button primitive gives way.
-globalStyle(`${sheet} ${toggle}`, { padding: space[0.5], borderRadius: radius.full, background: tint(color.text, 15) });
-globalStyle(`${sheet} ${toggle}[aria-checked=true]`, { background: color.accent });
-globalStyle(`${toggle} span`, { width: size[3.5], height: size[3.5], borderRadius: radius.full, background: color.surface });
-globalStyle(`${sheet} span${row}`, { cursor: "default" });
-globalStyle(`${sheet} ${row}[data-off]`, { opacity: 0.5 });
-globalStyle(`${sheet} ${icon}[aria-pressed=true]`, { color: color.text, background: tint(color.text, 6) });
 /** A marked row (a pointed-out leaf, or a model with one) has its name in the accent colour. */
 globalStyle(`${sheet} ${row}[data-marked] ${name}`, { color: color.accent });
 /** The space under the panes a caller fills (`footer`). */

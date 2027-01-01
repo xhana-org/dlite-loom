@@ -372,7 +372,7 @@ export function MainShell(props: { splash: JSX.Element }) {
     const { workspace, tab } = picked() ?? {};
     if (!workspace || workspace.tabs.length >= tabs.MAX_TABS) throw "TABS";
     await ensureRegistry();
-    const installed = registry()?.agents.filter(a => a.on && a.installed) ?? [];
+    const installed = registry()?.agents.filter(a => a.installed) ?? [];
     const agent = installed.find(a => tab && a.key === agents.provider(tab.id)) ?? installed[0];
     if (!agent) throw "NO_AGENT";
     const id = newTab(workspace.id);

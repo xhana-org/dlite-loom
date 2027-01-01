@@ -109,7 +109,7 @@ fn quote_powershell(text: &str) -> String {
 }
 
 /// POSIX shells and fish both read 'a'\''b' as a'b.
-fn quote_posix(text: &str) -> String {
+pub(crate) fn quote_posix(text: &str) -> String {
     if plain(text, &[',', '@', '=']) { text.to_owned() } else { format!("'{}'", text.replace('\'', r"'\''")) }
 }
 

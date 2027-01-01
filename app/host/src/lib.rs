@@ -2,6 +2,7 @@
 //! what each command needs ([`access`]), the events, and the web UI files. The desktop shell
 //! (`app/`, Tauri) starts it and keeps only start-up, the window and native features.
 
+mod agent_catalog;
 mod commands;
 mod easy;
 mod xhana;
@@ -303,7 +304,7 @@ pub fn access(name: &str) -> Option<Access> {
         "templates" | "graph_rules" | "default_preset" | "shipped_commands" | "preset_plugins" | "bake" | "chat_roles" | "presets" | "pins" | "default_message_directory"
         | "load_preset" | "terminal_frame" | "terminal_identities"
         | "terminal_rest" | "workspace_layout" | "bookmarks" | "quota_snapshot" | "user_activity" | "settings"
-        | "agent_registry" | "model_keys" | "model_pick" | "agent_chat" | "agent_follow" | "agent_unfollow" | "agent_identities" | "agent_activities"
+        | "agent_registry" | "agent_catalog" | "model_keys" | "model_pick" | "agent_chat" | "agent_follow" | "agent_unfollow" | "agent_identities" | "agent_activities"
         | "git_overview" | "git_files" | "git_folder" | "git_commits" | "git_patch" | "git_timeline" | "syntax_spans" => Access::Device(View),
         // Notifications to the caller's own device (the desktop's test goes to every device).
         "notice_key" | "notice_subscribed" | "notice_subscribe" | "notice_unsubscribe" | "notice_test" | "notice_pending" | "notice_schedule" | "notice_cancel" => Access::Device(View),
@@ -321,7 +322,7 @@ pub fn access(name: &str) -> Option<Access> {
         | "quota_refresh" | "quota_refresh_all" | "git_open" | "git_set_base" | "git_switch" | "git_checkout" | "git_create_branch"
         | "git_stage" | "git_unstage" | "git_discard" | "git_ignore" | "git_commit" | "git_fetch" | "git_remove_worktree"
         | "agent_start" | "agent_open_history" | "agent_prepare" | "agent_resume" | "agent_prompt" | "agent_cancel" | "agent_permission" | "agent_answer" | "agent_set_config"
-        | "agent_forget_choice" | "agent_add" | "agent_remove" | "agent_try_model" | "agent_allow_xhana" | "agent_attach" | "agent_link" | "agent_refresh_options" | "agent_schedule_retry"
+        | "agent_forget_choice" | "agent_catalog_refresh" | "agent_add" | "agent_remove" | "agent_try_model" | "agent_allow_xhana" | "agent_attach" | "agent_link" | "agent_refresh_options" | "agent_schedule_retry"
         | "agent_switch_account" | "account_add" | "account_remove" => Access::Device(Manage),
         "runtime_identity" | "runtime_answer" | "app_update" => Access::Device(Manage),
         "app_latest" => Access::Device(View),
@@ -694,7 +695,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     // Seats read and are wired by their workspace's preset as it last passed.
     core.agents.set_groups(loom_agent_group::Groups::open(&core.data(), core.presets.clone())?);
     core.agents.set_plugins(loom_plugins::Desk(core.scripts.clone()));
-    commands::load_custom_adapters(&core);
+    agent_catalog::load(&core);
     let listener = web_host::bind(config.port, PORT_TRIES).await?;
     let (host, server) = Host::start(listener, Hub(core.clone()), &config.extra_local)?;
     let _ = core.host.set(host);
@@ -708,6 +709,8 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         easy::sync(&restore);
         restore.publish("remote-changed", Access::Local, Value::Null);
     });
+    let catalog = core.clone();
+    tokio::spawn(async move { agent_catalog::first(&catalog).await });
     // Fill missing model and effort lists from installed adapters.
     let probe = core.clone();
     tokio::spawn(async move {

@@ -197,7 +197,7 @@ impl AcpRuntime {
         let (program, args) = adapter.command.split_first().ok_or(AgentError::Missing)?;
         let program = find(program).ok_or(AgentError::Missing)?;
         let xhana = caller.zip(lock(&self.xhana).clone());
-        let config = launch_env(xhana, account).into_iter()
+        let config = adapter.env.into_iter().chain(launch_env(xhana, account))
             .fold(AcpAgentConfig::new(program).args(args), |config, (name, value)| config.env(name, value));
         Ok(AcpAgent::new(config))
     }
@@ -252,7 +252,7 @@ impl AgentRuntime for AcpRuntime {
         self.adapters().into_iter().map(move |a| {
             Provider {
                 custom: a.install.is_none(),
-                install: a.install,
+                install: a.install.map(|install| install.line()),
                 updates: a.updates,
                 updated: None,
                 on: a.on,

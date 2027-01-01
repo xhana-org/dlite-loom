@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub enum Record {
     Window,
     AgentOptions,
-    AgentAdapters,
+    /// What the app keeps of the ACP registry, and the agents the user added from it.
+    AgentCatalog,
     /// The models and the role the user last used.
     AgentRecent,
     GroupSeats,
@@ -62,7 +63,7 @@ impl AppData {
             Record::Reopen => "reopen.json",
             Record::Autostart => "autostart.json",
             Record::AgentOptions => "agent-options.json",
-            Record::AgentAdapters => "agent-adapters.json",
+            Record::AgentCatalog => "agent-catalog.json",
             Record::GroupSeats => "group-seats.json",
             Record::RuntimeId => "runtime-id",
             Record::AgentRecent => "agent-recent.json",

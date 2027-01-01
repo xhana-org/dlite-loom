@@ -15,7 +15,7 @@ import { stepFocus } from "../../../shared/interactions/arrows";
 import { claimGesture, consumeTouchEnd, type GestureClaim } from "../../../shared/interactions/gesture";
 import { placeSheet } from "../../../shared/interactions/sheetPlace";
 import { attachSheetPull, type SheetPullHandle } from "../../../shared/interactions/sheetPull";
-import { ensureRegistry, modelKey, pickedOf, readModelKeys, refreshOptions, registry } from "../../../shared/state/agentRegistry";
+import { ensureRegistry, modelKey, pickedOf, readModelKeys, registry } from "../../../shared/state/agentRegistry";
 import { roleLabel } from "../../../shared/state/agentLabels";
 import { shouldReduceMotion } from "../../../shared/state/settings";
 import { responsive } from "../../../shared/tokens/responsive";
@@ -544,7 +544,6 @@ function ModelAnswer(p: Answering<Of<"model">>) {
       picked={pickedOf(read().get(p.answer)) ?? { agent: "", model: "", effort: "" }}
       disabled={!can("manage")} anchor={() => line!} bind={show => { open = show; }}
       marks={own()}
-      pick={async picked => { p.pick(modelKey(picked)); return null; }}
-      refresh={agent => refreshOptions(agent)}/>
+      pick={async picked => { p.pick(modelKey(picked)); return null; }}/>
   </>;
 }

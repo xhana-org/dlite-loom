@@ -15,6 +15,7 @@
 /modules/notice : 모든 알림이 지나는 한 길 — 올리기(세션 사실 SessionFact·사용자 요청·`xhana notify`) → 시각까지 기다리는 목록(notices.json) → policy 판정 → Web Push 전달, VAPID 키·기기별 구독, 시험 알림과 사라진 구독 정리
 /modules/quota : 에이전트별 마지막 사용량 답을 두고 다시 읽을 때를 정함
 /integrations/agent_quota : 각 에이전트 CLI가 이 PC에 둔 정보로 남은 구독 사용량 읽기(토큰은 읽기만)
+/integrations/acp_registry : ACP 레지스트리 읽기(에이전트 목록·npx·uvx 실행 명령·아이콘)
 /integrations/acp_runtime : 공식 ACP Rust SDK로 에이전트 어댑터 시작·연결(src/lib.rs), 내장·사용자 어댑터와 PATHEXT 실행 파일 해석(src/adapters.rs), ACP 메시지 → 계약 업데이트 변환(src/updates.rs), 모의 에이전트 테스트(src/tests.rs)
 /modules/plugins : 플러그인 manifest·화면·데이터·스크립트 수명, bundled/ 앱에 든 플러그인
 /integrations/script_process : 플러그인 스크립트 실행, 하위 프로세스까지 종료
@@ -49,7 +50,7 @@
         /document : 문서·코드·모델 노드 편집(Document.tsx, Code.tsx, RoleModels.tsx)
         /state : 그래프·문서·모델 상태 스토어(workspaceStore.ts, graph.ts, session.ts, blocks.ts, blockTemplates.ts, layout.ts, words.ts). words.ts는 `{text, en}` 필드의 표시 글과, 글이 바뀌면 `en`을 지우는 `rewrite`
     /screens/git : Git 변경 이력 층 스택 및 브랜치 전환 화면(Git.tsx, Stack.tsx, Diff.tsx), 작업 트리 시트(Worktrees.tsx)
-    /screens/settings : 설정 다이얼로그 진입(openSettings.ts), 등록된 기기 목록·권한·해제, 릴레이 대상 모델 선택창(RelayTargetPicker.tsx)
+    /screens/settings : 설정 다이얼로그 진입(openSettings.ts), 프로바이더·모델 관리(providerModels.ts), 등록된 기기 목록·권한·해제, 릴레이 대상 모델 선택창(RelayTargetPicker.tsx)
     /screens/remoteAccess : 원격 접근(Easy/Private Connect)·페어링 승인 다이얼로그(openRemote.ts). 등록된 기기는 설정 창에서
     /shared : 2개 이상 화면·섹션이 공유하는 자산
         /components : 공용 원자·오버레이 컴포넌트(Firewall, Dropdown, CompactDropdown, WheelPicker, Sheet, SlideToggle, Snackbar, Dialog, ContextMenu, FolderPicker, FolderEntries, ProviderIcon, Tooltip, ModelPicker)

@@ -40,11 +40,10 @@ export const wide = style({
     [compact]: {
       inset: "auto 0 0",
       width: "100%",
-      height: "auto",
+      // 고른 섹션에 따라 키가 출렁이지 않게 한 높이로 선다. 긴 내용은 안에서 스크롤한다.
+      height: "80dvh",
       maxWidth: "none",
-      // 기본 높이로 올라오고, 내용이 더 길면 92dvh까지 늘어난다.
-      minHeight: "68dvh",
-      maxHeight: "92dvh",
+      maxHeight: "none",
       margin: 0,
       border: "none",
       borderRadius: `${radius["3xl"]} ${radius["3xl"]} 0 0`,
@@ -115,22 +114,6 @@ globalStyle(`${header}:has(> :is([role=group], [role=spinbutton])) > strong`, { 
 globalStyle(`${header} > :is([role=group], [role=spinbutton])`, { marginRight: "auto" });
 globalStyle(`${root} ${header} > [role=spinbutton]:is(:hover, :focus-within)`, { background: "transparent" });
 // 머리줄 버튼(테마 전환 등)은 사이드바 머리의 옅은 칩처럼.
-globalStyle(`${root} ${header} > button`, {
-  display: "inline-flex",
-  alignItems: "center",
-  gap: space[1.5],
-  flex: "0 0 auto",
-  background: color.raised,
-  color: color.text,
-  border: `${stroke[1]} solid ${color.border}`,
-  padding: `${space[1.5]} ${space[3]}`,
-  borderRadius: radius.full,
-  fontSize: font.size.xs,
-  fontWeight: font.weight.medium,
-  cursor: "pointer",
-  transition: `background ${ease}, border-color ${ease}, color ${ease}`,
-});
-globalStyle(`${root} ${header} > button:hover:enabled`, { background: color.hover, borderColor: color.textMuted });
 /** 제목 왼쪽 그림 — 타이틀바 톱니와 같은 그림, 바탕 없이 글자색. */
 export const titleIcon = style({
   display: "grid",
@@ -353,16 +336,21 @@ export const sections = style({
   minWidth: 0,
   minHeight: 0,
   overflowY: "auto",
+  // 쪽이 옆에서 밀려 들어오거나 끌리는 동안 가로 스크롤바가 생기지 않게.
+  overflowX: "hidden",
   padding: `${space[3]} ${space[5]} ${space[5]}`,
   "@media": { [compact]: { padding: `${space[2]} ${space[3]} ${space[5]}` } },
 });
-globalStyle(`${root} :is(${nav}, ${sections})`, {
+globalStyle(`${narrow} :is(${nav}, ${sections})`, {
   scrollbarWidth: "thin",
   scrollbarColor: `${tint(color.text, 10)} transparent`,
 });
-globalStyle(`${root} :is(${nav}, ${sections}):hover`, {
+globalStyle(`${narrow} :is(${nav}, ${sections}):hover`, {
   scrollbarColor: `${tint(color.text, 24)} transparent`,
 });
+// 설정 창(wide)은 길게 스크롤할 일이 드물어 스크롤바를 어디서도 그리지 않는다. 스크롤은 그대로 된다.
+globalStyle(`${wide}, ${wide} *`, { scrollbarWidth: "none" });
+globalStyle(`${wide}::-webkit-scrollbar, ${wide} *::-webkit-scrollbar`, { display: "none" });
 globalStyle(`${root} :is(${nav}, ${sections})::-webkit-scrollbar`, {
   width: size[1.5],
   background: "transparent",
@@ -446,22 +434,6 @@ globalStyle(`${root} ${sectionHead} > button${iconButton}${iconButton} > svg`, {
   width: icon.md,
   height: icon.md,
 });
-globalStyle(`${root} ${sectionHead} > button:not(${iconButton})`, {
-  flex: "0 0 auto",
-  background: color.raised,
-  border: `${stroke[1]} solid ${color.border}`,
-  color: color.text,
-  borderRadius: radius.sm,
-  padding: `${space[1]} ${space[3]}`,
-  fontSize: font.size.xs,
-  fontWeight: font.weight.medium,
-  cursor: "pointer",
-  transition: `background ${ease}, border-color ${ease}, color ${ease}`,
-});
-globalStyle(`${root} ${sectionHead} > button:not(${iconButton}):hover:enabled`, {
-  background: color.hover,
-  borderColor: color.textMuted,
-});
 // 제목 뒤로 흐르는 가는 선 — 사이드바의 Workspace 머리와 같다.
 globalStyle(`${sectionHead} > h3`, {
   display: "flex",
@@ -494,6 +466,19 @@ export const groupList = style({
   flexDirection: "column",
   gap: space[5],
 });
+const slideForward = keyframes({ from: { opacity: 0, transform: "translateX(2.5rem)" } });
+const slideBack = keyframes({ from: { opacity: 0, transform: "translateX(-2.5rem)" } });
+globalStyle(`${groupList}[data-slide=forward]`, {
+  animation: `${slideForward} ${motion.duration.base} ${motion.ease.out}`,
+  "@media": { [responsive.reducedMotion]: { animation: "none" } },
+});
+globalStyle(`${groupList}[data-slide=back]`, {
+  animation: `${slideBack} ${motion.duration.base} ${motion.ease.out}`,
+  "@media": { [responsive.reducedMotion]: { animation: "none" } },
+});
+/** 손가락을 따라 끌리는 동안과, 놓은 뒤 제자리로 돌아오는 동안. */
+globalStyle(`${groupList}[data-pulling]`, { transform: "translateX(var(--page-pull, 0px))", animation: "none" });
+globalStyle(`${groupList}[data-settling]`, { transform: "translateX(0px)", transition: `transform ${motion.duration.base} ${motion.ease.out}` });
 export const group = style({
   display: "flex",
   flexDirection: "column",
@@ -533,6 +518,24 @@ export const groupActions = style({
   gap: space[1],
   flex: "0 0 auto",
 });
+/** 자세히 보기 카드 소제목 맨 앞의 뒤로 가기. */
+export const groupBack = style({});
+globalStyle(`${root} ${groupHead} > button${groupBack}`, {
+  display: "grid",
+  placeItems: "center",
+  width: size[7],
+  height: size[7],
+  marginLeft: `calc(-1 * ${space[1]})`,
+  padding: 0,
+  border: "none",
+  borderRadius: radius.full,
+  background: "transparent",
+  color: color.textMuted,
+  transition: `background ${ease}, color ${ease}`,
+  "@media": { [compact]: { width: size[8], height: size[8] } },
+});
+globalStyle(`${root} ${groupHead} > button${groupBack}:hover`, { background: color.hover, color: color.text });
+globalStyle(`${root} ${groupHead} > button${groupBack} > svg`, { width: icon.md, height: icon.md });
 globalStyle(`${root} ${groupActions} > button${iconButton}`, {
   width: size[7],
   height: size[7],
@@ -542,19 +545,6 @@ globalStyle(`${root} ${groupActions} > button${iconButton}`, {
 globalStyle(`${root} ${groupActions} > button${iconButton}${iconButton} > svg`, {
   width: icon.md,
   height: icon.md,
-});
-globalStyle(`${root} ${groupActions} > button:not(${iconButton})`, {
-  background: color.raised,
-  border: `${stroke[1]} solid ${color.border}`,
-  color: color.text,
-  borderRadius: radius.sm,
-  padding: `${space[1]} ${space[3]}`,
-  fontSize: font.size.xs,
-  transition: `background ${ease}, border-color ${ease}, color ${ease}`,
-});
-globalStyle(`${root} ${groupActions} > button:not(${iconButton}):hover:enabled`, {
-  background: color.hover,
-  borderColor: color.textMuted,
 });
 
 /** 섹션의 칸들을 묶는 카드 — 줄 사이는 가는 선. */
@@ -572,19 +562,6 @@ globalStyle(`${card} > * + *`, { borderTop: subtleDivide });
 globalStyle(`${root} ${card} > button, ${root} ${sections} > button`, {
   alignSelf: "flex-start",
   marginBlock: space[3],
-  background: color.raised,
-  border: `${stroke[1]} solid ${color.border}`,
-  borderRadius: radius.sm,
-  color: color.text,
-  padding: `${space[1.5]} ${space[3.5]}`,
-  fontSize: font.size.xs,
-  fontWeight: font.weight.medium,
-  cursor: "pointer",
-  transition: `background ${ease}, border-color ${ease}, color ${ease}`,
-});
-globalStyle(`${root} ${card} > button:hover:enabled, ${root} ${sections} > button:hover:enabled`, {
-  background: color.hover,
-  borderColor: color.textMuted,
 });
 globalStyle(`${card} > button + *, ${card} > * + button`, { borderTop: "none" });
 globalStyle(`${card} > p`, { paddingBlock: space[3] });
@@ -596,19 +573,6 @@ export const actionRow = style({
   alignItems: "center",
   gap: space[2],
   paddingBlock: space[2.5],
-});
-globalStyle(`${root} ${actionRow} > button`, {
-  background: color.raised,
-  border: `${stroke[1]} solid ${color.border}`,
-  color: color.text,
-  borderRadius: radius.lg,
-  padding: `${space[1.5]} ${space[3]}`,
-  fontSize: font.size.xs,
-  transition: `background ${ease}, border-color ${ease}, color ${ease}`,
-});
-globalStyle(`${root} ${actionRow} > button:hover:enabled`, {
-  background: color.hover,
-  borderColor: color.textMuted,
 });
 
 /** 고르는 줄 — 줄 전체가 버튼이고, 오른쪽 동작만 따로 눌린다. */
@@ -643,6 +607,13 @@ export const pickLabel = style({
   whiteSpace: "nowrap",
 });
 globalStyle(`${pickRow}[data-current] ${pickLabel}`, { fontWeight: font.weight.semibold });
+export const pickSub = style({
+  flexShrink: 0,
+  marginLeft: `calc(-1 * ${space[1]})`,
+  color: color.textMuted,
+  fontSize: font.size.xs,
+  fontVariantNumeric: "tabular-nums",
+});
 export const pickText = style({
   marginLeft: "auto",
   flexShrink: 0,
@@ -659,20 +630,6 @@ export const noteValueAction = style({
   minWidth: 0,
   "@media": { [compact]: { justifyContent: "space-between", width: "100%" } },
 });
-globalStyle(`${root} ${noteValueAction} > button, ${root} ${pickRow} > button:not(.${pick})`, {
-  flex: "0 0 auto",
-  background: color.raised,
-  border: `${stroke[1]} solid ${color.border}`,
-  color: color.text,
-  borderRadius: radius.lg,
-  padding: `${space[1]} ${space[3]}`,
-  fontSize: font.size.xs,
-  transition: `background ${ease}, border-color ${ease}`,
-});
-globalStyle(`${root} ${noteValueAction} > button:hover:enabled, ${root} ${pickRow} > button:not(.${pick}):hover:enabled`, {
-  background: color.hover,
-  borderColor: color.textMuted,
-});
 
 export const noteRow = style({
   display: "flex",
@@ -683,22 +640,6 @@ export const noteRow = style({
 });
 globalStyle(`${noteRow} > p`, {
   fontVariantNumeric: "tabular-nums",
-});
-globalStyle(`${root} ${noteRow} > button`, {
-  flex: "0 0 auto",
-  background: color.raised,
-  border: `${stroke[1]} solid ${color.border}`,
-  borderRadius: radius.sm,
-  color: color.text,
-  padding: `${space[1.5]} ${space[3]}`,
-  fontSize: font.size.xs,
-  fontWeight: font.weight.medium,
-  cursor: "pointer",
-  transition: `background ${ease}, border-color ${ease}, color ${ease}`,
-});
-globalStyle(`${root} ${noteRow} > button:hover:enabled`, {
-  background: color.hover,
-  borderColor: color.textMuted,
 });
 
 export const footer = style({
@@ -1110,8 +1051,92 @@ globalStyle(`${root} input${textInput}`, {
   height: size[10],
   padding: `0 ${space[3]}`,
   border: `${stroke[1]} solid transparent`,
-  borderRadius: radius.lg,
+  borderRadius: radius.sm,
   background: soft,
   outline: "none",
 });
 globalStyle(`${root} input${textInput}:focus`, { background: color.bg, borderColor: color.border, outline: "none" });
+
+/** 토글 왼쪽에 작은 동작(삭제 등)이 붙는 스위치 자리. */
+export const switchAction = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: space[2],
+  flex: "0 0 auto",
+});
+globalStyle(`${root} ${switchAction} > button${iconButton}`, {
+  width: size[8],
+  height: size[8],
+  background: "transparent",
+});
+globalStyle(`${root} ${switchAction} > button${iconButton}${iconButton} > svg`, { width: icon.md, height: icon.md });
+
+/** 보내는 글 칸: 카드의 한 줄을 입력 칸이 채우고, 오른쪽에 보내기 버튼. */
+export const submitRow = style({
+  display: "flex",
+  alignItems: "center",
+  gap: space[2],
+  paddingBlock: space[1.5],
+});
+/** 입력 칸과 그 위에 겹치는 흐린 자동완성 글. */
+export const completing = style({ display: "grid", alignItems: "center", flex: "1 1 auto", minWidth: 0 });
+globalStyle(`${root} ${completing} > input${textInput}`, { gridArea: "1 / 1", width: "100%" });
+export const completion = style({
+  // 입력 칸의 안쪽 여백에 테두리를 더한 자리에서 글이 시작한다.
+  paddingInline: `calc(${space[3]} + ${stroke[1]})`,
+});
+globalStyle(`${completing} > ${completion}`, { whiteSpace: "pre" });
+// 한 줄 입력칸만 든 카드는 좌우 여백도 좁게(카드 기본보다 2스텝).
+globalStyle(`${card}:has(> ${submitRow}:only-child)`, { paddingInline: space[3] });
+
+// ── 작은 동작 버튼: 한 벌 ─────────────────────────────────────────────────────
+// 머리줄·섹션 머리·소제목·카드·가로 묶음·값 옆·고르는 줄 어디에 서든 같은 상자다.
+// 자리마다 다른 것은 자리 규칙(머리줄의 둥근 칩, 카드에서의 여백, 입력 칸 옆 높이)만 따로 둔다.
+const actionButton = [
+  `${root} ${header} > button:not(${iconButton}):not(${back})`,
+  `${root} ${sectionHead} > button:not(${iconButton})`,
+  `${root} ${groupActions} > button:not(${iconButton})`,
+  `${root} ${card} > button`,
+  `${root} ${sections} > button`,
+  `${root} ${actionRow} > button`,
+  `${root} ${noteValueAction} > button`,
+  `${root} ${noteRow} > button`,
+  `${root} ${pickRow} > button:not(.${pick})`,
+  `${root} ${submitRow} > button`,
+];
+const actionBox = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: space[1.5],
+  flex: "0 0 auto",
+  height: size[8],
+  padding: `0 ${space[3]}`,
+  borderRadius: radius.sm,
+  fontSize: font.size.xs,
+  fontWeight: font.weight.medium,
+  lineHeight: 1,
+  whiteSpace: "nowrap",
+  cursor: "pointer",
+  transition: `background ${ease}, border-color ${ease}, color ${ease}`,
+} as const;
+globalStyle(actionButton.join(", "), actionBox);
+// 색은 평범한 버튼만: 주 동작·위험 동작은 제 색을 지킨다.
+const plain = actionButton.map((s) => `${s}:not(.${primary}):not(.${dangerBtn})`);
+globalStyle(plain.join(", "), { background: color.raised, border: `${stroke[1]} solid ${color.border}`, color: color.text });
+globalStyle(plain.map((s) => `${s}:hover:enabled`).join(", "), { background: color.hover, borderColor: color.textMuted });
+globalStyle(actionButton.map((s) => `${s}:disabled`).join(", "), { opacity: 0.4, cursor: "default" });
+// 자리 규칙: 머리줄은 사이드바 머리의 칩처럼 둥글고, 입력 칸 옆은 칸 높이에 맞춘다.
+globalStyle(`${root} ${header} > button:not(${iconButton}):not(${back})`, { borderRadius: radius.full });
+globalStyle(`${root} ${submitRow} > button`, { height: size[10] });
+// 값 자리의 경고 글은 옆 버튼과 같은 높이의 칩이다(카드 위 알림 줄의 여백은 두지 않는다).
+globalStyle(`${root} ${row} span${warn}`, {
+  display: "inline-flex",
+  alignItems: "center",
+  height: size[8],
+  margin: 0,
+  padding: `0 ${space[3]}`,
+  borderRadius: radius.lg,
+  lineHeight: 1,
+  whiteSpace: "nowrap",
+});

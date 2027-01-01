@@ -1,8 +1,13 @@
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use std::io::{Read, Write};
 
+#[cfg(any(unix, test))]
+mod environment;
 mod integration;
 mod shells;
+
+#[cfg(unix)]
+pub use environment::{login_environment, print_environment};
 
 pub struct LocalShell {
     master: Box<dyn MasterPty + Send>,
@@ -114,29 +119,6 @@ fn conpty_roundtrip() {
     writer.write_all(b"loomtest\r").unwrap();
     writer.flush().unwrap();
     rx.recv_timeout(Duration::from_secs(10)).unwrap();
-}
-
-/// The PATH of the login shell a terminal tab opens. An app opened from the macOS Finder or a
-/// Linux desktop does not get what the user's shell files add to it. None when the shell does not
-/// answer within a few seconds.
-#[cfg(unix)]
-pub fn login_path() -> Option<String> {
-    let mut command = std::process::Command::new(CommandBuilder::new_default_prog().get_shell());
-    // Interactive too: `.zshrc` and `.bashrc` add folders. The startup files may print, so the
-    // PATH is on a last line of its own.
-    command.args(["-i", "-l", "-c", r#"printf '\n%s' "$PATH""#]).stdin(std::process::Stdio::null());
-    let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    std::thread::spawn(move || tx.send(command.output()));
-    let output = rx.recv_timeout(std::time::Duration::from_secs(5)).ok()?.ok()?;
-    let path = String::from_utf8(output.stdout).ok()?.lines().last()?.to_owned();
-    path.starts_with('/').then_some(path)
-}
-
-#[cfg(all(test, unix))]
-#[test]
-fn login_path_has_the_system_folders() {
-    let path = login_path().unwrap();
-    assert!(std::env::split_paths(&path).any(|dir| dir == std::path::Path::new("/usr/bin")), "{path}");
 }
 
 /// Dropped files as one line for the shell that `shell` names as `LocalShell::open` takes it, the

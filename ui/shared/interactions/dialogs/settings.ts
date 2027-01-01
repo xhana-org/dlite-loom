@@ -26,6 +26,8 @@ export interface SettingsDialogContext {
   allowXhana: (agent: string) => void;
   /** 계정을 여럿 둘 수 있는 에이전트들과 계정 동작. */
   accounts: AgentAccounts;
+  /** 모델 선택에 보일 프로바이더·모델과, 설치·추가·삭제 동작. */
+  providers: ProviderModels;
   notify: NotifyContext;
   devices: DevicesContext;
   /** 이 데스크톱 앱의 웹 캐시(데스크톱 창이 아니면 null). */
@@ -255,6 +257,176 @@ function agentModeItems(ctx: SettingsDialogContext): DialogItem[] {
     };
     return agent.xhanaMissing ? [select, allow] : [select];
   });
+}
+
+/** 프로바이더 한 줄에 필요한 것: 설치 상태와 에이전트가 마지막으로 알려 준 모델들. */
+export interface ProviderEntry {
+  key: string;
+  name: string;
+  installed: boolean;
+  /** 설치(설치된 것은 업데이트) 명령. 없으면 앱이 설치하지 못한다. */
+  install: string | null;
+  /** 설치된 것을 같은 명령으로 업데이트할 수 있으면 true. */
+  updates: boolean;
+  /** 앱이 마지막으로 설치·업데이트한 때를 읽는 말("3일 전"). */
+  updated: string | null;
+  /** 설치 명령이 터미널 탭에서 돌고 있으면 true. */
+  installing: boolean;
+  /** 사용자가 ACP 레지스트리에서 추가한 프로바이더(지울 수 있다). 나머지는 앱이 기본 지원하는 것이다. */
+  custom: boolean;
+  models: readonly { value: string; name: string; description?: string; custom: boolean }[];
+}
+
+/** 에이전트 탭의 프로바이더·모델 관리: 목록에서 하나를 누르면 그 자리에서 자세히 본다. */
+export interface ProviderModels {
+  list: readonly ProviderEntry[];
+  /** ACP 레지스트리에서 추가할 수 있는 이름들. */
+  addable: readonly string[];
+  /** ACP 레지스트리를 다시 받는 중인지. */
+  reloading: boolean;
+  /** ACP 레지스트리를 다시 받는다: 추가할 수 있는 이름, 아이콘, 추가한 것의 버전. */
+  reload: () => void;
+  /** 자세히 보는 프로바이더(목록이면 null). */
+  open: string | null;
+  /** 모델 목록을 다시 묻는 중인 프로바이더. */
+  refreshing: string | null;
+  /** 에이전트에게 묻고 있는 모델 ID. */
+  asking: string | null;
+  select: (agent: string | null) => void;
+  refresh: (agent: string) => void;
+  /** 설치·업데이트 명령을 돌린다. 도는 중이면 그 터미널 탭을 보인다. */
+  install: (agent: string) => void;
+  /** 이름으로 프로바이더를 추가한다. */
+  add: (name: string) => void;
+  /** 사용자가 추가한 프로바이더를 지운다. */
+  remove: (agent: string) => void;
+  /** 에이전트에게 이 ID의 모델을 묻고, 받아 주면 목록에 넣는다. */
+  addModel: (agent: string, id: string) => void;
+  /** 사용자가 넣은 모델을 목록에서 뺀다. */
+  forget: (agent: string, model: string) => void;
+}
+
+const MODEL_COUNT = (p: ProviderEntry) => `모델 ${p.models.length}개`;
+
+/** 설치·업데이트 버튼: 설치 명령이 없고 설치돼 있으면(사용자가 추가한 것 등) 없다. */
+function installButton(p: ProviderEntry, c: ProviderModels): DialogButton | undefined {
+  if (p.installed && !p.updates) return undefined;
+  const label = p.installing ? (p.installed ? "업데이트 중" : "설치 중") : p.installed ? "업데이트" : "설치";
+  return {
+    kind: "button",
+    id: `provider-install:${p.key}`,
+    label,
+    disabled: !p.install,
+    // 추가한 것은 npx나 uvx가 받아서 띄운다: 없는 것은 그 실행기다.
+    title: p.installing ? "터미널 보기" : p.install ?? "Node.js(npx) 또는 uv(uvx)가 필요해요. 설치한 뒤 앱을 다시 켜 주세요.",
+    run: () => c.install(p.key),
+  };
+}
+
+/** 목록: 이름으로 프로바이더를 추가하는 칸, 그 아래 사용자가 추가한 것, 이어서 기본 지원하는 것 한 줄씩(누르면 자세히). */
+function providerListGroups(c: ProviderModels): DialogGroup[] {
+  const rows = [...c.list.filter((p) => p.custom), ...c.list.filter((p) => !p.custom)].map((p): DialogItem => ({
+    kind: "row",
+    id: `provider:${p.key}`,
+    led: p.installing ? "wait" : p.installed ? "on" : "none",
+    state: p.installing ? "설치 중" : p.installed ? "설치됨" : "설치 안 됨",
+    provider: p.key,
+    label: p.name,
+    sub: p.installed ? MODEL_COUNT(p) : "설치 필요",
+    text: p.installed && p.updated ? `${p.updated} 업데이트` : "",
+    current: false,
+    run: () => c.select(p.key),
+    action: installButton(p, c),
+  }));
+  return [
+    {
+      id: "provider-add",
+      items: [{
+        kind: "text",
+        id: "provider-add",
+        label: "프로바이더 추가",
+        placeholder: "프로바이더 이름",
+        value: "",
+        submit: "추가",
+        complete: c.addable,
+        save: (name) => c.add(name),
+      }],
+    },
+    {
+      id: "providers",
+      title: "프로바이더·모델",
+      actions: [{
+        kind: "button",
+        id: "providers-reload",
+        label: c.reloading ? "프로바이더 목록 받는 중…" : "프로바이더 목록 새로고침",
+        icon: "refresh",
+        spinning: c.reloading,
+        disabled: c.reloading,
+        run: c.reload,
+      }],
+      items: rows,
+    },
+  ];
+}
+
+/** 자세히: 설치 카드와 모델 카드. 모델은 ID로 이 프로바이더에 물어 더하고, 더한 것은 지운다. */
+function providerDetailGroups(p: ProviderEntry, c: ProviderModels): DialogGroup[] {
+  const refreshing = c.refreshing === p.key;
+  const install = installButton(p, c);
+  const head: DialogItem[] = [];
+  if (install)
+    head.push({
+      kind: "note",
+      id: `provider-install:${p.key}`,
+      label: p.installed ? "업데이트" : "설치",
+      hint: p.install ?? undefined,
+      text: p.installed ? (p.updated ? `${p.updated} 업데이트` : "설치됨") : "설치되어 있지 않아요",
+      tone: p.installed ? "muted" : "warn",
+      action: install,
+    });
+  const actions: DialogButton[] = [];
+  if (p.installed)
+    actions.push({
+      kind: "button",
+      id: `provider-refresh:${p.key}`,
+      label: refreshing ? "모델 목록 묻는 중…" : "모델 목록 새로고침",
+      icon: "refresh",
+      spinning: refreshing,
+      disabled: refreshing,
+      run: () => c.refresh(p.key),
+    });
+  if (p.custom)
+    actions.push({
+      kind: "button",
+      id: `provider-remove:${p.key}`,
+      label: `${p.name} 삭제`,
+      icon: "trash",
+      danger: true,
+      run: () => c.remove(p.key),
+    });
+  const groups: DialogGroup[] = [{ id: `provider:${p.key}`, title: p.name, provider: p.key, back: () => c.select(null), actions, items: head }];
+  if (!p.installed) return groups;
+  const models: DialogItem[] = p.models.map((m) => ({
+    kind: "note",
+    id: `model:${p.key}/${m.value}`,
+    label: m.name,
+    hint: m.description ?? (m.name !== m.value ? m.value : undefined),
+    text: "",
+    action: m.custom ? { kind: "button", id: `model-forget:${p.key}/${m.value}`, label: `${m.name} 삭제`, icon: "trash", danger: true, run: () => c.forget(p.key, m.value) } : undefined,
+  }));
+  if (!models.length) models.push({ kind: "note", id: `models-empty:${p.key}`, text: "아직 알려 준 모델이 없어요. 새로고침하거나 세션을 한 번 열어 주세요." });
+  models.push({
+    kind: "text",
+    id: `model-add:${p.key}`,
+    label: "모델 추가",
+    placeholder: "모델 ID로 추가 (예: claude-opus-5-5)",
+    value: "",
+    submit: c.asking ? "확인 중…" : "추가",
+    disabled: !!c.asking,
+    save: (id) => c.addModel(p.key, id),
+  });
+  groups.push({ id: `models:${p.key}`, title: "모델", hint: MODEL_COUNT(p), items: models });
+  return groups;
 }
 
 /** 계정을 여럿 둘 수 있는 에이전트마다 그 계정 번호들(자기 계정 0이 맨 앞). 동작은 계정 키로. */
@@ -550,10 +722,20 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
       groupCard("terminal", ctx),
       groupCard("git", ctx),
     ]),
-    agents: (ctx) => tabSection("agents", "에이전트", "agent", [
-      card("permissions", "권한", agentModeItems(ctx)),
-      ctx.accounts.agents.some((a) => a.accounts.length > 1) ? groupCard("relay", ctx) : null,
-    ]),
+    // 프로바이더 하나를 자세히 보는 동안은 그것만 선다.
+    // 목록을 아직 읽지 못했으면 프로바이더 카드는 서지 않는다.
+    agents: (ctx) => {
+      const c = ctx.providers;
+      const open = c.list.find((p) => p.key === c.open);
+      if (open)
+        return { ...tabSection("agents", "에이전트", "agent", providerDetailGroups(open, c)),
+          page: { id: `provider:${open.key}`, depth: 1, back: () => c.select(null) } };
+      return { ...tabSection("agents", "에이전트", "agent", [
+        ...(c.list.length ? providerListGroups(c) : []),
+        card("permissions", "권한", agentModeItems(ctx)),
+        ctx.accounts.agents.some((a) => a.accounts.length > 1) ? groupCard("relay", ctx) : null,
+      ]), page: { id: "list", depth: 0 } };
+    },
     accounts: (ctx) => tabSection("accounts", "계정 및 사용량", "usage", [
       ...accountGroups(ctx),
       groupCard("usage", ctx),

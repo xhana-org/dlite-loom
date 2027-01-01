@@ -280,7 +280,7 @@ async fn an_agent_that_exits_fails_the_connect() {
 }
 
 fn adapter(key: &str, command: &[&str]) -> Adapter {
-    Adapter { key: key.into(), name: key.into(), command: command.iter().map(|s| (*s).to_owned()).collect(), install: None, updates: false, rules: None, accounts: None, on: true, quota: false }
+    Adapter { key: key.into(), name: key.into(), command: command.iter().map(|s| (*s).to_owned()).collect(), env: Vec::new(), registry: None, install: None, updates: false, rules: None, accounts: None, on: true, quota: false }
 }
 
 #[test]
@@ -303,6 +303,15 @@ fn find_takes_paths_as_they_are_and_names_from_path() {
     assert_eq!(find(me.to_str().unwrap()), Some(me.clone()));
     assert_eq!(find(me.with_extension("missing").to_str().unwrap()), None);
     assert_eq!(find("no-such-adapter-dlite"), None);
+}
+
+#[test]
+fn a_cli_already_here_is_not_installed_again() {
+    let here = std::env::current_exe().unwrap().to_str().unwrap().to_owned().leak();
+    let install = |cli| adapters::Install { line: "adapter", cli };
+    assert_eq!(install(None).line(), "adapter");
+    assert_eq!(install(Some((here, "both"))).line(), "adapter");
+    assert_eq!(install(Some(("no-such-cli-dlite", "both"))).line(), "both");
 }
 
 #[test]
@@ -347,7 +356,7 @@ fn live_find_resolves_npm_launchers() {
 #[test]
 fn a_seated_session_gets_what_its_xhana_needs_and_nothing_else_does() {
     let exe = std::env::current_exe().unwrap();
-    let runtime = AcpRuntime::new([Adapter { key: "probe".into(), name: "Probe".into(), command: vec![exe.display().to_string()], install: None, updates: false, rules: None, accounts: None, on: true, quota: false }]);
+    let runtime = AcpRuntime::new([Adapter { key: "probe".into(), name: "Probe".into(), command: vec![exe.display().to_string()], env: Vec::new(), registry: None, install: None, updates: false, rules: None, accounts: None, on: true, quota: false }]);
     let bin = exe.parent().unwrap().to_path_buf();
     // Before the host is up, nothing is handed out.
     assert!(runtime.agent_as("probe", Some("secret"), None).unwrap().config().environment().is_empty());
@@ -381,7 +390,7 @@ fn an_account_points_the_agent_at_its_folder_where_the_agent_can_be() {
     assert_eq!(login("antigravity"), None);
     // An agent with no accounts asked to start on one is not started on its own sign-in instead.
     let exe = std::env::current_exe().unwrap();
-    let probe = AcpRuntime::new([Adapter { key: "probe".into(), name: "Probe".into(), command: vec![exe.display().to_string()], install: None, updates: false, rules: None, accounts: None, on: true, quota: false }]);
+    let probe = AcpRuntime::new([Adapter { key: "probe".into(), name: "Probe".into(), command: vec![exe.display().to_string()], env: Vec::new(), registry: None, install: None, updates: false, rules: None, accounts: None, on: true, quota: false }]);
     assert!(matches!(probe.agent_as("probe", None, Some(&home)), Err(AgentError::Missing)));
 }
 

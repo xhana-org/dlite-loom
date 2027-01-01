@@ -115,6 +115,25 @@ export const close = style({
 });
 globalStyle(`${close} > svg.lucide`, { width: icon.md, height: icon.md });
 
+/** Stays on phones, where the close button gives way to the pull-down. */
+export const discord = style({
+  display: "grid",
+  placeItems: "center",
+  width: size[8],
+  height: size[8],
+  flex: "none",
+  borderRadius: radius.full,
+  background: tint(color.text, 6),
+  color: color.textMuted,
+  outline: "none",
+  transition: `background ${ease}, color ${ease}`,
+  selectors: {
+    "&:hover": { background: tint(color.text, 12), color: "#5865F2" },
+    "&:focus-visible": { boxShadow: `0 0 0 ${stroke[2]} ${tint(color.text, 40)}` },
+  },
+});
+globalStyle(`${discord} > svg`, { width: icon.md, height: icon.md, fill: "currentColor" });
+
 export const body = style({
   display: "flex",
   flexDirection: "column",

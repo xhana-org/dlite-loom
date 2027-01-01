@@ -182,12 +182,19 @@ export function Sidebar(props:{
   }
   let swipe: ReturnType<typeof roles.swipe> | undefined;
   type RowKind = "workspace" | "tab";
+  /** Whether tab `id` has a session to delete: an agent tab whose agent deletes its sessions, as its last
+   * connection said (one not connected to yet is tried). */
+  const deletes = (id:string) => {
+    if (ops.kindOf(ops.tabOf(props.layout, id)) === "terminal") return false;
+    const agent = agents.provider(id);
+    return !agent || registry()?.deletes[agent] !== false;
+  };
   function rowMenu(x:number, y:number, kind:RowKind, id:string) {
     if (!activeHost.canNow("manage")) return;
     roles.dismiss();
     openMenu(x, y, kind === "workspace"
       ? buildWorkspaceMenu({ id, onlyOne:props.layout.workspaces.length === 1, handlers })
-      : buildTabMenu({ id, terminal:ops.kindOf(ops.tabOf(props.layout, id)) === "terminal", handlers }));
+      : buildTabMenu({ id, noDelete:!deletes(id), handlers }));
   }
   function contextMenu(e:MouseEvent, kind:RowKind, id:string) {
     e.stopPropagation();
@@ -598,7 +605,7 @@ export function Sidebar(props:{
                       </div>
                       <div ref={actions} class={css.actions} inert={!open()}>
                         <Show when={can("manage")}>
-                          <Show when={!terminal()}>
+                          <Show when={deletes(t().id)}>
                             <button class={css.remove} aria-label={tabLabel() + " 세션 삭제"}
                               onClick={e => { e.stopPropagation(); roles.dismiss(); handlers.deleteTab(t().id); }}>삭제</button>
                           </Show>

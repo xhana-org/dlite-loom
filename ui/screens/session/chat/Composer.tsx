@@ -15,7 +15,7 @@ import { responsive } from "../../../shared/tokens/responsive";
 import { globalPreviews } from "../state/views";
 import { createImeGuard } from "../imeInput";
 import { touchTyping } from "../labels";
-import { accounts, effortsOf, optionOf, refreshOptions, registry, type Picked } from "../../../shared/state/agentRegistry";
+import { accounts, effortsOf, optionOf, registry, type Picked } from "../../../shared/state/agentRegistry";
 import { clearNotice, postNotice } from "../../../shared/interactions/notices";
 import { sessionNotices } from "../notices";
 import { useAgent } from "../state/agentContext";
@@ -290,12 +290,10 @@ export function Composer() {
     <ModelPicker agents={chat.agents()} options={optionsOf} picked={starting()}
       disabled={chat.starting()} anchor={chat.anchor} bind={open => { openStart = open; }}
       marks={chat.roleModels()}
-      pick={picked => { chat.choose(picked.agent, picked.model, picked.effort); return Promise.resolve(null); }}
-      refresh={agent => refreshOptions(agent, chat.directory())} />
+      pick={picked => { chat.choose(picked.agent, picked.model, picked.effort); return Promise.resolve(null); }} />
     <ModelPicker agents={chat.agents()} provider={status()?.agent} options={() => options()} picked={running()}
       disabled={!ready()} anchor={chat.anchor} bind={open => { openRunning = open; chat.bindModels(open); }}
-      pick={applyRunning}
-      refresh={agent => refreshOptions(agent, chat.directory())} />
+      pick={applyRunning} />
     <SessionOptionsSheet tabs={extraTabs()} anchor={chat.anchor} bind={open => { openOptions = open; }} />
     <footer class={css.footer}
       data-preparing={chat.preparing() ? "yes" : undefined}
@@ -353,7 +351,7 @@ export function Composer() {
             }} />
           <InlineGhost ref={el => { ghostEl = el; }} class={css.ghost} suggestion={suggestion()} onAccept={acceptSuggestion} />
         </div>
-        <button class={css.attach} aria-label="파일 첨부" disabled={!ready() || !chat.directory()}
+        <button class={css.attach} aria-label="파일 첨부" disabled={!ready()}
           popovertarget={`attach-${chat.tab()}`} onClick={e => placeMenu(e.currentTarget)}><Plus /></button>
         <div class={css.tools}>
           <Show when={optionOf(options(), "model") || optionOf(options(), "thought_level")}>

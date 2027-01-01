@@ -18,7 +18,7 @@ import { XHANA_RULE_DIALOG_SPECS, type XhanaRuleDialogContext, type XhanaRuleDia
 import type { DialogSpecs } from "./shared.ts";
 
 export { parseCount } from "./shared.ts";
-export type { AgentAccounts, AgentModes, AppInstallContext, DevicesContext, SettingsDialogContext, WebCacheContext } from "./settings.ts";
+export type { AgentAccounts, AgentModes, AppInstallContext, DevicesContext, ProviderEntry, ProviderModels, SettingsDialogContext, WebCacheContext } from "./settings.ts";
 export type { QuotaDialogContext } from "./quota.ts";
 export type { RemoteDialogContext } from "./remote.ts";
 export type { HostRow, HostsDialogContext } from "./hosts.ts";

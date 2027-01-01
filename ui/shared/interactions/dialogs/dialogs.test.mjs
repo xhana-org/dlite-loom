@@ -48,8 +48,9 @@ test("parseCount takes whole numbers within limits", () => {
 
 const settings = (over) => ({
   values: { "chat.historyLines": 5000, "usage.showUsed": false, "usage.autoPoll": true }, rules: [], problem: null,
-  failure: "", save() {}, close() {}, agents: [], allowXhana() {}, accounts: { agents: [], add() {}, login() {}, arming: null, arm() {}, remove() {} }, notify: notify(), devices: { desktop: false, list: [], setScope() {}, release() {}, connect() {} }, cache: null, app: null, ...over,
+  failure: "", save() {}, close() {}, agents: [], allowXhana() {}, accounts: { agents: [], add() {}, login() {}, arming: null, arm() {}, remove() {} }, providers: providers(), notify: notify(), devices: { desktop: false, list: [], setScope() {}, release() {}, connect() {} }, cache: null, app: null, ...over,
 });
+const providers = (over) => ({ list: [], addable: [], reloading: false, reload() {}, open: null, refreshing: null, asking: null, select() {}, refresh() {}, install() {}, add() {}, remove() {}, addModel() {}, forget() {}, ...over });
 const notify = (over) => ({ desktop: false, support: "ok", subscribed: false, busy: false, result: "", waiting: 0, toggle() {}, test() {}, ...over });
 
 test("the cache is cleared with one button, which says what stays", () => {
@@ -453,6 +454,62 @@ test("each agent that takes more accounts picks the one new sessions use, and ad
   const alone = agentGroups({ rules: relayRules, accounts: { ...accounts, agents: [{ key: "codex", name: "Codex", accounts: [0] }] } });
   assert.equal(alone, undefined);
   assert.equal(groups({ rules: [] }), undefined);
+});
+
+test("the agents tab lists the providers the user added, then the ones the app supports; one pressed is managed in place", () => {
+  const ran = [];
+  const entry = (key, over) => ({ key, name: key.toUpperCase(), installed: true, install: `install ${key}`, updates: true, updated: "3일 전", installing: false, custom: false, models: [], ...over });
+  const list = [
+    entry("claude", { models: [{ value: "opus", name: "Opus", custom: false }, { value: "mine", name: "mine", custom: true }] }),
+    entry("codex", { installed: false }),
+    entry("acme", { install: null, updates: false, custom: true }),
+  ];
+  const record = (name) => (...args) => ran.push([name, ...args]);
+  const ctx = (over) => providers({ list, addable: ["Gemini CLI"], reload: record("reload"), select: record("select"), refresh: record("refresh"), install: record("install"),
+    add: record("add"), remove: record("remove"), addModel: record("addModel"), forget: record("forget"), ...over });
+  const sectionOf = (p) => buildSettingsDialog(settings({ providers: p })).sections.find((s) => s.id === "agents");
+  const groupsOf = (p) => sectionOf(p).groups;
+  // List: the one-line field that adds a provider by its name, then every provider, the added ones first.
+  const [add, rows] = groupsOf(ctx());
+  assert.deepEqual([add.id, add.items[0].placeholder, add.items[0].submit], ["provider-add", "프로바이더 이름", "추가"]);
+  assert.deepEqual(rows.items.map((i) => [i.provider, i.led, i.sub, i.text]), [
+    ["acme", "on", "모델 0개", "3일 전 업데이트"], ["claude", "on", "모델 2개", "3일 전 업데이트"], ["codex", "none", "설치 필요", ""],
+  ]);
+  assert.deepEqual(rows.items.map((i) => i.action?.label), [undefined, "업데이트", "설치"], "nothing to install for a provider with no install line");
+  assert.deepEqual(add.items[0].complete, ["Gemini CLI"]);
+  rows.actions[0].run();
+  assert.deepEqual(ran.splice(0), [["reload"]]);
+  assert.equal(groupsOf(ctx({ reloading: true }))[1].actions[0].disabled, true);
+  rows.items[1].run();
+  rows.items[2].action.run();
+  add.items[0].save("myagent");
+  assert.deepEqual(ran.splice(0), [["select", "claude"], ["install", "codex"], ["add", "myagent"]]);
+  // Detail: only the provider's cards stand, a page deeper, with a way back.
+  assert.deepEqual(sectionOf(ctx()).page, { id: "list", depth: 0 });
+  const { back, ...page } = sectionOf(ctx({ open: "claude" })).page;
+  assert.deepEqual(page, { id: "provider:claude", depth: 1 });
+  back();
+  assert.deepEqual(ran.splice(0), [["select", null]], "pulled back, the list comes again");
+  const [head, models] = groupsOf(ctx({ open: "claude" }));
+  assert.equal(head.provider, "claude");
+  head.back();
+  assert.deepEqual(head.actions.map((b) => b.id), ["provider-refresh:claude"], "a provider the app supports cannot go");
+  assert.deepEqual(head.items.map((i) => [i.id, i.text]), [["provider-install:claude", "3일 전 업데이트"]]);
+  assert.deepEqual(models.items.map((i) => [i.id, i.kind, i.action?.id]), [
+    ["model:claude/opus", "note", undefined], ["model:claude/mine", "note", "model-forget:claude/mine"], ["model-add:claude", "text", undefined],
+  ]);
+  models.items[1].action.run();
+  models.items[2].save("sonnet");
+  assert.deepEqual(ran.splice(0), [["select", null], ["forget", "claude", "mine"], ["addModel", "claude", "sonnet"]]);
+  // Asking: the field waits, its button says so.
+  const waiting = groupsOf(ctx({ open: "claude", asking: "sonnet" }))[1].items.at(-1);
+  assert.deepEqual([waiting.disabled, waiting.submit], [true, "확인 중…"]);
+  // An added provider can go; one not installed has no models card.
+  const acme = groupsOf(ctx({ open: "acme" }))[0];
+  assert.deepEqual(acme.actions.map((b) => b.id), ["provider-refresh:acme", "provider-remove:acme"]);
+  acme.actions[1].run();
+  assert.deepEqual(ran.splice(0), [["remove", "acme"]]);
+  assert.deepEqual(groupsOf(ctx({ open: "codex" })).map((g) => g.id), ["provider:codex"]);
 });
 
 test("usage poll interval rows collapse when usage.autoPoll is off", () => {

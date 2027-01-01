@@ -31,6 +31,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "acp_registry"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "acp_runtime"
 version = "0.1.0"
 dependencies = [
@@ -4002,6 +4011,7 @@ dependencies = [
 name = "loom_host"
 version = "0.1.0"
 dependencies = [
+ "acp_registry",
  "acp_runtime",
  "agent_quota",
  "file_watch",

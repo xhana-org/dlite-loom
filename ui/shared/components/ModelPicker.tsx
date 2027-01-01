@@ -1,15 +1,11 @@
 import Check from "@lucide/solid/icons/check";
 import ChevronRight from "@lucide/solid/icons/chevron-right";
-import RotateCw from "@lucide/solid/icons/rotate-cw";
-import Settings from "@lucide/solid/icons/settings";
 import X from "@lucide/solid/icons/x";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, flush, For, onSettled, Show } from "solid-js";
 import type { AgentInfo, Choice, ConfigOption } from "../../services/agents";
-import { can } from "../../services/host";
 import { ProviderIcon } from "./ProviderIcon";
-import { ago } from "../ago";
-import { addProvider, askModel, effortsOf, forget, installAgent, installOf, lastOf, modelKey, modelShown, optionOf, pickedOf, readModelKeys, removeProvider, show as showKey, type Picked } from "../state/agentRegistry";
+import { askModel, effortsOf, lastOf, modelKey, optionOf, pickedOf, readModelKeys, type Picked } from "../state/agentRegistry";
 import { stepFocus } from "../interactions/arrows";
 import { placeSheet } from "../interactions/sheetPlace";
 import { attachSheetPull, type SheetPullHandle } from "../interactions/sheetPull";
@@ -18,19 +14,11 @@ import { shouldReduceMotion } from "../state/settings";
 import { responsive } from "../tokens/responsive";
 import * as css from "./ModelPicker.css";
 
-const problems:Record<string,string>={
-  command:"프로바이더를 띄우는 명령을 입력하세요.",
-  choice:"앱에 이미 있는 프로바이더입니다. 위에서 켜 주세요.",
-  provider:"프로바이더를 먼저 고르세요.",
-  missing:"이 프로바이더는 설치되어 있지 않습니다.",
-  terminal:"설치할 터미널 탭을 열지 못했습니다. 워크스페이스를 하나 연 뒤 다시 해 주세요.",
-  install_failed:"설치 명령이 실패했거나 도중에 끝났습니다. 터미널 탭에서 오류를 확인한 뒤 다시 해 주세요.",
-  install:"설치 명령은 끝났지만 프로그램을 찾지 못했습니다. 터미널 탭에서 결과를 보고, 설치됐으면 앱을 다시 켜 주세요.",
-};
-/** Why a step failed: a code of ours, or what the agent said (an `AgentProblem`). */
+const NO_PROVIDER="프로바이더를 먼저 고르세요.";
+/** Why a step failed: what the agent said (an `AgentProblem`). */
 function reason(e:unknown){
   const said=typeof e==="object"&&e?Object.values(e).find(v=>typeof v==="string"):e;
-  return problems[String(said)]??(typeof said==="string"&&said?said:"하지 못했습니다. 잠시 뒤 다시 해 주세요.");
+  return typeof said==="string"&&said?said:"하지 못했습니다. 잠시 뒤 다시 해 주세요.";
 }
 
 /** A value as its choice names it. */
@@ -46,14 +34,8 @@ function Leaf(props:{name:string}){
   </>;
 }
 
-/** A row's switch in settings mode: whether the picker shows it. */
-function Shown(props:{name:string; on:boolean; disabled:boolean; set:(on:boolean)=>void}){
-  return <button class={css.toggle} type="button" role="switch" aria-checked={props.on?"true":"false"} aria-label={props.name+" 보이기"}
-    disabled={props.disabled} onClick={()=>props.set(!props.on)}><span aria-hidden="true"/></button>;
-}
-
-/** Where the picker stands: a pane to pick from, left to right, or settings mode. */
-type Step="provider"|"model"|"effort"|"settings";
+/** Where the picker stands: a pane to pick from, left to right. */
+type Step="provider"|"model"|"effort";
 /** The panes, left to right. */
 const panes:Step[]=["provider","model","effort"];
 
@@ -61,9 +43,8 @@ const panes:Step[]=["provider","model","effort"];
  * show at a time: providers and models first; a model slides them over to models and efforts. Lists are each agent's own settings; the
  * input under the panes is for models: it narrows them to those whose name or ID has what is typed, and
  * takes a model ID no row has: the provider the picker is on is asked for it as
- * typed, and it is listed once taken. The gear turns the panes into settings: every
- * provider and model with a switch for whether the picker shows it, and what the user added can go. A
- * provider not installed is installed from its row, and in settings one installed is updated there, beside when the app last did. Opens
+ * typed, and it is listed once taken. Here are the installed providers; adding and installing them is in
+ * settings (the agents tab). Opens
  * centred on `anchor`, and from the bottom on a phone. With `provider` (fixed by the caller: a running agent, the agent of an account picked
  * below) it is models and efforts only, and goes to a new one's models when it changes.
  * A leaf is an effort, or a model that takes none: the agent tells a model's efforts only while on it,
@@ -83,8 +64,6 @@ export function ModelPicker(props:{
   marks?:readonly string[];
   /** Checks or unchecks a leaf by its key in place of picking it. */
   toggle?:(key:string)=>void;
-  /** Re-probes ACP adapters for model/effort options (settings mode's button, and a provider turned on). */
-  refresh?:(agent?:string)=>Promise<void>;
   /** What goes under the panes; `close` closes the picker. */
   footer?:(close:()=>void)=>JSX.Element;
 }){
@@ -95,11 +74,10 @@ export function ModelPicker(props:{
   /** Takes the arrow keys back, while open. */
   let release:(()=>void)|undefined;
   const [step,setStep]=createSignal<Step>("model");
-  const settings=()=>step()==="settings";
   const media=window.matchMedia(responsive.compact);
   const [compact,setCompact]=createSignal(media.matches);
-  /** The panes in view: all three, providers | models, models | efforts, or providers | models as settings. */
-  const stage=()=>settings()?"settings":props.provider?"efforts":!compact()?"all":step()==="effort"?"efforts":"models";
+  /** The panes in view: all three, providers | models, or models | efforts. */
+  const stage=()=>props.provider?"efforts":!compact()?"all":step()==="effort"?"efforts":"models";
   const effortsIn=()=>stage()==="efforts"||stage()==="all";
   const [provider,setProvider]=createSignal<string>();
   /** What waits on an agent's answer: the model asked for, and of whom. */
@@ -108,28 +86,20 @@ export function ModelPicker(props:{
   const [family,setFamily]=createSignal<string>();
   const [typed,setTyped]=createSignal("");
   const [problem,setProblem]=createSignal("");
-  const [refreshing,setRefreshing]=createSignal(false);
-  async function runRefresh(agent=props.provider){
-    if(!props.refresh||refreshing())return;
-    setRefreshing(()=>true);
-    try{await props.refresh(agent||undefined)}
-    finally{setRefreshing(()=>false)}
-  }
   const modelOption=()=>optionOf(props.options(provider()??""),"model");
   const excluded=(id:string)=>modelOption()?.excluded?.includes(id);
   const effortsOn=(model:string)=>effortsOf(props.options(provider()??""),model);
   /** The marked leaves as their parts. */
   const read=readModelKeys(()=>[...props.marks??[]]);
   const marked=createMemo(()=>(props.marks??[]).flatMap(key=>pickedOf(read().get(key))??[]));
-  /** The providers here: all of them in settings mode, else those shown and those in use. */
-  const tree=createMemo(()=>props.agents.filter(a=>props.provider?a.key===props.provider
-    :settings()||a.on||[props.picked.agent,...marked().map(p=>p.agent)].includes(a.key)));
-  /** The provider's models: all of them in settings mode, else those shown and those picked or marked, listed or not. */
+  /** The providers here: the installed ones. */
+  const tree=createMemo(()=>props.agents.filter(a=>props.provider?a.key===props.provider:a.installed));
+  const installed=(key:string)=>props.agents.find(a=>a.key===key)?.installed!==false;
+  /** The provider's models, and those picked or marked though it does not list them. */
   const families=createMemo(():Choice[]=>{
     const all=modelOption()?.choices??[];
-    if(settings())return all;
     const used=[family()||(props.picked.agent===provider()?props.picked.model:undefined),...marked().filter(p=>p.agent===provider()).map(p=>p.model)];
-    const choices=all.filter(c=>used.includes(c.value)||modelShown(provider()??"",c.value));
+    const choices=[...all];
     for(const model of used)
       if(model&&!excluded(model)&&!choices.some(c=>c.value.toLowerCase()===model.toLowerCase()))choices.push({value:model,name:model,custom:true});
     return choices;
@@ -162,7 +132,7 @@ export function ModelPicker(props:{
   function openProvider(key:string){
     setProvider(()=>key);
     setFamily(()=>standing(key)?.model);
-    go(settings()?"settings":"model");
+    go("model");
   }
   /** A model taken, from its row or as typed: its efforts are asked for first when not known yet. */
   async function choose(model:string){
@@ -195,11 +165,6 @@ export function ModelPicker(props:{
       return on;
     }finally{setAsking(()=>undefined);land()}
   }
-  async function add(command:string){
-    const added=await addProvider(command);
-    openProvider(added.key);
-    if(added.installed)await runRefresh(added.key);
-  }
   /** The models what is typed leaves. */
   const left=createMemo(()=>{
     const text=typed().trim().toLowerCase();
@@ -210,7 +175,7 @@ export function ModelPicker(props:{
     const lower=text.toLowerCase();
     return left().find(m=>m.value.toLowerCase()===lower)??left().find(m=>m.name.toLowerCase()===lower);
   };
-  const label=()=>!settings()?"모델 이름이나 ID 입력 (예: claude-opus-5-6)":props.provider?"추가할 모델 ID 입력":"추가할 모델 ID나 프로바이더 명령 입력";
+  const label="모델 이름이나 ID 입력 (예: claude-opus-5-6)";
   /** What typed text no model has can become, each as a row over the input; Enter takes the first. */
   const offers=():{label:string; take:()=>unknown}[]=>{
     const text=typed().trim();
@@ -218,11 +183,7 @@ export function ModelPicker(props:{
     if(asked)return [{label:`${name(asked.agent)}에 ${asked.id} 사용가능한 effort 확인 중`,take:()=>{}}];
     if(!text||rowOf(text)||excluded(text))return [];
     const agent=provider();
-    return [
-      ...agent?[settings()?{label:`${name(agent)}에서 ${text} 추가`,take:async()=>{await ask(text);setTyped(()=>"")}}
-        :{label:`${name(agent)}에서 ${text} 쓰기`,take:()=>choose(text)}]:[],
-      ...settings()&&!props.provider?[{label:`${text} 명령을 프로바이더로 추가`,take:()=>add(text)}]:[],
-    ];
+    return agent&&installed(agent)?[{label:`${name(agent)}에서 ${text} 쓰기`,take:()=>choose(text)}]:[];
   };
   /** Does one thing the user asked for here, and says why when it fails. */
   async function run(act:()=>unknown){
@@ -234,27 +195,13 @@ export function ModelPicker(props:{
     const text=typed().trim();
     if(asking()||!text)return;
     const row=rowOf(text);
-    if(row){if(!settings())void run(()=>choose(row.value));return}
+    if(row){void run(()=>choose(row.value));return}
     const offer=offers()[0];
     if(offer)void run(offer.take);
-    else setProblem(()=>problems.provider!);
+    else setProblem(()=>NO_PROVIDER);
   }
-  /** Shows or hides a provider; one turned on is asked for its models. */
-  const showAgent=(agent:AgentInfo, on:boolean)=>run(async()=>{
-    await showKey(agent.key,on);
-    if(!on)return;
-    openProvider(agent.key);
-    if(agent.installed)await runRefresh(agent.key);
-  });
-  /** Runs a provider's install line, which updates one installed; pressed again while it runs, shows the terminal tab it runs in. */
-  const install=(agent:AgentInfo)=>run(()=>{
-    const show=installOf(agent.key);
-    if(!show)return installAgent(agent.key,agent.install!);
-    dialog.close();
-    show();
-  });
   const picked="[data-focused],[data-at]";
-  /** The pane of a step; in settings the providers'. */
+  /** The pane of a step. */
   const paneOf=(step:Step)=>track.children[Math.max(0,panes.indexOf(step))]!;
   /** Puts the focus on what a pane has picked, else on its first row; with no rows, in the pane before. */
   function enter(pane:Element|null){
@@ -293,27 +240,23 @@ export function ModelPicker(props:{
     const at=document.activeElement as HTMLElement, next=here.controls[here.controls.indexOf(at)+by];
     if(next)return next.focus();
     const to=panes[[...track.children].indexOf(here.pane)+by];
-    if(!to||to==="provider"&&props.provider||settings()&&to==="effort")return;
+    if(!to||to==="provider"&&props.provider)return;
     if(at.dataset.leaf!==undefined&&by>0)return;
     const open=by>0&&!here.row!.querySelector(picked);
     if(open)here.controls[0]!.click();
-    if(settings())land(to);
-    else if(!open)go(to);
+    else go(to);
   }
   function place(){
     if(!compact())placeSheet(dialog,props.anchor());
   }
   /** Counts the times the picker opened: an answer that comes for an earlier one is let go. */
   let opening=0;
-  const [openedAt,setOpenedAt]=createSignal(0);
   function show(){
     opening++;
-    setOpenedAt(()=>Date.now());
-    const provider=props.provider??(props.picked.agent||props.agents.find(a=>a.on)?.key);
+    const provider=props.provider??(props.picked.agent||props.agents.find(a=>a.installed)?.key);
     setProvider(()=>provider);
     setFamily(()=>standing(provider)?.model);
-    // A fixed provider's row, where it is installed, is in settings only.
-    go(props.provider&&tree()[0]?.installed===false?"settings":provider?"model":"provider");
+    go(provider?"model":"provider");
     pullHandle?.reset();
     dialog.showModal();
     place();
@@ -351,7 +294,6 @@ export function ModelPicker(props:{
     onClick={e=>{if(e.target===dialog)dismiss()}}>
     <div class={css.grabber} aria-hidden="true"/>
     <header class={css.bar}>
-      <Show when={!settings()} fallback={<strong class={css.crumbs}>모델 설정</strong>}>
       <nav class={css.crumbs} aria-label="선택 경로">
         <Show when={provider()} fallback={<strong>모델 선택</strong>}>{key=>
           <>
@@ -372,74 +314,46 @@ export function ModelPicker(props:{
           </>}
         </Show>
       </nav>
-      </Show>
       <div class={css.barActions}>
-        <Show when={settings()&&props.refresh}>
-          <button class={css.icon} type="button" aria-label="모델 목록 새로고침" data-tip="모델 목록 새로고침"
-            data-busy={refreshing()?"yes":undefined} disabled={disabled()||refreshing()}
-            onClick={()=>void run(()=>runRefresh())}><RotateCw aria-hidden="true"/></button>
-        </Show>
-        <button class={css.icon} type="button" aria-label="모델 설정" data-tip="모델 설정" aria-pressed={settings()?"true":"false"}
-          onClick={()=>go(settings()?provider()?"model":"provider":"settings")}><Settings aria-hidden="true"/></button>
         <button class={`${css.icon} ${css.closeButton}`} type="button" aria-label="닫기" onClick={dismiss}><X aria-hidden="true"/></button>
       </div>
     </header>
     <div class={css.viewport}>
       <div ref={track} class={css.track} data-stage={stage()}>
         <section class={css.pane} aria-label="프로바이더" inert={stage()==="efforts"}>
+          <Show when={tree().length} fallback={<p class={css.note}>설치된 프로바이더가 없어요. 설정 → 에이전트에서 설치해 주세요.</p>}>
           <ul class={css.list}>
             <For each={tree()} keyed={agent=>agent.key}>{agent=>
               <li class={css.item}>
                 <button class={css.row} disabled={disabled()}
                   data-focused={provider()===agent().key?"yes":undefined}
-                  data-off={settings()&&!agent().installed?"yes":undefined}
                   onClick={()=>openProvider(agent().key)}>
                   <ProviderIcon provider={agent().key} name={agent().name} class={css.providerIcon}/>
                   <span class={css.name}>{agent().name}</span>
-                  <Show when={!settings()&&agent().installed}><ChevronRight class={css.chevron}/></Show>
+                  <ChevronRight class={css.chevron}/>
                 </button>
-                <Show when={settings()&&agent().installed&&agent().updates&&agent().updated}>{at=>
-                  <span class={css.updated}>{ago(at(),openedAt())}</span>}
-                </Show>
-                <Show when={!agent().installed||settings()&&agent().updates}>
-                  <button class={css.install} type="button" data-tip={installOf(agent().key)?"터미널 보기":agent().install??undefined}
-                    disabled={!agent().install||!can("manage")} onClick={()=>void install(agent())}>{installOf(agent().key)?agent().installed?"업데이트 중":"설치 중":agent().installed?"업데이트":"설치 필요"}</button>
-                </Show>
-                <Show when={settings()}>
-                  <Show when={agent().custom}>
-                    <button class={css.icon} type="button" aria-label={agent().name+" 삭제"} disabled={disabled()}
-                      onClick={()=>void run(async()=>{const gone=agent().key;await removeProvider(gone);if(provider()===gone)setProvider(()=>undefined)})}><X aria-hidden="true"/></button>
-                  </Show>
-                  <Shown name={agent().name} on={agent().on} disabled={disabled()} set={on=>void showAgent(agent(),on)}/>
-                </Show>
               </li>}
             </For>
           </ul>
+          </Show>
         </section>
         <section class={css.pane} aria-label="모델">
-          <Show when={provider()} keyed fallback={<p class={css.note}>프로바이더를 고르세요.</p>}>{key=>
+          <Show when={provider()} fallback={<p class={css.note}>프로바이더를 고르세요.</p>}>{key=>
+            <Show when={installed(key())} fallback={<p class={css.note}>설치되어 있지 않아요. 설정 → 에이전트에서 설치해 주세요.</p>}>
             <ul class={css.list} data-enter>
               <For each={left()} keyed={c=>c.value}>{m=>
                 <li class={css.item}>
-                  <Show when={settings()} fallback={
-                    <button class={css.row} disabled={disabled()} data-tip={m().description}
-                      {...rowState(leafOf(m().value),family()===m().value)} data-at={family()===m().value?"":undefined}
-                      data-leaf={modelIsLeaf(m().value)?"":undefined}
-                      data-marked={modelMarked(m().value)?"yes":undefined}
-                      onClick={()=>void run(()=>choose(m().value))}>
-                      <Leaf name={m().name}/>
-                    </button>}>
-                    <span class={css.row}><span class={css.name}>{m().name}</span></span>
-                    <Show when={m().custom}>
-                      <button class={css.icon} type="button" aria-label={m().name+" 삭제"} disabled={disabled()}
-                        onClick={()=>void run(()=>forget(key,modelOption()!.id,m().value))}><X aria-hidden="true"/></button>
-                    </Show>
-                    <Shown name={m().name} on={modelShown(key,m().value)} disabled={disabled()}
-                      set={on=>void run(()=>showKey(`${key}/${m().value}`,on))}/>
-                  </Show>
+                  <button class={css.row} disabled={disabled()} data-tip={m().description}
+                    {...rowState(leafOf(m().value),family()===m().value)} data-at={family()===m().value?"":undefined}
+                    data-leaf={modelIsLeaf(m().value)?"":undefined}
+                    data-marked={modelMarked(m().value)?"yes":undefined}
+                    onClick={()=>void run(()=>choose(m().value))}>
+                    <Leaf name={m().name}/>
+                  </button>
                 </li>}
               </For>
-            </ul>}
+            </ul>
+            </Show>}
           </Show>
         </section>
         <section class={css.pane} aria-label="Effort" inert={!effortsIn()}>
@@ -464,7 +378,7 @@ export function ModelPicker(props:{
       <Show when={problem()}><span role="alert">{problem()}</span></Show>
       <For each={offers()} keyed={o=>o.label}>{offer=><button class={css.row} type="button" disabled={disabled()} onClick={()=>void run(offer().take)}>
         <span class={css.name}>{offer().label}</span></button>}</For>
-      <input ref={input} aria-label={label()} placeholder={label()} disabled={props.disabled} readonly={!!asking()} value={typed()}
+      <input ref={input} aria-label={label} placeholder={label} disabled={props.disabled} readonly={!!asking()} value={typed()}
         autocapitalize="none" autocomplete="off"
         onInput={e=>{const text=e.currentTarget.value;setTyped(()=>text);setProblem(()=>"")}}
         onKeyDown={e=>{

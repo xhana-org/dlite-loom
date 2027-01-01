@@ -19,6 +19,7 @@ import { leave, remoteDevices, revokeDevice, setDeviceScope, thisDevice, watchRe
 import { accountLabel, addAccountFor, allowXhanaFor, ensureRegistry, registry, removeAccountOf } from "../../shared/state/agentRegistry";
 import { runInNewTerminal } from "../../shared/state/terminalRun";
 import { pickRelayTarget } from "./RelayTargetPicker";
+import { providerModels, resetProviderModels } from "./providerModels";
 import { openReport } from "../feedback/ReportSheet";
 import {
   pushSubscribed,
@@ -243,6 +244,7 @@ async function clearCache() {
 export function openSettings(section?: string) {
   setFailure(() => "");
   setArming(() => null);
+  resetProviderModels();
   if (cacheStep() !== "clearing") setCacheStep(() => "idle");
   void ensureRegistry().catch(() => {});
   setResult(() => "");
@@ -280,6 +282,14 @@ export function openSettings(section?: string) {
         allowXhanaFor(agent).catch(() => setFailure(() => "xhana 허용 규칙을 넣지 못했어요. 설정 파일이 주석 등으로 고칠 수 없는 모양일 수 있어요."));
       },
       accounts: agentAccounts(),
+      providers: providerModels(
+        (text) => setFailure(() => text),
+        () => {
+          if (activeHost.canNow("manage")) return true;
+          setFailure(() => "프로바이더·모델 변경에는 완전 권한이 필요합니다.");
+          return false;
+        },
+      ),
       notify: {
         desktop,
         support: support(),

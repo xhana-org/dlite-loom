@@ -105,10 +105,6 @@ export const sessionNotices = {
     return { slot: "global", id: "agent-action", tone: "error", summary: reason !== undefined ? resolveCode(reason, "답을 보내지 못했습니다.") : "답을 보내지 못했습니다." };
   },
 
-  agentAttachNeedsFolder(): NoticeInput {
-    return { slot: "global", id: "agent-action", tone: "error", summary: errors.FOLDER! };
-  },
-
   agentAttachTooLarge(): NoticeInput {
     return { slot: "global", id: "agent-action", tone: "error", summary: errors.SIZE! };
   },

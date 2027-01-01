@@ -162,11 +162,16 @@ fn own_page(url: &tauri::Url, host_port: u16) -> bool {
 }
 
 pub fn run() {
-    // The programs the app starts (agents, git, plugins) are the ones the user's terminal finds.
+    // The app and the programs it starts (agents, git, plugins) get what the user's terminal gets.
     #[cfg(unix)]
-    if let Some(path) = local_shell::login_path() {
-        // SAFETY: the app has started nothing yet that reads or writes the environment.
-        unsafe { std::env::set_var("PATH", path) };
+    {
+        if local_shell::print_environment() {
+            return;
+        }
+        for (name, value) in local_shell::login_environment().into_iter().flatten() {
+            // SAFETY: the app has started nothing yet that reads or writes the environment.
+            unsafe { std::env::set_var(name, value) };
+        }
     }
     let mut context = tauri::generate_context!();
     context.config_mut().identifier = loom_host::APP_ID.into();
@@ -229,6 +234,11 @@ pub fn run() {
                 .inner_size(width as f64, height as f64)
                 .min_inner_size(360.0, 480.0)
                 .on_navigation(move |url| own_page(url, host_port))
+                // A web link the page opens in a new window (target="_blank") goes to the system browser.
+                .on_new_window(|to, _| {
+                    let _ = local_files::terminal_link(to.as_str());
+                    tauri::webview::NewWindowResponse::Deny
+                })
                 .on_page_load(|window, page| {
                     if matches!(page.event(), tauri::webview::PageLoadEvent::Started) {
                         browser::page_started(window.app_handle());

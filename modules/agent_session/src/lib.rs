@@ -102,6 +102,8 @@ pub struct LastUsed {
 
 /// How long an agent has to say whether it takes a typed-in model: it may ask its service first.
 const TRY_WITHIN: Duration = Duration::from_secs(40);
+/// How long a probed agent has to connect: one started through `npx` or `uvx` downloads itself the first time.
+const CONNECT_WITHIN: Duration = Duration::from_secs(90);
 /// The option category of an agent's permission mode (ACP session config `mode`).
 const MODE: &str = "mode";
 /// The mode a seat of the app's own role opens in, whatever the user set for the agent: the first of
@@ -282,7 +284,8 @@ impl From<&ConfigOption<'_>> for OptionInfo {
 
 /// What is kept about each agent's settings, by agent key: what its last session reported, the
 /// efforts of each model it was on when it did (an agent tells them for that model alone), and the
-/// values the user typed in that the agent took though it does not list them (by option id).
+/// values the user typed in that the agent took though it does not list them (by option id), and
+/// whether it deletes its own sessions, as its last connection said.
 #[derive(Default, Serialize, Deserialize)]
 struct Remembered {
     #[serde(default)]
@@ -291,6 +294,8 @@ struct Remembered {
     efforts: BTreeMap<String, BTreeMap<String, Vec<ChoiceInfo>>>,
     #[serde(default)]
     custom: BTreeMap<String, BTreeMap<String, Vec<String>>>,
+    #[serde(default)]
+    deletes: BTreeMap<String, bool>,
 }
 
 /// Each agent's settings, for picking before a session opens and for keeping typed-in values.
@@ -369,6 +374,22 @@ impl Cache {
             options.retain(|o| !is_option(o, EFFORT));
             (agent, options)
         }).collect()
+    }
+
+    /// Keeps whether `agent` deletes its own sessions, from a connection's capabilities: true when
+    /// that is news.
+    fn connected(&self, agent: &str, caps: &AgentCapabilities) -> bool {
+        let mut saved = lock(&self.saved);
+        if saved.deletes.insert(agent.to_owned(), caps.delete_session) == Some(caps.delete_session) {
+            return false;
+        }
+        self.write(&saved);
+        true
+    }
+
+    /// Whether `agent` deletes its own sessions; None before the app has connected to it.
+    fn deletes(&self, agent: &str) -> Option<bool> {
+        lock(&self.saved).deletes.get(agent).copied()
     }
 
     /// `agent`'s settings as last reported.
@@ -589,6 +610,11 @@ where
         self.cache.all()
     }
 
+    /// Whether each agent deletes its own sessions, by agent key, as its last connection said.
+    pub fn cached_deletes(&self) -> BTreeMap<String, bool> {
+        lock(&self.cache.saved).deletes.clone()
+    }
+
     /// A model key read as the agent, model and effort to start on: the agent is the first part and
     /// must be one the app runs, and [`split_rest`] reads the others.
     pub(crate) fn split_model_key(&self, key: &str) -> Option<(String, String, Option<String>)> {
@@ -676,6 +702,7 @@ where
         let seen = Seen::default();
         let ask = async {
             let (handle, caps) = self.runtime.connect(agent, None, home.as_deref(), seen.clone()).await?;
+            self.cache.connected(agent, &caps);
             let session = handle.new_session(directory, None).await?;
             let own = seen.options();
             let id = own.iter().find(|o| is_option(o, MODEL)).map(|o| o.id.clone())
@@ -701,7 +728,7 @@ where
         Ok(on)
     }
 
-    /// Probes every installed agent that is on, concurrently, to refresh their cached options; true
+    /// Probes every installed agent, concurrently, to refresh their cached options; true
     /// when any changed.
     pub async fn probe_installed(&self, directory: &Path) -> bool {
         self.probe(directory, false).await
@@ -712,8 +739,12 @@ where
     }
 
     async fn probe(&self, directory: &Path, missing_only: bool) -> bool {
-        let tasks: Vec<_> = self.providers().into_iter().filter(|p| p.installed && p.on &&
-            (!missing_only || lock(&self.cache.saved).options.get(&p.key).is_none_or(Vec::is_empty))
+        let missing = |agent: &str| {
+            let saved = lock(&self.cache.saved);
+            saved.options.get(agent).is_none_or(Vec::is_empty) || !saved.deletes.contains_key(agent)
+        };
+        let tasks: Vec<_> = self.providers().into_iter().filter(|p| p.installed &&
+            (!missing_only || missing(&p.key))
         ).map(|p| {
             self.rt.spawn(probe_one(self.runtime.clone(), self.cache.clone(), p.key, directory.to_path_buf()))
         }).collect();
@@ -1220,10 +1251,13 @@ where
         if !valid_external_id(&id) { return Err("SESSION_ID"); }
         let (handle, caps) = match live {
             Some(pair) => pair,
+            // An agent known not to delete its sessions is not started only to say so.
+            None if self.cache.deletes(&meta.agent) == Some(false) => return Err("SESSION_UNSUPPORTED"),
             None => {
                 let home = account_home(&self.root, &meta.agent, meta.account)?;
                 let (handle, caps) = self.runtime.connect(&meta.agent, None, home.as_deref(), Seen::default())
                     .await.map_err(|_| "SESSION_CONNECT")?;
+                self.used(self.cache.connected(&meta.agent, &caps));
                 (Arc::new(handle), caps)
             }
         };
@@ -1290,6 +1324,8 @@ struct Ties<H> {
     hear: Hear,
     rt: Handle,
     cache: Arc<Cache>,
+    /// Hears that what an agent offers changed ([`Sessions::watch_agents`]).
+    agents_changed: Arc<Mutex<Option<AgentsChanged>>>,
     /// Every tab's session, to tell a worker seat's group root when it stops.
     tabs: Weak<Mutex<HashMap<String, Arc<Shared<H>>>>>,
     destinations: Arc<Mutex<HashMap<String, runtime_link::Destination>>>,
@@ -1309,6 +1345,7 @@ impl<H> Clone for Ties<H> {
             hear: self.hear.clone(),
             rt: self.rt.clone(),
             cache: self.cache.clone(),
+            agents_changed: self.agents_changed.clone(),
             tabs: self.tabs.clone(),
             destinations: self.destinations.clone(),
             groups: self.groups.clone(),
@@ -1757,6 +1794,7 @@ impl<H: AgentHandle<Text = String, Directory = Path>> Shared<H> {
             hear: sessions.hear.clone(),
             rt: sessions.rt.clone(),
             cache: sessions.cache.clone(),
+            agents_changed: sessions.agents_changed.clone(),
             tabs: Arc::downgrade(&sessions.tabs),
             destinations: sessions.destinations.clone(),
             groups: sessions.groups.clone(),
@@ -2151,11 +2189,12 @@ where
 {
     let seen = Seen::default();
     let Ok(Ok((handle, caps))) = tokio::time::timeout(
-        Duration::from_secs(12),
+        CONNECT_WITHIN,
         runtime.connect(&agent, None, None, seen.clone()),
     ).await else {
         return false;
     };
+    let news = cache.connected(&agent, &caps);
     if caps.session_options {
         let _ = tokio::time::timeout(Duration::from_secs(10), handle.session_options(&directory)).await;
     } else if let Ok(Ok(session_id)) = tokio::time::timeout(Duration::from_secs(10), handle.new_session(&directory, None)).await
@@ -2166,7 +2205,7 @@ where
     drop(handle);
     let options = seen.options();
     if options.is_empty() {
-        return false;
+        return news;
     }
     cache.list(&agent, options);
     true
@@ -2287,6 +2326,12 @@ where
         Ok(connected) => connected,
         Err(error) => { shared.stop(generation, error); return None; }
     };
+    if shared.ties.cache.connected(&agent, &capabilities) {
+        let changed = lock(&shared.ties.agents_changed).clone();
+        if let Some(changed) = changed {
+            changed();
+        }
+    }
     let handle = Arc::new(handle);
     shared.with(generation, |i| {
         i.handle = Some(handle.clone());

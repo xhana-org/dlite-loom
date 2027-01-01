@@ -2,7 +2,7 @@ import { createMemo, createSignal, For } from "solid-js";
 import { activeHost, can } from "../../services/host";
 import { ModelPicker } from "../../shared/components/ModelPicker";
 import { accountParts, relayParts, relayWord } from "../../shared/accounts";
-import { accounts, pickedOf, readModelKeys, refreshOptions, registry } from "../../shared/state/agentRegistry";
+import { accounts, pickedOf, readModelKeys, registry } from "../../shared/state/agentRegistry";
 import { changeSetting, settingsView } from "../../shared/state/settings";
 import * as css from "./RelayTargetPicker.css";
 
@@ -69,7 +69,6 @@ export function RelayTargetPicker() {
       if (!agent) return null;
       return save(agent, relayWord(account(), [p.model, p.effort].filter(Boolean).join("/")));
     }}
-    refresh={(agent) => refreshOptions(agent)}
     footer={(shut) => <>
       <span class={css.label}>계정</span>
       <select class={css.account} aria-label="릴레이 계정" value={account()} disabled={!can("manage")}

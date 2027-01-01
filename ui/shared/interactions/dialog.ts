@@ -78,6 +78,8 @@ export interface SwitchField {
   onLabel?: string;
   disabled?: boolean;
   toggle: (checked: boolean) => void;
+  /** 토글 왼쪽에 붙는 작은 동작 버튼(직접 넣은 항목 삭제 등). */
+  action?: DialogButton;
 }
 
 /** 범위가 있는 정수. 범위 밖이나 정수가 아닌 입력은 껍데기가 되돌리고 범위를 붉게 보인다. */
@@ -116,6 +118,12 @@ export interface TextField {
   value: string;
   placeholder?: string;
   save: (value: string) => void;
+  /** 있으면 보내는 칸: 입력 칸과 이 이름의 버튼만 한 줄로 선다(label은 읽어 주는 이름, hint는 쓰지 않는다).
+   * 버튼이나 Enter에만 save하고 칸을 비운다(떠날 때는 저장하지 않는다). */
+  submit?: string;
+  disabled?: boolean;
+  /** 보내는 칸의 자동완성: 쓴 글로 시작하는 첫 말이 흐리게 이어지고, 보내면 그 말을 보낸다. */
+  complete?: readonly string[];
 }
 
 /** 글 한 줄. label이 있으면 다른 칸처럼 이름 옆에 선다(값 대신 안내). */
@@ -171,18 +179,23 @@ export interface RowField {
   /** 상태 점을 읽어 주는 이름. */
   state: string;
   label: string;
+  /** 이름 바로 옆의 흐린 글. */
+  sub?: string;
+  /** 오른쪽 끝(동작 버튼 왼쪽)의 흐린 글. */
   text: string;
+  /** 상태 점 뒤에 서는 프로바이더 로고. */
+  provider?: string;
   /** 지금 골라져 있는 줄. */
   current: boolean;
   /** null이면 고를 수 없어 흐리다. */
   run: (() => void) | null;
-  action: DialogButton;
+  action?: DialogButton;
 }
 
 export type DialogItem = DialogButton | RowField | ActionRowField | ChoiceField | SelectField | CycleField | SwitchField | CountField | TimeField | TextField | NoteField | MeterField | PictureField;
 
 /** 섹션 머리·목차에 서는 그림 이름 — 그림 자체는 껍데기(dialog/Dialog.tsx)가 고른다. */
-export type DialogIcon = "settings" | "close" | "refresh" | "chart" | "text-size" | "chat" | "usage" | "terminal" | "mobile" | "notify" | "agent" | "tailnet" | "direct" | "unlink" | "license" | "sun" | "moon" | "bug";
+export type DialogIcon = "settings" | "close" | "refresh" | "chart" | "text-size" | "chat" | "usage" | "terminal" | "mobile" | "notify" | "agent" | "tailnet" | "direct" | "unlink" | "license" | "sun" | "moon" | "bug" | "trash";
 
 /** 섹션 안의 하위 카드 묶음 — 소제목과 독립 카드로 나뉜다. */
 export interface DialogGroup {
@@ -190,6 +203,10 @@ export interface DialogGroup {
   title?: string;
   /** 소제목 앞 작은 그림(연결 경로 등). */
   badge?: { icon: DialogIcon; label: string };
+  /** 소제목 앞 프로바이더 로고. */
+  provider?: string;
+  /** 있으면 소제목 맨 앞에 뒤로 가는 버튼이 선다(목록에서 들어온 자세히 보기). */
+  back?: () => void;
   hint?: string;
   /** 소제목 줄 오른쪽 끝에 서는 동작(아이콘 버튼 등). */
   actions?: DialogButton[];
@@ -213,6 +230,9 @@ export interface DialogSection {
   empty?: string;
   /** true면 넓은 화면 목차의 좌하단에 고정한다(예: 오픈소스 라이선스). */
   bottom?: boolean;
+  /** 섹션 안에서 쪽을 넘길 때(목록 → 자세히): id가 바뀌면 카드를 새로 그리고, depth가 깊어지면 앞으로, 얕아지면 뒤로 민다.
+   * back이 있으면 카드를 오른쪽으로 끌어 놓아 돌아간다(터치). */
+  page?: { id: string; depth: number; back?: () => void };
   /** 있으면 내용 없는 목차 항목이다: 누르면 섹션을 보이지 않고 이것을 부른다(예: 제보 시트 열기). */
   run?: () => void;
 }

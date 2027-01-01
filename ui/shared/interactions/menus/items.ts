@@ -301,7 +301,8 @@ export type TabMenuItemId = "close-tab" | "delete-tab" | "copy-id";
 
 export interface TabMenuContext {
   id: string;
-  terminal?: boolean;
+  /** No session to delete: a shell, or an agent that does not delete its sessions. */
+  noDelete?: boolean;
   handlers: SidebarMenuHandlers;
 }
 
@@ -309,8 +310,8 @@ export const TAB_ITEM_SPECS: Record<TabMenuItemId, (ctx: TabMenuContext) => Cont
   "close-tab": ({ id, handlers }) => ({
     id: "close-tab", label: "닫기", icon: "close", run: () => handlers.closeTab(id),
   }),
-  "delete-tab": ({ id, terminal, handlers }) =>
-    terminal ? null : { id: "delete-tab", label: "세션 삭제", icon: "trash", run: () => handlers.deleteTab(id) },
+  "delete-tab": ({ id, noDelete, handlers }) =>
+    noDelete ? null : { id: "delete-tab", label: "세션 삭제", icon: "trash", run: () => handlers.deleteTab(id) },
   "copy-id": () => ({ id: "copy-id", label: "ID 복사", icon: "copy", disabled: true }),
 };
 
