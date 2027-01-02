@@ -2,7 +2,7 @@
 //! call it routes to. Access was checked by the web host before a command gets here.
 
 use crate::plugins;
-use crate::{Core, easy, now_ms};
+use crate::{Core, acp_settings, easy, now_ms};
 use loom_contract::{Access, Principal, Reach, Scope};
 use std::sync::Arc;
 use loom_storage_io::Record;
@@ -501,9 +501,9 @@ pub(crate) fn agents_changed(core: &Core) {
 
 /// The agent's own rules file and whether it lets `xhana` run without asking yet, with the rule
 /// the app would add. None when the app adds no rule there: the agent keeps none, is not
-/// installed, or its file cannot be safely edited.
+/// installed or not in use, or its file cannot be safely edited.
 fn xhana_rule(adapter: &acp_runtime::Adapter, agent: &loom_agent_session::Provider) -> Option<Value> {
-    let rules = adapter.rules.filter(|_| agent.installed)?;
+    let rules = adapter.rules.filter(|_| agent.on && agent.installed)?;
     let home = std::env::home_dir()?;
     let present = rules.has_xhana(&home).ok()?;
     Some(json!({ "present": present, "file": rules.path(&home).display().to_string(), "rule": acp_runtime::XHANA_RULE }))
@@ -966,7 +966,7 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             let a: AgentSetting = args(a)?;
             done(core.runtime.block_on(core.agents.set_option(&a.tab, &a.id, a.value)))
         }
-        // What the app keeps of the ACP registry: every agent's icon, and the agents not connected yet.
+        // What the app keeps of the ACP registry: every agent's icon, and the agents it lists besides the built-in ones.
         "agent_catalog" => ok(crate::agent_catalog::view(core)),
         "agent_catalog_refresh" => {
             look_again(core);
@@ -976,8 +976,8 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         "agent_add" => {
             look_again(core);
             ok(match args(a)? {
-                AgentAdd::Listed(id) => crate::agent_catalog::add(core, &id),
-                AgentAdd::Line(line) => crate::agent_catalog::add_line(core, &line),
+                AgentAdd::Listed(id) => acp_settings::add(core, id),
+                AgentAdd::Line(line) => acp_settings::add_line(core, &line),
             }?)
         }
         // A sign-in the agent sees to itself, which waits for the user; or what to type in a terminal for one.
@@ -994,7 +994,17 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
                 Err(_) => Err(json!("sign_in")),
             }
         }
-        "agent_remove" => done(crate::agent_catalog::remove(core, &args::<AgentKey>(a)?.agent)),
+        "agent_remove" => done(acp_settings::remove(core, &args::<AgentKey>(a)?.agent)),
+        // Whether an agent is in use, and the mode its sessions open in.
+        "agent_set" => {
+            acp_settings::set(core, args(a)?).map_err(|code| json!(code))?;
+            agent_registry(core)
+        }
+        // The app ran the agent's install line to its end.
+        "agent_installed" => {
+            core.agents.installed(&args::<AgentKey>(a)?.agent);
+            agent_registry(core)
+        }
         // A model ID typed in, asked of the agent as typed: the model it says it is on, or its refusal.
         "agent_try_model" => {
             let a: AgentTry = args(a)?;
@@ -1539,7 +1549,7 @@ mod tests {
         }
         assert_eq!(crate::access("agent_identities"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("agent_activities"), Some(Access::Device(Scope::View)));
-        for name in ["agent_start", "agent_open_history", "agent_prepare", "agent_resume", "agent_prompt", "agent_cancel", "agent_permission", "agent_answer", "agent_set_config", "agent_refresh_options", "agent_schedule_retry", "agent_catalog_refresh", "agent_add", "agent_remove", "agent_sign_in", "agent_try_model"] {
+        for name in ["agent_start", "agent_open_history", "agent_prepare", "agent_resume", "agent_prompt", "agent_cancel", "agent_permission", "agent_answer", "agent_set_config", "agent_refresh_options", "agent_schedule_retry", "agent_catalog_refresh", "agent_add", "agent_remove", "agent_set", "agent_installed", "agent_sign_in", "agent_try_model"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)), "{name}");
         }
         assert_eq!(crate::access("save_settings"), Some(Access::Device(Scope::Manage)));

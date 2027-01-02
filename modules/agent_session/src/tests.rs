@@ -42,6 +42,8 @@ struct Script {
     efforts: bool,
     /// It says it tells its usage.
     quota: bool,
+    /// The agents in use besides `claude` and `codex`, and those of the two that are not.
+    turned: Mutex<Vec<String>>,
 }
 
 impl Script {
@@ -120,8 +122,10 @@ impl AgentRuntime for Fake {
     }
 
     fn providers<N: Default>(&self) -> impl Iterator<Item = loom_contract::Provider<String, N>> {
+        let turned = lock(&self.0.turned).clone();
         ["claude", "codex", "extra"].into_iter().map(move |key| loom_contract::Provider {
-            key: key.into(), name: key.into(), custom: false, install: None, updates: false, updated: None, on: key != "extra",
+            key: key.into(), name: key.into(), custom: false, install: None, updates: false, updated: None,
+            on: (key != "extra") != turned.iter().any(|t| t == key), mode: (key == "extra").then(|| "auto".into()),
             installed: true, login: (key == "claude").then(|| "login".into()), accounts: N::default(),
         })
     }
@@ -736,26 +740,26 @@ fn mode_of(s: &Sessions<Fake>, tab: &str) -> Option<OptionValue> {
 }
 
 #[tokio::test]
-async fn a_session_opens_in_the_permission_mode_policy_sets_for_its_agent() {
+async fn a_session_opens_in_the_mode_set_for_its_agent() {
     let (script, data) = (script(false), folder("policy-mode"));
     let s = sessions(&script, &data);
-    // Policy's default sets Antigravity's mode; Claude has none, so its session keeps its own.
-    s.start("agy", "antigravity", Some(Path::new("/work")), vec![], None).unwrap();
+    // Claude has none set, so its session keeps its own. An agent turned off goes on where it is named.
+    s.start("agy", "extra", Some(Path::new("/work")), vec![], None).unwrap();
     until("auto", || s.status("agy").is_some_and(|st| st.state == State::Idle) && mode_of(&s, "agy") == Some(OptionValue::Choice("auto".into()))).await;
     s.start("cc", "claude", Some(Path::new("/work")), vec![], None).unwrap();
     until("idle", || s.status("cc").is_some_and(|st| st.state == State::Idle)).await;
     assert_eq!(mode_of(&s, "cc"), Some(OptionValue::Choice("default".into())));
     assert_eq!(script.log().iter().filter(|l| l.starts_with("set mode=")).collect::<Vec<_>>(), ["set mode=auto"]);
-    // Not kept with the session: a changed policy reaches its next opening.
+    // Not kept with the session: a changed one reaches its next opening.
     let meta: Meta = serde_json::from_slice(&std::fs::read(s.dir("agy").join("meta.json")).unwrap()).unwrap();
     assert!(meta.settings.is_empty(), "{:?}", meta.settings);
 }
 
 #[tokio::test]
-async fn a_mode_the_session_names_wins_over_policy() {
+async fn a_mode_the_session_names_wins_over_the_agents() {
     let (script, data) = (script(false), folder("named-mode"));
     let s = sessions(&script, &data);
-    s.start("agy", "antigravity", Some(Path::new("/work")), vec![Setting { option: "mode".into(), value: OptionValue::Choice("default".into()) }], None).unwrap();
+    s.start("agy", "extra", Some(Path::new("/work")), vec![Setting { option: "mode".into(), value: OptionValue::Choice("default".into()) }], None).unwrap();
     until("idle", || s.status("agy").is_some_and(|st| st.state == State::Idle)).await;
     assert_eq!(mode_of(&s, "agy"), Some(OptionValue::Choice("default".into())));
     assert!(!script.log().iter().any(|l| l == "set mode=auto"), "{:?}", script.log());
@@ -2653,28 +2657,45 @@ fn settings(changes: serde_json::Value) {
 }
 
 #[tokio::test]
-async fn every_list_of_agents_and_accounts_is_the_one_the_settings_and_folders_make() {
+async fn every_list_of_agents_and_accounts_is_the_one_the_user_and_the_folders_make() {
     let data = folder("providers");
-    let s = sessions(&script(true), &data);
+    let script = script(true);
+    let s = sessions(&script, &data);
+    let turn = |agents: &[&str]| *lock(&script.turned) = agents.iter().map(|a| (*a).to_owned()).collect();
     let read = || s.providers().into_iter().map(|p| (p.key, p.on, p.updated, p.accounts)).collect::<Vec<_>>();
     assert_eq!(read(), [("claude".into(), true, None, vec![0]), ("codex".into(), true, None, vec![0]), ("extra".into(), false, None, vec![0])]);
     // Read afresh: what the user turns on or updates and the accounts they keep show at once. An
     // agent that takes no account has none, whatever folder there is.
-    settings(serde_json::json!({ "agents.shown": { "extra": "on", "claude/opus": "off" }, "agents.updated": { "extra": "1797964757427" } }));
+    turn(&["extra"]);
+    let before = crate::now_ms() as i64;
+    s.installed("extra");
     AppData(data.clone()).add_account("claude").unwrap();
     AppData(data.clone()).add_account("codex").unwrap();
-    assert_eq!(read(), [("claude".into(), true, None, vec![0, 1]), ("codex".into(), true, None, vec![0]), ("extra".into(), true, Some(1797964757427), vec![0])]);
+    let all = read();
+    let updated = all[2].2.filter(|at| *at >= before);
+    assert!(updated.is_some());
+    assert_eq!(all, [("claude".into(), true, None, vec![0, 1]), ("codex".into(), true, None, vec![0]), ("extra".into(), true, updated, vec![0])]);
+    assert_eq!(sessions(&script, &data).providers()[2].updated, updated, "kept across a restart");
     // Usage is followed for what is on and can be read, each account on its own; what is off comes
     // back with a session open on it, and goes with it.
     let metered = || s.metered(|agent| agent != "extra").iter().map(ToString::to_string).collect::<Vec<_>>();
     assert_eq!(metered(), ["claude", "claude:1", "codex"], "extra is on, but it never said it tells its usage");
-    settings(serde_json::json!({ "agents.shown": { "claude": "off" } }));
+    turn(&["claude"]);
     assert_eq!(metered(), ["codex"]);
     s.start("tab", "claude", None, vec![], None).unwrap();
     assert_eq!(metered(), ["claude", "claude:1", "codex"]);
     s.close("tab").unwrap();
     assert_eq!(metered(), ["codex"]);
-    settings(serde_json::json!({ "agents.shown": { "claude": "on" } }));
+    // Nor is it asked for its models, or what was last used on it offered; it is once it is back.
+    s.recent.model("claude/quick".into());
+    s.recent.model("codex/sol".into());
+    let last = || s.last_used().models.into_iter().map(|k| k.key).collect::<Vec<_>>();
+    assert_eq!((last(), s.pick_model(&[]).unwrap().key.as_str()), (vec!["codex/sol".to_owned()], "codex/sol"));
+    lock(&script.log).clear();
+    s.probe_installed(&data).await;
+    assert!(script.log().contains(&"connect codex".to_owned()) && !script.log().contains(&"connect claude".to_owned()));
+    turn(&[]);
+    assert_eq!(last(), ["codex/sol", "claude/quick"]);
 }
 
 #[tokio::test]

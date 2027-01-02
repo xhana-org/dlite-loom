@@ -12,7 +12,7 @@
     },
     "agents": {
       "type": "object",
-      "description": "Override individual fields for existing agents. New agents require a command.",
+      "description": "The agents in use. An agent not listed here is off. An empty entry ({}) follows the app's defaults: set only what you change. An agent the app does not know needs a command.",
       "propertyNames": {
         "pattern": "^[A-Za-z0-9_.-]+$",
         "not": {
@@ -25,9 +25,19 @@
       },
       "examples": [
         {
+          "claude": {},
           "antigravity": {
             "args": [
               "acp"
+            ]
+          }
+        },
+        {
+          "claude": {},
+          "codex": {
+            "enabled": false,
+            "args": [
+              "--verbose"
             ]
           }
         },
@@ -46,6 +56,11 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "enabled": {
+            "type": "boolean",
+            "default": true,
+            "description": "Set to false to turn the agent off and keep the rest of its entry."
+          },
           "name": {
             "type": "string",
             "pattern": "\\S"
@@ -71,6 +86,10 @@
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "mode": {
+            "type": "string",
+            "description": "The session mode new sessions open in (the agent's permission mode), as one of the agent's own mode values. Use \"\" for the mode the agent starts in by itself."
           }
         }
       }

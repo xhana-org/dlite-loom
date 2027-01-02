@@ -28,10 +28,10 @@ use agent_client_protocol::v1::schema::{
 };
 use agent_client_protocol::{AcpAgent, AcpAgentConfig, Agent, Client, ConnectTo, ErrorCode};
 use loom_contract::{
-    AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate,
+    AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSetup, AgentSink, AgentUpdate,
     ConfigValue, PermissionChoice, PromptBlock, Provider, QuotaError, QuotaWindow, TurnEnd, XHANA_BIN, XHANA_HOST, XHANA_SESSION,
 };
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -50,15 +50,17 @@ pub fn default_settings() -> serde_json::Value {
     let mut document = serde_json::json!({"$schema":"./acp.schema.json", "agents":{}});
     for agent in builtin() {
         let (command, args) = agent.command.split_first().expect("built-in executable");
-        let env: std::collections::BTreeMap<_, _> = agent.env.into_iter().collect();
-        document["agents"][&agent.key] = serde_json::json!({
-            "name": agent.name, "command": command, "args": args, "env": env
-        });
+        let env: BTreeMap<_, _> = agent.env.into_iter().collect();
+        let mut entry = serde_json::json!({ "name": agent.name, "command": command, "args": args, "env": env });
+        if let Some(mode) = agent.mode {
+            entry["mode"] = mode.into();
+        }
+        document["agents"][&agent.key] = entry;
     }
     document
 }
 
-/// Starts agents from their adapters: the built-in ones, and the user's by key.
+/// Starts agents from their adapters: the built-in ones, and the user's ([`AcpRuntime::configure`]).
 #[derive(Clone)]
 pub struct AcpRuntime {
     adapters: Arc<Mutex<Vec<Adapter>>>,
@@ -94,19 +96,17 @@ impl Default for AcpRuntime {
 }
 
 impl AcpRuntime {
-    /// The built-in adapters, with `custom` ones replacing a built-in of the same key or adding one.
-    pub fn new(custom: impl IntoIterator<Item = Adapter>) -> Self {
-        let runtime = Self {
-            adapters: Arc::new(Mutex::new(Vec::new())),
+    /// The built-in adapters and `more`.
+    pub fn new(more: impl IntoIterator<Item = Adapter>) -> Self {
+        Self {
+            adapters: Arc::new(Mutex::new(builtin().into_iter().chain(more).collect())),
             quota_links: Arc::new(Mutex::new(HashMap::new())),
             pushed_quota: Arc::new(Mutex::new(HashMap::new())),
             quota_told: Arc::new(Mutex::new(HashMap::new())),
             xhana: Arc::new(Mutex::new(None)),
             path: Arc::default(),
             ways: Arc::default(),
-        };
-        runtime.set_custom(custom);
-        runtime
+        }
     }
 
     /// True if this agent has no usage to tell over ACP, as far as it was asked.
@@ -185,28 +185,19 @@ impl AcpRuntime {
         }
     }
 
-    /// Replaces the user's adapters; sessions started from then on use them.
-    pub fn set_custom(&self, custom: impl IntoIterator<Item = Adapter>) {
-        self.configure(custom, []).expect("no launch overrides");
-    }
-
-    pub fn configure<'a>(&self, custom: impl IntoIterator<Item = Adapter>,
-        changes: impl IntoIterator<Item = loom_contract::AcpLaunch<'a, String, &'a std::collections::BTreeMap<String, String>>>,
+    /// Takes the agents as the user has them set up: each over its built-in adapter, else over the one
+    /// `listed` has for it, else from the setup alone. Connections made from then on go by it.
+    pub fn configure<'a>(&self, listed: &[Adapter],
+        setups: impl IntoIterator<Item = AgentSetup<'a, String, &'a BTreeMap<String, String>>>,
     ) -> Result<(), &'static str> {
         let mut adapters = builtin();
-        for adapter in custom {
-            adapters.retain(|a| a.key != adapter.key);
-            adapters.push(adapter);
-        }
-        for change in changes {
-            let adapter = match adapters.iter_mut().find(|a| a.key == change.key) {
-                Some(adapter) => adapter,
-                None => {
-                    adapters.push(Adapter::custom(change.key.into(), change.key.into(), vec![], vec![]));
-                    adapters.last_mut().unwrap()
-                }
-            };
-            adapter.apply(change)?;
+        for setup in setups {
+            let at = adapters.iter().position(|a| a.key == setup.key).unwrap_or_else(|| {
+                let known = listed.iter().find(|a| a.key == setup.key).cloned();
+                adapters.push(known.unwrap_or_else(|| Adapter::custom(setup.key.into(), setup.key.into(), vec![], vec![])));
+                adapters.len() - 1
+            });
+            adapters[at].apply(setup)?;
         }
         *lock(&self.adapters) = adapters;
         Ok(())
@@ -339,11 +330,12 @@ impl AgentRuntime for AcpRuntime {
         let path = self.path();
         self.adapters().into_iter().map(move |a| {
             Provider {
-                custom: a.removable,
+                custom: a.custom,
                 install: a.install.map(|install| install.line(&path)),
                 updates: a.updates,
                 updated: None,
                 on: a.on,
+                mode: a.mode.clone().filter(|mode| !mode.is_empty()),
                 installed: a.installed(&path),
                 login: a.accounts.map(|account| account.login.join(" ")),
                 accounts: N::default(),

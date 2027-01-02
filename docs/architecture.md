@@ -52,8 +52,8 @@
 | `BUILTIN` | `skill_bake` | 앱이 내장한 역할들의 프리셋 키. 사용자 프리셋은 이 키를 쓸 수 없다 |
 | `ToolTarget` | `agent_session` | ACP 도구 호출의 구조화 대상: 좌석이 `xhana read`로 읽은 문서들(`Doc`, 읽은 순서의 id 목록), 메시지 폴더, 워크스페이스. 영문 키+파라미터만 내고 표시 문구는 UI 소유 |
 | `QuotaSource` | `quota` | 계정별 잔여 사용량 창(`five_hour`·`seven_day` 등, 적용 모델 범위, 사용률, 초기화 Unix 초) 조회. 읽을 계정은 부르는 쪽이 넘긴다. 창이 없으면 알릴 쿼터가 없는 계정이다. 조회 비용이 큰 에이전트는 `on_request`로 표시해 요청 시에만 읽음 |
-| `AcpLaunch` | `agent_session` | 에이전트 키와 실행 파일·인자·환경변수의 부분 변경. `acp.json`은 프로세스 실행 정보만 담는다 |
-| `Provider` | `agent_session` | 앱이 띄울 수 있는 에이전트 하나의 지금 상태: 키·제품명·설치 명령·업데이트한 때·켜짐·설치 여부·로그인 명령·계정 번호들(자기 것 0이 맨 앞). `Sessions::providers`가 읽을 때마다 어댑터 표(`AgentRuntime::providers`), 정책(`agents.shown`·`agents.updated`), 계정 폴더에서 만들고 어디에도 저장하지 않는다(사본이 없으니 맞출 것도 없다). 에이전트나 계정의 목록이 필요한 곳은 모두 이걸 읽는다. 사용량 값은 주기가 달라 여기 넣지 않고 계정 키로 잇는다 |
+| `AgentSetup` | `agent_session` | `acp.json`이 한 에이전트에 대해 정한 것: 켬(`enabled`)과 이름·실행 파일·인자·환경변수·여는 모드(`mode`)의 부분 변경. 비운 것은 앱의 것 그대로. 파일에 없는 에이전트는 꺼진 것이다 |
+| `Provider` | `agent_session` | 앱이 띄울 수 있는 에이전트 하나의 지금 상태: 키·제품명·설치 명령·업데이트한 때·켜짐·여는 모드·설치 여부·로그인 명령·계정 번호들(자기 것 0이 맨 앞). `Sessions::providers`가 읽을 때마다 `acp.json`대로 맞춘 어댑터(`AgentRuntime::providers`), 계정 폴더, 업데이트한 때에서 만들고 어디에도 저장하지 않는다(사본이 없으니 맞출 것도 없다). 에이전트나 계정의 목록이 필요한 곳은 모두 이걸 읽는다. 사용량 값은 주기가 달라 여기 넣지 않고 계정 키로 잇는다 |
 | `Account` | — | 에이전트의 로그인 하나 `{agent, n}`. `n` 0은 에이전트 자기 것(CLI 기본 폴더, 환경 그대로), 그 밖은 앱이 가리키는 폴더. 키는 0이면 에이전트 키, 아니면 `<agent>:<n>`(`claude:1`). 모델 키·프리셋에는 들어가지 않는 이 컴퓨터의 층이다. 폴더와 목록은 `storage_io`(`account_home`·`accounts`·`add_account`·`remove_account`, 폴더가 있으면 계정이 있다), 어느 에이전트가 여러 계정을 받고 어떻게 폴더를 가리키는지는 `acp_runtime` 어댑터 표의 `accounts` 한 칸 |
 | `Repository` | `git` | 로컬 저장소 루트·HEAD·브랜치·커밋 범위·층(커밋/스테이징/작업 트리)별 변경 파일과 hunk 조회, 브랜치 전환·생성, 스테이지·언스테이지·커밋, 원격 추적 브랜치 갱신(fetch), worktree 목록·추가·제거 |
 | `FileWatch` · `WatchScope` | `file_watch` | 폴더 또는 하위 트리의 상대 경로 변경 감지, 재조회 신호 |
@@ -75,6 +75,21 @@
 | `ReportRelay` · `Report` · `ReportKind` · `ReportImage` · `ReportSent` | `user_report` | 제보 하나(종류 `bug`·`idea`, 글, 버전, 허락한 때만 기기 정보, 이미지 이름·형식·바이트)를 만드는 사람들에게 보낸다. 결과 `Delivered`·`Limited`·`Refused`·`Failed` |
 | `NoticeKind` · `NoticeGrade` | `notice` | 알림의 종류(`test`·`quota_reset`·`task_complete`·`waiting`·`agent`, 기기가 문구로 바꾸는 코드)와 누가 원했는지(`ambient`·`asked`·`agent`). `loom_policy::admits`가 판정에 쓴다 |
 | `AgentRuntime` · `AgentHandle` · `AgentSink` | `agent_session` | ACP 에이전트 연결(`connect`: 키로 어댑터 시작·`AgentCapabilities`), 호스트의 설치 여부(`installed`), 세션 열기(`new_session`·`load_session`, 리플레이는 load 응답 전 업데이트로), `prompt`→`TurnEnd`(`StopReason`·`TurnUsage`), `cancel`(대기 권한 일괄 거절), `set_option`(`ConfigValue`), 권한 `answer`. 진행 상황은 모듈이 구현한 `AgentSink`가 `AgentUpdate`(Chunk·Tool·Plan·Usage·Options·Commands·Title·Permission·Ended)로 순서대로 수신. 값은 빌린 뷰이며 뷰만 렌더링하는 값(도구 호출 내용·plan·비텍스트 블록)은 ACP 원문 JSON. 설정 옵션은 `category`(`model`·`thought_level`·`mode`·`speed`)로 의미를 구분. 오류 `AgentError`(Missing·SignedOut·Refused·Ended·Failed) |
+
+### 에이전트 상태가 있는 곳
+
+| 종류 | 무엇 | 진실 | 쓰는 곳 |
+| --- | --- | --- | --- |
+| 사용자가 정한 것 | 쓰는 에이전트, 실행 명령·환경, 여는 모드 | `acp.json` (`loom_policy::AcpFile`) | `app/host/src/acp_settings.rs` 하나 |
+| 사용자가 정한 것 | 새 세션의 계정, 릴레이, xhana 규칙 제안의 답 | `settings.json` (`agents.*`) | `save_settings` |
+| 앱의 기본값 | 내장 에이전트의 실행 명령·설치·여는 모드·스위치 | `acp_runtime::builtin()` 표 한 줄씩 | — |
+| 앱의 기본값 | ACP 레지스트리 에이전트의 실행 명령·아이콘 | `agent-catalog.json` (받아 둔 사본) | `agent_catalog.rs` |
+| 앱이 알아낸 것 | 모델·강도 목록, 할 수 있는 것, 직접 친 모델, 업데이트한 때 | `agent-options.json` | `agent_session` |
+| 앱이 알아낸 것 | 마지막으로 쓴 모델과 역할 | `agent-recent.json` | `agent_session` |
+| 앱이 알아낸 것 | 열리지 않은 까닭(`troubles`), 로그인 방법, 계정별 사용량 | 메모리 | `agent_session`, `acp_runtime`, `quota` |
+| 계정 | 로그인 하나하나 | `accounts/<agent>-<n>` 폴더 | `agent_session` |
+
+`acp.json`이 바뀌면 `loom_policy::Store`의 구독자가 듣는다: `agent_session`은 `agent-registry-changed`를 내게 하고, 사용량은 켜진 에이전트만 다시 읽고, 설정 화면은 새 값을 받는다. 끈 에이전트는 어디에도 권하지 않고(모델 창·마지막 모델·사용량·기본 모드·릴레이 대상) 아무것도 묻지 않는다. 그 에이전트를 이름으로 부르는 세션과 프리셋은 그대로 돈다.
 
 ### 도메인 모듈 (`modules/`)
 
@@ -153,7 +168,7 @@
 | --- | --- | --- |
 | 6-1 | `modules/agent_session → AgentRuntime ← acp_runtime::AcpRuntime` | 앱 주입. 키로 어댑터 시작(내장·카탈로그 정의에 로컬 실행 설정 적용), 세션 열기·재개·프롬프트·취소·설정·권한 회신. 업데이트는 모듈의 `AgentSink`로 |
 | 6-2 | `agent_session → loom_policy::Store::permission_mode` | 세션을 열 때 에이전트가 알린 모드에 GUI에서 저장한 기본값을 적용한다. 프리셋과 세션이 명시한 값이 우선하며 기본값은 세션 기록에 복사하지 않는다. 앱 내부 역할은 자체 권한 모드를 선택한다 |
-| 6-6 | `set_launch_switch → Store::edit_acp_launch + AcpRuntime::switch_edit` | 데스크톱에서 내장 ACP 실행 명령이 지원하는 플래그를 변경한다. Antigravity는 기본적으로 `agy acp --dangerously-skip-permissions`로 실행해 도구 요청을 자동 승인한다. 토글을 끄면 해당 인자를 뺀 `args`를 저장한다. `agent_registry.launch_switches`는 실제 실행 인자에서 상태를 읽는다. `acp.json`을 외부에서 바꾸면 다시 읽기 전까지 저장하지 않는다. 세션 모드와 독립적이며 다음 프로세스부터 적용한다 |
+| 6-6 | `acp_settings → Store::edit_acp + AcpRuntime::configure` | `acp.json`을 바꾸는 한 길: 켬·끔과 여는 모드(`agent_set`), 더하기·지우기(`agent_add`·`agent_remove`), 데스크톱의 실행 스위치(`set_launch_switch`). 바뀐 항목만 적고 앱의 기본 명령은 풀어 쓰지 않는다. 파일을 밖에서 바꾸면 다시 읽기 전까지 저장하지 않는다(`RELOAD`). 실행 스위치는 어댑터 표의 `switches` 한 칸이고, 실행 명령이 그 에이전트의 것으로 시작할 때만 보인다. `agent_registry.launch_switches`는 실제 실행 인자에서 상태를 읽는다. Antigravity는 기본적으로 `agy acp --dangerously-skip-permissions`로 실행해 도구 요청을 자동 승인하고, 세션은 `auto` 모드로 연다. 둘은 서로 독립이고 다음 프로세스·다음 세션부터 적용한다 |
 | 6-6 | `app → loom_agent_session::Sessions` | `agent_start`(탭의 워크스페이스 폴더, 없으면 홈; `settings`는 옵션 id 또는 종류; `seat`는 프리셋·역할·그룹 → 그룹 안 무작위 영단어 주소, 그 역할이 읽을 통과본이 없으면 `UNAVAILABLE`. 에이전트에게 가는 글(첫 요청 앞머리: 읽기 명령·역할·주소, 편지 머리말: `Origin` 종류 낱말)은 `agent_group`의 최초 지시문과 `agent_session`의 편지로 구성한다)·`agent_open_history`(기록만 열람)·`agent_prepare`(입력 시 연결 준비)·`agent_resume`(명시적 재연결)·`agent_prompt`(텍스트 + 파일 경로)·`agent_cancel`·`agent_permission`·`agent_answer`(질문지 답 → 그 좌석에 `Origin::Answer` 편지)·`agent_set_config`·`agent_forget_choice`·`agent_chat`(커서 델타·확정 턴 페이지·진행 중 항목 갱신·변경된 `Status`)·`agent_activities`(지금 세션이 도는 탭들의 `Activity`)·`save_workspace_layout`(세션 정리). `agent_follow`·`agent_unfollow`(조회 권한, 연결당 최대 32개 탭). `agent-chat-changed`는 해당 탭을 구독한 연결에 직전 스냅샷에서의 델타(`Sessions::step`)와 함께, `agent-activity-changed`는 활동 상태 전환 시 조회 권한이 있는 연결에 전달 |
 | 6-2 | `agent_session → loom_policy::AGENT_IDLE_TIMEOUT` | 요청 큐가 비고 유휴 시간이 5분 지나면 ACP 연결을 해제한다. 입력 준비·설정 변경·사용자 전송·동료 편지·예약 재시도는 같은 세션에서 연결을 준비한다. |
 | 6-1 | `acp_runtime → 어댑터 프로세스 환경` | `connect(key, caller, home, sink)`는 실행 호스트에서 어댑터를 직접 시작한다. `launch_env`는 좌석마다 `XHANA_SESSION`·`XHANA_HOST`(`127.0.0.1:포트`)를 넣고, 사이드카 폴더가 있으면 `XHANA_BIN`과 `PATH` 맨 앞에 그 경로를 설정한다. 호스트 주소와 폴더는 `set_xhana`로 주입한다. `home`은 어댑터의 `accounts.folder`(Claude `CLAUDE_CONFIG_DIR`, Codex `CODEX_HOME`)로 전달하고 계정을 지원하지 않으면 `Missing`을 반환한다. 연결과 푸시된 사용량은 에이전트와 계정 폴더로(`link_key`), ACP로 알릴 사용량이 있었는지는 에이전트로 구분한다. `launch(key)`는 어댑터를 시작하는 명령(`acp.json` 반영)을 같은 `PATH`로 찾아 ACP 밖의 조회(`agent_quota`의 `agy /usage`)에 내준다. |
@@ -173,8 +188,8 @@
 | 6-6 | `app → Sessions(hear) → loom_notice::Notices::hear` | `SessionFact`(소유 `agent_session`)를 notice에 잇고, 올라간 알림의 시각을 기다린다(`Core::wait_notice`). 알림으로 바꾸고 보낼지 정하는 일은 notice와 policy의 것이다(`modules/notice`, `loom_policy::admits`). `TurnDone { role_notify }`의 `role_notify` = 좌석 역할이 배선의 `notify`에 있는지(좌석 없으면 없음). `WaitingOnUser`(권한 요청으로 상태가 `awaiting_permission`이 될 때, 또는 기다리는 질문지가 없다가 생길 때 한 번)는 `Config.attention`(데스크톱이 주입: 창의 `request_user_attention`, 창을 올리거나 포커스를 옮기지 않음)에도 잇는다 |
 | 6-6 | `app → Notices::new ← UserActivity::active` | 판정 때 읽을 사용자 활성 여부. 앱은 잇기만 한다 |
 | 4-6 | `notice`·`agent_session → core/scheduler` | 앱이 만든 `Scheduler` 하나를 `Notices::new`·`Sessions::new`에 주입한다. 알림이 갈 시각, 재개(`schedule_retry`)할 시각의 허가 |
-| 6-6 | `app → Sessions + AcpRuntime + AppData + local_files` | `agent_registry`: `Sessions::providers`(계약 `Provider`) 그대로와 마지막 옵션, 에이전트별 규칙 파일(`rules`), 마지막 선택(`last_used`)을 묶어 답할 뿐. `agent_catalog`·`agent_catalog_refresh`·`agent_add`·`agent_remove`(`app/host/src/agent_catalog.rs`): `acp_registry::Registry`가 읽은 ACP 레지스트리에서 추가할 수 있는 것(npx·uvx)·추가한 것·아이콘만 `agent-catalog.json`에 남기고, 쓰는 자리에서 읽는다. `agent_try_model → Sessions::try_model`: 직접 친 모델은 물어보기용 세션에서 에이전트가 받아 줄 때만 목록에 남는다 |
-| 6-6 | `app → loom_policy::Store::load_acp → AcpRuntime::configure` | 데스크톱 `show_acp_defaults`는 내장 어댑터로 참고용 `acp.default.json`을 생성한다. `edit_acp`는 사용자 파일 `acp.json`을 열고 두 파일은 `acp.schema.json`을 공유한다. 시작·`reload_acp` 때 `agents`의 키별로 내장·카탈로그 정의에 사용자 값을 적용한다. `name`은 표시 이름, `command`는 실행 파일(새 키에 필수), `args`는 순서가 있는 전체 인자 배열이다. 생략한 필드는 유지하고 `args: []`는 인자를 비운다. `env`는 변수 이름별로 합친다. 실행 설정은 내부 리뷰를 포함해 다음 연결부터 적용된다. 검증에 실패하면 마지막 정상 정의를 유지한다 |
+| 6-6 | `app → Sessions + AcpRuntime + AppData + local_files` | `agent_registry`: `Sessions::providers`(계약 `Provider`) 그대로와 마지막 옵션, 에이전트별 규칙 파일(`rules`), 마지막 선택(`last_used`)을 묶어 답할 뿐. `agent_catalog`·`agent_catalog_refresh`(`app/host/src/agent_catalog.rs`): `acp_registry::Registry`가 읽은 ACP 레지스트리에서 추가할 수 있는 것과 아이콘만 `agent-catalog.json`에 남기고, 쓰는 자리에서 읽는다. 더한 것은 `acp.json`의 빈 항목이라 새로고침이 그 실행 명령(버전)도 고친다. `agent_try_model → Sessions::try_model`: 직접 친 모델은 물어보기용 세션에서 에이전트가 받아 줄 때만 목록에 남는다 |
+| 6-6 | `app → loom_policy::Store::load_acp → AcpRuntime::configure` | 데스크톱 `show_acp_defaults`는 내장 어댑터로 참고용 `acp.default.json`을 생성한다. `edit_acp`는 사용자 파일 `acp.json`을 열고 두 파일은 `acp.schema.json`을 공유한다. 파일이 없으면 `ACP_TEMPLATE`(Antigravity·Claude·Codex의 빈 항목)이다. 시작·`reload_acp` 때 `agents`의 키별로 내장 정의, 없으면 레지스트리 정의에 사용자 값을 적용한다. `enabled: false`는 나머지를 둔 채 끈다. `name`은 표시 이름, `command`는 실행 파일, `args`는 순서가 있는 전체 인자 배열, `mode`는 세션을 여는 모드(`""`이면 에이전트가 스스로 여는 모드)다. 생략한 필드는 앱의 것을 따르고 `args: []`는 인자를 비운다. `env`는 변수 이름별로 합친다. 앱도 레지스트리도 모르는데 `command`가 없는 것은 설치되지 않은 에이전트로 보이고 나머지는 그대로 돈다. 실행 설정은 내부 리뷰를 포함해 다음 연결부터 적용된다. 검증에 실패하면 마지막 정상 정의를 유지한다 |
 | 6-6 | `Sessions::watch_agents → agent-registry-changed` | 앱이 잇기만 한다. 설정이 어떤 에이전트의 켜짐·업데이트한 때를 바꿀 때만 `agent_session`이 알리고, 앱이 그대로 발행 |
 | 6-6 | `app → local_files::save_attachment` | `agent_attach`: 기기에서 고른 파일을 프로젝트 `.dliteloom/attachments`에 저장하고 경로 반환(프롬프트의 파일 블록) |
 | 6-6 | `app → Sessions::mentions + local_files::terminal_link` | `agent_link`: 세션 대화에 나온 링크·경로만 웹 브라우저로 열거나 소스 미리보기(최대 2 MiB) |
@@ -334,7 +349,7 @@
 | `services/workspaces.ts` | 배치 읽기·저장(호스트), 작업 폴더 선택(IPC) |
 | `shared/components/Firewall.tsx` | 영역별 오류 격리 및 재시도 |
 | `shared/components/Sheet.tsx` · `WheelPicker.tsx` | 하단 유리 시트(아이콘·제목·보조 글·확인 체크 헤더, Esc·바깥 클릭 닫기, 선택 행 스타일), 그 위의 휠 선택기 |
-| `shared/components/ModelPicker.tsx` · `shared/state/agentRegistry.ts` | 3단 모델 창(프로바이더·모델·강도 세 칸이 나란히, `responsive.compact`에서만 두 칸씩 밀기; 설치된 프로바이더만 서고, 추가·설치·업데이트와 모델 관리는 설정의 에이전트 탭(`screens/settings/providerModels.ts`)에 있다; 칸 아래 입력칸 하나가 지금 단계의 목록을 이름이나 ID로 거르고 그 이름을 받으며, 목록에 없으면 모델 ID로 보고 친 그대로 에이전트에 물어봐 받아 주면 목록에 넣고 그 effort로 간다. effort는 모델마다 다르고 에이전트는 지금 모델의 것만 알려서, 아직 모르는 모델은 고를 때 같은 길로 물어보고 effort가 없는 모델은 그 자리에서 고른다. 방향키: ↑↓ 줄, ←→ 줄 안 버튼과 옆 칸, 글자를 치면 입력칸으로. 물어볼 곳은 늘 지금 고른 프로바이더다(프로바이더 단계의 입력칸은 프로바이더만 고른다). 프로바이더를 고르면 거기서 마지막으로 쓴 모델과 강도(`lastOf`)가 선택된 채 열린다. `marks`로 키 표시(이름을 강조색으로), `toggle`이면 끝 칸이 체크박스, `provider`를 주면 모델·강도 두 칸만이고 열린 채로 바뀌면 그 프로바이더로, `footer`는 칸 아래를 부르는 쪽이 채우는 자리(닫기 함수를 받음). 부르는 곳: 입력줄 두 개, askuser 모델 답, 역할 모델 노드, 설정의 릴레이 대상(`screens/settings/RelayTargetPicker.tsx`: 아래 칸에 계정 드롭다운·계정만 정하기·끄기, 계정이 프로바이더를 정함, 셸에 하나 붙어 있고 설정이 연다)), 앱 전역 에이전트 목록·옵션 저장소와 모델 키 조립(`modelKey`). 키를 나누거나 제공 여부를 판단하지 않는다: `readModelKeys`가 화면에 보이는 키 목록을 호스트 `model_keys`로 읽고, 키 목록이나 에이전트 목록이 바뀌면 다시 읽는다(실패하면 다음 변화까지 그대로) |
+| `shared/components/ModelPicker.tsx` · `shared/state/agentRegistry.ts` | 3단 모델 창(프로바이더·모델·강도 세 칸이 나란히, `responsive.compact`에서만 두 칸씩 밀기; 켜져 있고 설치된 프로바이더만 서고, 추가·설치·업데이트와 모델 관리는 설정의 에이전트 탭(`screens/settings/providerModels.ts`)에 있다; 칸 아래 입력칸 하나가 지금 단계의 목록을 이름이나 ID로 거르고 그 이름을 받으며, 목록에 없으면 모델 ID로 보고 친 그대로 에이전트에 물어봐 받아 주면 목록에 넣고 그 effort로 간다. effort는 모델마다 다르고 에이전트는 지금 모델의 것만 알려서, 아직 모르는 모델은 고를 때 같은 길로 물어보고 effort가 없는 모델은 그 자리에서 고른다. 방향키: ↑↓ 줄, ←→ 줄 안 버튼과 옆 칸, 글자를 치면 입력칸으로. 물어볼 곳은 늘 지금 고른 프로바이더다(프로바이더 단계의 입력칸은 프로바이더만 고른다). 프로바이더를 고르면 거기서 마지막으로 쓴 모델과 강도(`lastOf`)가 선택된 채 열린다. `marks`로 키 표시(이름을 강조색으로), `toggle`이면 끝 칸이 체크박스, `provider`를 주면 모델·강도 두 칸만이고 열린 채로 바뀌면 그 프로바이더로, `footer`는 칸 아래를 부르는 쪽이 채우는 자리(닫기 함수를 받음). 부르는 곳: 입력줄 두 개, askuser 모델 답, 역할 모델 노드, 설정의 릴레이 대상(`screens/settings/RelayTargetPicker.tsx`: 아래 칸에 계정 드롭다운·계정만 정하기·끄기, 계정이 프로바이더를 정함, 셸에 하나 붙어 있고 설정이 연다)), 앱 전역 에이전트 목록·옵션 저장소와 모델 키 조립(`modelKey`). 키를 나누거나 제공 여부를 판단하지 않는다: `readModelKeys`가 화면에 보이는 키 목록을 호스트 `model_keys`로 읽고, 키 목록이나 에이전트 목록이 바뀌면 다시 읽는다(실패하면 다음 변화까지 그대로) |
 | `shared/interactions/shortcuts.ts` | 물리 키 기반 단축키 창구 및 스코프 계층 |
 | `shared/interactions/offstage.ts` | 화면 밖이나 가림막 뒤에 있는 큰 화면에서 포커스와 낭독기를 막는다(좁은 화면의 서랍 뒤 본문, 밀려난 채팅). `inert`는 안쪽 요소 전체의 스타일을 다시 계산해 움직임이 시작될 때 프레임을 떨어뜨리므로 여기에 쓰지 않는다 |
 | `shared/interactions/arrows.ts` | 방향키 포커스 이동(`stepFocus`): 우클릭 메뉴·질문지·모델 창이 같이 쓴다 |
@@ -482,7 +497,6 @@
 | `usage.autoPoll` | 불리언 | `true` | — | 에이전트 사용량 주기 조회 |
 | `usage.activePollMinutes` | 정수(분) | `2` | `2~60` | 활동 중 조회 간격 |
 | `usage.idlePollMinutes` | 정수(분) | `20` | `2~240` | 활동이 없을 때 조회 간격 |
-| `agents.permissionMode` | 에이전트별 낱말 `{ "<agent>": "<mode>" }` | `{ "antigravity": "auto" }` | 낱말 128바이트 | 세션이 열릴 때 들어갈 기본 모드(에이전트 자신의 `mode` 옵션 값). 설정 화면에서 저장한 값 → 내장 기본값 순으로 선택한다. `""`이면 에이전트 자체 기본값을 쓴다 |
 | `agents.xhanaRule` | 에이전트별 낱말 `{ "<agent>": "declined" }` | `{}` | `declined` | xhana 규칙을 에이전트 규칙 파일에 넣자는 제안에 "허용 안 함"으로 답한 에이전트. 있으면 다시 묻지 않는다(설정의 에이전트 권한 줄에서는 여전히 넣을 수 있음) |
 | `agents.account` | 에이전트별 낱말 `{ "<agent>": "<n>" }` | `{}` | 낱말 128바이트 | 새 세션이 로그인할 계정 번호(`1`이면 `claude:1`). `""`·없음·숫자 아님은 에이전트 자기 계정. 세션은 열 때 이 값을 자기 meta에 적고 바꿀 때까지 그 계정이다. 없는 계정이면 열기가 `NO_ACCOUNT` |
 | `agents.relay` | 토글 | `false` | — | 릴레이: 한도에 걸린 세션을 다른 계정으로 넘겨 이어 감. 꺼져 있으면 넘기지 않고 `xhana relay`도 `RELAY_OFF`. 로컬 층이라 프리셋에는 닿지 않음(프리셋의 `commands.relay` 문서는 붙일지 말지 사용자가 정함) |

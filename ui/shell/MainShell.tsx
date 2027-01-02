@@ -60,7 +60,7 @@ import { Sidebar } from "./sidebar/Sidebar";
 import * as tabs from "./sidebar/workspaces";
 import { TitleBar } from "./titleBar/TitleBar";
 import { setTerminalRunner, type TerminalRun } from "../shared/state/terminalRun";
-import { ensureRegistry, registry } from "../shared/state/agentRegistry";
+import { ensureRegistry, registry, usable } from "../shared/state/agentRegistry";
 import { BUILTIN, setBuiltinRunner } from "../shared/state/builtinRole";
 
 const SkillBake = lazy(() => import("../screens/skillBake/SkillBake"), { export: "SkillBake" });
@@ -390,8 +390,8 @@ export function MainShell(props: { splash: JSX.Element }) {
     const { workspace, tab } = picked() ?? {};
     if (!workspace || workspace.tabs.length >= tabs.MAX_TABS) throw "TABS";
     await ensureRegistry();
-    const installed = registry()?.agents.filter(a => a.installed) ?? [];
-    const agent = installed.find(a => tab && a.key === agents.provider(tab.id)) ?? installed[0];
+    const offered = registry()?.agents.filter(usable) ?? [];
+    const agent = offered.find(a => tab && a.key === agents.provider(tab.id)) ?? offered[0];
     if (!agent) throw "NO_AGENT";
     const id = newTab(workspace.id);
     openTab(id);

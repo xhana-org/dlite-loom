@@ -317,19 +317,19 @@ fn launch_switches_respect_the_acp_entry_point_and_argument_boundary() {
 }
 
 #[test]
-fn launch_changes_preserve_metadata_and_rebuild_from_the_original_command() {
-    use loom_contract::AcpLaunch;
+fn setups_go_over_what_is_known_of_each_agent_and_start_from_it_again() {
     let runtime = AcpRuntime::default();
     let env = std::collections::BTreeMap::from([("PROFILE".into(), "local".into())]);
     let args = ["--global".into(), "acp".into(), "--custom".into(), "two words".into(), "".into()];
     let base = builtin().into_iter().find(|a| a.key == "claude").unwrap();
-    let change = |key, command, args| AcpLaunch { key, name: None, command, args, env: &env };
+    let setup = |key, command, args| AgentSetup { key, enabled: true, name: None, command, args, env: &env, mode: None };
     for _ in 0..2 {
         let mut listed = adapter("listed", &["tool", "old"]);
         listed.env.push(("PROFILE".into(), "old".into()));
-        runtime.configure([listed], [
-            change("claude", None, Some(&args)), change("mine", Some("my tool"), Some(&args)),
-            change("listed", Some("replacement"), None), change("antigravity", None, Some(&[])),
+        runtime.configure(&[listed, adapter("unused", &["tool"])], [
+            setup("claude", None, Some(&args)), setup("mine", Some("my tool"), Some(&args)),
+            setup("listed", Some("replacement"), None), AgentSetup { mode: Some(""), ..setup("antigravity", None, Some(&[])) },
+            AgentSetup { enabled: false, ..setup("codex", None, None) },
         ]).unwrap();
         let all = runtime.adapters();
         let claude = all.iter().find(|a| a.key == "claude").unwrap();
@@ -344,24 +344,23 @@ fn launch_changes_preserve_metadata_and_rebuild_from_the_original_command() {
         assert_eq!(mine.command[0], "my tool");
         assert_eq!(mine.command[1..], args);
         assert_eq!(listed.env, [("PROFILE".into(), "local".into())]);
-        assert!(!all.iter().find(|a| a.key == "mine").unwrap().removable);
-        assert_eq!(runtime.configure([], [change("missing", None, Some(&args))]), Err("COMMAND"));
-        assert_eq!(runtime.adapters(), all);
+        // In use: what is named and not turned off. The user can take away only what the app has nothing on.
+        let named = |keep: fn(&Provider<String, Vec<u8>>) -> bool| runtime.providers().filter(keep).map(|p| p.key).collect::<Vec<_>>();
+        assert_eq!(named(|p| p.on), ["antigravity", "claude", "mine", "listed"]);
+        assert_eq!(named(|p| p.custom), ["mine", "listed"]);
+        assert_eq!(named(|p| p.mode.is_some()), [""; 0], "an empty mode is the agent's own");
     }
 }
 
 #[test]
-fn custom_adapters_replace_builtins_by_key() {
-    let runtime = AcpRuntime::new([adapter("claude", &["npx", "-y", "x"])]);
-    assert_eq!(runtime.adapters().len(), builtin().len());
-    assert_eq!(runtime.adapters().iter().find(|a| a.key == "claude").unwrap().command[0], "npx");
-    assert!(!adapter("ghost", &["no-such-adapter-dlite"]).installed(&runtime.path()));
-    // Only the three first agents are on before the user turns one on.
-    let named = |keep: fn(&Provider<String, Vec<u8>>) -> bool| runtime.providers().filter(keep).map(|p| p.key).collect::<Vec<_>>();
-    assert_eq!(named(|p| p.on), ["antigravity", "codex", "claude"]);
-    // The typed-in one took the built-in's place: no install line, no account but its own.
-    assert_eq!(named(|p| p.custom), ["claude"]);
-    assert_eq!(named(|p| p.login.is_some()), ["codex"]);
+fn an_agent_nothing_says_how_to_start_is_not_installed_and_the_others_go_on() {
+    let runtime = AcpRuntime::default();
+    let (env, args) = (BTreeMap::new(), ["acp".to_owned()]);
+    let setup = |key| AgentSetup { key, enabled: true, name: None, command: None, args: Some(&args[..]), env: &env, mode: None };
+    runtime.configure(&[], [setup("lost"), setup("goose")]).unwrap();
+    let on: Vec<_> = runtime.providers::<Vec<u8>>().filter(|p| p.on).map(|p| (p.key, p.installed && p.custom)).collect();
+    assert_eq!(on, [("goose".to_owned(), false), ("lost".to_owned(), false)]);
+    assert!(runtime.launch("lost").is_none() && runtime.agent_as("lost", None, None).is_err());
 }
 
 #[test]

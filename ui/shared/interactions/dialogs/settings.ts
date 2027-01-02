@@ -28,8 +28,10 @@ export interface SettingsDialogContext {
   failure: string;
   /** 에이전트별 값은 바꾸는 에이전트만 담는다({ antigravity: "auto" }). */
   save: (key: SettingKey, value: number | boolean | string | Record<string, string>) => void;
-  /** 기본 모드를 고를 에이전트들(설치된 것). */
+  /** 기본 모드를 고를 에이전트들(쓰고 있고 설치된 것). */
   agents: AgentModes[];
+  /** 그 에이전트의 세션이 열릴 모드를 정한다(""이면 에이전트가 스스로 여는 모드). */
+  setMode: (agent: string, mode: string) => void;
   /** 에이전트 규칙 파일에 xhana 허용 규칙을 넣는다(허용 안 함이라고 답했어도). */
   allowXhana: (agent: string) => void;
   /** 계정을 여럿 둘 수 있는 에이전트들과 계정 동작. */
@@ -222,20 +224,18 @@ function deviceGroups(d: DevicesContext): DialogGroup[] {
 export interface AgentModes {
   key: string;
   name: string;
+  /** 세션이 열리는 모드(""이면 에이전트가 스스로 여는 모드). */
+  mode: string;
   launchSwitches?: Record<string, boolean>;
   modes: readonly { value: string; name: string; description?: string }[];
   /** 규칙 파일이 xhana를 아직 묻지 않고 실행하게 하지 않으면 true(앱이 넣을 수 없는 에이전트는 false). */
   xhanaMissing: boolean;
 }
 
-const PERMISSION_MODE = "agents.permissionMode" satisfies SettingKey;
-
 /** 세션을 열 때 적용할 모드. 에이전트가 알려 준 선택지를 그대로 표시한다. */
 function agentModeItems(ctx: SettingsDialogContext): DialogItem[] {
-  if (!ctx.rules.some((r) => r.key === PERMISSION_MODE)) return [];
-  const picked = ctx.values[PERMISSION_MODE] ?? {};
   return ctx.agents.map((agent): DialogItem => {
-    const value = picked[agent.key] ?? "";
+    const value = agent.mode;
     const options = [
       { value: "", label: "Default", hint: "에이전트 기본 설정 값" },
       ...agent.modes.map((m) => ({ value: m.value, label: m.name, hint: m.description })),
@@ -244,12 +244,12 @@ function agentModeItems(ctx: SettingsDialogContext): DialogItem[] {
     if (!options.some((o) => o.value === value)) options.push({ value, label: value, hint: undefined });
     return {
       kind: "select",
-      id: `${PERMISSION_MODE}.${agent.key}`,
+      id: `mode.${agent.key}`,
       label: agent.name,
       hint: agent.modes.length ? "세션이 열릴 때 이 모드로 시작" : "세션을 한 번 열면 이 에이전트의 모드를 고를 수 있어요",
       options,
       value,
-      pick: (next) => ctx.save(PERMISSION_MODE, { [agent.key]: next }),
+      pick: (next) => ctx.setMode(agent.key, next),
     };
   });
 }
@@ -301,14 +301,14 @@ export interface ProviderNeed {
   page: string;
 }
 
-/** 프로바이더 한 줄에 필요한 것. 앱이 띄우는 것과 아직 연결하지 않은 것이 한 목록에 선다. */
+/** 프로바이더 한 줄에 필요한 것. 쓰는 것과 쓰지 않는 것이 한 목록에 선다. */
 export interface ProviderEntry {
   key: string;
   name: string;
-  /** 앱이 띄우는 프로바이더(눌러서 자세히 본다). 아니면 연결해야 한다. */
+  /** 쓰는 프로바이더(acp.json에 있고 끄지 않은 것). 아니면 연결해야 한다. */
   connected: boolean;
   installed: boolean;
-  /** 아직 연결하지 않았지만 이 컴퓨터에 이미 깔려 있다. */
+  /** 쓰지 않지만 이 컴퓨터에 이미 깔려 있다. */
   here: boolean;
   /** 앱이 받아 오지 못하는 것을 받는 공식 페이지. */
   page: string | null;
@@ -327,7 +327,7 @@ export interface ProviderEntry {
   updated: string | null;
   /** 설치 명령이 터미널 탭에서 돌고 있으면 true. */
   installing: boolean;
-  /** 사용자가 연결한 프로바이더(지울 수 있다). 나머지는 앱이 기본 지원하는 것이다. */
+  /** 사용자가 더한 프로바이더(꺼도 자세히 보고 지울 수 있다). 나머지는 앱이 기본 지원하는 것이다. */
   custom: boolean;
   models: readonly { value: string; name: string; description?: string; custom: boolean }[];
 }
@@ -357,14 +357,16 @@ export interface ProviderModels {
   install: (agent: string) => void;
   /** 먼저 깔아야 하는 프로그램을 깐다(칠 명령이 없으면 그 안내 페이지를 연다). */
   installNeed: (agent: string) => void;
-  /** 연결하고 모델을 묻는다. 이미 연결한 것은 다시 묻는다. */
+  /** 쓰기 시작하고 모델을 묻는다. 이미 쓰는 것은 다시 묻는다. */
   connect: (agent: string) => void;
+  /** 쓰지 않는다. 고쳐 둔 실행 설정은 남는다. */
+  disconnect: (agent: string) => void;
   /** 목록에 없는 프로바이더를 실행 명령으로 연결한다. */
   connectLine: (line: string) => void;
   /** `way`: 로그인 방법의 id. 없으면 앱이 아는 명령이나 하나뿐인 방법으로. */
   signIn: (agent: string, way?: string) => void;
   openPage: (agent: string) => void;
-  /** 사용자가 연결한 프로바이더를 지운다. */
+  /** 사용자가 더한 프로바이더를 지운다. */
   remove: (agent: string) => void;
   /** 에이전트에게 이 ID의 모델을 묻고, 받아 주면 목록에 넣는다. */
   addModel: (agent: string, id: string) => void;
@@ -386,15 +388,16 @@ function providerState(p: ProviderEntry, c: ProviderModels): { led: LedState; te
     return { led: "on", text: MODEL_COUNT(p), action: p.updates ? button("install", "업데이트", c.install, p.install ?? undefined) : undefined };
   }
   if (p.need) return { led: "none", text: `${p.need.name} 필요`, action: button("need", `${p.need.name} 설치`, c.installNeed, p.need.line ?? p.need.page) };
-  if (p.connected) return { led: "none", text: "설치 필요", action: p.install ? button("install", "설치", c.install, p.install) : button("connect", "다시 연결", c.connect) };
+  if (!p.installed && p.install) return { led: "none", text: "설치 필요", action: button("install", "설치", c.install, p.install) };
+  if (p.connected) return { led: "none", text: "실행 파일 없음", action: button("connect", "다시 연결", c.connect) };
   if (p.here) return { led: "none", text: "이 컴퓨터에 있음", action: button("connect", "연결", c.connect) };
   if (p.page) return { led: "none", text: "", action: button("page", "공식 페이지", c.openPage, p.page) };
   return { led: "none", text: "", action: button("connect", "연결", c.connect) };
 }
 
-/** 위에서부터: 바로 쓸 수 있는 것, 손볼 것, 이 컴퓨터에 있는 것. 나머지는 3. 사용자가 연결한 것이 먼저다. */
+/** 위에서부터: 바로 쓸 수 있는 것, 손볼 것, 이 컴퓨터에 있는 것. 나머지는 3. 사용자가 더한 것이 먼저다. */
 const providerRank = (p: ProviderEntry) => (near(p) ? (p.here ? 2 : p.trouble ? 1 : 0) : 3) - (p.custom ? 0.5 : 0);
-/** 접지 않고 보이는 것: 이 컴퓨터에서 이미 도는 것과 깔려 있는 것. 사용자가 연결한 것은 막혀 있어도 보인다. */
+/** 접지 않고 보이는 것: 이 컴퓨터에서 이미 도는 것과 깔려 있는 것. 사용자가 더한 것은 막혀 있어도 보인다. */
 const near = (p: ProviderEntry) => (p.connected && p.installed) || p.here || p.custom;
 
 /** 목록: 찾는 칸, 쓸 수 있는 것, 접어 둔 나머지. 찾는 동안은 맞는 것이 모두 서고, 없으면 친 글을 명령으로 연결할 수 있다. */
@@ -411,7 +414,7 @@ function providerListGroups(c: ProviderModels): DialogGroup[] {
       sub: text,
       text: p.installed && p.updated ? `${p.updated} 업데이트` : "",
       current: false,
-      run: p.connected ? () => c.select(p.key) : action && !action.disabled ? action.run : null,
+      run: p.connected || p.custom ? () => c.select(p.key) : action && !action.disabled ? action.run : null,
       action,
     };
   };
@@ -457,14 +460,22 @@ function providerListGroups(c: ProviderModels): DialogGroup[] {
   return groups;
 }
 
-/** 자세히: 상태 카드와 모델 카드. 모델은 ID로 이 프로바이더에 물어 더하고, 더한 것은 지운다. */
+/** 자세히: 켬과 상태 카드, 모델 카드. 끈 것은 켬만 선다. 모델은 ID로 이 프로바이더에 물어 더하고, 더한 것은 지운다. */
 function providerDetailGroups(p: ProviderEntry, c: ProviderModels): DialogGroup[] {
   const refreshing = c.refreshing === p.key;
   const state = providerState(p, c);
   const ready = state.led === "on";
   const ways = p.trouble === "signed_out" && !p.busy && p.signIns.length > 1 ? p.signIns : [];
-  const head: DialogItem[] = [];
-  if (!ready || state.action)
+  const head: DialogItem[] = [{
+    kind: "switch",
+    id: `provider-on:${p.key}`,
+    label: "사용",
+    hint: "끄면 모델 선택창과 사용량에서 빠져요. 고쳐 둔 실행 설정은 남아요.",
+    checked: p.connected,
+    disabled: !!p.busy,
+    toggle: (on) => (on ? c.connect : c.disconnect)(p.key),
+  }];
+  if (p.connected && (!ready || state.action))
     head.push({
       kind: "note",
       id: `provider-state:${p.key}`,
@@ -484,7 +495,7 @@ function providerDetailGroups(p: ProviderEntry, c: ProviderModels): DialogGroup[
       action: { kind: "button", id: `provider-sign-in:${p.key}/${way.id}`, label: "로그인", run: () => c.signIn(p.key, way.id) },
     });
   const actions: DialogButton[] = [];
-  if (p.installed)
+  if (p.connected && p.installed)
     actions.push({
       kind: "button",
       id: `provider-refresh:${p.key}`,
@@ -504,7 +515,7 @@ function providerDetailGroups(p: ProviderEntry, c: ProviderModels): DialogGroup[
       run: () => c.remove(p.key),
     });
   const groups: DialogGroup[] = [{ id: `provider:${p.key}`, title: p.name, provider: p.key, back: () => c.select(null), actions, items: head }];
-  if (!p.installed) return groups;
+  if (!p.connected || !p.installed) return groups;
   const models: DialogItem[] = p.models.map((m) => ({
     kind: "note",
     id: `model:${p.key}/${m.value}`,
@@ -711,12 +722,11 @@ const ACP_PROBLEMS = {
   READ: "acp.json을 읽을 수 없어요.",
   VALUE: "에이전트 키, 이름, 실행 파일과 인자를 확인해 주세요.",
   ENV: "환경변수 이름을 확인하고 앱이 관리하는 경로와 세션 변수를 제외해 주세요.",
-  COMMAND: "acp.json에 command항목 입력이 필요합니다. 기존 에이전트라면 키를 확인해 주세요.",
 };
 
 function acpItems(acp: NonNullable<SettingsDialogContext["acp"]>): DialogItem[] {
   const items: DialogItem[] = [
-    { kind: "note", id: "acp-help", text: "기본 설정에서 바꿀 항목만 acp.json에 복사하세요. acp.json항목이 override합니다. command: 실행 파일 명령, args: 하위 명령을 포함한 모든 인자를 순서대로 적습니다. 저장 후 다음 연결부터 적용됩니다." },
+    { kind: "note", id: "acp-help", text: "acp.json에 적힌 에이전트만 사용하고, 적지 않은 값은 앱 기본값을 따릅니다. enabled: false면 나머지 설정을 둔 채 끕니다. command: 실행 파일 명령(앱이 모르는 에이전트는 필수), args: 하위 명령을 포함한 모든 인자를 순서대로, mode: 세션이 열릴 모드. 저장한 뒤 다시 읽으면 다음 연결부터 적용됩니다." },
     { kind: "actions", id: "acp-actions", buttons: [
       { kind: "button", id: "acp-defaults", label: "기본 설정 보기", title: "참고용 파일입니다. acp.default.json을 편집해도 설정에 반영되지 않습니다.", run: acp.defaults },
       { kind: "button", id: "acp-edit", label: "acp.json 열기", run: acp.edit },

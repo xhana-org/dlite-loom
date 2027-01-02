@@ -8,7 +8,7 @@
 
 use loom_contract::{AppSettings, AppearanceSettings, ChatSettings, GitSettings, LinkSettings, NoticeGrade, NoticeKind, NotificationSettings, Settings, TerminalSettings, UsageSettings};
 mod acp;
-pub use acp::{ACP_TEMPLATE, AcpFile, acp_schema};
+pub use acp::{ACP_TEMPLATE, AcpEntry, AcpFile, acp_schema};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::sync::Mutex;
@@ -72,23 +72,12 @@ pub const USAGE_AUTO_POLL: &str = "usage.autoPoll";
 pub const USAGE_ACTIVE_POLL_MINUTES: &str = "usage.activePollMinutes";
 /// Minutes between automatic quota refreshes while the user is inactive (default 20).
 pub const USAGE_IDLE_POLL_MINUTES: &str = "usage.idlePollMinutes";
-/// The mode each agent's sessions open in, by agent key: a value of the agent's own `mode`
-/// option (its permission mode). Missing or empty: the mode the agent starts in by itself.
-pub const AGENTS_PERMISSION_MODE: &str = "agents.permissionMode";
 /// The user's answer, by agent key, to adding the rule that lets `xhana` run without asking to the
 /// agent's own rules file: `declined` stops the offer. Missing or empty: it may be offered.
 pub const AGENTS_XHANA_RULE: &str = "agents.xhanaRule";
 /// The account each agent's new sessions sign in with, by agent key: its number (`1` for
 /// `claude:1`). Missing, empty or not a number: the agent's own.
 pub const AGENTS_ACCOUNT: &str = "agents.account";
-/// What the user has `on` or `off` on this computer: an agent by its key, or one of its models
-/// (`claude/opus`). Missing or empty: an agent as its adapter has it, a model on. What is off is left
-/// out of the model picker, and an agent's usage out of the status bar and `xhana quota` too; a
-/// session or a preset that names it goes on.
-pub const AGENTS_SHOWN: &str = "agents.shown";
-/// When the app last ran each agent's install line to its end, by agent key: Unix milliseconds.
-/// Missing or empty: not through the app.
-pub const AGENTS_UPDATED: &str = "agents.updated";
 /// Relay on this computer: a session stopped at its usage limit goes on with another account, and
 /// `xhana relay` sets which. Off: neither happens.
 pub const AGENTS_RELAY: &str = "agents.relay";
@@ -126,23 +115,14 @@ pub enum Kind {
     Choice { choices: &'static [&'static str], default: &'static str },
     /// One line of at most `max` bytes, spaces around it left out; empty by default.
     Text { max: usize },
-    /// A word per agent key: an object `{ "<agent>": "<word>" }`. The file's entries go over the
-    /// defaults one by one, and an edit changes only the entries it names. A word is one of
-    /// `choices`, or any of at most [`WORD_MAX`] bytes when `choices` is empty; empty clears what
-    /// the default sets.
-    PerAgent {
-        choices: &'static [&'static str],
-        #[serde(serialize_with = "as_object")]
-        default: &'static [(&'static str, &'static str)],
-    },
+    /// A word per agent key: an object `{ "<agent>": "<word>" }`, empty by default. An edit changes only
+    /// the entries it names. A word is one of `choices`, or any of at most [`WORD_MAX`] bytes when
+    /// `choices` is empty; an empty one is none.
+    PerAgent { choices: &'static [&'static str] },
 }
 
 /// The longest word a [`Kind::PerAgent`] entry holds.
 pub const WORD_MAX: usize = 128;
-
-fn as_object<S: serde::Serializer>(pairs: &&'static [(&'static str, &'static str)], to: S) -> Result<S::Ok, S::Error> {
-    to.collect_map(pairs.iter().copied())
-}
 
 /// One setting. `key` is dotted: `chat.historyLines` is `{"chat":{"historyLines":…}}` in the file.
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -211,14 +191,10 @@ pub const KEYS: &[Key] = &[
     Key { key: USAGE_AUTO_POLL, kind: Kind::Toggle { default: true } },
     Key { key: USAGE_ACTIVE_POLL_MINUTES, kind: Kind::Count { min: 2, max: 60, default: 2 } },
     Key { key: USAGE_IDLE_POLL_MINUTES, kind: Kind::Count { min: 2, max: 240, default: 20 } },
-    // Antigravity opens in `default`, which asks before every edit outside its trusted folders.
-    Key { key: AGENTS_PERMISSION_MODE, kind: Kind::PerAgent { choices: &[], default: &[("antigravity", "auto")] } },
-    Key { key: AGENTS_XHANA_RULE, kind: Kind::PerAgent { choices: &["declined"], default: &[] } },
-    Key { key: AGENTS_ACCOUNT, kind: Kind::PerAgent { choices: &[], default: &[] } },
-    Key { key: AGENTS_SHOWN, kind: Kind::PerAgent { choices: &["on", "off"], default: &[] } },
-    Key { key: AGENTS_UPDATED, kind: Kind::PerAgent { choices: &[], default: &[] } },
+    Key { key: AGENTS_XHANA_RULE, kind: Kind::PerAgent { choices: &["declined"] } },
+    Key { key: AGENTS_ACCOUNT, kind: Kind::PerAgent { choices: &[] } },
     Key { key: AGENTS_RELAY, kind: Kind::Toggle { default: false } },
-    Key { key: AGENTS_RELAY_TARGET, kind: Kind::PerAgent { choices: &[], default: &[] } },
+    Key { key: AGENTS_RELAY_TARGET, kind: Kind::PerAgent { choices: &[] } },
     Key { key: AGENTS_RELAY_SESSION, kind: Kind::Choice { choices: &[RELAY_SAME, RELAY_NEW], default: RELAY_SAME } },
     Key { key: AGENTS_RELAY_TURNS, kind: Kind::Count { min: 1, max: 100, default: 5 } },
     Key { key: TERMINAL_SHELL, kind: Kind::Text { max: 1024 } },
@@ -278,7 +254,7 @@ fn default_value(key: &Key) -> Value {
         Kind::Toggle { default } => default.into(),
         Kind::Choice { default, .. } => default.into(),
         Kind::Text { .. } => "".into(),
-        Kind::PerAgent { default, .. } => default.iter().map(|&(agent, word)| (agent.to_owned(), Value::from(word))).collect::<Map<_, _>>().into(),
+        Kind::PerAgent { .. } => Map::new().into(),
     }
 }
 
@@ -293,7 +269,7 @@ fn check(key: &Key, value: &Value) -> Option<Value> {
         Kind::Toggle { .. } => value.as_bool().map(Value::from),
         Kind::Choice { choices, .. } => value.as_str().filter(|w| choices.contains(w)).map(Value::from),
         Kind::Text { max } => value.as_str().map(str::trim).filter(|t| t.len() <= max && !t.contains(char::is_control)).map(Value::from),
-        Kind::PerAgent { choices, .. } => {
+        Kind::PerAgent { choices } => {
             let entries = value.as_object()?;
             let fits = |w: &str| w.is_empty() || if choices.is_empty() { w.len() <= WORD_MAX } else { choices.contains(&w) };
             let word = |v: &Value| v.as_str().filter(|w| fits(w)).map(Value::from);
@@ -302,19 +278,9 @@ fn check(key: &Key, value: &Value) -> Option<Value> {
     }
 }
 
-/// `key`'s value in `document`: checked, a missing or mistyped one its default; a per-agent
-/// one the file's entries over the defaults.
+/// `key`'s value in `document`: checked, a missing or mistyped one its default.
 fn resolve(key: &Key, document: &Value) -> Value {
-    let found = document.pointer(&pointer(key.key)).and_then(|v| check(key, v));
-    match (key.kind, found) {
-        (Kind::PerAgent { .. }, Some(Value::Object(entries))) => {
-            let mut merged = default_value(key);
-            merged.as_object_mut().unwrap().extend(entries);
-            merged
-        }
-        (_, Some(value)) => value,
-        (_, None) => default_value(key),
-    }
+    document.pointer(&pointer(key.key)).and_then(|v| check(key, v)).unwrap_or_else(|| default_value(key))
 }
 
 fn pointer(key: &str) -> String {
@@ -514,24 +480,9 @@ impl Store {
         words.get(agent).and_then(Value::as_str).map(str::trim).filter(|w| !w.is_empty()).map(str::to_owned)
     }
 
-    /// The mode `agent`'s sessions open in ([`AGENTS_PERMISSION_MODE`]); None: the agent's own.
-    pub fn permission_mode(&self, agent: &str) -> Option<String> {
-        self.word(AGENTS_PERMISSION_MODE, agent)
-    }
-
     /// The account number `agent`'s new sessions sign in with: the settings' `agents.account`.
     pub fn account(&self, agent: &str) -> u8 {
         self.word(AGENTS_ACCOUNT, agent).and_then(|n| n.parse().ok()).unwrap_or(0)
-    }
-
-    /// Whether the user has `agent` on or off ([`AGENTS_SHOWN`]); None: neither.
-    pub fn on(&self, agent: &str) -> Option<bool> {
-        self.word(AGENTS_SHOWN, agent).map(|w| w == "on")
-    }
-
-    /// When the app last ran `agent`'s install line to its end ([`AGENTS_UPDATED`]), in Unix milliseconds.
-    pub fn updated(&self, agent: &str) -> Option<i64> {
-        self.word(AGENTS_UPDATED, agent).and_then(|at| at.parse().ok())
     }
 
     /// Whether relay is on here ([`AGENTS_RELAY`]).
@@ -725,21 +676,19 @@ mod tests {
     }
 
     #[test]
-    fn per_agent_entries_go_over_defaults_and_edits_merge() {
+    fn edits_of_a_per_agent_setting_merge() {
         let store = Store::default();
-        assert_eq!(store.permission_mode("antigravity").as_deref(), Some("auto"));
-        assert_eq!(store.permission_mode("claude"), None);
-        store.load(Ok(json!({"agents": {"permissionMode": {"codex": "agent-full-access"}}})));
-        assert_eq!(store.permission_mode("antigravity").as_deref(), Some("auto"));
-        assert_eq!(store.permission_mode("codex").as_deref(), Some("agent-full-access"));
+        assert_eq!(store.relay_target("claude"), None);
+        store.load(Ok(json!({"agents": {"relayTarget": {"codex": "claude"}}})));
+        assert_eq!(store.relay_target("codex").as_deref(), Some("claude"));
         let mut written = Value::Null;
-        let view = store.edit(changes(json!({AGENTS_PERMISSION_MODE: {"antigravity": ""}})), |doc| { written = doc.clone(); Ok::<_, &str>(()) }).unwrap();
-        assert_eq!(written["agents"]["permissionMode"], json!({"codex": "agent-full-access", "antigravity": ""}));
-        assert_eq!(view.values[AGENTS_PERMISSION_MODE], json!({"antigravity": "", "codex": "agent-full-access"}));
-        assert_eq!(store.permission_mode("antigravity"), None);
+        let view = store.edit(changes(json!({AGENTS_RELAY_TARGET: {"claude": ""}})), |doc| { written = doc.clone(); Ok::<_, &str>(()) }).unwrap();
+        assert_eq!(written["agents"]["relayTarget"], json!({"codex": "claude", "claude": ""}));
+        assert_eq!(view.values[AGENTS_RELAY_TARGET], json!({"claude": "", "codex": "claude"}));
+        assert_eq!(store.relay_target("claude"), None, "an empty word is none");
         let ok = |_: &Value| Ok::<_, &str>(());
-        assert_eq!(store.edit(changes(json!({AGENTS_PERMISSION_MODE: {"claude": 3}})), ok).unwrap_err(), "VALUE");
-        assert_eq!(store.edit(changes(json!({AGENTS_PERMISSION_MODE: "auto"})), ok).unwrap_err(), "VALUE");
+        assert_eq!(store.edit(changes(json!({AGENTS_RELAY_TARGET: {"claude": 3}})), ok).unwrap_err(), "VALUE");
+        assert_eq!(store.edit(changes(json!({AGENTS_RELAY_TARGET: "auto"})), ok).unwrap_err(), "VALUE");
     }
 
     #[test]

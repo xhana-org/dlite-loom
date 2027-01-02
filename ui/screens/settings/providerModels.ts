@@ -7,6 +7,7 @@ import {
   addProvider,
   askModel,
   catalog,
+  changeAgent,
   forget,
   installAgent,
   installNeed,
@@ -18,7 +19,12 @@ import {
   signInProvider,
 } from "../../shared/state/agentRegistry";
 
+/** Why `acp.json` could not be changed: it is not as the app last read it. */
+const UNREAD = "데스크톱에서 acp.json을 확인하고 ‘다시 읽기’를 누른 뒤 변경해 주세요.";
+export const ACP_UNREAD: Record<string, string> = { RELOAD: UNREAD, FORMAT: UNREAD, READ: UNREAD };
+
 const PROBLEMS: Record<string, string> = {
+  ...ACP_UNREAD,
   unknown: "목록에서 찾지 못했어요. 프로바이더 목록을 새로고침한 뒤 다시 해 주세요.",
   program: "이 명령의 프로그램을 이 컴퓨터에서 찾지 못했어요. 명령을 확인하거나 먼저 설치해 주세요.",
   no_sign_in: "앱에서 로그인할 수 없는 프로바이더예요. 그 프로그램에서 직접 로그인한 뒤 모델 목록을 새로고침해 주세요.",
@@ -74,12 +80,12 @@ export function providerModels(fail: (text: string) => void, allowed: () => bool
     try { await act(); } finally { setBusy(({ [agent]: _, ...rest }) => rest); }
   };
   const openPage = (url: string | undefined | null) => { if (url) window.open(url, "_blank", "noopener,noreferrer"); };
-  const connected = (known?.agents ?? []).map((a) => ({
+  const added = (known?.agents ?? []).map((a) => ({
       key: a.key,
       name: a.name,
-      connected: true,
+      connected: a.on,
       installed: a.installed,
-      here: false,
+      here: !a.on && a.installed,
       page: null,
       need: known?.needs[a.key] ?? null,
       trouble: known?.troubles[a.key] ?? null,
@@ -97,13 +103,13 @@ export function providerModels(fail: (text: string) => void, allowed: () => bool
         custom: !!c.custom,
       })),
     }));
-  const listed = (catalog()?.listed ?? []).filter((a) => connected.every((b) => b.key !== a.key)).map((a) => ({
+  const listed = (catalog()?.listed ?? []).filter((a) => added.every((b) => b.key !== a.key)).map((a) => ({
     ...a, connected: false, installed: false, trouble: null, signIns: [], busy: busy()[a.key] ?? null,
     install: null, updates: false, updated: null, installing: !!installOf(a.key), custom: false, models: [],
   }));
-  const entry = (agent: string) => [...connected, ...listed].find((a) => a.key === agent);
+  const entry = (agent: string) => [...added, ...listed].find((a) => a.key === agent);
   return {
-    list: known ? [...connected, ...listed] : [],
+    list: known ? [...added, ...listed] : [],
     query: query(),
     find: (text) => { fail(""); setQuery(() => text); },
     more: more(),
@@ -129,9 +135,11 @@ export function providerModels(fail: (text: string) => void, allowed: () => bool
       if (need?.line) { const { line } = need; run(() => installNeed(agent, line)); } else openPage(need?.page);
     },
     connect: (agent) => run(() => during(agent, "connect", async () => {
-      if (!entry(agent)?.connected) await addProvider({ listed: agent });
+      if (added.every((a) => a.key !== agent)) await addProvider({ listed: agent });
+      else if (!entry(agent)?.connected) await changeAgent(agent, { enabled: true });
       await refreshOptions(agent);
     })),
+    disconnect: (agent) => run(() => changeAgent(agent, { enabled: false })),
     connectLine: (line) => run(async () => {
       const key = await addProvider({ line });
       setQuery(() => "");
