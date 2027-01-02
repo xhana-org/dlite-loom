@@ -45,6 +45,19 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// A copyable reference built from the shipped adapters, without user commands or credentials.
+pub fn default_settings() -> serde_json::Value {
+    let mut document = serde_json::json!({"$schema":"./acp.schema.json", "agents":{}});
+    for agent in builtin() {
+        let (command, args) = agent.command.split_first().expect("built-in executable");
+        let env: std::collections::BTreeMap<_, _> = agent.env.into_iter().collect();
+        document["agents"][&agent.key] = serde_json::json!({
+            "name": agent.name, "command": command, "args": args, "env": env
+        });
+    }
+    document
+}
+
 /// Starts agents from their adapters: the built-in ones, and the user's by key.
 #[derive(Clone)]
 pub struct AcpRuntime {
@@ -174,12 +187,33 @@ impl AcpRuntime {
 
     /// Replaces the user's adapters; sessions started from then on use them.
     pub fn set_custom(&self, custom: impl IntoIterator<Item = Adapter>) {
+        self.configure(custom, []).expect("no launch overrides");
+    }
+
+    pub fn configure<'a>(&self, custom: impl IntoIterator<Item = Adapter>,
+        changes: impl IntoIterator<Item = loom_contract::AcpLaunch<'a, String, &'a std::collections::BTreeMap<String, String>>>,
+    ) -> Result<(), &'static str> {
         let mut adapters = builtin();
         for adapter in custom {
             adapters.retain(|a| a.key != adapter.key);
             adapters.push(adapter);
         }
+        for change in changes {
+            let adapter = match adapters.iter_mut().find(|a| a.key == change.key) {
+                Some(adapter) => adapter,
+                None => {
+                    adapters.push(Adapter::custom(change.key.into(), change.key.into(), vec![], vec![]));
+                    adapters.last_mut().unwrap()
+                }
+            };
+            adapter.apply(change)?;
+        }
         *lock(&self.adapters) = adapters;
+        Ok(())
+    }
+
+    pub fn switch_edit(&self, key: &str, name: &str, enabled: bool) -> Result<Vec<String>, &'static str> {
+        lock(&self.adapters).iter().find(|a| a.key == key).ok_or("UNSUPPORTED")?.switch_edit(name, enabled)
     }
 
     /// Every agent it can start, built-in ones first.
@@ -231,13 +265,13 @@ impl AcpRuntime {
         Ok(AcpAgent::new(config))
     }
 
-    /// `key`'s own program with no arguments yet, found and started on the PATH its adapter is. None:
-    /// not installed.
-    pub fn program(&self, key: &str) -> Option<std::process::Command> {
+    /// The command that starts `key`'s adapter, as the user has it set up, for what its CLI is asked
+    /// besides ACP. None: not installed.
+    pub fn launch(&self, key: &str) -> Option<std::process::Command> {
         let adapter = lock(&self.adapters).iter().find(|a| a.key == key).cloned()?;
         let path = self.path();
         let mut command = std::process::Command::new(adapter.program(&path)?);
-        command.envs(adapter.env).env("PATH", path);
+        command.args(&adapter.command[1..]).envs(adapter.env).env("PATH", path);
         Some(command)
     }
 }
@@ -305,7 +339,7 @@ impl AgentRuntime for AcpRuntime {
         let path = self.path();
         self.adapters().into_iter().map(move |a| {
             Provider {
-                custom: a.install.is_none(),
+                custom: a.removable,
                 install: a.install.map(|install| install.line(&path)),
                 updates: a.updates,
                 updated: None,

@@ -124,7 +124,7 @@ export type Need = { name:string; line:string|null; page:string };
  * sessions as its last connection said (absent: not connected to yet), the rules file of each that keeps one,
  * and what the user last used. `troubles`: the installed ones that did not open a session, and `sign_ins` how each of them signs in; `needs`: what the others wait for. */
 export type Registry = { agents:AgentInfo[]; troubles:Record<string, Trouble>; sign_ins:Record<string, SignIn[]>; needs:Record<string, Need>; options:Record<string, ConfigOption[]>; deletes:Record<string, boolean>;
-  rules:Record<string, XhanaRule>; last_used:LastUsed };
+  rules:Record<string, XhanaRule>; launch_switches?:Record<string, Record<string, boolean>>; last_used:LastUsed };
 /** A setting for a new session: `option` is an option's id, or its category (`model`, `thought_level`). */
 export type Setting = { option:string; value:OptionValue };
 export type Prompt = { text:string; files:string[] };

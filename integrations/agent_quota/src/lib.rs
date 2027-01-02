@@ -24,7 +24,7 @@ static READERS: &[Reader] = &[
     Reader { agent: "claude", on_request: false, read: |home, _| claude(home) },
     Reader { agent: "codex", on_request: false, read: |home, _| codex(home) },
     // Each `agy /usage` refreshes the quota on Google's side.
-    Reader { agent: "antigravity", on_request: true, read: |_, program| antigravity(program) },
+    Reader { agent: "antigravity", on_request: true, read: |_, launch| antigravity(launch) },
 ];
 
 /// How `agent`'s quota is read here; None when only the agent itself can tell it.
@@ -35,9 +35,9 @@ pub fn reader(agent: &str) -> Option<&'static Reader> {
 impl Reader {
     /// Reads this computer's own files: an adapter in another runtime keeps its sign-in elsewhere.
     /// `home`: the folder of the account to read, None for the agent's own (where its CLI keeps it).
-    /// `program`: the agent's own, None when it is not installed.
-    pub fn fetch(&self, home: Option<&Path>, program: Option<Command>) -> Result<Vec<Window>, QuotaError> {
-        let windows = (self.read)(home, program)?;
+    /// `launch`: the command that starts the agent's ACP side, None when it is not installed.
+    pub fn fetch(&self, home: Option<&Path>, launch: Option<Command>) -> Result<Vec<Window>, QuotaError> {
+        let windows = (self.read)(home, launch)?;
         if windows.is_empty() {
             eprintln!("[quota] fallback({}) returned empty windows", self.agent);
             return Err(Failed);
@@ -209,8 +209,8 @@ fn codex_window(slot: &str, w: &Value, minutes: Option<i64>, resets_at: Option<i
 }
 
 /// `agy -p /usage --output-format json`. Each run refreshes the quota on Google's side.
-fn antigravity(program: Option<Command>) -> Result<Vec<Window>, QuotaError> {
-    let raw = run_agy(program.ok_or(SignedOut)?)?;
+fn antigravity(launch: Option<Command>) -> Result<Vec<Window>, QuotaError> {
+    let raw = run_agy(agy_usage(&launch.ok_or(SignedOut)?)?)?;
     let data: Value = serde_json::from_slice(&raw).map_err(|err| {
         eprintln!("[quota] fallback(antigravity) invalid json from agy: {err}");
         Failed
@@ -242,9 +242,22 @@ fn agy_windows(data: &Value) -> Vec<Window> {
     }).collect()
 }
 
+/// The `agy … acp …` that `launch` is, with the usage command in place of `acp` and what follows. One
+/// without `acp` is a program of the user's that need not take it.
+fn agy_usage(launch: &Command) -> Result<Command, QuotaError> {
+    let args: Vec<_> = launch.get_args().collect();
+    let acp = args.iter().position(|arg| *arg == "acp").ok_or_else(|| {
+        eprintln!("[quota] fallback(antigravity) is not started as agy acp, so its usage is not asked");
+        Failed
+    })?;
+    let mut agy = Command::new(launch.get_program());
+    agy.args(&args[..acp]).args(["-p", "/usage", "--output-format", "json"])
+        .envs(launch.get_envs().filter_map(|(name, value)| Some((name, value?))));
+    Ok(agy)
+}
+
 fn run_agy(mut agy: Command) -> Result<Vec<u8>, QuotaError> {
-    agy.args(["-p", "/usage", "--output-format", "json"])
-        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    agy.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

@@ -460,6 +460,8 @@ struct AgentTry {
 /// Host agents, their cached options, whether they delete their sessions, command rules, and the last selection.
 fn agent_registry(core: &Core) -> Answer {
     let agents = core.agents.providers();
+    let switches: std::collections::BTreeMap<_, _> = core.agents.runtime().adapters().into_iter()
+        .map(|a| (a.key.clone(), a.launch_switches())).filter(|(_, switches)| !switches.is_empty()).collect();
     let rules: std::collections::BTreeMap<String, Value> = core.agents.runtime().adapters().into_iter()
         .filter_map(|a| Some((a.key.clone(), xhana_rule(&a, agents.iter().find(|p| p.key == a.key)?)?))).collect();
     let path = core.agents.runtime().path();
@@ -468,7 +470,7 @@ fn agent_registry(core: &Core) -> Answer {
     let troubles = core.agents.troubles();
     let sign_ins: std::collections::BTreeMap<&String, Value> = troubles.keys().map(|key| (key, core.agents.runtime().sign_in_ways(key).iter()
         .map(|way| json!({ "id": way.id, "name": way.name, "description": way.description })).collect())).collect();
-    ok(json!({ "agents": agents, "troubles": troubles, "sign_ins": sign_ins, "needs": needs, "options": core.agents.cached_options(), "deletes": core.agents.cached_deletes(), "rules": rules, "last_used": core.agents.last_used() }))
+    ok(json!({ "agents": agents, "launch_switches": switches, "troubles": troubles, "sign_ins": sign_ins, "needs": needs, "options": core.agents.cached_options(), "deletes": core.agents.cached_deletes(), "rules": rules, "last_used": core.agents.last_used() }))
 }
 
 /// How long the user may take to sign in where the agent sent them.

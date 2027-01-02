@@ -59,7 +59,7 @@ export const SPECS = {
   "usage.autoPoll": { kind: "toggle", label: "자동 조회", choices: OFF_ON, hint: "에이전트 사용량을 주기적으로 자동 조회" },
   "usage.activePollMinutes": { kind: "count", label: "활성 시 조회 주기", unit: "분", hint: "연결된 기기 활성 시, 조회 간격", when: "usage.autoPoll" },
   "usage.idlePollMinutes": { kind: "count", label: "비활성 시 조회 주기", unit: "분", hint: "연결된 모든 기기 비활성 시, 조회 간격", when: "usage.autoPoll" },
-  "agents.permissionMode": { kind: "perAgent", label: "에이전트 권한", hint: "세션이 열릴 때 이 모드로 시작" },
+  "agents.permissionMode": { kind: "perAgent", label: "기본 모드", hint: "세션이 열릴 때 이 모드로 시작" },
   "agents.xhanaRule": { kind: "perAgent", label: "xhana 허용", hint: "에이전트 설정에 xhana 허용 규칙을 넣을지 물어본 답" },
   "agents.account": { kind: "perAgent", label: "에이전트 계정", hint: "새 세션이 로그인할 계정" },
   "agents.shown": { kind: "perAgent", label: "프로바이더 켬", hint: "켠 프로바이더의 사용량만 상태바에 나와요" },

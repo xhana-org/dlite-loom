@@ -340,7 +340,18 @@ test("settings fields follow the backend's rules", () => {
   assert.deepEqual(buildSettingsDialog(settings()).sections.map((s) => s.id), ["notify", "feedback", "licenses"]);
 });
 
-test("each installed agent picks the permission mode its sessions open in, from its own modes", () => {
+test("local ACP controls open and reload the file and show invalid settings", () => {
+  const calls = [];
+  const group = (acp) => buildSettingsDialog(settings({ acp })).sections
+    .find((s) => s.id === "agents")?.groups.find((g) => g.id === "acp");
+  assert.equal(group(undefined), undefined);
+  const { items } = group({ problem: "COMMAND", defaults: () => calls.push("defaults"), edit: () => calls.push("open"), reload: () => calls.push("read") });
+  for (const button of items.find((i) => i.kind === "actions").buttons) button.run();
+  assert.deepEqual(calls, ["defaults", "open", "read"]);
+  assert.match(items.find((i) => i.id === "acp-error").text, /command/);
+});
+
+test("each installed agent picks its default session mode from its own modes", () => {
   const saved = [];
   const rule = { key: "agents.permissionMode", kind: "perAgent", default: { antigravity: "auto" } };
   const agents = [
@@ -350,7 +361,7 @@ test("each installed agent picks the permission mode its sessions open in, from 
   const group = (over) => buildSettingsDialog(settings({
     rules: [rule], agents, values: { "agents.permissionMode": { antigravity: "auto", codex: "agent" } },
     save: (key, value) => saved.push([key, value]), ...over,
-  })).sections.find((s) => s.id === "agents")?.groups.find((g) => g.id === "permissions");
+  })).sections.find((s) => s.id === "agents")?.groups.find((g) => g.id === "modes");
   const [agy, codex] = group().items;
   assert.equal(agy.kind, "select");
   assert.deepEqual(agy.options.map((o) => o.value), ["", "default", "auto"]);
@@ -363,14 +374,45 @@ test("each installed agent picks the permission mode its sessions open in, from 
   assert.equal(group({ rules: [] }), undefined);
 });
 
-test("an agent whose rules file lacks the xhana rule can get it from its permission row", () => {
+test("local launch settings show raw switches per adapter and leave Plan selected", () => {
+  const calls = [];
+  const acp = { setLaunchSwitch: (...args) => calls.push(args) };
+  const groups = (local) => buildSettingsDialog(settings({
+    acp: local,
+    agents: [
+      { key: "antigravity", name: "Antigravity", launchSwitches: { "--dangerously-skip-permissions": false, "--disable-telemetry": true }, modes: [{ value: "plan", name: "Plan" }] },
+      { key: "claude", name: "Claude", modes: [] },
+      { key: "codex", name: "Codex", modes: [] },
+      { key: "custom", name: "Custom", modes: [] },
+    ],
+    rules: [{ key: "agents.permissionMode", kind: "perAgent", default: {} }],
+    values: { "agents.permissionMode": { antigravity: "plan" } },
+    save: () => assert.fail("must not save a mode"),
+  })).sections.find((s) => s.id === "agents").groups;
+  const launches = (local) => groups(local).filter((g) => g.id.startsWith("launch:"));
+  assert.deepEqual(launches(undefined), []);
+  assert.equal(launches({ ...acp, problem: "FORMAT" })[0].items[0].disabled, true);
+  const rows = launches(acp).flatMap((g) => g.items);
+  assert.deepEqual(launches(acp).map((group) => group.id), ["launch:antigravity"]);
+  assert.deepEqual(rows.map((r) => r.label), ["--dangerously-skip-permissions", "--disable-telemetry"]);
+  assert.equal(groups(acp).find((g) => g.id === "modes").items[0].value, "plan");
+  for (const row of rows) {
+    assert.ok(row.hint);
+    row.toggle(!row.checked);
+  }
+  assert.deepEqual(calls, [
+    ["antigravity", "--dangerously-skip-permissions", true], ["antigravity", "--disable-telemetry", false],
+  ]);
+});
+
+test("an agent whose rules file lacks the xhana rule has a separate rule action", () => {
   const allowed = [];
   const rule = { key: "agents.permissionMode", kind: "perAgent", default: {} };
   const agents = [{ key: "antigravity", name: "Antigravity", modes: [], xhanaMissing: true }, { key: "codex", name: "Codex", modes: [], xhanaMissing: false }];
   const items = buildSettingsDialog(settings({ rules: [rule], agents, allowXhana: (agent) => allowed.push(agent) }))
-    .sections.find((s) => s.id === "agents").groups.find((g) => g.id === "permissions").items;
-  assert.deepEqual(items.map((i) => i.id), ["agents.permissionMode.antigravity", "xhana-actions:antigravity", "agents.permissionMode.codex"]);
-  items[1].buttons[0].run();
+    .sections.find((s) => s.id === "agents").groups.find((g) => g.id === "xhana").items;
+  assert.deepEqual(items.map((i) => i.id), ["xhana-actions:antigravity"]);
+  items[0].buttons[0].run();
   assert.deepEqual(allowed, ["antigravity"]);
 });
 

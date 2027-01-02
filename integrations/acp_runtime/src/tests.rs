@@ -287,7 +287,67 @@ async fn an_agent_that_exits_fails_the_connect() {
 }
 
 fn adapter(key: &str, command: &[&str]) -> Adapter {
-    Adapter { key: key.into(), name: key.into(), command: command.iter().map(|s| (*s).to_owned()).collect(), env: Vec::new(), registry: None, install: None, updates: false, rules: None, accounts: None, on: true }
+    Adapter::custom(key.into(), key.into(), command.iter().map(|s| (*s).to_owned()).collect(), vec![])
+}
+
+#[test]
+fn launch_switches_respect_the_acp_entry_point_and_argument_boundary() {
+    let mut agy = builtin().into_iter().find(|a| a.key == "antigravity").unwrap();
+    let flag = "--dangerously-skip-permissions";
+    let telemetry = "--disable-telemetry";
+    assert!(agy.launch_switches()[flag]);
+    assert!(!agy.launch_switches()[telemetry]);
+    assert_eq!(agy.switch_edit(flag, false).unwrap(), ["acp"]);
+    agy.command.truncate(2);
+    agy.command.extend(["--disable_telemetry".into(), "--".into(), flag.into()]);
+    assert!(agy.launch_switches()[telemetry]);
+    assert!(!agy.launch_switches()[flag]);
+    assert_eq!(agy.switch_edit(flag, true).unwrap(), ["acp", "--disable_telemetry", flag, "--", flag]);
+    agy.command.insert(2, format!("{flag}=true"));
+    assert!(agy.launch_switches()[flag]);
+    assert_eq!(agy.switch_edit(telemetry, false), Ok(vec!["acp".into(), format!("{flag}=true"), "--".into(), flag.into()]));
+    agy.command[0] = "wrapper".into();
+    assert!(agy.launch_switches().is_empty());
+    assert_eq!(agy.switch_edit(flag, true), Err("UNSUPPORTED"));
+    assert!(adapter("custom", &["agy", "acp"]).launch_switches().is_empty());
+    for agent in builtin().into_iter().filter(|a| matches!(a.key.as_str(), "claude" | "codex")) {
+        assert!(agent.launch_switches().is_empty());
+        assert_eq!(agent.switch_edit(flag, true), Err("UNSUPPORTED"));
+    }
+}
+
+#[test]
+fn launch_changes_preserve_metadata_and_rebuild_from_the_original_command() {
+    use loom_contract::AcpLaunch;
+    let runtime = AcpRuntime::default();
+    let env = std::collections::BTreeMap::from([("PROFILE".into(), "local".into())]);
+    let args = ["--global".into(), "acp".into(), "--custom".into(), "two words".into(), "".into()];
+    let base = builtin().into_iter().find(|a| a.key == "claude").unwrap();
+    let change = |key, command, args| AcpLaunch { key, name: None, command, args, env: &env };
+    for _ in 0..2 {
+        let mut listed = adapter("listed", &["tool", "old"]);
+        listed.env.push(("PROFILE".into(), "old".into()));
+        runtime.configure([listed], [
+            change("claude", None, Some(&args)), change("mine", Some("my tool"), Some(&args)),
+            change("listed", Some("replacement"), None), change("antigravity", None, Some(&[])),
+        ]).unwrap();
+        let all = runtime.adapters();
+        let claude = all.iter().find(|a| a.key == "claude").unwrap();
+        assert_eq!(claude.command[0], base.command[0]);
+        assert_eq!(claude.command[1..], args);
+        assert_eq!(claude.accounts, base.accounts);
+        assert_eq!(claude.install, base.install);
+        let listed = all.iter().find(|a| a.key == "listed").unwrap();
+        assert_eq!(listed.command, ["replacement", "old"]);
+        assert_eq!(all.iter().find(|a| a.key == "antigravity").unwrap().command, ["agy"]);
+        let mine = all.iter().find(|a| a.key == "mine").unwrap();
+        assert_eq!(mine.command[0], "my tool");
+        assert_eq!(mine.command[1..], args);
+        assert_eq!(listed.env, [("PROFILE".into(), "local".into())]);
+        assert!(!all.iter().find(|a| a.key == "mine").unwrap().removable);
+        assert_eq!(runtime.configure([], [change("missing", None, Some(&args))]), Err("COMMAND"));
+        assert_eq!(runtime.adapters(), all);
+    }
 }
 
 #[test]
@@ -329,12 +389,12 @@ fn an_agent_is_looked_up_and_started_on_the_path_given() {
     assert!(installed());
     let agent = runtime.agent_as("new", None, None).unwrap();
     assert_eq!(agent.config().environment().get("PATH").map(String::as_str), folder.to_str());
-    // Its own program, for what it is asked besides ACP, is the same one on the same PATH.
-    let program = runtime.program("new").unwrap();
+    // For what it is asked besides ACP, the same command line on the same PATH.
+    let program = runtime.launch("new").unwrap();
     assert_eq!(program.get_program(), me.as_os_str());
     assert_eq!(program.get_envs().find(|(name, _)| *name == "PATH").unwrap().1, Some(folder.as_os_str()));
     runtime.set_path("".into());
-    assert!(runtime.program("new").is_none());
+    assert!(runtime.launch("new").is_none());
 }
 
 #[test]
@@ -428,7 +488,7 @@ fn live_find_resolves_npm_launchers() {
 #[test]
 fn a_seated_session_gets_what_its_xhana_needs_and_nothing_else_does() {
     let exe = std::env::current_exe().unwrap();
-    let runtime = AcpRuntime::new([Adapter { key: "probe".into(), name: "Probe".into(), command: vec![exe.display().to_string()], env: Vec::new(), registry: None, install: None, updates: false, rules: None, accounts: None, on: true }]);
+    let runtime = AcpRuntime::new([adapter("probe", &[exe.to_str().unwrap()])]);
     let bin = exe.parent().unwrap().to_path_buf();
     // Before the host is up, nothing is handed out.
     assert!(runtime.agent_as("probe", Some("secret"), None).unwrap().config().environment().is_empty());
@@ -462,7 +522,7 @@ fn an_account_points_the_agent_at_its_folder_where_the_agent_can_be() {
     assert_eq!(login("antigravity"), None);
     // An agent with no accounts asked to start on one is not started on its own sign-in instead.
     let exe = std::env::current_exe().unwrap();
-    let probe = AcpRuntime::new([Adapter { key: "probe".into(), name: "Probe".into(), command: vec![exe.display().to_string()], env: Vec::new(), registry: None, install: None, updates: false, rules: None, accounts: None, on: true }]);
+    let probe = AcpRuntime::new([adapter("probe", &[exe.to_str().unwrap()])]);
     assert!(matches!(probe.agent_as("probe", None, Some(&home)), Err(AgentError::Missing)));
 }
 

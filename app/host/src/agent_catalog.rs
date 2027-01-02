@@ -56,7 +56,7 @@ impl Listed {
     }
 
     fn adapter(self) -> acp_runtime::Adapter {
-        acp_runtime::Adapter { key: self.key, name: self.name, command: self.command, env: self.env, registry: None, install: None, updates: false, rules: None, accounts: None, on: true }
+        acp_runtime::Adapter::custom(self.key, self.name, self.command, self.env)
     }
 }
 
@@ -66,15 +66,36 @@ fn read(core: &Core) -> Catalog {
 
 fn change(core: &Core, edit: impl FnOnce(&mut Catalog)) -> Result<(), Value> {
     core.data().access(Record::AgentCatalog, |path| local_files::update_app_json(path, edit)).map_err(|e| json!(e))?;
-    load(core);
+    loom_policy::store().with_acp(|settings| install(core, settings)).map_err(|e| json!(e))?;
     commands::agents_changed(core);
     core.publish("agent-catalog-changed", Access::Device(Scope::View), Value::Null);
     Ok(())
 }
 
-/// The runtime starts the added agents next to the built-in ones.
+fn install(core: &Core, settings: &loom_policy::AcpFile) -> Result<(), &'static str> {
+    core.agents.runtime().configure(read(core).added.into_iter().map(Listed::adapter), settings.launches())
+}
+
+/// The catalog remains available when the local settings file is malformed at startup.
 pub(crate) fn load(core: &Core) {
     core.agents.runtime().set_custom(read(core).added.into_iter().map(Listed::adapter));
+    reload(core);
+}
+
+pub(crate) fn set_launch_switch(core: &Core, key: &str, name: &str, enabled: bool) -> Result<(), &'static str> {
+    loom_policy::store().edit_acp_launch(key,
+        || core.agents.runtime().switch_edit(key, name, enabled),
+        |expected, next| core.data().access(Record::AcpSettings, |path| local_files::write_unchanged_json(path, expected, next)),
+        |settings| install(core, settings),
+    )?;
+    commands::agents_changed(core);
+    Ok(())
+}
+
+pub(crate) fn reload(core: &Core) {
+    let file = core.data().access(Record::AcpSettings, local_files::read_app_json);
+    let _ = loom_policy::store().load_acp(file, |settings| install(core, settings));
+    core.publish("settings-changed", Access::Device(Scope::View), json!(loom_policy::store().view()));
 }
 
 /// What a screen needs of it: the icons, and the agents not connected yet with what each takes.
@@ -192,6 +213,9 @@ fn words(line: &str) -> Vec<String> {
 
 /// Takes an added agent off; a session on it goes on until its agent ends.
 pub(crate) fn remove(core: &Core, key: &str) -> Result<(), Value> {
+    if !core.agents.providers().iter().any(|p| p.key == key && p.custom) {
+        return Err(json!("choice"));
+    }
     change(core, |catalog| catalog.added.retain(|a| a.key != key))
 }
 

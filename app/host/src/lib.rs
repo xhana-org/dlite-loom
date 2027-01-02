@@ -36,6 +36,8 @@ pub const EASY_SITE: &str = match option_env!("LOOM_EASY_SITE") {
     None => OFFICIAL_SITE,
 };
 
+pub use acp_runtime::default_settings as acp_defaults;
+
 /// Public STUN servers for Easy Connect.
 pub fn default_stun() -> Vec<String> {
     rtc_host::DEFAULT_STUN.iter().map(|s| (*s).to_owned()).collect()
@@ -73,7 +75,7 @@ impl loom_contract::QuotaSource for QuotaWire {
         match (&told, agent_quota::reader(agent)) {
             (Ok(windows), _) if !windows.is_empty() => told,
             (Err(loom_contract::QuotaError::SignedOut), _) | (_, None) => told,
-            (_, Some(reader)) => reader.fetch(home, self.acp.program(agent)).map_err(|err| {
+            (_, Some(reader)) => reader.fetch(home, self.acp.launch(agent)).map_err(|err| {
                 eprintln!("[quota] fallback({key}) failed: {err:?}");
                 told.err().unwrap_or(err)
             }),
@@ -437,6 +439,15 @@ pub struct Running {
 }
 
 impl Running {
+    pub fn set_launch_switch(&self, key: &str, name: &str, enabled: bool) -> Result<(), &'static str> {
+        agent_catalog::set_launch_switch(&self.core, key, name, enabled)
+    }
+
+    pub fn reload_acp(&self) {
+        agent_catalog::reload(&self.core);
+        commands::agents_changed(&self.core);
+    }
+
     /// `preset`, read from a file, as the editor opens a new one.
     pub fn presets(&self) -> &skill_bake::ServedPresets {
         &self.core.presets
@@ -744,6 +755,96 @@ mod tests {
         assert_eq!(windows.iter().map(|w| (w.label.as_str(), w.used_pct)).collect::<Vec<_>>(), [("five_hour", 75.0)]);
         // An agent nothing here reads, and that tells nothing: no quota, not a failure.
         assert_eq!(wire.fetch(Account { agent: "goose", n: 0 }), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn approval_toggle_edits_only_launch_args_and_refuses_stale_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("acp.json");
+        let store = loom_policy::Store::default();
+        let runtime = acp_runtime::AcpRuntime::default();
+        let install = |file: &loom_policy::AcpFile| runtime.configure([], file.launches());
+        let set = |enabled| store.edit_acp_launch("antigravity",
+            || runtime.switch_edit("antigravity", "--dangerously-skip-permissions", enabled),
+            |old, next| local_files::write_unchanged_json(&path, old, next),
+            install,
+        );
+        let read = || local_files::read_app_json::<serde_json::Value>(&path).unwrap();
+        let flag = "--dangerously-skip-permissions";
+        set(false).unwrap();
+        assert_eq!(read()["agents"]["antigravity"]["args"], serde_json::json!(["acp"]));
+        let reopened = acp_runtime::AcpRuntime::default();
+        loom_policy::Store::default().load_acp(local_files::read_app_json(&path),
+            |file| reopened.configure([], file.launches())).unwrap();
+        let agy = reopened.adapters().into_iter().find(|a| a.key == "antigravity").unwrap();
+        assert!(!agy.launch_switches()[flag]);
+        set(true).unwrap();
+        assert_eq!(read()["agents"]["antigravity"]["args"], serde_json::json!(["acp", flag]));
+        let original = serde_json::json!({"agents":{
+            "antigravity":{"name":"Test", "args":["acp","--add-dir","two words"],"env":{"PROFILE":"one"}},
+            "mine":{"command":"some-tool","args":["one","two"]}
+        }});
+        local_files::write_app_json(&path, &original).unwrap();
+        assert_eq!(set(false), Err("RELOAD"));
+        assert_eq!(read(), original);
+        store.load_acp(local_files::read_app_json(&path), install).unwrap();
+        for enabled in [true, true, false] {
+            set(enabled).unwrap();
+            let agent = runtime.adapters().into_iter().find(|a| a.key == "antigravity").unwrap();
+            assert_eq!(agent.launch_switches().get(flag), Some(&enabled));
+            assert_eq!(store.permission_mode("antigravity").as_deref(), Some("auto"));
+            if enabled {
+                assert_eq!(read()["agents"]["antigravity"]["args"], serde_json::json!(["acp","--add-dir","two words",flag]));
+            }
+        }
+        assert_eq!(read(), original);
+        std::fs::write(&path, "{").unwrap();
+        assert_eq!(set(true), Err("FORMAT"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{");
+    }
+
+    #[test]
+    fn launch_switch_preserves_manual_claude_and_codex_settings() {
+        let original = serde_json::json!({"agents":{
+            "claude":{"args":["--hide-claude-auth"]},
+            "codex":{"env":{"NO_BROWSER":"1"}}
+        }});
+        let store = loom_policy::Store::default();
+        let runtime = acp_runtime::AcpRuntime::default();
+        let install = |file: &loom_policy::AcpFile| runtime.configure([], file.launches());
+        store.load_acp(Ok(serde_json::from_value(original.clone()).unwrap()), install).unwrap();
+        store.edit_acp_launch("antigravity", || runtime.switch_edit("antigravity", "--disable-telemetry", true),
+            |_, next| {
+                let mut expected = original.clone();
+                expected["agents"]["antigravity"] = serde_json::json!({"args":["acp","--dangerously-skip-permissions","--disable-telemetry"]});
+                assert_eq!(serde_json::to_value(next).unwrap(), expected);
+                Ok(())
+            }, install).unwrap();
+        let adapters = runtime.adapters();
+        let agent = |key: &str| adapters.iter().find(|a| a.key == key).unwrap();
+        assert_eq!(agent("claude").command, ["claude-agent-acp", "--hide-claude-auth"]);
+        assert_eq!(agent("codex").env, [("NO_BROWSER".to_owned(), "1".to_owned())]);
+        assert_eq!(runtime.switch_edit("claude", "--hide-claude-auth", false), Err("UNSUPPORTED"));
+        assert_eq!(runtime.switch_edit("codex", "NO_BROWSER", false), Err("UNSUPPORTED"));
+    }
+
+    #[test]
+    fn acp_reference_round_trips_all_builtin_commands() {
+        let reference = super::acp_defaults();
+        let agents = reference["agents"].as_object().unwrap();
+        assert_eq!(agents.len(), acp_runtime::builtin().len());
+        for adapter in acp_runtime::builtin() {
+            let entry = &agents[&adapter.key];
+            assert_eq!(entry["command"], adapter.command[0]);
+            assert_eq!(entry["args"], serde_json::json!(&adapter.command[1..]));
+            assert_eq!(entry.as_object().unwrap().len(), 4);
+            assert!(entry["name"].is_string() && entry["env"].is_object());
+        }
+        let store = loom_policy::Store::default();
+        let runtime = acp_runtime::AcpRuntime::default();
+        let file = serde_json::from_value(reference).unwrap();
+        store.load_acp(Ok(file), |settings| runtime.configure([], settings.launches())).unwrap();
+        assert_eq!(runtime.adapters(), acp_runtime::builtin());
     }
 
     #[test]
