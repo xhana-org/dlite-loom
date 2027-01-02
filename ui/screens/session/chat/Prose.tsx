@@ -1,5 +1,7 @@
-import { createEffect, onCleanup } from "solid-js";
+import { Portal } from "@solidjs/web";
+import { createEffect, createSignal, For, onCleanup } from "solid-js";
 import { setting } from "../../../shared/state/settings";
+import { CopyIconButton } from "./CopyIconButton";
 import { enhanceDiagrams, enhanceProse, hydrateCachedDiagrams, rethemeDiagrams } from "./proseRenderers";
 import * as css from "./Prose.css";
 
@@ -21,6 +23,8 @@ export function Prose(props: { html: string | readonly string[]; plain?: boolean
   };
   onCleanup(stopLive);
 
+  // The code blocks shown, each given a copy button of its own.
+  const [codeBlocks, setCodeBlocks] = createSignal<HTMLPreElement[]>([]);
   let shown: readonly string[] = [];
   let nodes: ChildNode[][] = [];
   // Ahead of the effect below, which looks for diagrams in what this one put in.
@@ -28,6 +32,7 @@ export function Prose(props: { html: string | readonly string[]; plain?: boolean
     if (typeof html === "string") {
       shown = [];
       nodes = [];
+      setCodeBlocks(() => [...body.querySelectorAll("pre")]);
       return;
     }
     let same = 0;
@@ -40,6 +45,7 @@ export function Prose(props: { html: string | readonly string[]; plain?: boolean
       body.append(template.content);
     }
     shown = html;
+    setCodeBlocks(() => [...body.querySelectorAll("pre")]);
   });
 
   createEffect(() => [props.plain, props.live, props.html] as const, ([plain, live, html]) => {
@@ -68,6 +74,13 @@ export function Prose(props: { html: string | readonly string[]; plain?: boolean
     }, wait);
   });
 
+  const copyCode = async (pre: HTMLPreElement) => {
+    const code = pre.querySelector<HTMLElement>(":scope > code");
+    const text = code ? code.dataset.diagramSource ?? code.dataset.source ?? code.textContent ?? "" : "";
+    if (!text) return false;
+    await navigator.clipboard.writeText(text);
+  };
+
   let mounted = false;
   createEffect(() => [setting("appearance.theme"), setting("appearance.highContrast"), setting("appearance.textSize")] as const, () => {
     if (!mounted) { mounted = true; return; }
@@ -77,5 +90,12 @@ export function Prose(props: { html: string | readonly string[]; plain?: boolean
     return () => { cancelled = true; };
   });
 
-  return <div ref={el => { body = el; props.ref?.(el); }} class={css.markdown} innerHTML={typeof props.html === "string" ? props.html : ""} />;
+  return <>
+    <div ref={el => { body = el; props.ref?.(el); }} class={css.markdown} innerHTML={typeof props.html === "string" ? props.html : ""} />
+    <For each={codeBlocks()}>{pre =>
+      <Portal mount={pre}>
+        <span class={css.codeCopy}><CopyIconButton label="코드 복사" onCopy={() => copyCode(pre)} /></span>
+      </Portal>}
+    </For>
+  </>;
 }

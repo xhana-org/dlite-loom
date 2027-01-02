@@ -98,6 +98,7 @@ export function App() {
         <Match when={entered()}>
           <Loading fallback={<Splash />}>
             <div class={css.shellStage}>
+              <div class={css.topEdge} aria-hidden="true" />
               <MainShell splash={<Splash />} />
             </div>
           </Loading>

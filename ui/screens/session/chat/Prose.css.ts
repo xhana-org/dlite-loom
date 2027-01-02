@@ -135,3 +135,14 @@ globalStyle(`${markdown} pre > code > img`, {
   height: "auto",
   borderRadius: radius.sm,
 });
+
+// Each code block's copy button sits at its bottom-right, over the block's own background.
+globalStyle(`${markdown} pre`, { position: "relative" });
+export const codeCopy = style({
+  position: "absolute",
+  right: space[1],
+  bottom: space[1],
+  display: "inline-flex",
+  borderRadius: radius.full,
+  background: color.surface,
+});

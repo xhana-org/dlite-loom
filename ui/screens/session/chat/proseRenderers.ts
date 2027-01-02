@@ -148,7 +148,10 @@ export async function enhanceProse(root: HTMLElement, cancelled: Cancelled, onDi
     if (!source || source.length > limit) return;
     try {
       const result = await render(source, element, cancelled, onDispose);
-      if (result && !cancelled() && root.contains(element)) element.replaceChildren(result);
+      if (!result || cancelled() || !root.contains(element)) return;
+      // What replaces the source keeps it, for the code block's copy button.
+      element.dataset.source = source;
+      element.replaceChildren(result);
     } catch {
       // Keep escaped source for an invalid expression, diagram or unavailable chunk.
     }

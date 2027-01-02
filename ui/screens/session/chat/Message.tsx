@@ -1,17 +1,16 @@
 import ArrowDownLeft from "@lucide/solid/icons/arrow-down-left";
 import ArrowUpRight from "@lucide/solid/icons/arrow-up-right";
-import Check from "@lucide/solid/icons/check";
 import Clock from "@lucide/solid/icons/clock";
-import Copy from "@lucide/solid/icons/copy";
 import Crosshair from "@lucide/solid/icons/crosshair";
 import SquareStack from "@lucide/solid/icons/square-stack";
 import X from "@lucide/solid/icons/x";
-import { createEffect, createMemo, createSignal, flush, For, Match, onCleanup, onSettled, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, flush, For, Match, onSettled, Show, Switch } from "solid-js";
 import type { AgentEntry, ToolCall, ToolContent, ToolTarget, TurnUsage } from "../../../services/agents";
 import { tip, type TooltipContent } from "../../../shared/components/Tooltip";
 import { setting } from "../../../shared/state/settings";
 import { originLabel } from "../labels";
 import { CodePreview } from "../preview/CodePreview";
+import { CopyIconButton } from "./CopyIconButton";
 import { lineDiff } from "./diff";
 import { Prose } from "./Prose";
 import { renderBlocks, renderMarkdown, type Blocks } from "./markdown";
@@ -88,54 +87,6 @@ export function cacheHit(usage: TurnUsage | null | undefined): number | null {
 
 function text(value: unknown) {
   return typeof value === "string" ? value : JSON.stringify(value, null, 2);
-}
-
-const COPIED_LETTERS = Array.from("Copied");
-
-/** Minimal icon-only copy button shared by user prompts and agent turn footers. */
-export function CopyIconButton(props: {
-  onCopy: () => Promise<boolean | void> | boolean | void;
-  label: string;
-  inverted?: boolean;
-  disabled?: boolean;
-}) {
-  const [copied, setCopied] = createSignal(false);
-  let timer: number | undefined;
-  onCleanup(() => { if (timer != null) window.clearTimeout(timer); });
-
-  async function handleClick(e: MouseEvent) {
-    e.stopPropagation();
-    if (props.disabled) return;
-    try {
-      const result = await props.onCopy();
-      if (result === false) return;
-      setCopied(() => true);
-      if (timer != null) window.clearTimeout(timer);
-      timer = window.setTimeout(() => setCopied(() => false), 1400);
-    } catch {}
-  }
-
-  return <button
-    type="button"
-    class={css.iconAction}
-    data-inverted={props.inverted ? "yes" : undefined}
-    data-copied={copied() ? "yes" : undefined}
-    data-tip={copied() ? "복사됨" : props.label}
-    aria-label={props.label}
-    disabled={props.disabled}
-    onClick={handleClick}
-  >
-    <Show when={copied()} fallback={<Copy aria-hidden="true" />}>
-      <>
-        <Check aria-hidden="true" />
-        <span class={css.copiedWave} aria-hidden="true">
-          <For each={COPIED_LETTERS} keyed={false}>{ch =>
-            <span class={css.copiedChar}>{ch()}</span>}
-          </For>
-        </span>
-      </>
-    </Show>
-  </button>;
 }
 
 /** One entry of a turn, drawn from the structured data the agent sent. */

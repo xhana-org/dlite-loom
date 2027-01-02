@@ -73,6 +73,7 @@ export const box = style({
           position: "fixed",
           borderLeft: "none",
           paddingTop: "env(safe-area-inset-top)",
+          paddingBottom: "env(safe-area-inset-bottom)",
           transform: "translateX(100%)",
         },
         [`${stage}[data-column] > &[data-page=column]`]: { transform: "none", visibility: "visible" },

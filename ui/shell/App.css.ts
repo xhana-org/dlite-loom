@@ -31,6 +31,22 @@ export const shellStage = style({
   },
 });
 
+/**
+ * iOS blurs the top of an installed app unless a fixed element there declares a solid color, over 10px tall.
+ * This one declares it and paints nothing.
+ */
+export const topEdge = style({
+  position: "fixed",
+  top: 0,
+  insetInline: 0,
+  zIndex: zIndex.banner,
+  height: 12,
+  pointerEvents: "none",
+  backgroundColor: color.bg,
+  WebkitBackgroundClip: "text",
+  backgroundClip: "text",
+});
+
 export const notice = style({
   margin: 0,
   padding: space[5],

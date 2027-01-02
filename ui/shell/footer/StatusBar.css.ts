@@ -5,7 +5,7 @@ import { vars } from "../../shared/tokens/theme.css";
 const { color, font, space, size, icon, stroke } = vars;
 
 export const bar = style({
-  display:"flex",
+  display:"flex",boxSizing:"content-box",paddingBottom:"env(safe-area-inset-bottom)",
   background:color.surface,fontSize:font.size.xs,height:size[8],flexShrink:0,
   "@media": { [responsive.compact]: { height: size[6.5] } },
 });
