@@ -105,9 +105,10 @@ export type Reading = {
 
 /** An agent on the connected host.
  * `install`: the line that installs it, null for one the user added; `updates`: whether the same line brings an installed one up to date;
- * `updated`: when the app last ran it, in Unix milliseconds. `custom`: added by the user from the ACP registry. `on`: whether its usage is in the status bar.
+ * `updated`: when the app last ran it, in Unix milliseconds. `custom`: the user added it and can take it away. `on`: the user has it in use (`acp.json`).
+ * `mode`: the mode its sessions open in, null for the one it starts in by itself.
  * `accounts`: its accounts by number, its own (0) first; `login`: what signs in to one, typed in a terminal pointed at it, null when it can have only its own. */
-export type AgentInfo = { key:string; name:string; installed:boolean; install:string|null; updates:boolean; updated:number|null; custom:boolean; on:boolean;
+export type AgentInfo = { key:string; name:string; installed:boolean; install:string|null; updates:boolean; updated:number|null; custom:boolean; on:boolean; mode:string|null;
   accounts:number[]; login:string|null };
 /** The agent's own rules file (on the desktop), whether it already lets `xhana` run without asking, and the rule
  * the app adds there on the user's yes. */
@@ -142,10 +143,10 @@ export const onRegistryChanged = (changed:()=>void) => listen<unknown>("agent-re
 /** On the user's yes: adds the rule that lets `xhana` run without asking to the agent's rules file. */
 export const allowXhana = (agent:string) => call<Registry>("agent_allow_xhana",{agent});
 export const forgetChoice = (agent:string, id:string, value:string) => call<Registry>("agent_forget_choice",{agent,id,value});
-/** An agent of the ACP registry the app is not connected to. `here`: the user has installed it already.
+/** An agent of the ACP registry, added or not. `here`: the user has installed it already.
  * `page`: where to get it, for one that nothing fetches (null: it is fetched as it connects). */
 export type ListedAgent = { key:string; name:string; page:string|null; here:boolean; need:Need|null };
-/** What the host keeps of the ACP registry: each agent's icon (SVG, by key), and the agents not connected yet. */
+/** What the host keeps of the ACP registry: each agent's icon (SVG, by key), and the agents it lists besides the built-in ones. */
 export type AgentCatalog = { icons:Record<string,string>; listed:ListedAgent[] };
 export const loadCatalog = () => call<AgentCatalog>("agent_catalog");
 /** Reads the ACP registry again. */
@@ -156,6 +157,10 @@ export const addAgent = (which:{ listed:string } | { line:string }) => call<stri
 /** Signs in to the agent by one of its ways: resolves once the user is through it (on the desktop), or to what to type in a terminal for it. */
 export const signInAgent = (agent:string, way:string) => call<{ command:string; env:[string,string][] }|null>("agent_sign_in",{agent,way},"extended");
 export const removeAgent = (agent:string) => call<void>("agent_remove",{agent});
+/** Changes what the user decides of an agent (`acp.json`); what is left out stays. */
+export const setAgent = (agent:string, change:{ enabled?:boolean; mode?:string }) => call<Registry>("agent_set",{agent,...change});
+/** The agent's install line ran to its end. */
+export const agentInstalled = (agent:string) => call<Registry>("agent_installed",{agent});
 /** Asks `agent` for a model by its ID as typed. Resolves to the model it says it is on, offered from then on;
  * rejects with the agent's refusal (an `AgentProblem`), and nothing is kept. */
 export const tryModel = (agent:string, model:string) => call<string>("agent_try_model",{agent,model});

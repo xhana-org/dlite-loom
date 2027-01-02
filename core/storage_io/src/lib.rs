@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub enum Record {
     Window,
     AgentOptions,
-    /// What the app keeps of the ACP registry, and the agents the user added from it.
+    /// What the app keeps of the ACP registry.
     AgentCatalog,
     AcpSettings,
     AcpDefaults,

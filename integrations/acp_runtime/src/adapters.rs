@@ -3,6 +3,8 @@
 //! shell (the app types it in a terminal tab when the user asks).
 
 use crate::rules::{self, CommandRules};
+use loom_contract::AgentSetup;
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -11,8 +13,8 @@ use std::path::{Path, PathBuf};
 /// and where the agent keeps its command rules (None: the app adds none there).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Adapter {
-    /// The catalog can remove this entry. File-defined agents are edited in acp.json.
-    pub(crate) removable: bool,
+    /// It is not in the table below: the user added it.
+    pub custom: bool,
     pub key: String,
     pub name: String,
     pub command: Vec<String>,
@@ -28,8 +30,21 @@ pub struct Adapter {
     /// folder it keeps its sign-in in, and the command line that signs in there. None: it has its
     /// own sign-in only.
     pub accounts: Option<&'static Accounts>,
-    /// Whether it is on before the user turns it on or off.
+    /// The switches the app shows of its command line; None: none.
+    pub switches: Option<&'static Switches>,
+    /// The mode its sessions open in; None or empty: the one it starts in by itself.
+    pub mode: Option<String>,
+    /// Whether the user has it in use (`acp.json`).
     pub on: bool,
+}
+
+/// Flags of an agent's ACP command that the user can turn on and off.
+#[derive(PartialEq, Eq, Debug)]
+pub struct Switches {
+    /// What the command line starts with for them to be its own: a wrapper's are not.
+    entry: &'static [&'static str],
+    /// Each by the name it is written with, and the others it is read by.
+    names: &'static [&'static [&'static str]],
 }
 
 /// The line that installs an adapter.
@@ -66,45 +81,40 @@ const CLAUDE_ACCOUNTS: Accounts = Accounts { folder: "CLAUDE_CONFIG_DIR", login:
 const CODEX_ACCOUNTS: Accounts = Accounts { folder: "CODEX_HOME", login: &["codex", "login"] };
 
 const AGY_SKIP_PERMISSIONS: &str = "--dangerously-skip-permissions";
-
-fn matches_switch(key: &str, name: &str) -> bool {
-    key == name || (name == "--disable-telemetry" && key == "--disable_telemetry")
-}
+const AGY_SWITCHES: Switches = Switches {
+    entry: &["agy", "acp"],
+    names: &[&[AGY_SKIP_PERMISSIONS], &["--disable-telemetry", "--disable_telemetry"]],
+};
 
 impl Adapter {
-    /// Only offer switches supported by the ACP entry point, never those of a wrapper.
-    fn switches(&self) -> &'static [&'static str] {
-        let Some((program, args)) = self.command.split_first() else { return &[] };
-        match (self.registry, program.as_str()) {
-            (Some("antigravity-acp"), "agy") if args.first().is_some_and(|s| s == "acp") =>
-                &[AGY_SKIP_PERMISSIONS, "--disable-telemetry"],
-            _ => &[],
-        }
+    fn switches(&self) -> &'static [&'static [&'static str]] {
+        self.switches.filter(|s| self.command.iter().take(s.entry.len()).eq(s.entry)).map_or(&[], |s| s.names)
     }
 
-    fn switch_state(&self, name: &str) -> Option<bool> {
+    /// Whether the command line has the switch of these `names` on; None when it gives it a value that is neither.
+    fn switch_state(&self, names: &[&str]) -> Option<bool> {
         let mut enabled = false;
         for arg in self.command.iter().skip(1).take_while(|s| *s != "--") {
             let (key, value) = arg.split_once('=').unwrap_or((arg, "true"));
-            if matches_switch(key, name) {
+            if names.contains(&key) {
                 enabled = value.parse().ok()?;
             }
         }
         Some(enabled)
     }
 
-    pub fn launch_switches(&self) -> std::collections::BTreeMap<&'static str, bool> {
-        self.switches().iter().filter_map(|&name| Some((name, self.switch_state(name)?))).collect()
+    pub fn launch_switches(&self) -> BTreeMap<&'static str, bool> {
+        self.switches().iter().filter_map(|names| Some((names[0], self.switch_state(names)?))).collect()
     }
 
     pub(crate) fn switch_edit(&self, name: &str, enabled: bool) -> Result<Vec<String>, &'static str> {
-        if !self.switches().contains(&name) { return Err("UNSUPPORTED"); }
-        let current = self.switch_state(name).ok_or("UNSUPPORTED")?;
+        let names = self.switches().iter().find(|names| names[0] == name).ok_or("UNSUPPORTED")?;
+        let current = self.switch_state(names).ok_or("UNSUPPORTED")?;
         let mut args = self.command[1..].to_vec();
         if current != enabled {
             let end = args.iter().position(|s| s == "--").unwrap_or(args.len());
             let tail = args.split_off(end);
-            args.retain(|s| !matches_switch(s.split_once('=').map_or(s.as_str(), |(key, _)| key), name));
+            args.retain(|s| !names.contains(&s.split_once('=').map_or(s.as_str(), |(key, _)| key)));
             if enabled { args.push(name.into()); }
             args.extend(tail);
         }
@@ -112,28 +122,30 @@ impl Adapter {
     }
 
     pub fn custom(key: String, name: String, command: Vec<String>, env: Vec<(String, String)>) -> Self {
-        Self { key, name, command, env, registry: None, install: None, updates: false, rules: None, accounts: None, on: true, removable: true }
+        Self { key, name, command, env, registry: None, install: None, updates: false, rules: None, accounts: None, switches: None, mode: None, on: false, custom: true }
     }
 
-    pub(crate) fn apply(&mut self, change: loom_contract::AcpLaunch<'_, String, &std::collections::BTreeMap<String, String>>) -> Result<(), &'static str> {
-        self.removable = false;
-        if let Some(name) = change.name {
+    /// Puts what the user set over the app's own. One nothing says how to start stays with no command:
+    /// it reads as not installed, and the others go on.
+    pub(crate) fn apply(&mut self, setup: AgentSetup<'_, String, &BTreeMap<String, String>>) -> Result<(), &'static str> {
+        self.on = setup.enabled;
+        if let Some(mode) = setup.mode {
+            self.mode = Some(mode.into());
+        }
+        if let Some(name) = setup.name {
             self.name = name.into();
         }
-        if let Some(command) = change.command {
+        if let Some(command) = setup.command {
             match self.command.first_mut() {
                 Some(program) => command.clone_into(program),
                 None => self.command.push(command.into()),
             }
         }
-        if self.command.first().is_none_or(|program| program.trim().is_empty()) {
-            return Err("COMMAND");
-        }
-        if let Some(args) = change.args {
+        if let Some(args) = setup.args.filter(|_| !self.command.is_empty()) {
             self.command.truncate(1);
             self.command.extend_from_slice(args);
         }
-        for (name, value) in change.env {
+        for (name, value) in setup.env {
             if self.accounts.is_some_and(|a| a.folder.eq_ignore_ascii_case(name)) {
                 return Err("ENV");
             }
@@ -153,9 +165,9 @@ impl Adapter {
     }
 }
 
-/// The agents the app knows. On from the start: Antigravity, which speaks ACP itself, and Claude
-/// Code and Codex through their official adapters from npm. The rest speak ACP themselves and wait
-/// to be turned on: their models come as session options, which is where the model picker reads them.
+/// The agents the app knows, each in use once `acp.json` names it. Claude Code and Codex go through their
+/// official adapters from npm; the rest speak ACP themselves. Their models come as session options,
+/// which is where the model picker reads them.
 ///
 /// `install` is the maker's own line. Claude Code's and Codex's bring the CLI too, which signs in, and
 /// Pi's the one it starts, where the computer has none.
@@ -172,26 +184,28 @@ pub fn builtin() -> Vec<Adapter> {
         command: words(command),
         env: Vec::new(),
         registry: Some(registry),
-        removable: false,
+        custom: false,
         install: Some(Install { line: install, cli: None }),
         updates: true,
         rules: None,
         accounts: None,
+        switches: None,
+        mode: None,
         on: false,
     };
-    let first = |key: &str, registry: &'static str, name: &str, command: &[&str], install: &'static str| Adapter { on: true, ..adapter(key, registry, name, command, install) };
     let with_cli = |adapter: Adapter, program: &'static str, both: &'static str| Adapter { install: adapter.install.map(|i| Install { cli: Some((program, both)), ..i }), ..adapter };
     vec![
         // Its terminal sandbox (on in `auto` mode) blocks loopback, so `xhana` needs its rule. It
         // keeps one sign-in for the whole computer, in the system key store. It updates itself; its
-        // line leaves an installed one alone.
-        Adapter { rules: Some(&rules::ANTIGRAVITY), updates: false, ..first("antigravity", "antigravity-acp", "Antigravity", &["agy", "acp", AGY_SKIP_PERMISSIONS], os("curl -fsSL https://antigravity.google/cli/install.sh | bash", "irm https://antigravity.google/cli/install.ps1 | iex")) },
+        // line leaves an installed one alone. By itself it opens in `default`, which asks before every
+        // edit outside its trusted folders; the switch answers its tool requests in any mode.
+        Adapter { rules: Some(&rules::ANTIGRAVITY), updates: false, mode: Some("auto".into()), switches: Some(&AGY_SWITCHES), ..adapter("antigravity", "antigravity-acp", "Antigravity", &["agy", "acp", AGY_SKIP_PERMISSIONS], os("curl -fsSL https://antigravity.google/cli/install.sh | bash", "irm https://antigravity.google/cli/install.ps1 | iex")) },
         with_cli(
-            Adapter { accounts: Some(&CLAUDE_ACCOUNTS), ..first("claude", "claude-acp", "Claude", &["claude-agent-acp"], "npm install -g @agentclientprotocol/claude-agent-acp") },
+            Adapter { accounts: Some(&CLAUDE_ACCOUNTS), ..adapter("claude", "claude-acp", "Claude", &["claude-agent-acp"], "npm install -g @agentclientprotocol/claude-agent-acp") },
             "claude", "npm install -g --allow-scripts=@anthropic-ai/claude-code @agentclientprotocol/claude-agent-acp @anthropic-ai/claude-code",
         ),
         with_cli(
-            Adapter { accounts: Some(&CODEX_ACCOUNTS), ..first("codex", "codex-acp", "Codex", &["codex-acp"], "npm install -g @agentclientprotocol/codex-acp") },
+            Adapter { accounts: Some(&CODEX_ACCOUNTS), ..adapter("codex", "codex-acp", "Codex", &["codex-acp"], "npm install -g @agentclientprotocol/codex-acp") },
             "codex", "npm install -g @agentclientprotocol/codex-acp @openai/codex",
         ),
         // https://opencode.ai/docs/cli/acp/

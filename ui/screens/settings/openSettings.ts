@@ -16,10 +16,10 @@ import {
 } from "../../shared/platform/install";
 import type { AgentAccounts, AgentModes, AppInstallContext, WebCacheContext } from "../../shared/interactions/dialogs";
 import { leave, remoteDevices, revokeDevice, setDeviceScope, thisDevice, watchRemote, type RemoteDevice } from "../../services/remote";
-import { accountLabel, addAccountFor, allowXhanaFor, ensureRegistry, registry, removeAccountOf } from "../../shared/state/agentRegistry";
+import { accountLabel, addAccountFor, allowXhanaFor, changeAgent, ensureRegistry, registry, removeAccountOf, usable } from "../../shared/state/agentRegistry";
 import { runInNewTerminal } from "../../shared/state/terminalRun";
 import { pickRelayTarget } from "./RelayTargetPicker";
-import { providerModels, resetProviderModels } from "./providerModels";
+import { ACP_UNREAD, providerModels, resetProviderModels } from "./providerModels";
 import { openReport } from "../feedback/ReportSheet";
 import {
   pushSubscribed,
@@ -41,9 +41,8 @@ async function saveLaunchSwitch(agent: string, name: string, enabled: boolean) {
   try {
     await setLaunchSwitch(agent, name, enabled);
   } catch (reason) {
-    setFailure(() => ["RELOAD", "FORMAT", "READ"].includes(String(reason))
-      ? "acp.json을 확인하고 ‘다시 읽기’를 누른 뒤 변경해 주세요."
-      : "실행 설정을 저장하지 못했어요. 실행 명령과 파일 쓰기 권한을 확인해 주세요.");
+    setFailure(() => ACP_UNREAD[String(reason)]
+      ?? "실행 설정을 저장하지 못했어요. 실행 명령과 파일 쓰기 권한을 확인해 주세요.");
   } finally {
     setSavingLaunchSwitch(() => false);
   }
@@ -190,12 +189,13 @@ async function releaseDevice(desktop: boolean, id: string) {
   }
 }
 
-/** Installed agents with the `mode` choices each one's sessions last reported. */
+/** The agents to offer, with the `mode` choices each one's sessions last reported. */
 function agentModes(): AgentModes[] {
   const known = registry();
-  return (known?.agents ?? []).filter((a) => a.installed).map((a) => ({
+  return (known?.agents ?? []).filter(usable).map((a) => ({
     key: a.key,
     name: a.name,
+    mode: a.mode ?? "",
     modes: (known?.options[a.key] ?? []).find((o) => o.category === "mode")?.choices ?? [],
     launchSwitches: known?.launch_switches?.[a.key],
     xhanaMissing: known?.rules[a.key]?.present === false,
@@ -219,7 +219,7 @@ const REMOVE_REFUSED: Record<string, string> = {
   DEFAULT: "새 세션이 쓰는 계정이라 지울 수 없어요. 위에서 다른 계정을 고른 뒤 지워 주세요.",
 };
 
-/** Agents that can take more than one account, with theirs; adding, signing in and removing one. */
+/** Agents in use that can take more than one account, with theirs; adding, signing in and removing one. */
 function agentAccounts(): AgentAccounts {
   const manage = () => {
     setFailure(() => "");
@@ -228,7 +228,7 @@ function agentAccounts(): AgentAccounts {
     return false;
   };
   return {
-    agents: (registry()?.agents ?? []).filter((a) => a.login !== null),
+    agents: (registry()?.agents ?? []).filter((a) => a.on && a.login !== null),
     label: accountLabel,
     add: (agent) => {
       if (!manage()) return;
@@ -311,6 +311,11 @@ export function openSettings(section?: string) {
         );
       },
       agents: agentModes(),
+      setMode: (agent, mode) => {
+        setFailure(() => "");
+        if (!activeHost.canNow("manage")) { setFailure(() => "설정 변경에는 완전 권한이 필요합니다."); return; }
+        changeAgent(agent, { mode }).catch((reason) => setFailure(() => ACP_UNREAD[String(reason)] ?? "저장하지 못했어요. 잠시 뒤 다시 해 주세요."));
+      },
       allowXhana: (agent) => {
         setFailure(() => "");
         allowXhanaFor(agent).catch(() => setFailure(() => "xhana 허용 규칙을 넣지 못했어요. 설정 파일이 주석 등으로 고칠 수 없는 모양일 수 있어요."));

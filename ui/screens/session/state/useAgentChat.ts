@@ -27,7 +27,7 @@ import { sessionNotices } from "../notices";
 import { toggleResetAlert, resetAsked } from "../../../shared/state/notices";
 import { setting } from "../../../shared/state/settings";
 import { errors } from "../labels";
-import { ensureRegistry, refreshRegistry, registry } from "../../../shared/state/agentRegistry";
+import { ensureRegistry, refreshRegistry, registry, usable } from "../../../shared/state/agentRegistry";
 import { EMPTY, keep, mergeLive, prepend, textCursor, trimHistory, type Held } from "./chatHistory";
 import { agentLabel, STANDALONE } from "../../../shared/state/agentLabels";
 import { useAgentTabs } from "../../../shared/state/agentTabs";
@@ -107,7 +107,7 @@ export function useAgentChat(options: AgentChatOptions) {
   let draftCounter = 0;
 
   const agents = () => registry()?.agents ?? [];
-  const agent = createMemo(() => agents().find(a => a.key === tabs.provider(options.tab())) ?? agents().find(a => a.installed) ?? agents()[0],
+  const agent = createMemo(() => agents().find(a => a.key === tabs.provider(options.tab())) ?? agents().find(usable) ?? agents()[0],
     { name: "useAgentChat.agent" });
   /** The settings the picked agent offered last, to choose from before it starts. */
   const startOptions = () => registry()?.options[agent()?.key ?? ""] ?? [];

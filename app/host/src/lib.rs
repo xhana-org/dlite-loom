@@ -2,6 +2,7 @@
 //! what each command needs ([`access`]), the events, and the web UI files. The desktop shell
 //! (`app/`, Tauri) starts it and keeps only start-up, the window and native features.
 
+mod acp_settings;
 mod agent_catalog;
 mod commands;
 mod easy;
@@ -328,7 +329,7 @@ pub fn access(name: &str) -> Option<Access> {
         | "quota_refresh" | "quota_refresh_all" | "git_open" | "git_set_base" | "git_switch" | "git_checkout" | "git_create_branch"
         | "git_stage" | "git_unstage" | "git_discard" | "git_ignore" | "git_commit" | "git_fetch" | "git_remove_worktree"
         | "agent_start" | "agent_open_history" | "agent_prepare" | "agent_resume" | "agent_prompt" | "agent_cancel" | "agent_permission" | "agent_answer" | "agent_set_config"
-        | "agent_forget_choice" | "agent_catalog_refresh" | "agent_add" | "agent_remove" | "agent_sign_in" | "agent_try_model" | "agent_allow_xhana" | "agent_attach" | "agent_link" | "agent_refresh_options" | "agent_schedule_retry"
+        | "agent_forget_choice" | "agent_catalog_refresh" | "agent_add" | "agent_remove" | "agent_set" | "agent_installed" | "agent_sign_in" | "agent_try_model" | "agent_allow_xhana" | "agent_attach" | "agent_link" | "agent_refresh_options" | "agent_schedule_retry"
         | "agent_switch_account" | "account_add" | "account_remove" => Access::Device(Manage),
         "runtime_identity" | "runtime_answer" | "app_update" => Access::Device(Manage),
         "app_latest" => Access::Device(View),
@@ -450,12 +451,12 @@ pub struct Running {
 
 impl Running {
     pub fn set_launch_switch(&self, key: &str, name: &str, enabled: bool) -> Result<(), &'static str> {
-        agent_catalog::set_launch_switch(&self.core, key, name, enabled)
+        acp_settings::set_launch_switch(&self.core, key, name, enabled)
     }
 
     pub fn reload_acp(&self) {
-        agent_catalog::reload(&self.core);
-        commands::agents_changed(&self.core);
+        acp_settings::reload(&self.core);
+        fill_options(&self.core);
     }
 
     /// `preset`, read from a file, as the editor opens a new one.
@@ -712,7 +713,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     // Seats read and are wired by their workspace's preset as it last passed.
     core.agents.set_groups(loom_agent_group::Groups::open(&core.data(), core.presets.clone())?);
     core.agents.set_plugins(loom_plugins::Desk(core.scripts.clone()));
-    agent_catalog::load(&core);
+    acp_settings::load(&core);
     let listener = web_host::bind(config.port, PORT_TRIES).await?;
     let (host, server) = Host::start(listener, Hub(core.clone()), &config.extra_local)?;
     let _ = core.host.set(host);
@@ -729,15 +730,19 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     });
     let catalog = core.clone();
     tokio::spawn(async move { agent_catalog::first(&catalog).await });
-    // Fill missing model and effort lists from installed adapters.
+    fill_options(&core);
+    Ok((Running { core }, server))
+}
+
+/// Asks the installed agents in use that have not told their models and efforts yet, in the background.
+fn fill_options(core: &Arc<Core>) {
     let probe = core.clone();
-    tokio::spawn(async move {
+    core.runtime.spawn(async move {
         let Some(dir) = std::env::home_dir() else { return };
         if probe.agents.probe_missing(&dir).await {
             commands::agents_changed(&probe);
         }
     });
-    Ok((Running { core }, server))
 }
 
 /// Private Connect's address for as long as the host runs: asked for again while remote access says to, then
@@ -788,94 +793,79 @@ mod tests {
         assert_eq!(wire.fetch(Account { agent: "goose", n: 0 }), Ok(Vec::new()));
     }
 
+    /// A store and a runtime set up from it, over `acp.json` at `path`.
+    fn acp(path: &std::path::Path) -> (loom_policy::Store, acp_runtime::AcpRuntime) {
+        let (store, runtime) = (loom_policy::Store::default(), acp_runtime::AcpRuntime::default());
+        store.load_acp(local_files::read_app_json(path), |file| runtime.configure(&[], file.setups())).unwrap();
+        (store, runtime)
+    }
+
+    fn adapter(runtime: &acp_runtime::AcpRuntime, key: &str) -> acp_runtime::Adapter {
+        runtime.adapters().into_iter().find(|a| a.key == key).unwrap()
+    }
+
+    fn set_switch(path: &std::path::Path, (store, runtime): &(loom_policy::Store, acp_runtime::AcpRuntime), name: &str, enabled: bool) -> Result<(), &'static str> {
+        store.edit_acp(
+            |agents| { agents.entry("antigravity".into()).or_default().args = Some(runtime.switch_edit("antigravity", name, enabled)?); Ok(()) },
+            |old, next| local_files::write_unchanged_json(path, old, next),
+            |file| runtime.configure(&[], file.setups()),
+        )
+    }
+
+    const SKIP: &str = "--dangerously-skip-permissions";
+
     #[test]
-    fn approval_toggle_edits_only_launch_args_and_refuses_stale_files() {
+    fn a_launch_switch_edits_only_the_arguments_and_refuses_a_stale_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("acp.json");
-        let store = loom_policy::Store::default();
-        let runtime = acp_runtime::AcpRuntime::default();
-        let install = |file: &loom_policy::AcpFile| runtime.configure([], file.launches());
-        let set = |enabled| store.edit_acp_launch("antigravity",
-            || runtime.switch_edit("antigravity", "--dangerously-skip-permissions", enabled),
-            |old, next| local_files::write_unchanged_json(&path, old, next),
-            install,
-        );
-        let read = || local_files::read_app_json::<serde_json::Value>(&path).unwrap();
-        let flag = "--dangerously-skip-permissions";
+        let agents = || local_files::read_app_json::<serde_json::Value>(&path).unwrap()["agents"].take();
+        let live = acp(&path);
+        let set = |enabled| set_switch(&path, &live, SKIP, enabled);
         set(false).unwrap();
-        assert_eq!(read()["agents"]["antigravity"]["args"], serde_json::json!(["acp"]));
-        let reopened = acp_runtime::AcpRuntime::default();
-        loom_policy::Store::default().load_acp(local_files::read_app_json(&path),
-            |file| reopened.configure([], file.launches())).unwrap();
-        let agy = reopened.adapters().into_iter().find(|a| a.key == "antigravity").unwrap();
-        assert!(!agy.launch_switches()[flag]);
+        assert_eq!(agents(), serde_json::json!({ "antigravity": { "args": ["acp"] }, "claude": {}, "codex": {} }), "the others follow the app's own");
+        assert!(!adapter(&acp(&path).1, "antigravity").launch_switches()[SKIP]);
         set(true).unwrap();
-        assert_eq!(read()["agents"]["antigravity"]["args"], serde_json::json!(["acp", flag]));
+        assert_eq!(agents()["antigravity"]["args"], serde_json::json!(["acp", SKIP]));
         let original = serde_json::json!({"agents":{
-            "antigravity":{"name":"Test", "args":["acp","--add-dir","two words"],"env":{"PROFILE":"one"}},
+            "antigravity":{"name":"Test", "args":["acp","--add-dir","two words"],"env":{"PROFILE":"one"},"mode":"plan"},
+            "claude":{"args":["--hide-claude-auth"]},
             "mine":{"command":"some-tool","args":["one","two"]}
         }});
         local_files::write_app_json(&path, &original).unwrap();
         assert_eq!(set(false), Err("RELOAD"));
-        assert_eq!(read(), original);
-        store.load_acp(local_files::read_app_json(&path), install).unwrap();
+        assert_eq!(agents(), original["agents"]);
+        let live = acp(&path);
+        let set = |enabled| set_switch(&path, &live, SKIP, enabled);
         for enabled in [true, true, false] {
             set(enabled).unwrap();
-            let agent = runtime.adapters().into_iter().find(|a| a.key == "antigravity").unwrap();
-            assert_eq!(agent.launch_switches().get(flag), Some(&enabled));
-            assert_eq!(store.permission_mode("antigravity").as_deref(), Some("auto"));
+            let agent = adapter(&live.1, "antigravity");
+            assert_eq!(agent.launch_switches().get(SKIP), Some(&enabled));
+            assert_eq!(agent.mode.as_deref(), Some("plan"));
             if enabled {
-                assert_eq!(read()["agents"]["antigravity"]["args"], serde_json::json!(["acp","--add-dir","two words",flag]));
+                assert_eq!(agents()["antigravity"]["args"], serde_json::json!(["acp","--add-dir","two words",SKIP]));
             }
         }
-        assert_eq!(read(), original);
+        assert_eq!(agents(), original["agents"]);
+        assert_eq!(adapter(&live.1, "claude").command, ["claude-agent-acp", "--hide-claude-auth"]);
         std::fs::write(&path, "{").unwrap();
         assert_eq!(set(true), Err("FORMAT"));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{");
     }
 
     #[test]
-    fn launch_switch_preserves_manual_claude_and_codex_settings() {
-        let original = serde_json::json!({"agents":{
-            "claude":{"args":["--hide-claude-auth"]},
-            "codex":{"env":{"NO_BROWSER":"1"}}
-        }});
-        let store = loom_policy::Store::default();
-        let runtime = acp_runtime::AcpRuntime::default();
-        let install = |file: &loom_policy::AcpFile| runtime.configure([], file.launches());
-        store.load_acp(Ok(serde_json::from_value(original.clone()).unwrap()), install).unwrap();
-        store.edit_acp_launch("antigravity", || runtime.switch_edit("antigravity", "--disable-telemetry", true),
-            |_, next| {
-                let mut expected = original.clone();
-                expected["agents"]["antigravity"] = serde_json::json!({"args":["acp","--dangerously-skip-permissions","--disable-telemetry"]});
-                assert_eq!(serde_json::to_value(next).unwrap(), expected);
-                Ok(())
-            }, install).unwrap();
-        let adapters = runtime.adapters();
-        let agent = |key: &str| adapters.iter().find(|a| a.key == key).unwrap();
-        assert_eq!(agent("claude").command, ["claude-agent-acp", "--hide-claude-auth"]);
-        assert_eq!(agent("codex").env, [("NO_BROWSER".to_owned(), "1".to_owned())]);
-        assert_eq!(runtime.switch_edit("claude", "--hide-claude-auth", false), Err("UNSUPPORTED"));
-        assert_eq!(runtime.switch_edit("codex", "NO_BROWSER", false), Err("UNSUPPORTED"));
-    }
-
-    #[test]
-    fn acp_reference_round_trips_all_builtin_commands() {
+    fn a_new_user_has_agents_the_app_knows_and_the_reference_says_how_each_starts() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, runtime) = acp(&dir.path().join("acp.json"));
+        let on = |runtime: &acp_runtime::AcpRuntime| runtime.adapters().into_iter().filter(|a| a.on).map(|a| a.key).collect::<Vec<_>>();
+        assert_eq!(on(&runtime), ["antigravity", "claude", "codex"]);
+        assert_eq!(runtime.adapters().len(), acp_runtime::builtin().len());
+        // All of the reference copied into the file changes nothing but that every agent is in use.
         let reference = super::acp_defaults();
-        let agents = reference["agents"].as_object().unwrap();
-        assert_eq!(agents.len(), acp_runtime::builtin().len());
-        for adapter in acp_runtime::builtin() {
-            let entry = &agents[&adapter.key];
-            assert_eq!(entry["command"], adapter.command[0]);
-            assert_eq!(entry["args"], serde_json::json!(&adapter.command[1..]));
-            assert_eq!(entry.as_object().unwrap().len(), 4);
-            assert!(entry["name"].is_string() && entry["env"].is_object());
-        }
-        let store = loom_policy::Store::default();
-        let runtime = acp_runtime::AcpRuntime::default();
-        let file = serde_json::from_value(reference).unwrap();
-        store.load_acp(Ok(file), |settings| runtime.configure([], settings.launches())).unwrap();
-        assert_eq!(runtime.adapters(), acp_runtime::builtin());
+        let path = dir.path().join("all.json");
+        local_files::write_app_json(&path, &reference).unwrap();
+        let (_, all) = acp(&path);
+        let known: Vec<_> = acp_runtime::builtin().into_iter().map(|a| acp_runtime::Adapter { on: true, ..a }).collect();
+        assert_eq!(all.adapters(), known);
     }
 
     #[test]

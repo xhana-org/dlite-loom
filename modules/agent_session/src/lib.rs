@@ -286,8 +286,8 @@ impl From<&ConfigOption<'_>> for OptionInfo {
 
 /// What is kept about each agent's settings, by agent key: what its last session reported, the
 /// efforts of each model it was on when it did (an agent tells them for that model alone), and the
-/// values the user typed in that the agent took though it does not list them (by option id), and
-/// what it can do, as its last connection said.
+/// values the user typed in that the agent took though it does not list them (by option id),
+/// what it can do, as its last connection said, and when the app last installed or updated it.
 #[derive(Default, Serialize, Deserialize)]
 struct Remembered {
     #[serde(default)]
@@ -298,6 +298,9 @@ struct Remembered {
     custom: BTreeMap<String, BTreeMap<String, Vec<String>>>,
     #[serde(default)]
     capabilities: BTreeMap<String, AgentCapabilities>,
+    /// Unix milliseconds.
+    #[serde(default)]
+    updated: BTreeMap<String, i64>,
 }
 
 /// Each agent's settings, for picking before a session opens and for keeping typed-in values.
@@ -409,6 +412,12 @@ impl Cache {
         }
         self.write(&saved);
         true
+    }
+
+    fn updated(&self, agent: &str) {
+        let mut saved = lock(&self.saved);
+        saved.updated.insert(agent.to_owned(), now_ms() as i64);
+        self.write(&saved);
     }
 
     /// What `agent` can do; None before the app has connected to it.
@@ -593,13 +602,13 @@ where
     }
 
     /// Every agent the app can start, as this computer has it now, the runtime's first ones first:
-    /// the one list of agents and their accounts, which every reader takes from.
+    /// the one list of agents and their accounts, which every reader takes from. Made at each read of
+    /// what the user set (the runtime is set up from it), the accounts' folders and what was kept here.
     pub fn providers(&self) -> Vec<Provider> {
-        let store = loom_policy::store();
         let kept = AppData(self.root.clone()).accounts();
+        let updated = lock(&self.cache.saved).updated.clone();
         self.runtime.providers().map(|p: Provider| Provider {
-            on: store.on(&p.key).unwrap_or(p.on),
-            updated: store.updated(&p.key),
+            updated: updated.get(&p.key).copied(),
             accounts: std::iter::once(0).chain(kept.iter().filter(|a| p.login.is_some() && a.agent == p.key).map(|a| a.n)).collect(),
             ..p
         }).collect()
@@ -616,14 +625,19 @@ where
             .flat_map(|p| p.accounts.into_iter().map(move |n| Account { agent: p.key.clone(), n })).collect()
     }
 
-    /// Notify when agent visibility, update times or last-used choices change.
+    /// The app ran `agent`'s install line to its end.
+    pub fn installed(&self, agent: &str) {
+        self.cache.updated(agent);
+        self.used(true);
+    }
+
+    /// Runs `changed` when what the user set of the agents changes, and when what is kept here of them does.
     pub fn watch_agents(&self, changed: impl Fn() + Send + Sync + 'static) {
         let changed: AgentsChanged = Arc::new(changed);
         *lock(&self.agents_changed) = Some(changed.clone());
         let seen = Mutex::new(None);
         loom_policy::store().subscribe(move |_| {
-            let values = loom_policy::store().view().values;
-            let now = [loom_policy::AGENTS_SHOWN, loom_policy::AGENTS_UPDATED].map(|key| values.get(key).cloned());
+            let now = loom_policy::store().with_acp(Clone::clone);
             let before = lock(&seen).replace(now.clone());
             if before.is_some_and(|before| before != now) {
                 changed();
@@ -677,22 +691,30 @@ where
         }).collect()
     }
 
-    /// What the user last used, models of agents the app does not run left out.
+    /// What the user last used, models of agents not in use left out.
     pub fn last_used(&self) -> LastUsed {
         let used = self.recent.used();
-        LastUsed { models: self.model_keys(&self.known_keys(&used.models)), role: used.role }
+        LastUsed { models: self.model_keys(&self.in_use(&used.models)), role: used.role }
     }
 
     /// The model a session of a role that prefers `role` opens on, or a question for one starts at:
     /// [`recent::pick`]. None when there is none to go by.
     pub fn pick_model(&self, role: &[String]) -> Option<ModelKey> {
-        let (recent, role) = (self.known_keys(&self.recent.used().models), self.known_keys(role));
+        let (recent, role) = (self.in_use(&self.recent.used().models), self.known_keys(role));
         self.model_keys(std::slice::from_ref(recent::pick(&recent, &role)?)).pop()
     }
 
     fn known_keys(&self, keys: &[String]) -> Vec<String> {
         let options = self.cached_options();
         keys.iter().filter(|key| self.split_key(key.trim(), &options).is_some()).cloned().collect()
+    }
+
+    /// Those of `keys` on an agent the user has in use.
+    fn in_use(&self, keys: &[String]) -> Vec<String> {
+        let on: Vec<String> = self.runtime.providers::<Vec<u8>>().filter(|p| p.on).map(|p| p.key).collect();
+        let mut keys = self.known_keys(keys);
+        keys.retain(|key| on.iter().any(|agent| key.trim().split_once('/').is_some_and(|(of, _)| of == agent)));
+        keys
     }
 
     /// Tells the app when `news`.
@@ -759,7 +781,7 @@ where
         Ok(on)
     }
 
-    /// Probes every installed agent, concurrently, to refresh their cached options; true
+    /// Probes every installed agent in use, concurrently, to refresh their cached options; true
     /// when any changed.
     pub async fn probe_installed(&self, directory: &Path) -> bool {
         self.probe(directory, false).await
@@ -774,7 +796,7 @@ where
             let saved = lock(&self.cache.saved);
             saved.options.get(agent).is_none_or(Vec::is_empty) || !saved.capabilities.contains_key(agent)
         };
-        let tasks: Vec<_> = self.providers().into_iter().filter(|p| p.installed &&
+        let tasks: Vec<_> = self.providers().into_iter().filter(|p| p.on && p.installed &&
             (!missing_only || missing(&p.key))
         ).map(|p| {
             self.rt.spawn(probe_one(self.runtime.clone(), self.cache.clone(), p.key, directory.to_path_buf()))
@@ -2450,21 +2472,22 @@ where
         i.save_meta();
     });
     drop(instructions);
-    // The permission mode the user set for this agent (policy), unless the session's own
-    // settings name a mode. Applied each time a session opens and never kept in its meta, so a
-    // changed policy reaches the next opening. The app's own roles have one of theirs instead.
+    // The mode this agent's sessions open in, unless the session's own settings name one. Applied each
+    // time a session opens and never kept in its meta, so a changed one reaches the next opening. The
+    // app's own roles have one of theirs instead.
     let builtin = shared.with(generation, |i| i.meta.seat.as_ref().is_some_and(Seat::is_builtin))?;
-    let policy_mode = shared.with(generation, |i| {
+    let set = runtime.providers::<Vec<u8>>().find(|p| p.key == agent).and_then(|p| p.mode);
+    let opening_mode = shared.with(generation, |i| {
         let mode = i.options.iter().find(|o| o.category.as_deref() == Some(MODE))?;
         let named = settings.iter().any(|s| s.option == MODE || s.option == mode.id);
         let wanted = if builtin {
             ASKING_MODES.iter().find(|m| mode.choices.iter().any(|c| c.value == **m)).map(|m| (*m).to_owned())
         } else {
-            loom_policy::store().permission_mode(&agent)
+            set
         }.filter(|_| !named)?;
         (mode.current != OptionValue::Choice(wanted.clone())).then(|| (mode.id.clone(), wanted))
     }).flatten();
-    if let Some((id, wanted)) = policy_mode
+    if let Some((id, wanted)) = opening_mode
         && let Err(error) = handle.set_option(&id, ConfigValue::Choice(&wanted)).await
     {
         if builtin {

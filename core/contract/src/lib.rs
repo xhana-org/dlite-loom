@@ -1,13 +1,17 @@
 #![no_std]
 
-/// Local changes to one ACP launch definition. Owner: agent_session.
-pub struct AcpLaunch<'a, S, Env> {
+/// What the user set of one agent in use (`acp.json`); None keeps the app's own. Owner: agent_session.
+pub struct AgentSetup<'a, S, Env> {
     pub key: &'a str,
+    /// False turns it off and keeps the rest. An agent with no setup is off too.
+    pub enabled: bool,
     pub name: Option<&'a str>,
     pub command: Option<&'a str>,
     /// None keeps the base arguments. An empty slice removes them.
     pub args: Option<&'a [S]>,
     pub env: Env,
+    /// The mode its sessions open in, a value of its own `mode` option. Empty: the one it starts in by itself.
+    pub mode: Option<&'a str>,
 }
 
 /// Owner: file_watch. Paths are relative to the watched directory. None requests a rescan.
@@ -379,15 +383,18 @@ pub struct Provider<S, Numbers> {
     pub key: S,
     /// Product name; a proper noun, so it is not translated.
     pub name: S,
-    /// Removable from the agent catalog.
+    /// The app has nothing of its own on it: the user added it and can take it away.
     pub custom: bool,
     /// The line that installs it, whether that line updates one installed, and when the app last ran
     /// it to its end (Unix milliseconds).
     pub install: Option<&'static str>,
     pub updates: bool,
     pub updated: Option<i64>,
-    /// Whether the user has it on: as they set it, else as the table does.
+    /// Whether the user has it in use. What is off is offered nowhere and asked nothing; a session or a
+    /// preset that names it goes on.
     pub on: bool,
+    /// The mode its sessions open in (its permission mode). None: the one it starts in by itself.
+    pub mode: Option<S>,
     /// Whether the adapter is installed on this host.
     pub installed: bool,
     /// The command line that signs in to an account of it. None: it has its own sign-in only.

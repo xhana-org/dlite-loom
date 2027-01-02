@@ -48,9 +48,9 @@ test("parseCount takes whole numbers within limits", () => {
 
 const settings = (over) => ({
   values: { "chat.historyLines": 5000, "usage.showUsed": false, "usage.autoPoll": true }, rules: [], problem: null,
-  failure: "", save() {}, close() {}, agents: [], allowXhana() {}, accounts: { agents: [], add() {}, login() {}, arming: null, arm() {}, remove() {} }, providers: providers(), notify: notify(), devices: { desktop: false, list: [], setScope() {}, release() {}, connect() {} }, cache: null, app: null, ...over,
+  failure: "", save() {}, close() {}, agents: [], setMode() {}, allowXhana() {}, accounts: { agents: [], add() {}, login() {}, arming: null, arm() {}, remove() {} }, providers: providers(), notify: notify(), devices: { desktop: false, list: [], setScope() {}, release() {}, connect() {} }, cache: null, app: null, ...over,
 });
-const providers = (over) => ({ list: [], query: "", find() {}, more: false, setMore() {}, reloading: false, reload() {}, open: null, refreshing: null, asking: null, select() {}, refresh() {}, install() {}, installNeed() {}, connect() {}, connectLine() {}, signIn() {}, openPage() {}, remove() {}, addModel() {}, forget() {}, ...over });
+const providers = (over) => ({ list: [], query: "", find() {}, more: false, setMore() {}, reloading: false, reload() {}, open: null, refreshing: null, asking: null, select() {}, refresh() {}, install() {}, installNeed() {}, connect() {}, disconnect() {}, connectLine() {}, signIn() {}, openPage() {}, remove() {}, addModel() {}, forget() {}, ...over });
 const notify = (over) => ({ desktop: false, support: "ok", subscribed: false, busy: false, result: "", waiting: 0, toggle() {}, test() {}, ...over });
 
 test("the cache is cleared with one button, which says what stays", () => {
@@ -351,33 +351,29 @@ test("local ACP controls open and reload the file and show invalid settings", ()
   const group = (acp) => buildSettingsDialog(settings({ acp })).sections
     .find((s) => s.id === "agents")?.groups.find((g) => g.id === "acp");
   assert.equal(group(undefined), undefined);
-  const { items } = group({ problem: "COMMAND", defaults: () => calls.push("defaults"), edit: () => calls.push("open"), reload: () => calls.push("read") });
+  const { items } = group({ problem: "VALUE", defaults: () => calls.push("defaults"), edit: () => calls.push("open"), reload: () => calls.push("read") });
   for (const button of items.find((i) => i.kind === "actions").buttons) button.run();
   assert.deepEqual(calls, ["defaults", "open", "read"]);
-  assert.match(items.find((i) => i.id === "acp-error").text, /command/);
+  assert.match(items.find((i) => i.id === "acp-error").text, /실행 파일/);
 });
 
 test("each installed agent picks its default session mode from its own modes", () => {
   const saved = [];
-  const rule = { key: "agents.permissionMode", kind: "perAgent", default: { antigravity: "auto" } };
   const agents = [
-    { key: "antigravity", name: "Antigravity", modes: [{ value: "default", name: "Default" }, { value: "auto", name: "Auto", description: "Approve edits" }] },
-    { key: "codex", name: "Codex", modes: [] },
+    { key: "antigravity", name: "Antigravity", mode: "auto", modes: [{ value: "default", name: "Default" }, { value: "auto", name: "Auto", description: "Approve edits" }] },
+    { key: "codex", name: "Codex", mode: "agent", modes: [] },
   ];
-  const group = (over) => buildSettingsDialog(settings({
-    rules: [rule], agents, values: { "agents.permissionMode": { antigravity: "auto", codex: "agent" } },
-    save: (key, value) => saved.push([key, value]), ...over,
-  })).sections.find((s) => s.id === "agents")?.groups.find((g) => g.id === "modes");
+  const group = (over) => buildSettingsDialog(settings({ agents, setMode: (agent, mode) => saved.push([agent, mode]), ...over })).sections.find((s) => s.id === "agents")?.groups.find((g) => g.id === "modes");
   const [agy, codex] = group().items;
   assert.equal(agy.kind, "select");
   assert.deepEqual(agy.options.map((o) => o.value), ["", "default", "auto"]);
   assert.equal(agy.value, "auto");
   agy.pick("");
-  assert.deepEqual(saved, [["agents.permissionMode", { antigravity: "" }]]);
+  assert.deepEqual(saved, [["antigravity", ""]]);
   // Modes not known yet: the value it has is still shown.
   assert.deepEqual(codex.options.map((o) => o.value), ["", "agent"]);
-  // Before the backend's rules arrive there is no section.
-  assert.equal(group({ rules: [] }), undefined);
+  // With no agent to offer there is no section.
+  assert.equal(group({ agents: [] }), undefined);
 });
 
 test("local launch settings show raw switches per adapter and leave Plan selected", () => {
@@ -386,14 +382,12 @@ test("local launch settings show raw switches per adapter and leave Plan selecte
   const groups = (local) => buildSettingsDialog(settings({
     acp: local,
     agents: [
-      { key: "antigravity", name: "Antigravity", launchSwitches: { "--dangerously-skip-permissions": false, "--disable-telemetry": true }, modes: [{ value: "plan", name: "Plan" }] },
-      { key: "claude", name: "Claude", modes: [] },
-      { key: "codex", name: "Codex", modes: [] },
-      { key: "custom", name: "Custom", modes: [] },
+      { key: "antigravity", name: "Antigravity", mode: "plan", launchSwitches: { "--dangerously-skip-permissions": false, "--disable-telemetry": true }, modes: [{ value: "plan", name: "Plan" }] },
+      { key: "claude", name: "Claude", mode: "", modes: [] },
+      { key: "codex", name: "Codex", mode: "", modes: [] },
+      { key: "custom", name: "Custom", mode: "", modes: [] },
     ],
-    rules: [{ key: "agents.permissionMode", kind: "perAgent", default: {} }],
-    values: { "agents.permissionMode": { antigravity: "plan" } },
-    save: () => assert.fail("must not save a mode"),
+    setMode: () => assert.fail("must not save a mode"),
   })).sections.find((s) => s.id === "agents").groups;
   const launches = (local) => groups(local).filter((g) => g.id.startsWith("launch:"));
   assert.deepEqual(launches(undefined), []);
@@ -413,9 +407,8 @@ test("local launch settings show raw switches per adapter and leave Plan selecte
 
 test("an agent whose rules file lacks the xhana rule has a separate rule action", () => {
   const allowed = [];
-  const rule = { key: "agents.permissionMode", kind: "perAgent", default: {} };
-  const agents = [{ key: "antigravity", name: "Antigravity", modes: [], xhanaMissing: true }, { key: "codex", name: "Codex", modes: [], xhanaMissing: false }];
-  const items = buildSettingsDialog(settings({ rules: [rule], agents, allowXhana: (agent) => allowed.push(agent) }))
+  const agents = [{ key: "antigravity", name: "Antigravity", mode: "", modes: [], xhanaMissing: true }, { key: "codex", name: "Codex", mode: "", modes: [], xhanaMissing: false }];
+  const items = buildSettingsDialog(settings({ agents, allowXhana: (agent) => allowed.push(agent) }))
     .sections.find((s) => s.id === "agents").groups.find((g) => g.id === "xhana").items;
   assert.deepEqual(items.map((i) => i.id), ["xhana-actions:antigravity"]);
   items[0].buttons[0].run();
@@ -443,8 +436,8 @@ test("the xhana rule offer shows the file and the rule, and says why it could no
 test("each agent that takes more accounts picks the one new sessions use, and adds, signs in to or removes them", () => {
   const saved = [];
   const ran = [];
-  const rule = { key: "agents.account", kind: "perAgent", default: {} };
-  const limitRule = { key: "agents.relayTarget", kind: "perAgent", default: {} };
+  const rule = { key: "agents.account", kind: "perAgent" };
+  const limitRule = { key: "agents.relayTarget", kind: "perAgent" };
   const relayPicks = [];
   const accounts = {
     agents: [{ key: "claude", name: "Claude", accounts: [0, 1] }, { key: "codex", name: "Codex", accounts: [0] }],
@@ -522,7 +515,7 @@ test("the agents tab is one list: what can be used, what is here, and the rest f
     entry("amp", { ...unlisted, page: "https://amp" }),
   ];
   const record = (name) => (...args) => ran.push([name, ...args]);
-  const ctx = (over) => providers({ list, ...Object.fromEntries(["find", "setMore", "reload", "select", "refresh", "install", "installNeed", "connect", "connectLine", "signIn", "openPage",
+  const ctx = (over) => providers({ list, ...Object.fromEntries(["find", "setMore", "reload", "select", "refresh", "install", "installNeed", "connect", "disconnect", "connectLine", "signIn", "openPage",
     "remove", "addModel", "forget"].map((name) => [name, record(name)])), ...over });
   const sectionOf = (p) => buildSettingsDialog(settings({ providers: p })).sections.find((s) => s.id === "agents");
   const groupsOf = (p) => sectionOf(p).groups;
@@ -566,29 +559,42 @@ test("the agents tab is one list: what can be used, what is here, and the rest f
   assert.equal(head.provider, "claude");
   head.back();
   assert.deepEqual(head.actions.map((b) => b.id), ["provider-refresh:claude"], "a provider the app supports cannot go");
-  assert.deepEqual(head.items.map((i) => [i.label, i.text, i.action.label]), [["업데이트", "3일 전 업데이트", "업데이트"]]);
+  const [on, ...state] = head.items;
+  assert.deepEqual([on.kind, on.checked], ["switch", true]);
+  on.toggle(false);
+  assert.deepEqual(state.map((i) => [i.label, i.text, i.action.label]), [["업데이트", "3일 전 업데이트", "업데이트"]]);
   assert.deepEqual(models.items.map((i) => [i.id, i.kind, i.action?.id]), [
     ["model:claude/opus", "note", undefined], ["model:claude/mine", "note", "model-forget:claude/mine"], ["model-add:claude", "text", undefined],
   ]);
   models.items[1].action.run();
   models.items[2].save("sonnet");
-  assert.deepEqual(ran.splice(0), [["select", null], ["forget", "claude", "mine"], ["addModel", "claude", "sonnet"]]);
+  assert.deepEqual(ran.splice(0), [["select", null], ["disconnect", "claude"], ["forget", "claude", "mine"], ["addModel", "claude", "sonnet"]]);
   // Asking: the field waits, its button says so.
   const waiting = groupsOf(ctx({ open: "claude", asking: "sonnet" }))[1].items.at(-1);
   assert.deepEqual([waiting.disabled, waiting.submit], [true, "확인 중…"]);
-  // One the user connected can go; one not installed has no models card.
+  // One the user added can go; one not installed has no models card.
   const own = groupsOf(ctx({ open: "omp" }))[0];
-  assert.deepEqual([own.actions.map((b) => b.id), own.items.length], [["provider-refresh:omp", "provider-remove:omp"], 0]);
+  assert.deepEqual([own.actions.map((b) => b.id), own.items.length], [["provider-refresh:omp", "provider-remove:omp"], 1]);
   own.actions[1].run();
   assert.deepEqual(ran.splice(0), [["remove", "omp"]]);
-  assert.deepEqual(groupsOf(ctx({ open: "codex" }))[0].items.map((i) => [i.label, i.text, i.action.label]), [["상태", "로그인 필요", "로그인"]]);
+  // Turned off, it stands with what it takes to turn it on again; the user's own can still be opened and taken away.
+  const turnedOff = { connected: false, here: true };
+  assert.deepEqual(one(turnedOff), ["none", "이 컴퓨터에 있음", "연결"]);
+  const offCtx = (over) => ctx({ list: [entry("omp", { ...turnedOff, install: null, updates: false, custom: true }), entry("claude", turnedOff)], ...over });
+  for (const item of groupsOf(offCtx())[1].items) item.run();
+  const offDetail = groupsOf(offCtx({ open: "omp" }));
+  assert.deepEqual([offDetail.length, offDetail[0].items.length, offDetail[0].items[0].checked, offDetail[0].actions.map((b) => b.id)], [1, 1, false, ["provider-remove:omp"]]);
+  offDetail[0].items[0].toggle(true);
+  assert.deepEqual(ran.splice(0), [["select", "omp"], ["connect", "claude"], ["connect", "omp"]]);
+  assert.deepEqual(one({ ...off, install: null, custom: true }), ["none", "실행 파일 없음", "다시 연결"]);
+  assert.deepEqual(groupsOf(ctx({ open: "codex" }))[0].items.slice(1).map((i) => [i.label, i.text, i.action.label]), [["상태", "로그인 필요", "로그인"]]);
   assert.deepEqual(groupsOf(ctx({ open: "kimi" })).map((g) => g.id), ["provider:kimi"]);
   // One way to sign in is taken at once; of more, the user picks in the detail.
   const ways = [{ id: "a", name: "A", description: "first" }, { id: "b", name: "B", description: null }];
   const signed = (signIns, over) => groupsOf(ctx({ list: [entry("cline", { trouble: "signed_out", signIns })], ...over }));
   signed(ways.slice(1))[1].items[0].action.run();
   signed(ways)[1].items[0].action.run();
-  const choice = signed(ways, { open: "cline" })[0].items;
+  const choice = signed(ways, { open: "cline" })[0].items.slice(1);
   assert.deepEqual(choice.map((i) => [i.label, i.hint, i.action?.label]), [["상태", undefined, undefined], ["A", "first", "로그인"], ["B", undefined, "로그인"]]);
   choice[2].action.run();
   assert.deepEqual(ran.splice(0), [["signIn", "cline", "b"], ["select", "cline"], ["signIn", "cline", "b"]]);
