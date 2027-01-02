@@ -17,9 +17,19 @@ export const toolbar = style({
   display: "flex",
   alignItems: "center",
   gap: space[2],
-  padding: `${space[2.5]} ${space[3]} 0`,
+  minHeight: `calc(${size[9]} + ${space[2]} * 2)`,
+  padding: `${space[2]} ${space[3]}`,
   pointerEvents: "none",
   "@media": {
+    [responsive.expanded]: {
+      transition: `padding-inline-start ${motion.duration.base} ${motion.ease.out}`,
+      selectors: {
+        // Make room for the floating sidebar reveal button (size[8] at left space[3]) on the same row.
+        "[data-sidebar=collapsed] &": {
+          paddingInlineStart: `calc(${space[3]} + ${size[8]} + ${space[2]})`,
+        },
+      },
+    },
     [responsive.medium]: {
       paddingInlineStart: `calc(${size[12]} + ${space[3]} + ${space[2.5]})`,
     },

@@ -64,7 +64,7 @@ export const drawerTrigger = style({
 });
 export const sidebarReveal = style({
   position: "absolute",
-  top: `calc(${space[3]} + ${space[3]} + var(${triggerInset}, 0px))`,
+  top: `calc(${space[2]} + (${size[9]} - ${size[8]}) / 2 + var(${triggerInset}, 0px))`,
   left: space[3],
   zIndex: zIndex.above,
   display: "grid",
@@ -80,9 +80,6 @@ export const sidebarReveal = style({
   transform: `translateX(calc(-1 * ${space[2]})) scale(0.92)`,
   transition: `opacity ${motion.duration.fast} ${motion.ease.out}, transform ${motion.duration.base} ${motion.ease.out}, background-color ${motion.duration.fast} ${motion.ease.standard}, color ${motion.duration.fast} ${motion.ease.standard}, visibility 0s linear ${motion.duration.base}`,
   selectors: {
-    "&[data-desktop]": {
-      top: `calc(${space[3]} + ${space[1]} + var(${triggerInset}, 0px))`,
-    },
     "&[data-visible]": {
       opacity: 1,
       visibility: "visible",
