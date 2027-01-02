@@ -15,9 +15,8 @@ pub(crate) enum Entry {
     Document { path: String, description: String },
     /// A document that comes with this one.
     Included { path: String, description: String },
-    /// A peer this node talks to and may open, with the models the user picked for it and the language and format
-    /// this node writes in.
-    Peer { path: String, description: String, models: Vec<ModelPref>, lang: String, format: String },
+    /// A peer this node talks to and may open, with the models the user picked for it.
+    Peer { path: String, description: String, models: Vec<ModelPref> },
     Instruction(String),
 }
 
@@ -44,6 +43,7 @@ pub(crate) struct Slots {
     pub(crate) docs: Vec<Listed>,
     pub(crate) commands: Vec<Listed>,
     pub(crate) plugins: Vec<Listed>,
+    pub(crate) roles: Vec<Listed>,
     pub(crate) communication: Vec<Listed>,
     pub(crate) instructions: Vec<Listed>,
 }
@@ -94,8 +94,16 @@ pub(crate) fn collect(p: &Preset, node: &Node, out: &mut Output) -> Slots {
             continue;
         };
         if rules.link_of(p, e) == Some(Link::Talk) {
-            slots.communication.push(Listed::of(talk(p, node, &peer), &peer));
+            slots.roles.push(Listed::of(talk(p, &peer), &peer));
         }
+    }
+    // How this node writes to every peer: one language and one format, said once.
+    if !slots.roles.is_empty() {
+        let lang = message_language(node);
+        if !lang.is_empty() {
+            slots.communication.push(Listed::bare(Entry::Instruction(format!("lang: {lang}")), None));
+        }
+        slots.communication.push(Listed::bare(Entry::Instruction(format!("format: {}", message_format(p, node))), None));
     }
     for (i, item) in node.stack().iter().enumerate() {
         if p.node(item).is_none() {
@@ -120,13 +128,11 @@ pub(crate) fn collect(p: &Preset, node: &Node, out: &mut Output) -> Slots {
     slots
 }
 
-fn talk(p: &Preset, node: &Node, peer: &Node) -> Entry {
+fn talk(p: &Preset, peer: &Node) -> Entry {
     Entry::Peer {
         path: peer.path.clone(),
         description: peer.description().baked().trim().to_owned(),
         models: models(p, peer),
-        lang: message_language(node).to_owned(),
-        format: message_format(p, node),
     }
 }
 

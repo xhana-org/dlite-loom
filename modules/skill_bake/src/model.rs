@@ -93,12 +93,13 @@ pub enum AutoSlot {
     Docs,
     Commands,
     Plugins,
+    Roles,
     Communication,
     Instructions,
 }
 
 impl AutoSlot {
-    pub(crate) const ALL: [Self; 6] = [Self::Skills, Self::Docs, Self::Commands, Self::Plugins, Self::Communication, Self::Instructions];
+    pub(crate) const ALL: [Self; 7] = [Self::Skills, Self::Docs, Self::Commands, Self::Plugins, Self::Roles, Self::Communication, Self::Instructions];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -106,6 +107,7 @@ impl AutoSlot {
             Self::Docs => "docs",
             Self::Commands => "commands",
             Self::Plugins => "plugins",
+            Self::Roles => "roles",
             Self::Communication => "communication",
             Self::Instructions => "instructions",
         }

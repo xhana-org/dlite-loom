@@ -2,13 +2,13 @@ import { call } from "./host";
 
 /** Node kinds, as skill_bake names them. A command (`CommandDoc`) and a plugin (`PluginDoc`) are pages, never cards. */
 export type Kind = "Entry" | "Role" | "Skill" | "Docs" | "CommandDoc" | "PluginDoc" | "Command" | "Plugin" | "Model";
-export type AutoSlot = "skills" | "docs" | "commands" | "plugins" | "communication" | "instructions";
+export type AutoSlot = "skills" | "docs" | "commands" | "plugins" | "roles" | "communication" | "instructions";
 /** A translatable field: `text` is the truth, as the user wrote it; `en`, filled by the translate step, is what bakes when present. */
 export type Words = { text: string; en?: string };
 /** Text the user writes: a title (none for a bare body) and a body, both words. */
 export type TextBlock = { title?: Words; body?: Words };
 /** What the graph fills in at the end of a document, in this order. */
-export const AUTO_SLOTS: readonly AutoSlot[] = ["skills", "docs", "commands", "plugins", "communication", "instructions"];
+export const AUTO_SLOTS: readonly AutoSlot[] = ["skills", "docs", "commands", "plugins", "roles", "communication", "instructions"];
 
 /** A place on the canvas, in whole units. A node only stacked on others has none: it sits under its host. */
 export type Position = [number, number];

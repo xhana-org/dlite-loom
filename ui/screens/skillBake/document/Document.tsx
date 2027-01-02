@@ -3,6 +3,7 @@ import type { JSX } from "@solidjs/web";
 import GripVertical from "@lucide/solid/icons/grip-vertical";
 import BookOpen from "@lucide/solid/icons/book-open";
 import MessagesSquare from "@lucide/solid/icons/messages-square";
+import Users from "@lucide/solid/icons/users";
 import ListChecks from "@lucide/solid/icons/list-checks";
 import Sparkles from "@lucide/solid/icons/sparkles";
 import Terminal from "@lucide/solid/icons/terminal";
@@ -32,6 +33,7 @@ const slotLabels: Record<AutoSlot, string> = {
   docs: "참조 문서",
   commands: "CLI 명령",
   plugins: "플러그인",
+  roles: "연결된 역할",
   communication: "통신",
   instructions: "기능 스택",
 };
@@ -41,6 +43,7 @@ const slotIcons: Record<AutoSlot, () => JSX.Element> = {
   docs: () => <BookOpen />,
   commands: () => <Terminal />,
   plugins: () => <Puzzle />,
+  roles: () => <Users />,
   communication: () => <MessagesSquare />,
   instructions: () => <ListChecks />,
 };

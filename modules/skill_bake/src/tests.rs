@@ -240,16 +240,19 @@ fn communication_carries_the_senders_own_language_and_format() {
     let worker = bake(&p, "roles.worker");
     let talk = texts(&worker, "communication");
     let files = std::path::Path::new("messages").join("*.md").display().to_string();
-    assert!(talk.contains(&format!("- roles.lead\n  - lang: Japanese\n  - format: `{files}`")), "{talk}");
-    assert!(!talk.contains("Korean"), "a peer's language is not the writer's: {talk}");
+    assert_eq!(talk, format!("- lang: Japanese\n- format: `{files}`"), "said once, not per peer");
+    let peers = texts(&worker, "roles");
+    assert!(peers.contains("- roles.lead") && !peers.contains("lang:") && !peers.contains("format:"), "{peers}");
     let rules = texts(&worker, "instructions");
     assert!(rules.contains("- Think in English."), "{rules}");
     assert!(!rules.contains("Japanese") && !rules.contains("messages"), "languages and formats live in communication only: {rules}");
-    // One language for every peer; a node without one writes no language line.
-    let talk = texts(&bake(&p, "roles.lead"), "communication");
-    assert!(talk.contains("- roles.worker\n  - lang: Korean") && talk.contains("- roles.other\n  - lang: Korean"), "{talk}");
+    // One line for every peer; a node without a language writes no language line.
+    let lead = bake(&p, "roles.lead");
+    assert_eq!(texts(&lead, "communication").matches("lang: Korean").count(), 1);
+    let peers = texts(&lead, "roles");
+    assert!(peers.contains("- roles.worker") && peers.contains("- roles.other"), "{peers}");
     let talk = texts(&bake(&p, "roles.other"), "communication");
-    assert!(talk.contains("- roles.lead\n  - format:") && !talk.contains("lang:"), "{talk}");
+    assert!(talk.starts_with("- format:") && !talk.contains("lang:"), "{talk}");
 }
 
 #[test]

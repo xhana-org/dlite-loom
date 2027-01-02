@@ -7,6 +7,7 @@ import * as css from "./ScreenPager.css";
 type Dir = -1 | 0 | 1;
 
 const HOLD_REPEAT_MS = 450;
+const SNAP_MS = 270;
 
 function wrapIndex(index: number, count: number): number {
   if (count <= 0) return 0;
@@ -14,27 +15,31 @@ function wrapIndex(index: number, count: number): number {
 }
 
 /**
- * Circular list-driven center joystick (`<  ㅁ  >`) placed at the bottom of the sidebar.
- * Pulling the handle left/right or clicking the chevrons wraps through `SCREENS`,
- * holding past the threshold repeats on an interval, and releasing springs the handle back to center.
+ * Circular list-driven center Gravity Snap joystick (`<  ·  >`) placed at the bottom of the sidebar.
+ * Idle stays visually empty; hovering reveals a quiet magnetic orb, pulling stretches it with a
+ * 1px tension tether, and crossing the threshold snaps the orb into the target chevron.
  */
 export function ScreenPager(props: {
   screen: Screen;
   select: (screen: Screen) => void;
 }) {
   let trackEl!: HTMLDivElement;
-  let handleEl!: HTMLSpanElement;
+  let fieldEl!: HTMLSpanElement;
   const [dragging, setDragging] = createSignal(false);
   const [pullDir, setPullDir] = createSignal<Dir>(0);
+  const [armed, setArmed] = createSignal(false);
 
   // Live drag state outside signals to avoid batched signal re-reads (UI 4-2).
   let activePointer: number | null = null;
   let originX = 0;
+  let lastClamped = 0;
   let maxPull = 0;
   let dragIndex = 0;
   let repeatDir: Dir = 0;
   let repeatTimer: number | undefined;
+  let snapTimer: number | undefined;
   let lastDir: Dir = 0;
+  let lastArmed = false;
 
   function stopRepeat() {
     if (repeatTimer !== undefined) {
@@ -44,7 +49,18 @@ export function ScreenPager(props: {
     repeatDir = 0;
   }
 
-  onSettled(() => stopRepeat);
+  function clearSnap() {
+    if (snapTimer !== undefined) {
+      window.clearTimeout(snapTimer);
+      snapTimer = undefined;
+    }
+    if (trackEl) delete trackEl.dataset.snap;
+  }
+
+  onSettled(() => () => {
+    stopRepeat();
+    clearSnap();
+  });
 
   const activeIndex = createMemo(() => {
     const idx = SCREENS.findIndex(item => item.id === props.screen);
@@ -63,8 +79,26 @@ export function ScreenPager(props: {
     return next ? `다음 화면: ${next.label}` : "다음 화면 없음";
   };
 
-  function setOffset(px: number) {
-    handleEl?.style.setProperty("--joy-x", `${px.toFixed(1)}px`);
+  function setFieldState(px: number, mag: number) {
+    lastClamped = px;
+    if (!fieldEl) return;
+    fieldEl.style.setProperty("--joy-x", `${px.toFixed(1)}px`);
+    fieldEl.style.setProperty("--joy-dist", `${Math.abs(px).toFixed(1)}px`);
+    fieldEl.style.setProperty("--joy-mag", mag.toFixed(3));
+  }
+
+  function fireSnap(dir: -1 | 1, fromPx = lastClamped) {
+    if (!trackEl) return;
+    if (snapTimer !== undefined) window.clearTimeout(snapTimer);
+    fieldEl?.style.setProperty("--snap-from", `${fromPx.toFixed(1)}px`);
+    delete trackEl.dataset.snap;
+    // Force reflow so consecutive snaps in the same direction restart cleanly.
+    void trackEl.offsetWidth;
+    trackEl.dataset.snap = String(dir);
+    snapTimer = window.setTimeout(() => {
+      snapTimer = undefined;
+      if (trackEl) delete trackEl.dataset.snap;
+    }, SNAP_MS);
   }
 
   function updatePullDir(dir: Dir) {
@@ -73,25 +107,38 @@ export function ScreenPager(props: {
     setPullDir(() => dir);
   }
 
+  function updateArmed(next: boolean) {
+    if (lastArmed === next) return;
+    lastArmed = next;
+    setArmed(() => next);
+  }
+
   function stepBy(delta: -1 | 1) {
     if (!canCycle) return;
     const target = SCREENS[wrapIndex(activeIndex() + delta, SCREENS.length)];
-    if (target) props.select(target.id);
+    if (target) {
+      fireSnap(delta, 0);
+      props.select(target.id);
+    }
   }
 
   function stepDrag(dir: -1 | 1) {
     dragIndex = wrapIndex(dragIndex + dir, SCREENS.length);
     const target = SCREENS[dragIndex];
-    if (target) props.select(target.id);
+    if (target) {
+      fireSnap(dir);
+      props.select(target.id);
+    }
   }
 
   function onPointerDown(e: PointerEvent) {
     if (!canCycle || e.button !== 0 || activePointer !== null) return;
+    delete trackEl.dataset.released;
     activePointer = e.pointerId;
     originX = e.clientX;
     dragIndex = activeIndex();
     stopRepeat();
-    maxPull = Math.max(0, (trackEl.clientWidth - handleEl.offsetWidth) / 2);
+    maxPull = Math.max(16, trackEl.clientWidth * 0.28);
     trackEl.setPointerCapture(e.pointerId);
     setDragging(() => true);
   }
@@ -101,10 +148,12 @@ export function ScreenPager(props: {
     const rawDx = e.clientX - originX;
     const dir: Dir = rawDx < 0 ? -1 : rawDx > 0 ? 1 : 0;
     const clamped = Math.max(-maxPull, Math.min(maxPull, rawDx));
-    setOffset(clamped);
-
     const threshold = Math.max(14, maxPull * 0.65);
+    const mag = Math.min(1, Math.abs(rawDx) / threshold);
+    setFieldState(clamped, mag);
+
     const activeDir: Dir = Math.abs(rawDx) >= threshold ? dir : 0;
+    updateArmed(activeDir !== 0);
 
     if (activeDir !== repeatDir) {
       stopRepeat();
@@ -128,19 +177,25 @@ export function ScreenPager(props: {
     if (activePointer !== e.pointerId) return;
     activePointer = null;
     stopRepeat();
+    trackEl.dataset.released = "";
     setDragging(() => false);
     updatePullDir(0);
-    setOffset(0);
+    updateArmed(false);
+    setFieldState(0, 0);
+  }
+
+  function onPointerLeave() {
+    if (trackEl) delete trackEl.dataset.released;
   }
 
   function onKeyDown(e: KeyboardEvent) {
     if (e.key === "ArrowLeft") { e.preventDefault(); stepBy(-1); }
     else if (e.key === "ArrowRight") { e.preventDefault(); stepBy(1); }
-    else if (e.key === "Home") { e.preventDefault(); if (SCREENS[0]) props.select(SCREENS[0].id); }
+    else if (e.key === "Home") { e.preventDefault(); if (SCREENS[0]) { fireSnap(-1, 0); props.select(SCREENS[0].id); } }
     else if (e.key === "End") {
       e.preventDefault();
       const last = SCREENS[SCREENS.length - 1];
-      if (last) props.select(last.id);
+      if (last) { fireSnap(1, 0); props.select(last.id); }
     }
   }
 
@@ -169,7 +224,10 @@ export function ScreenPager(props: {
         aria-valuenow={activeIndex() + 1}
         aria-valuetext={SCREENS[activeIndex()]?.label}
         data-dragging={dragging() ? "" : undefined}
+        data-dir={pullDir() !== 0 ? String(pullDir()) : undefined}
+        data-armed={armed() ? "" : undefined}
         onTouchStart={e => e.stopPropagation()}
+        onPointerLeave={onPointerLeave}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
@@ -177,7 +235,11 @@ export function ScreenPager(props: {
         onLostPointerCapture={endDrag}
         onKeyDown={onKeyDown}
       >
-        <span ref={handleEl} class={css.handle} aria-hidden="true" />
+        <span ref={fieldEl} class={css.field} aria-hidden="true">
+          <span class={css.ring} />
+          <span class={css.tether} />
+          <span class={css.orb} />
+        </span>
       </div>
 
       <button

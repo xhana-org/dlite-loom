@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 pub(crate) type SlotItems = BTreeMap<String, Vec<SlotItem>>;
 
 pub(crate) fn slot_items(slots: Slots) -> SlotItems {
-    let Slots { skills, docs, commands, plugins, communication, instructions } = slots;
+    let Slots { skills, docs, commands, plugins, roles, communication, instructions } = slots;
     // What comes with the document is told first.
     let (inline, linked): (Vec<_>, Vec<_>) = commands.into_iter().partition(|row| matches!(row.entry, Entry::Included { .. }));
     [
@@ -18,6 +18,7 @@ pub(crate) fn slot_items(slots: Slots) -> SlotItems {
         (AutoSlot::Docs, docs),
         (AutoSlot::Commands, inline.into_iter().chain(linked).collect()),
         (AutoSlot::Plugins, plugins),
+        (AutoSlot::Roles, roles),
         (AutoSlot::Communication, communication),
         (AutoSlot::Instructions, instructions),
     ]
@@ -37,7 +38,7 @@ fn entry_text(entry: &Entry) -> String {
     match entry {
         Entry::Document { path, description } => line(format!("`{READ} {path}`"), description),
         Entry::Included { path, description } => line(path.clone(), description),
-        Entry::Peer { path, description, models, lang, format } => {
+        Entry::Peer { path, description, models } => {
             let mut text = format!("- {path}");
             if !description.is_empty() {
                 text.push_str(&format!(" · {description}"));
@@ -57,10 +58,6 @@ fn entry_text(entry: &Entry) -> String {
                     }
                 }
             }
-            if !lang.is_empty() {
-                text.push_str(&format!("\n  - lang: {lang}"));
-            }
-            text.push_str(&format!("\n  - format: {format}"));
             text
         }
         Entry::Instruction(text) => format!("- {text}"),
