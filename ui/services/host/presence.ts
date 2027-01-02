@@ -3,7 +3,7 @@
 // again: only the desktop chosen has a link. That one answers when called is all it says, not that a command
 // gets through to it: nothing but a list reads this.
 import { targets } from "./easyTarget";
-import type { EasyProblem } from "./easyTarget";
+import type { Problem } from "./keepLink";
 import { ANSWER_MS, openSocket, within } from "./reach";
 import { heardVersion } from "./version";
 
@@ -22,8 +22,8 @@ export type Presence = {
 const KEY = "loom.presence";
 
 /** What a question or a try to connect that failed tells of the desktop. */
-const TELLS: Partial<Record<EasyProblem, Light>> =
-  { NO_ANSWER:"off", NO_RELAY:"none", NO_ROUTE:"on", DENIED:"on", BUSY:"on", REMOTE_OFF:"on" };
+const TELLS: Partial<Record<Problem, Light>> =
+  { NO_ANSWER:"off", UNREACHED:"off", NO_RELAY:"none", NO_ROUTE:"on", DENIED:"on", BUSY:"on", REMOTE_OFF:"on" };
 
 /** The version of the page's own host: its first message says it. */
 async function askOrigin() {
@@ -34,7 +34,7 @@ async function askOrigin() {
 }
 /** Rejects when no answer came in time; `there` may still hear a late one. */
 async function question(host:string, there:(version:string|null)=>void) {
-  if (host === "origin") return within(ANSWER_MS, askOrigin().then(there), "").catch(() => { throw "NO_ANSWER"; });
+  if (host === "origin") return within(ANSWER_MS, askOrigin().then(there), "UNREACHED");
   return (await import("./easy")).askEasy(targets().find(t => t.host === host)!, there);
 }
 
@@ -53,7 +53,7 @@ export function createPresence() {
   }
   /** The desktop is being asked, or tried: its answer comes from there. */
   const asked = (host:string) => learn(host, said(host) ?? "wait");
-  const failed = (host:string, why:unknown) => learn(host, TELLS[why as EasyProblem] ?? said(host) ?? "none");
+  const failed = (host:string, why:unknown) => learn(host, TELLS[why as Problem] ?? said(host) ?? "none");
 
   return {
     ask(hosts:string[]) {

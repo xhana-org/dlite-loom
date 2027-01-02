@@ -35,7 +35,12 @@ test("host selection, credentials and one-time tickets are independent", () => {
   assert.deepEqual(targets().map(t => t.host), [b, a]);
   selectTarget("origin");
   assert.equal(selectedTarget(true), null);
-  assert.equal(selectedTarget(false), null);
+  // A new window of a page that a desktop serves starts at that one, whatever else was paired in it.
+  selectTarget(a);
+  assert.equal(selectedTarget(true).host, a);
+  globalThis.sessionStorage = storage();
+  assert.equal(selectedTarget(true), null);
+  assert.equal(selectedTarget(false).host, a);
 });
 
 test("a desktop the user would not open does not stand in the way of the others", () => {

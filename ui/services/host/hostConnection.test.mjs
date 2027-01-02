@@ -7,7 +7,7 @@ import { setImmediate } from "node:timers/promises";
 // Simulate the desktop window and the two transport boundaries, leaving the host protocol intact.
 const mocks = {
   "../native": 'export const desktop = true, localSession = async () => ({secret:"local-only"})',
-  "./deviceKey": "",
+  "./deviceKey": 'export const signedHello = async () => "phone", forgetKey = async () => { globalThis.forgotten = true; }, paired = async () => true',
   "./desktopKey": 'export const signedHello = async name => name, forgetKey = async () => {}, paired = async () => false',
   "./easy": 'export const openEasy = async target => globalThis.openWire(target.host), listenEasy = async () => () => {}',
 };
@@ -17,7 +17,10 @@ registerHooks({
       return next(specifier + ".ts", context);
     if (context.parentURL?.endsWith("/agents.ts") && specifier === "./host")
       return next("data:text/javascript,export const call=null,listen=null", context);
-    if (context.parentURL?.endsWith("/hostConnection.ts")) {
+    if (/\/hostConnection\.ts(\?phone)?$/.test(context.parentURL)) {
+      // A phone's page, which its desktop serves over the private network.
+      if (specifier === "../native" && context.parentURL.endsWith("?phone"))
+        return { shortCircuit:true, url:"data:text/javascript,export const desktop = false, localSession = null" };
       if (Object.hasOwn(mocks, specifier))
         return { shortCircuit:true, url:"data:text/javascript," + encodeURIComponent(mocks[specifier]) };
       if (["./easyTarget", "./hostName", "./keepLink", "./reach", "./version"].includes(specifier)) return next(specifier + ".ts", context);
@@ -26,6 +29,7 @@ registerHooks({
   },
 });
 const { createHost } = await import("./hostConnection.ts");
+const { createHost: createPhoneHost } = await import("./hostConnection.ts?phone");
 
 /** A page on the UI of a version. */
 const page = (more = {}, version = "1.0.0") => Object.assign(new EventTarget(), { documentElement:{ dataset:{ version } } }, more);
@@ -143,7 +147,7 @@ test("permissions follow the live connection and unanswered calls expire indepen
 });
 
 /** A page inside its desktop's workspace, that desktop gone, and what covers it. `connect` answers each try. */
-async function leftBy(target, connect) {
+async function leftBy(target, connect, create = createHost) {
   globalThis.window = Object.assign(new EventTarget(), { setTimeout });
   globalThis.document = page({ visibilityState:"visible" });
   globalThis.location = { protocol:"http:", host:"localhost" };
@@ -165,16 +169,17 @@ async function leftBy(target, connect) {
         this.onopen();
       });
     }
+    close() {}
   };
   const { createDesktopAway } = await import("../../shell/desktopAway.ts");
-  const host = createHost(target);
+  const host = create(target);
   const [cover, end] = createRoot(dispose => [createDesktopAway(() => true, host.hostStatus), dispose]);
   const signIn = async () => {
     wire.onmessage(JSON.stringify({ t:"challenge", nonce:"n", version:"1.0.0" }));
     await setImmediate();
     flush();
     const between = shown();
-    wire.onmessage(JSON.stringify({ t:"welcome", principal:target ? { kind:"device", scope:"manage" } : { kind:"local" } }));
+    wire.onmessage(JSON.stringify({ t:"welcome", principal:target || create !== createHost ? { kind:"device", scope:"manage" } : { kind:"local" } }));
     flush();
     return between;
   };
@@ -208,6 +213,56 @@ test("another desktop that went away leaves the start screen once a try to reach
   assert.equal(await signIn(), "start", "the veil does not come back between the link and the sign-in");
   assert.equal(shown(), null);
   stop();
+});
+
+test("a phone on the private network is told why its desktop is away, like one on any other way", async t => {
+  t.mock.timers.enable({ apis:["setTimeout"] });
+  globalThis.forgotten = false;
+  const { host, shown, signIn, back, stop } = await leftBy(null, undefined, createPhoneHost);
+  await pass(t, 500);
+  assert.deepEqual([shown(), host.currentStatus().problem], ["start", "UNREACHED"]);
+  back();
+  await pass(t, 0);
+  await signIn();
+  assert.deepEqual([shown(), host.currentStatus().problem, globalThis.forgotten], [null, null, false]);
+  stop();
+});
+
+test("a link that looks open is asked when the page is back in front, and closed when nothing comes", async t => {
+  t.mock.timers.enable({ apis:["setTimeout"] });
+  globalThis.window = Object.assign(new EventTarget(), { setTimeout });
+  globalThis.document = page({ visibilityState:"visible" });
+  globalThis.location = { protocol:"https:", host:"pc.tail1.ts.net" };
+  globalThis.sessionStorage = { removeItem() {} };
+  const sockets = [];
+  globalThis.WebSocket = class {
+    constructor() { this.sent = []; sockets.push(this); queueMicrotask(() => this.onopen()); }
+    send(text) { this.sent.push(JSON.parse(text)); }
+    // Its other end is gone: the browser waits for the closing handshake.
+    close() { this.closing = true; }
+  };
+  const host = createPhoneHost(null);
+  const say = (at, message) => sockets[at].onmessage({ data:JSON.stringify(message) });
+  const signIn = async at => {
+    say(at, { t:"challenge", nonce:"n", version:"1.0.0" });
+    await setImmediate();
+    say(at, { t:"welcome", principal:{ kind:"device", scope:"manage" } });
+  };
+  const front = () => { document.dispatchEvent(new Event("visibilitychange")); window.dispatchEvent(new Event("online")); };
+  host.startHost();
+  await setImmediate();
+  await signIn(0);
+  front();
+  say(0, { t:"reply", id:sockets[0].sent.at(-1).id, err:"DENIED" });
+  await pass(t, 5000);
+  assert.deepEqual([sockets.length, host.currentStatus().link], [1, "open"], "a refusal is an answer");
+  front();
+  await pass(t, 5000);
+  assert.deepEqual([sockets[0].closing, host.currentStatus().link], [true, "offline"]);
+  await pass(t, 500);
+  await signIn(1);
+  assert.equal(host.currentStatus().link, "open");
+  host.stopHost();
 });
 
 test("a page's own host that restarts is waited for behind the veil, never on the start screen", async t => {

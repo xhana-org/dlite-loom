@@ -3,8 +3,8 @@
 import { make } from "./make";
 import * as css from "./QrScan.css";
 
-const POINT = "데스크톱 원격 접근 창의 QR을 비춰 주세요.";
-const OTHER = "DliteLoom의 QR이 아니에요. " + POINT;
+const POINT = "데스크톱 원격 접근 창의 Fast Connect QR을 비춰 주세요.";
+const OTHER = "Fast Connect QR이 아니에요. " + POINT;
 const CLOSED = "카메라를 열지 못했어요. 카메라를 허용하고 다시 찍거나 링크를 붙여 넣어 주세요.";
 
 /** Shows the camera over the page until `take` says a code read is the one, or the user closes it. */

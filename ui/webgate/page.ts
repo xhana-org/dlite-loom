@@ -123,7 +123,7 @@ export const scan = (take:(link:string)=>boolean) => scanQr(take, page);
 
 /** Shows how to install the app, in place of everything else. */
 export function guide() {
-  page.replaceChildren(installGuide());
+  page.replaceChildren(installGuide("scan"));
   document.body.append(page);
 }
 

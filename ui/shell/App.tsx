@@ -4,7 +4,7 @@ import { PullRefresh } from "../shared/components/PullRefresh";
 import { peekPullRefresh, registerPullRefresh } from "../shared/interactions/pullRefresh";
 import { lightStartupBackground, splashBackground, startupBackground } from "../shared/tokens/startup";
 import { themeClass } from "../shared/tokens/theme.css";
-import { activeHost, hostStatus, retryNow, startHost, viaEasy, watchStatus } from "../services/host";
+import { activeHost, hostStatus, localDesktop, retryNow, startHost, viaEasy, watchStatus } from "../services/host";
 import { addingHost, followPageVersion, setAddingHost } from "../shared/state/hostNavigation";
 import { followExecutions, hasOtherHosts } from "../shared/state/hostDirectory";
 import { closeDialog } from "../shared/interactions/dialog";
@@ -16,6 +16,7 @@ import { Firewall } from "../shared/components/Firewall";
 import { HostPicker } from "./sidebar/HostPicker";
 import { openHosts } from "./sidebar/openHosts";
 import { NeedLink, Pairing } from "../screens/devicePairing/Pairing";
+import { linkWords } from "../shared/linkWords";
 import { setting, startSettings } from "../shared/state/settings";
 import { Elsewhere } from "./Elsewhere";
 import * as css from "./App.css";
@@ -51,14 +52,11 @@ followExecutions();
 // The theme sits on the root element, so the page behind the app (an overscroll, a portal) has its colors too.
 document.documentElement.classList.add(themeClass);
 
-/** Only a new link helps. */
-const NEED_LINK = "이 QR로는 연결할 수 없어요. 데스크톱 원격 접근 창에서 새 QR을 받아 주세요.";
-
 const ADD_HOST = "PC앱의 모바일 버튼에서 QR이나 링크로 연결하세요.";
 
 /** Only a page that knows other desktops, or reaches its own from afar, says which one it is. */
 const Splash = (props: { caption?: string; onRetry?: () => void }) =>
-  <StartScreen device={viaEasy || hasOtherHosts ? hostLabel(activeHost) : undefined} choose={hasOtherHosts ? openHosts : undefined}
+  <StartScreen device={localDesktop && !hasOtherHosts ? undefined : hostLabel(activeHost)} choose={hasOtherHosts ? openHosts : undefined}
     caption={props.caption} retry={props.onRetry} />;
 
 /** The webgate gets the desktop's UI, and a host's own page reloads; a desktop's page on another desktop stays as it is. */
@@ -72,8 +70,8 @@ export function App() {
   /** The start screen is up, with its own way to the other desktops. */
   const starting = () => !entered() && (link() === "connecting" || link() === "open" || offlineRetryable());
   const { reconnecting, lost } = createDesktopAway(entered, hostStatus);
-  const retryIfEasy = () => { if (viaEasy && link() === "offline") retryNow(); };
-  const Start = () => <Splash caption={link() === "offline" ? "연결에 실패했어요" : undefined} onRetry={retryIfEasy} />;
+  const retry = () => { if (link() === "offline") retryNow(); };
+  const Start = () => <Splash caption={link() === "offline" ? linkWords[hostStatus().problem!] ?? "연결에 실패했어요" : undefined} onRetry={retry} />;
 
   // Keep the browser status bar color aligned: full black on splash, app surface once MainShell enters.
   createEffect(
@@ -108,13 +106,13 @@ export function App() {
         <Match when={link() === "outdated"}>
           <p class={css.notice}>{OUTDATED}</p>
         </Match>
-        <Match when={needLink()}><NeedLink message={NEED_LINK}/></Match>
+        <Match when={needLink()}><NeedLink message={linkWords.DENIED!}/></Match>
         <Match when={true}>
           <Start />
         </Match>
       </Switch>
       <Show when={reconnecting()}>
-        <div class={css.reconnectOverlay} onClick={retryIfEasy}>
+        <div class={css.reconnectOverlay} onClick={retry}>
           <PrismLoader size="lg" label="연결하는 중" />
         </div>
       </Show>

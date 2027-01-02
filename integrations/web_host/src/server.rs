@@ -258,8 +258,8 @@ impl<S: Service> Host<S> {
         }
     }
 
-    /// Closes the connections `drop` picks (a revoked device; every connection of a way in that
-    /// was turned off), telling the client it was revoked.
+    /// Closes the connections `drop` picks (a revoked device), telling the client it was revoked: it
+    /// drops its key.
     pub fn disconnect(&self, drop: impl Fn(&Reach<String>, &Principal<S::Id>) -> bool) {
         let conns = lock(&self.inner.conns);
         for conn in conns.iter().filter(|c| drop(&c.reach, &c.principal)) {
@@ -268,7 +268,7 @@ impl<S: Service> Host<S> {
     }
 
     /// Ends the connections `drop` picks with the code that makes a client sign in again at
-    /// once (after what a device may do changed).
+    /// once (after what a device may do changed, or the way it came in was turned off).
     pub fn resync(&self, drop: impl Fn(&Reach<String>, &Principal<S::Id>) -> bool) {
         let conns = lock(&self.inner.conns);
         for conn in conns.iter().filter(|c| drop(&c.reach, &c.principal)) {

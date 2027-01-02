@@ -142,7 +142,7 @@ fn a_failed_write_does_not_turn_remote_on() {
 
 #[test]
 fn codes_need_remote_on() {
-    let remote = Remote::new(FakeExposure::default(), Saved::default(), keys());
+    let remote = Remote::new(FakeExposure::default(), Saved { easy: false, ..Saved::default() }, keys());
     assert_eq!(remote.new_code(0), Err("REMOTE_OFF"));
     assert_eq!(remote.claim("000000", "x", key(), 0), Err("REMOTE_OFF"));
 }
@@ -279,6 +279,7 @@ fn revoking_stops_the_device() {
 #[test]
 fn turning_remote_off_stops_every_device_and_pending_pairing() {
     let remote = on();
+    remote.easy_disable(ok).unwrap();
     let (_, phone) = pair(&remote, Scope::View, 0);
     let code = remote.new_code(0).unwrap();
     remote.disable(8080, ok);
@@ -598,6 +599,36 @@ fn a_check_shows_what_is_served_now() {
     let status = remote.check(8080);
     assert_eq!((status.host.as_deref(), status.problem), (Some("pc.example.ts.net"), Some("FAILED")));
     assert_eq!(remote.host().as_deref(), Some("pc.example.ts.net"));
+}
+
+#[test]
+fn an_address_is_asked_for_until_the_tool_is_up_and_not_where_only_the_user_can_help() {
+    let left_on = || Remote::new(FakeExposure::default(), Saved { enabled: true, ..Saved::default() }, keys());
+    let remote = left_on();
+    *remote.exposure.refuse.borrow_mut() = Some(ExposeError::Stopped);
+    let waits: Vec<u64> = (0..7).map(|tries| remote.restore(8080, tries).unwrap().as_secs()).collect();
+    assert_eq!(waits, [2, 4, 8, 16, 32, 60, 60]);
+    *remote.exposure.refuse.borrow_mut() = None;
+    assert_eq!(remote.restore(8080, 7), None);
+    assert_eq!(remote.host().as_deref(), Some("pc.example.ts.net"));
+    // Found gone while it was looked at: asked for again, and back by itself.
+    *remote.exposure.refuse.borrow_mut() = Some(ExposeError::Stopped);
+    remote.check(8080);
+    assert!(remote.restore(8080, 0).is_some());
+    *remote.exposure.refuse.borrow_mut() = None;
+    remote.restore(8080, 1);
+    assert!(remote.host().is_some());
+    // What the user turned off in the tool stays off, and what they set up stays theirs.
+    for error in [ExposeError::Gone, ExposeError::Taken] {
+        *remote.exposure.refuse.borrow_mut() = Some(error);
+        remote.check(8080);
+        *remote.exposure.refuse.borrow_mut() = None;
+        assert_eq!(remote.restore(8080, 0), None);
+        assert_eq!(remote.host(), None);
+        remote.check(8080);
+    }
+    remote.disable(8080, ok);
+    assert_eq!((remote.restore(8080, 0), remote.host()), (None, None));
 }
 
 #[test]

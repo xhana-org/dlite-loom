@@ -542,7 +542,7 @@ fn easy_link(core: &Core) -> Answer {
 /// Unpairs `device`, from the desktop or by itself: its connections end and its notifications stop.
 fn forget_device(core: &Core, device: &str) -> Answer {
     core.remote.revoke(device, core.save_remote()).map_err(|e| json!(e))?;
-    core.disconnect(|_, principal| matches!(principal, Principal::Device { id, .. } if id == device));
+    core.disconnect(device);
     // Not saved now is dropped at the next send, which keeps only devices still paired.
     let _ = core.notices.retain_owners(|owner| owner != device, core.save_notices());
     remote_changed(core);
@@ -1293,6 +1293,7 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         // The window opening: what Tailscale serves now, not what it served when turned on.
         "remote_check" => {
             core.remote.check(core.port());
+            core.address.notify_one();
             remote_changed(core);
             remote_status(core)
         }
@@ -1303,7 +1304,7 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         }
         "remote_disable" => {
             core.remote.disable(core.port(), core.save_remote());
-            core.disconnect(|reach, _| *reach == Reach::Remote);
+            core.resync(|reach, _| *reach == Reach::Remote);
             remote_changed(core);
             remote_status(core)
         }
@@ -1324,7 +1325,7 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         "remote_set_scope" => {
             let a: SetScope = args(a)?;
             core.remote.set_scope(&a.device, a.scope, core.save_remote()).map_err(|e| json!(e))?;
-            core.resync(&a.device);
+            core.resync(|_, principal| matches!(principal, Principal::Device { id, .. } if *id == a.device));
             remote_changed(core);
             ok(())
         }
@@ -1347,7 +1348,7 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         "remote_easy_disable" => {
             let saved = core.remote.easy_disable(core.save_remote());
             easy::stop(core);
-            core.disconnect(|reach, _| matches!(reach, Reach::Peer(_)));
+            core.resync(|reach, _| matches!(reach, Reach::Peer(_)));
             remote_changed(core);
             saved.map_err(|e| json!(e))?;
             remote_status(core)

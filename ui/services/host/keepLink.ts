@@ -11,8 +11,10 @@ export type Wire = {
 
 /** Another window of this device took the connection (rtc_host::CLOSE_ELSEWHERE). */
 export const ELSEWHERE = 4010;
+/** Why a link did not open. UNREACHED: the page's own host could not be connected to (reach.ts); the rest are Easy Connect's. */
+export type Problem = EasyProblem|"UNREACHED";
 /** Why there is no link: the close code of one that was open, or why it did not open. */
-export type Why = number|EasyProblem;
+export type Why = number|Problem;
 /** The one the link is kept for. */
 export type LinkUser = {
   /** One is being opened. */
@@ -36,7 +38,7 @@ export type KeptLink = {
 /** Connecting again by itself would not help: another window has it, the desktop refused, or what it sends cannot be read. */
 const FOR_THE_USER = new Set<Why>([ELSEWHERE, "DENIED", 1002, 1009]);
 /** No word from the desktop. In a page nobody looks at that tells nothing of it: the device may hold the page back. */
-const UNHEARD = new Set<Why>(["NO_ANSWER", "NO_RELAY", "NO_ROUTE", "FAILED"]);
+const UNHEARD = new Set<Why>(["NO_ANSWER", "NO_RELAY", "NO_ROUTE", "UNREACHED", "FAILED"]);
 const FIRST_MS = 500;
 /**
  * The longest wait between tries: while the page is looked at, and while it is not. The desktop's window in
