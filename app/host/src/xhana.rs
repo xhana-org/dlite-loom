@@ -299,7 +299,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         "agent_delete_seat" => {
             core.runtime.block_on(agents.delete_seat(tab, &args::<Seat>(a)?.address)).map(Value::String).map_err(refused)
         }
-        "agent_quota" => Ok(Value::String(core.quota.for_agents(core.agents.metered()))),
+        "agent_quota" => Ok(Value::String(core.quota.for_agents(core.metered()))),
         "agent_notify" => {
             let Notify { text, minutes } = args(a)?;
             let minutes = minutes.unwrap_or(0);

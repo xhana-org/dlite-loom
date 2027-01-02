@@ -184,7 +184,7 @@ async fn connected() -> (AcpHandle, AgentCapabilities, Record) {
 #[tokio::test]
 async fn connects_and_reports_capabilities() {
     let (_handle, capabilities, _) = connected().await;
-    assert_eq!(capabilities, AgentCapabilities { system_prompt: true, load_session: true, delete_session: false, session_options: false, image: true, embedded_context: false });
+    assert_eq!(capabilities, AgentCapabilities { system_prompt: true, load_session: true, delete_session: false, session_options: false, image: true, embedded_context: false, quota: false });
 }
 
 #[tokio::test]
@@ -337,7 +337,6 @@ fn launch_changes_preserve_metadata_and_rebuild_from_the_original_command() {
         assert_eq!(claude.command[1..], args);
         assert_eq!(claude.accounts, base.accounts);
         assert_eq!(claude.install, base.install);
-        assert_eq!(claude.quota, base.quota);
         let listed = all.iter().find(|a| a.key == "listed").unwrap();
         assert_eq!(listed.command, ["replacement", "old"]);
         assert_eq!(all.iter().find(|a| a.key == "antigravity").unwrap().command, ["agy"]);
@@ -390,6 +389,12 @@ fn an_agent_is_looked_up_and_started_on_the_path_given() {
     assert!(installed());
     let agent = runtime.agent_as("new", None, None).unwrap();
     assert_eq!(agent.config().environment().get("PATH").map(String::as_str), folder.to_str());
+    // For what it is asked besides ACP, the same command line on the same PATH.
+    let program = runtime.launch("new").unwrap();
+    assert_eq!(program.get_program(), me.as_os_str());
+    assert_eq!(program.get_envs().find(|(name, _)| *name == "PATH").unwrap().1, Some(folder.as_os_str()));
+    runtime.set_path("".into());
+    assert!(runtime.launch("new").is_none());
 }
 
 #[test]
@@ -629,16 +634,69 @@ async fn parking_one_connection_preserves_the_other_for_quota() {
     assert!(lock(&links).is_empty());
 }
 
+/// An agent that advertises `quota` and answers each `quota/status` with the next of `answers`, the
+/// percentage used, or with no pool once they run out.
+fn told(answers: &[f64]) -> impl ConnectTo<Client> {
+    use agent_client_protocol::v1::schema::{QuotaCapabilities, QuotaMeter, QuotaPool, QuotaStatusResponse};
+    let answers = Mutex::new(answers.to_vec().into_iter());
+    agent_client_protocol::Agent
+        .v1()
+        .on_receive_request(
+            async move |r: InitializeRequest, responder, _cx| {
+                responder.respond(InitializeResponse::new(r.protocol_version).agent_capabilities(AcpCapabilities::new().quota(QuotaCapabilities::new())))
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |_: QuotaStatusRequest, responder, _cx| {
+                let pools = lock(&answers).next().map(|used| QuotaPool::new("plan", vec![QuotaMeter::new("5h").used_percent(used)]));
+                responder.respond(QuotaStatusResponse::new(pools.into_iter().collect()))
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+}
+
+/// Any agent, whatever its key: what it says when it connects decides, not a table.
 #[tokio::test]
-async fn usage_is_asked_only_of_an_agent_that_has_it_and_what_one_pushed_ends_with_its_connection() {
-    let window = || vec![QuotaWindow { label: "five_hour".to_owned(), scope: None, used_pct: 40.0, resets_at: None }];
-    let runtime = AcpRuntime::new([Adapter { quota: true, ..adapter("metered", &["no-such-adapter-dlite"]) }, adapter("plain", &["no-such-adapter-dlite"])]);
-    for key in ["metered", "plain"] {
-        lock(&runtime.pushed_quota).insert(key.into(), window());
-    }
-    assert_eq!(runtime.fetch_quota("metered", None).await, Ok(Some(window())));
-    // Refused before any connection is looked for or started.
+async fn usage_is_asked_of_any_agent_that_says_it_tells_it() {
+    let runtime = AcpRuntime::new([adapter("newcomer", &["no-such-adapter-dlite"]), adapter("plain", &["no-such-adapter-dlite"])]);
+    let open = async |key: &str, agent: Result<_, ()>| {
+        let track = Some((key.to_owned(), runtime.quota_links.clone(), runtime.pushed_quota.clone()));
+        match agent {
+            Ok(answers) => open_with_quota(told(answers), Arc::new(Unheard), track).await.unwrap(),
+            Err(()) => open_with_quota(mock(), Arc::new(Unheard), track).await.unwrap(),
+        }
+    };
+    let (newcomer, can) = open("newcomer", Ok(&[40.0])).await;
+    assert!(can.quota);
+    let used = |answer: Result<Option<Vec<QuotaWindow<String>>>, QuotaError>| answer.map(|windows| windows.map(|w| w.iter().map(|w| w.used_pct).collect::<Vec<_>>()));
+    assert_eq!(used(runtime.fetch_quota("newcomer", None).await), Ok(Some(vec![40.0])));
+    assert!(!runtime.quota_untold("newcomer"));
+    drop(newcomer);
+    let (_plain, can) = open("plain", Err(())).await;
+    assert!(!can.quota);
+    assert!(!lock(&runtime.quota_links).contains_key("plain"), "never asked: it did not say it tells it");
     assert_eq!(runtime.fetch_quota("plain", None).await, Ok(None));
+}
+
+/// As claude-agent-acp before its first turn: it advertises quota and has none to tell. That is not
+/// taken for an answer, which would start another process at each poll.
+#[tokio::test]
+async fn an_open_session_with_no_usage_to_tell_yet_does_not_count_as_told() {
+    let runtime = AcpRuntime::new([adapter("quiet", &["no-such-adapter-dlite"])]);
+    lock(&runtime.quota_told).insert("quiet".into(), false);
+    let track = ("quiet".to_owned(), runtime.quota_links.clone(), runtime.pushed_quota.clone());
+    let (_handle, _) = open_with_quota(told(&[]), Arc::new(Unheard), Some(track)).await.unwrap();
+    assert_eq!(runtime.fetch_quota("quiet", None).await, Ok(None));
+    assert!(runtime.quota_untold("quiet"));
+}
+
+#[tokio::test]
+async fn what_an_agent_pushed_ends_with_its_connection() {
+    let window = || vec![QuotaWindow { label: "five_hour".to_owned(), scope: None, used_pct: 40.0, resets_at: None }];
+    let runtime = AcpRuntime::new([adapter("metered", &["no-such-adapter-dlite"])]);
+    lock(&runtime.pushed_quota).insert("metered".into(), window());
+    assert_eq!(runtime.fetch_quota("metered", None).await, Ok(Some(window())));
     // A new account in a removed one's folder has the same key: nothing of the old one is left there.
     let track = ("metered".to_owned(), runtime.quota_links.clone(), runtime.pushed_quota.clone());
     let (handle, _) = open_with_quota(mock(), Arc::new(Record::default()), Some(track)).await.unwrap();

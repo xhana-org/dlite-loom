@@ -66,8 +66,9 @@ pub struct AcpRuntime {
     quota_links: QuotaLinks,
     /// Latest `quota/status_update` a live connection pushed, by agent and account (`link_key`).
     pushed_quota: Arc<Mutex<HashMap<String, Vec<QuotaWindow<String>>>>>,
-    /// Whether an adapter advertised ACP `quota` on its last probe.
-    quota_supported: Arc<Mutex<HashMap<String, bool>>>,
+    /// Whether ACP had usage to tell when an agent was last asked, by agent. An agent that advertises
+    /// `quota` may have none: no session open yet, or an account with no quota.
+    quota_told: Arc<Mutex<HashMap<String, bool>>>,
     /// Where a session's `xhana` reaches the host, once the host is up.
     xhana: Arc<Mutex<Option<Xhana>>>,
     /// The PATH agents are looked up on and started with; None: the app's own.
@@ -99,7 +100,7 @@ impl AcpRuntime {
             adapters: Arc::new(Mutex::new(Vec::new())),
             quota_links: Arc::new(Mutex::new(HashMap::new())),
             pushed_quota: Arc::new(Mutex::new(HashMap::new())),
-            quota_supported: Arc::new(Mutex::new(HashMap::new())),
+            quota_told: Arc::new(Mutex::new(HashMap::new())),
             xhana: Arc::new(Mutex::new(None)),
             path: Arc::default(),
             ways: Arc::default(),
@@ -108,19 +109,15 @@ impl AcpRuntime {
         runtime
     }
 
-    /// True if this agent was probed and did not advertise ACP `quota`.
-    pub fn quota_unsupported(&self, agent: &str) -> bool {
-        lock(&self.quota_supported).get(agent) == Some(&false)
+    /// True if this agent has no usage to tell over ACP, as far as it was asked.
+    pub fn quota_untold(&self, agent: &str) -> bool {
+        lock(&self.quota_told).get(agent) == Some(&false)
     }
 
-    /// Reads an agent's quota over ACP (`quota/status`). Returns `Ok(None)` when the adapter is
-    /// not installed or does not advertise the ACP `quota` capability so callers can fall back, and
-    /// at once for an agent whose usage cannot be read (the table's `quota`).
+    /// Reads an agent's quota over ACP (`quota/status`). `Ok(None)`: it is not installed, does not
+    /// advertise the ACP `quota` capability, or has none to tell.
     /// `home`: the folder of the account to read, None for the agent's own.
     pub async fn fetch_quota(&self, agent: &str, home: Option<&Path>) -> Result<Option<Vec<QuotaWindow<String>>>, QuotaError> {
-        if !lock(&self.adapters).iter().any(|a| a.key == agent && a.quota) {
-            return Ok(None);
-        }
         let link = link_key(agent, home);
         let key = link.as_str();
         // 1. Prefer an existing live connection for this agent that supports `quota/status`.
@@ -128,9 +125,9 @@ impl AcpRuntime {
         if let Some((owner, cx)) = existing {
             match tokio::time::timeout(Duration::from_secs(10), cx.send_request(QuotaStatusRequest::new()).block_task()).await {
                 Ok(Ok(resp)) => {
-                    lock(&self.quota_supported).insert(agent.to_owned(), true);
                     let windows = quota::windows_from_pools(&resp.pools);
                     if !windows.is_empty() {
+                        lock(&self.quota_told).insert(agent.to_owned(), true);
                         lock(&self.pushed_quota).insert(key.to_owned(), windows.clone());
                         return Ok(Some(windows));
                     }
@@ -155,7 +152,7 @@ impl AcpRuntime {
             return Ok(Some(windows));
         }
         // Skip spawning a short-lived ACP adapter if we already know it doesn't return quota without a session.
-        if self.quota_unsupported(agent) {
+        if self.quota_untold(agent) {
             return Ok(None);
         }
         // 3. Otherwise open a short-lived ACP connection and query `quota/status`.
@@ -165,19 +162,19 @@ impl AcpRuntime {
         let result = tokio::time::timeout(Duration::from_secs(12), fetch_quota_over(key, transport)).await;
         match result {
             Ok(Ok(Some(windows))) if !windows.is_empty() => {
-                lock(&self.quota_supported).insert(agent.to_owned(), true);
+                lock(&self.quota_told).insert(agent.to_owned(), true);
                 Ok(Some(windows))
             }
             Ok(Ok(Some(_))) => {
                 // Adapters like claude-agent-acp advertise `quota` but only populate pools when a
-                // live session exists. Mark short-lived probing unsupported so we fall back cleanly
+                // live session exists. Mark it as having none to tell so we fall back cleanly
                 // without respawning on every poll; live sessions still use `quota_links` above.
                 eprintln!("[quota] acp({key}) short-lived quota/status returned empty pools; falling back");
-                lock(&self.quota_supported).insert(agent.to_owned(), false);
+                lock(&self.quota_told).insert(agent.to_owned(), false);
                 Ok(None)
             }
             Ok(Ok(None)) => {
-                lock(&self.quota_supported).insert(agent.to_owned(), false);
+                lock(&self.quota_told).insert(agent.to_owned(), false);
                 Ok(None)
             }
             Ok(Err(e)) => Err(e),
@@ -261,14 +258,22 @@ impl AcpRuntime {
             None => None,
             Some(home) => Some((adapter.accounts.ok_or(AgentError::Missing)?.folder, home)),
         };
-        let (program, args) = adapter.command.split_first().ok_or(AgentError::Missing)?;
-        let program = find(program, &self.path()).ok_or(AgentError::Missing)?;
+        let program = adapter.program(&self.path()).ok_or(AgentError::Missing)?;
         let xhana = caller.zip(lock(&self.xhana).clone());
         let config = adapter.env.into_iter().chain(launch_env(xhana, account, lock(&self.path).clone()))
-            .fold(AcpAgentConfig::new(program).args(args), |config, (name, value)| config.env(name, value));
+            .fold(AcpAgentConfig::new(program).args(&adapter.command[1..]), |config, (name, value)| config.env(name, value));
         Ok(AcpAgent::new(config))
     }
 
+    /// The command that starts `key`'s adapter, as the user has it set up, for what its CLI is asked
+    /// besides ACP. None: not installed.
+    pub fn launch(&self, key: &str) -> Option<std::process::Command> {
+        let adapter = lock(&self.adapters).iter().find(|a| a.key == key).cloned()?;
+        let path = self.path();
+        let mut command = std::process::Command::new(adapter.program(&path)?);
+        command.args(&adapter.command[1..]).envs(adapter.env).env("PATH", path);
+        Some(command)
+    }
 }
 
 /// Session and account credentials are scoped to the child process.
@@ -313,9 +318,13 @@ impl AgentRuntime for AcpRuntime {
         let key = link_key(key, home);
         let quota_links = self.quota_links.clone();
         let pushed_quota = self.pushed_quota.clone();
+        let quota_told = self.quota_told.clone();
         async move {
             let connected = open_with_quota(agent?, Arc::new(sink), Some((key, quota_links, pushed_quota))).await?;
             if let Some(adapter) = adapter {
+                if !connected.1.quota {
+                    lock(&quota_told).insert(adapter.key.clone(), false);
+                }
                 lock(&ways).insert(adapter.key.clone(), sign_in::ways(&adapter, &connected.0.methods));
             }
             Ok(connected)
@@ -337,7 +346,6 @@ impl AgentRuntime for AcpRuntime {
                 on: a.on,
                 installed: a.installed(&path),
                 login: a.accounts.map(|account| account.login.join(" ")),
-                quota: a.quota,
                 accounts: N::default(),
                 key: a.key,
                 name: a.name,
@@ -538,6 +546,7 @@ async fn open_with_quota<T: ConnectTo<Client> + Send + 'static>(
         session_options: caps.session_capabilities.options.is_some(),
         image: caps.prompt_capabilities.image,
         embedded_context: caps.prompt_capabilities.embedded_context,
+        quota: caps.quota.is_some(),
     };
     Ok((AcpHandle { cx, sink, shared, session: Mutex::new(None), methods: init.auth_methods, _close: close }, capabilities))
 }

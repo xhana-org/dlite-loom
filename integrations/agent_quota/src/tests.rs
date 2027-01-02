@@ -100,6 +100,23 @@ fn reads_codex_api_windows() {
     assert_eq!(got, [("five_hour".into(), 33.0, Some(500)), ("secondary".into(), 4.0, None)]);
 }
 
+/// However the user has Antigravity started (`acp.json`), its usage is asked the same way.
+#[test]
+fn agys_usage_is_asked_by_the_command_that_starts_it() {
+    let asked = |line: &[&str]| {
+        let mut launch = Command::new(line[0]);
+        launch.args(&line[1..]).env("PROFILE", "work");
+        agy_usage(&launch).map(|agy| {
+            assert!(agy.get_envs().eq([("PROFILE".as_ref(), Some("work".as_ref()))]));
+            std::iter::once(agy.get_program()).chain(agy.get_args()).map(|w| w.to_str().unwrap().to_owned()).collect::<Vec<_>>().join(" ")
+        })
+    };
+    let usage = "-p /usage --output-format json";
+    assert_eq!(asked(&["agy", "acp", "--dangerously-skip-permissions"]), Ok(format!("agy {usage}")));
+    assert_eq!(asked(&["wsl", "agy", "acp"]), Ok(format!("wsl agy {usage}")));
+    assert_eq!(asked(&["my-bridge", "--stdio"]), Err(Failed), "never started with words it may not know");
+}
+
 #[test]
 fn reads_agy_buckets() {
     let data = json!({"status": "SUCCESS", "command": {"name": "usage", "data": {"groups": [

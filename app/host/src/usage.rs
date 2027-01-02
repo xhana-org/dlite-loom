@@ -16,7 +16,7 @@ pub(crate) fn export(core: &Arc<Core>) {
     core.runtime.spawn(async move {
         while let Some(core) = weak.upgrade() {
             let Ok(delay) = tokio::task::spawn_blocking(move || {
-                core.quota.poll(core.agents.metered(), core.activity.active())
+                core.quota.poll(core.metered(), core.activity.active())
             }).await else { return };
             let _ = tokio::time::timeout(delay, poll.notified()).await;
         }
@@ -46,7 +46,7 @@ pub(crate) fn export(core: &Arc<Core>) {
 
 /// Writes what there is to say unless `last` said it, and answers what the file says now.
 fn write(core: &Core, last: Option<Value>) -> Option<Value> {
-    let reports = core.quota.last(core.agents.metered());
+    let reports = core.quota.last(core.metered());
     let names = core.agents.providers();
     let name = |key: &str| names.iter().find(|p| p.key == key).map_or(key.to_owned(), |p| p.name.clone());
     let now = said(&reports, name, loom_policy::store().current().usage.show_used);

@@ -392,8 +392,6 @@ pub struct Provider<S, Numbers> {
     pub installed: bool,
     /// The command line that signs in to an account of it. None: it has its own sign-in only.
     pub login: Option<S>,
-    /// Whether its usage can be read.
-    pub quota: bool,
     /// Its accounts by number, its own (0) first ([`Account`]).
     pub accounts: Numbers,
 }
@@ -457,6 +455,7 @@ pub enum QuotaError {
 pub trait QuotaSource {
     type Label: AsRef<str>;
     type Windows: IntoIterator<Item = QuotaWindow<Self::Label>>;
+    /// No window: the account has no quota to tell of (an API key's).
     fn fetch(&self, account: Account<&str>) -> Result<Self::Windows, QuotaError>;
     /// True when reading this agent's quota has a cost of its own (it refreshes the quota on the
     /// provider's side), so it is read only when the user asks.
@@ -490,22 +489,21 @@ pub enum AgentError<S> {
 
 /// What an agent said it can do when it connected.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(default))]
 pub struct AgentCapabilities {
     /// Accepts additional system instructions when opening a session.
-    #[cfg_attr(feature = "serde", serde(default))]
     pub system_prompt: bool,
     /// It can load a session it made before (`AgentHandle::load_session`).
     pub load_session: bool,
     /// It can delete a session (`AgentHandle::delete_session`).
-    #[cfg_attr(feature = "serde", serde(default))]
     pub delete_session: bool,
     /// It can report session config options without creating a session (`AgentHandle::session_options`).
-    #[cfg_attr(feature = "serde", serde(default))]
     pub session_options: bool,
     pub image: bool,
     /// It takes a file's content inside a prompt, not only its path.
     pub embedded_context: bool,
+    /// It reports the usage of its account.
+    pub quota: bool,
 }
 
 /// One block of a prompt.

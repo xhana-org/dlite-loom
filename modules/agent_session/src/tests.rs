@@ -40,6 +40,8 @@ struct Script {
     model: Mutex<String>,
     /// `smart` takes an effort, `fast` takes none: told only while on it, as agents do.
     efforts: bool,
+    /// It says it tells its usage.
+    quota: bool,
 }
 
 impl Script {
@@ -108,7 +110,7 @@ impl AgentRuntime for Fake {
                 return Err(AgentError::Missing);
             }
             *lock(&script.sink) = Some(Arc::new(sink));
-            let capabilities = AgentCapabilities { delete_session: !script.no_delete, load_session: script.load, system_prompt: script.system_prompt, ..Default::default() };
+            let capabilities = AgentCapabilities { delete_session: !script.no_delete, load_session: script.load, system_prompt: script.system_prompt, quota: script.quota, ..Default::default() };
             Ok((FakeHandle(script), capabilities))
         }
     }
@@ -120,7 +122,7 @@ impl AgentRuntime for Fake {
     fn providers<N: Default>(&self) -> impl Iterator<Item = loom_contract::Provider<String, N>> {
         ["claude", "codex", "extra"].into_iter().map(move |key| loom_contract::Provider {
             key: key.into(), name: key.into(), custom: false, install: None, updates: false, updated: None, on: key != "extra",
-            installed: true, login: (key == "claude").then(|| "login".into()), quota: key != "extra", accounts: N::default(),
+            installed: true, login: (key == "claude").then(|| "login".into()), accounts: N::default(),
         })
     }
     fn account_env<F: FnMut(&str, &str)>(&self, key: &str, home: &Path, mut each: F) -> bool {
@@ -2664,8 +2666,8 @@ async fn every_list_of_agents_and_accounts_is_the_one_the_settings_and_folders_m
     assert_eq!(read(), [("claude".into(), true, None, vec![0, 1]), ("codex".into(), true, None, vec![0]), ("extra".into(), true, Some(1797964757427), vec![0])]);
     // Usage is followed for what is on and can be read, each account on its own; what is off comes
     // back with a session open on it, and goes with it.
-    let metered = || s.metered().iter().map(ToString::to_string).collect::<Vec<_>>();
-    assert_eq!(metered(), ["claude", "claude:1", "codex"], "extra is on, but its usage cannot be read");
+    let metered = || s.metered(|agent| agent != "extra").iter().map(ToString::to_string).collect::<Vec<_>>();
+    assert_eq!(metered(), ["claude", "claude:1", "codex"], "extra is on, but it never said it tells its usage");
     settings(serde_json::json!({ "agents.shown": { "claude": "off" } }));
     assert_eq!(metered(), ["codex"]);
     s.start("tab", "claude", None, vec![], None).unwrap();
@@ -2673,6 +2675,24 @@ async fn every_list_of_agents_and_accounts_is_the_one_the_settings_and_folders_m
     s.close("tab").unwrap();
     assert_eq!(metered(), ["codex"]);
     settings(serde_json::json!({ "agents.shown": { "claude": "on" } }));
+}
+
+#[tokio::test]
+async fn an_agent_that_said_it_tells_its_usage_is_followed_from_then_on_and_one_that_did_not_is_not() {
+    for quota in [true, false] {
+        let data = folder(&format!("metered-{quota}"));
+        let script = Arc::new(Script { quota, ..Default::default() });
+        let s = sessions(&script, &data);
+        let metered = |s: &Sessions<Fake>| s.metered(|_| false).iter().map(ToString::to_string).collect::<Vec<_>>();
+        assert!(metered(&s).is_empty(), "no agent was connected to yet");
+        assert!(s.probe_options("codex", &data).await);
+        let said: &[&str] = if quota { &["codex"] } else { &[] };
+        assert_eq!(metered(&s), said);
+        // Kept: after a restart no agent is started to ask again.
+        lock(&script.log).clear();
+        assert_eq!(metered(&sessions(&script, &data)), said);
+        assert!(script.log().is_empty());
+    }
 }
 
 #[tokio::test]
