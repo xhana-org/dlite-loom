@@ -11,30 +11,38 @@ use QuotaError::{Expired, Failed, Rejected, SignedOut};
 
 type Window = QuotaWindow<String>;
 
-#[derive(Default)]
-pub struct AgentQuota;
+/// How one agent's quota is read.
+pub struct Reader {
+    agent: &'static str,
+    /// Reading it has a cost of its own, so it waits to be asked.
+    pub on_request: bool,
+    read: fn(Option<&Path>, Option<Command>) -> Result<Vec<Window>, QuotaError>,
+}
 
-impl AgentQuota {
+/// The agents whose quota is read without them telling it.
+static READERS: &[Reader] = &[
+    Reader { agent: "claude", on_request: false, read: |home, _| claude(home) },
+    Reader { agent: "codex", on_request: false, read: |home, _| codex(home) },
+    // Each `agy /usage` refreshes the quota on Google's side.
+    Reader { agent: "antigravity", on_request: true, read: |_, program| antigravity(program) },
+];
+
+/// How `agent`'s quota is read here; None when only the agent itself can tell it.
+pub fn reader(agent: &str) -> Option<&'static Reader> {
+    READERS.iter().find(|r| r.agent == agent)
+}
+
+impl Reader {
     /// Reads this computer's own files: an adapter in another runtime keeps its sign-in elsewhere.
     /// `home`: the folder of the account to read, None for the agent's own (where its CLI keeps it).
-    pub fn fetch(&self, agent: &str, home: Option<&Path>) -> Result<Vec<Window>, QuotaError> {
-        let windows = match agent {
-            "claude" => claude(home)?,
-            "codex" => codex(home)?,
-            "antigravity" => antigravity()?,
-            _ => return Err(Failed),
-        };
+    /// `program`: the agent's own, None when it is not installed.
+    pub fn fetch(&self, home: Option<&Path>, program: Option<Command>) -> Result<Vec<Window>, QuotaError> {
+        let windows = (self.read)(home, program)?;
         if windows.is_empty() {
-            eprintln!("[quota] fallback({agent}) returned empty windows");
-            Err(Failed)
-        } else {
-            Ok(windows)
+            eprintln!("[quota] fallback({}) returned empty windows", self.agent);
+            return Err(Failed);
         }
-    }
-
-    /// Each `agy /usage` refreshes the quota on Google's side, so Antigravity waits to be asked.
-    pub fn on_request(&self, agent: &str) -> bool {
-        agent == "antigravity"
+        Ok(windows)
     }
 }
 
@@ -201,8 +209,8 @@ fn codex_window(slot: &str, w: &Value, minutes: Option<i64>, resets_at: Option<i
 }
 
 /// `agy -p /usage --output-format json`. Each run refreshes the quota on Google's side.
-fn antigravity() -> Result<Vec<Window>, QuotaError> {
-    let raw = run_agy()?;
+fn antigravity(program: Option<Command>) -> Result<Vec<Window>, QuotaError> {
+    let raw = run_agy(program.ok_or(SignedOut)?)?;
     let data: Value = serde_json::from_slice(&raw).map_err(|err| {
         eprintln!("[quota] fallback(antigravity) invalid json from agy: {err}");
         Failed
@@ -234,40 +242,36 @@ fn agy_windows(data: &Value) -> Vec<Window> {
     }).collect()
 }
 
-fn run_agy() -> Result<Vec<u8>, QuotaError> {
-    // Antigravity's own CLI reports its quota.
-    let suffixes: &[&str] = if cfg!(windows) { &["", ".cmd"] } else { &[""] };
-    let names = suffixes.iter().map(|suffix| format!("agy{suffix}"));
-    for name in names {
-        let mut command = Command::new(name);
-        command.args(["-p", "/usage", "--output-format", "json"])
-            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x08000000);
-        }
-        let Ok(mut child) = command.spawn() else { continue };
-        let mut stdout = child.stdout.take().ok_or(Failed)?;
-        let reader = std::thread::spawn(move || {
-            let mut out = Vec::new();
-            stdout.read_to_end(&mut out).map(|_| out)
-        });
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while child.try_wait().ok().flatten().is_none() {
-            if Instant::now() > deadline {
-                let _ = child.kill();
-                eprintln!("[quota] fallback(antigravity) agy /usage timed out after 20s");
-                return Err(Failed);
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        return reader.join().ok().and_then(Result::ok).ok_or_else(|| {
-            eprintln!("[quota] fallback(antigravity) failed to read agy stdout");
-            Failed
-        });
+fn run_agy(mut agy: Command) -> Result<Vec<u8>, QuotaError> {
+    agy.args(["-p", "/usage", "--output-format", "json"])
+        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        agy.creation_flags(0x08000000);
     }
-    Err(SignedOut)
+    let mut child = agy.spawn().map_err(|err| {
+        eprintln!("[quota] fallback(antigravity) agy did not start: {err}");
+        Failed
+    })?;
+    let mut stdout = child.stdout.take().ok_or(Failed)?;
+    let reader = std::thread::spawn(move || {
+        let mut out = Vec::new();
+        stdout.read_to_end(&mut out).map(|_| out)
+    });
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while child.try_wait().ok().flatten().is_none() {
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            eprintln!("[quota] fallback(antigravity) agy /usage timed out after 20s");
+            return Err(Failed);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    reader.join().ok().and_then(Result::ok).ok_or_else(|| {
+        eprintln!("[quota] fallback(antigravity) failed to read agy stdout");
+        Failed
+    })
 }
 
 fn window(label: String, scope: Option<String>, used_pct: &Value, resets_at: Option<i64>) -> Option<Window> {

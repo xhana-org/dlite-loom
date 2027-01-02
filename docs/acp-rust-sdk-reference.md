@@ -91,7 +91,7 @@ Client.v1()
 | **Token Usage** | **제공 (턴 응답 / Usage 레코드)**: `inputTokens`, `outputTokens`, `thoughtTokens`, `cost` | 누적 및 직전 턴별 기록; 미제공 시 `None` |
 | **Cache Hit** | **제공 (어댑터별 선택)**: `cachedReadTokens`, `cachedWriteTokens` | `cachedReadTokens` 기반 관측값 표시 (미제공 시 추정 금지) |
 | **마지막 응답 시각 / 소요 시간** | 클라이언트 자체 측정 | `session/prompt` 전송 시각과 턴 완료(`PromptResponse`/마지막 청크) 시각 차이로 정확히 측정 |
-| **Usage Limit (5시간/주간 쿼터 잔량)** | **ACP 표준 범위 밖** (세션 단위 `cost`/`used`만 다룸; 계정 단위 구독 쿼터 한도 미포함) | **기존 `modules/quota` + `integrations/agent_quota`(`QuotaSource`) 유지**하여 하단바 쿼터와 통합 표시 |
+| **Usage Limit (5시간/주간 쿼터 잔량)** | ACP `quota/status`·`quota/status_update` (초안, `unstable_quota`) | 지원을 알린 에이전트는 ACP로 읽고, 알릴 게 없으면 `integrations/agent_quota`가 읽을 줄 아는 에이전트만 CLI가 둔 정보로 읽는다 |
 
 ### 2.6 모델·Effort 전환 및 사용자 직접 입력 (`session/set_config_option`)
 

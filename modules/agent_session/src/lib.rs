@@ -287,7 +287,7 @@ impl From<&ConfigOption<'_>> for OptionInfo {
 /// What is kept about each agent's settings, by agent key: what its last session reported, the
 /// efforts of each model it was on when it did (an agent tells them for that model alone), and the
 /// values the user typed in that the agent took though it does not list them (by option id), and
-/// whether it deletes its own sessions, as its last connection said.
+/// what it can do, as its last connection said.
 #[derive(Default, Serialize, Deserialize)]
 struct Remembered {
     #[serde(default)]
@@ -297,7 +297,7 @@ struct Remembered {
     #[serde(default)]
     custom: BTreeMap<String, BTreeMap<String, Vec<String>>>,
     #[serde(default)]
-    deletes: BTreeMap<String, bool>,
+    capabilities: BTreeMap<String, AgentCapabilities>,
 }
 
 /// Each agent's settings, for picking before a session opens and for keeping typed-in values.
@@ -401,20 +401,19 @@ impl Cache {
         }).collect()
     }
 
-    /// Keeps whether `agent` deletes its own sessions, from a connection's capabilities: true when
-    /// that is news.
+    /// Keeps what a connection said `agent` can do: true when that is news.
     fn connected(&self, agent: &str, caps: &AgentCapabilities) -> bool {
         let mut saved = lock(&self.saved);
-        if saved.deletes.insert(agent.to_owned(), caps.delete_session) == Some(caps.delete_session) {
+        if saved.capabilities.insert(agent.to_owned(), *caps) == Some(*caps) {
             return false;
         }
         self.write(&saved);
         true
     }
 
-    /// Whether `agent` deletes its own sessions; None before the app has connected to it.
-    fn deletes(&self, agent: &str) -> Option<bool> {
-        lock(&self.saved).deletes.get(agent).copied()
+    /// What `agent` can do; None before the app has connected to it.
+    fn can(&self, agent: &str) -> Option<AgentCapabilities> {
+        lock(&self.saved).capabilities.get(agent).copied()
     }
 
     /// `agent`'s settings as last reported.
@@ -607,11 +606,13 @@ where
     }
 
     /// The accounts whose usage the user follows (the status bar, `xhana quota`): every one of each
-    /// installed agent that is on, or off with a session still open on it, where usage can be read.
-    pub fn metered(&self) -> Vec<Account<String>> {
+    /// installed agent that is on, or off with a session still open on it, where the agent said it
+    /// tells its usage or `read_here` says it is read without that.
+    pub fn metered(&self, read_here: impl Fn(&str) -> bool) -> Vec<Account<String>> {
         let open: Vec<_> = lock(&self.tabs).values().cloned().collect();
         let open: Vec<String> = open.iter().map(|shared| shared.lock().meta.agent.clone()).collect();
-        self.providers().into_iter().filter(|p| p.quota && p.installed && (p.on || open.contains(&p.key)))
+        let told = |agent: &str| read_here(agent) || self.cache.can(agent).is_some_and(|can| can.quota);
+        self.providers().into_iter().filter(|p| p.installed && (p.on || open.contains(&p.key)) && told(&p.key))
             .flat_map(|p| p.accounts.into_iter().map(move |n| Account { agent: p.key.clone(), n })).collect()
     }
 
@@ -637,7 +638,7 @@ where
 
     /// Whether each agent deletes its own sessions, by agent key, as its last connection said.
     pub fn cached_deletes(&self) -> BTreeMap<String, bool> {
-        lock(&self.cache.saved).deletes.clone()
+        lock(&self.cache.saved).capabilities.iter().map(|(agent, can)| (agent.clone(), can.delete_session)).collect()
     }
 
     /// The installed agents that cannot be used as they are, as they last said.
@@ -771,7 +772,7 @@ where
     async fn probe(&self, directory: &Path, missing_only: bool) -> bool {
         let missing = |agent: &str| {
             let saved = lock(&self.cache.saved);
-            saved.options.get(agent).is_none_or(Vec::is_empty) || !saved.deletes.contains_key(agent)
+            saved.options.get(agent).is_none_or(Vec::is_empty) || !saved.capabilities.contains_key(agent)
         };
         let tasks: Vec<_> = self.providers().into_iter().filter(|p| p.installed &&
             (!missing_only || missing(&p.key))
@@ -1282,7 +1283,7 @@ where
         let (handle, caps) = match live {
             Some(pair) => pair,
             // An agent known not to delete its sessions is not started only to say so.
-            None if self.cache.deletes(&meta.agent) == Some(false) => return Err("SESSION_UNSUPPORTED"),
+            None if self.cache.can(&meta.agent).is_some_and(|can| !can.delete_session) => return Err("SESSION_UNSUPPORTED"),
             None => {
                 let home = account_home(&self.root, &meta.agent, meta.account)?;
                 let (handle, caps) = self.runtime.connect(&meta.agent, None, home.as_deref(), Seen::default())

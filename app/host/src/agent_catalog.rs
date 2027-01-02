@@ -56,7 +56,7 @@ impl Listed {
     }
 
     fn adapter(self) -> acp_runtime::Adapter {
-        acp_runtime::Adapter { key: self.key, name: self.name, command: self.command, env: self.env, registry: None, install: None, updates: false, rules: None, accounts: None, on: true, quota: false }
+        acp_runtime::Adapter { key: self.key, name: self.name, command: self.command, env: self.env, registry: None, install: None, updates: false, rules: None, accounts: None, on: true }
     }
 }
 

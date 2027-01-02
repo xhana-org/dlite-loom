@@ -49,11 +49,10 @@ type Git = loom_git::Workbench<git_cli::GitCli>;
 type Remote = loom_remote::Remote<Exposure>;
 type Notices = loom_notice::Notices<web_push::WebPush>;
 
-/// Reads quota over ACP (`quota/status`) first, falling back to CLI/local quota when an adapter
-/// does not advertise the ACP `quota` capability.
+/// Reads quota over ACP (`quota/status`) first, falling back to CLI/local quota, for the agents
+/// that have one, when it has none to tell.
 struct QuotaWire {
     acp: acp_runtime::AcpRuntime,
-    fallback: agent_quota::AgentQuota,
     runtime: tokio::runtime::Handle,
     /// Where accounts' folders are.
     data: AppData,
@@ -67,32 +66,22 @@ impl loom_contract::QuotaSource for QuotaWire {
         let (agent, key) = (account.agent, account.to_string());
         let home = self.data.account_home(account);
         let home = home.as_deref();
-        match self.runtime.block_on(self.acp.fetch_quota(agent, home)) {
-            Ok(Some(windows)) if !windows.is_empty() => Ok(windows),
-            Ok(None) | Ok(Some(_)) => {
-                let res = self.fallback.fetch(agent, home);
-                if let Err(err) = &res {
-                    eprintln!("[quota] fallback({key}) failed: {err:?}");
-                }
-                res
-            }
-            Err(loom_contract::QuotaError::SignedOut) => {
-                eprintln!("[quota] acp({key}) signed out");
-                Err(loom_contract::QuotaError::SignedOut)
-            }
-            Err(err) => {
-                eprintln!("[quota] acp({key}) failed ({err:?}); trying fallback");
-                let res = self.fallback.fetch(agent, home);
-                if let Err(fb_err) = &res {
-                    eprintln!("[quota] fallback({key}) also failed: {fb_err:?}");
-                }
-                res.or(Err(err))
-            }
+        let told = self.runtime.block_on(self.acp.fetch_quota(agent, home)).map(Option::unwrap_or_default);
+        if let Err(err) = &told {
+            eprintln!("[quota] acp({key}) failed: {err:?}");
+        }
+        match (&told, agent_quota::reader(agent)) {
+            (Ok(windows), _) if !windows.is_empty() => told,
+            (Err(loom_contract::QuotaError::SignedOut), _) | (_, None) => told,
+            (_, Some(reader)) => reader.fetch(home, self.acp.program(agent)).map_err(|err| {
+                eprintln!("[quota] fallback({key}) failed: {err:?}");
+                told.err().unwrap_or(err)
+            }),
         }
     }
 
     fn on_request(&self, agent: &str) -> bool {
-        self.acp.quota_unsupported(agent) && self.fallback.on_request(agent)
+        self.acp.quota_untold(agent) && agent_quota::reader(agent).is_some_and(|r| r.on_request)
     }
 }
 
@@ -208,6 +197,11 @@ pub(crate) struct Core {
 impl Core {
     pub(crate) fn data(&self) -> AppData {
         AppData(self.dir.clone())
+    }
+
+    /// The accounts whose usage is followed: of the agents that tell it, and those it is read of here.
+    pub(crate) fn metered(&self) -> Vec<loom_contract::Account<String>> {
+        self.agents.metered(|agent| agent_quota::reader(agent).is_some())
     }
 
     pub(crate) fn publish(&self, name: &'static str, access: Access, data: Value) {
@@ -634,7 +628,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
             },
         ),
         terminal: Terminal::default(),
-        quota: Quota::new(QuotaWire { acp, fallback: agent_quota::AgentQuota, runtime: rt_handle.clone(), data: AppData(data.0.clone()) }),
+        quota: Quota::new(QuotaWire { acp, runtime: rt_handle.clone(), data: AppData(data.0.clone()) }),
         git: Git::default(),
         languages,
         code_nav,
@@ -726,6 +720,31 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
 #[cfg(test)]
 mod tests {
     use super::is_local;
+
+    /// An `agy` installed while the app runs is on the PATH agents are looked up on alone, and its
+    /// usage is read by that one.
+    #[cfg(unix)]
+    #[test]
+    fn antigravitys_usage_is_read_by_the_program_its_agent_is_started_with() {
+        use loom_contract::{Account, QuotaError, QuotaSource};
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let acp = acp_runtime::AcpRuntime::default();
+        acp.set_path(dir.path().into());
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let wire = super::QuotaWire { acp, runtime: runtime.handle().clone(), data: super::AppData(dir.path().join("data")) };
+        let agy = Account { agent: "antigravity", n: 0 };
+        assert_eq!(wire.fetch(agy), Err(QuotaError::SignedOut), "not installed");
+        let program = dir.path().join("agy");
+        std::fs::write(&program, r#"#!/bin/sh
+[ "$1 $2" = "-p /usage" ] && echo '{"status":"SUCCESS","command":{"data":{"groups":[{"buckets":[{"window":"5h","remaining_fraction":0.25}]}]}}}'
+"#).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let windows = wire.fetch(agy).unwrap();
+        assert_eq!(windows.iter().map(|w| (w.label.as_str(), w.used_pct)).collect::<Vec<_>>(), [("five_hour", 75.0)]);
+        // An agent nothing here reads, and that tells nothing: no quota, not a failure.
+        assert_eq!(wire.fetch(Account { agent: "goose", n: 0 }), Ok(Vec::new()));
+    }
 
     #[test]
     fn group_reads_follow_the_owners_valid_skill_graph() {

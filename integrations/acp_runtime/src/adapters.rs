@@ -28,8 +28,6 @@ pub struct Adapter {
     pub accounts: Option<&'static Accounts>,
     /// Whether it is on before the user turns it on or off.
     pub on: bool,
-    /// Whether its usage can be read: over ACP, or from what its CLI keeps (`agent_quota`).
-    pub quota: bool,
 }
 
 /// The line that installs an adapter.
@@ -67,11 +65,16 @@ const CODEX_ACCOUNTS: Accounts = Accounts { folder: "CODEX_HOME", login: &["code
 
 impl Adapter {
     pub fn installed(&self, path: &OsStr) -> bool {
-        self.command.first().and_then(|program| find(program, path)).is_some()
+        self.program(path).is_some()
+    }
+
+    /// The program its command line names, as `path` has it.
+    pub(crate) fn program(&self, path: &OsStr) -> Option<PathBuf> {
+        find(self.command.first()?, path)
     }
 }
 
-/// The agents the app knows. On from the start, their usage read: Antigravity, which speaks ACP itself, and Claude
+/// The agents the app knows. On from the start: Antigravity, which speaks ACP itself, and Claude
 /// Code and Codex through their official adapters from npm. The rest speak ACP themselves and wait
 /// to be turned on: their models come as session options, which is where the model picker reads them.
 ///
@@ -81,7 +84,7 @@ impl Adapter {
 /// of packages that have one name it.
 ///
 /// An agent belongs here only for what the ACP registry cannot say: what the app does for it besides
-/// (usage, accounts, rules), an installer of its own, a second program it needs, or not being listed.
+/// (accounts, rules), an installer of its own, a second program it needs, or not being listed.
 pub fn builtin() -> Vec<Adapter> {
     let words = |line: &[&str]| line.iter().map(|s| (*s).to_owned()).collect();
     let adapter = |key: &str, registry: &'static str, name: &str, command: &[&str], install: &'static str| Adapter {
@@ -95,9 +98,8 @@ pub fn builtin() -> Vec<Adapter> {
         rules: None,
         accounts: None,
         on: false,
-        quota: false,
     };
-    let first = |key: &str, registry: &'static str, name: &str, command: &[&str], install: &'static str| Adapter { on: true, quota: true, ..adapter(key, registry, name, command, install) };
+    let first = |key: &str, registry: &'static str, name: &str, command: &[&str], install: &'static str| Adapter { on: true, ..adapter(key, registry, name, command, install) };
     let with_cli = |adapter: Adapter, program: &'static str, both: &'static str| Adapter { install: adapter.install.map(|i| Install { cli: Some((program, both)), ..i }), ..adapter };
     vec![
         // Its terminal sandbox (on in `auto` mode) blocks loopback, so `xhana` needs its rule. It

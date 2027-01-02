@@ -1149,9 +1149,9 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         }
 
         "user_activity" => ok(core.activity.record()),
-        "quota_snapshot" => ok(core.quota.last(core.agents.metered())),
+        "quota_snapshot" => ok(core.quota.last(core.metered())),
         "quota_refresh" => ok(core.quota.refresh(&args::<QuotaAccount>(a)?.account)),
-        "quota_refresh_all" => ok(core.quota.refresh_all(core.agents.metered())),
+        "quota_refresh_all" => ok(core.quota.refresh_all(core.metered())),
 
         "settings" => ok(loom_policy::store().view()),
         // Subscribers and `settings-changed` hear about it only once the file is written.

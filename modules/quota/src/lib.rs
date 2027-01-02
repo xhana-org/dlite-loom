@@ -93,8 +93,9 @@ impl<S: QuotaSource> Meter<S> {
         report(key, manual, &slot, now())
     }
 
+    /// Each account's, those that turned out to have no quota left out.
     fn each(&self, accounts: Vec<Account<String>>, due: impl Fn(bool, &Slot) -> bool) -> Vec<Report> {
-        accounts.iter().map(|a| self.one(Account { agent: &a.agent, n: a.n }, &due)).collect()
+        accounts.iter().map(|a| self.one(Account { agent: &a.agent, n: a.n }, &due)).filter(|r| !r.nothing()).collect()
     }
 
     /// Read due accounts and return the earliest next check. A user returning or settings
@@ -186,6 +187,11 @@ fn report(account: String, manual: bool, slot: &Slot, now: i64) -> Report {
 }
 
 impl Report {
+    /// It was read, and the account has no quota to tell of.
+    fn nothing(&self) -> bool {
+        self.fetched_at.is_some() && self.error.is_none() && self.windows.is_empty()
+    }
+
     /// `claude: five_hour 40% (resets in 3h 20m), seven_day 12% (resets in 2d 3h)`, or its error;
     /// another account by its key (`claude:1: …`).
     fn line(&self, now: i64) -> String {
@@ -381,6 +387,31 @@ mod tests {
         assert_eq!(meter.last(own())[0].windows[0].used_pct, 40.0);
         meter.forget("claude");
         assert_eq!(told.load(Ordering::SeqCst), 3);
+    }
+
+    /// Agents that tell their own usage, and none for an account that has no quota (an API key's).
+    #[test]
+    fn an_account_with_no_quota_to_tell_of_is_left_out_once_read() {
+        struct Told;
+        impl QuotaSource for Told {
+            type Label = &'static str;
+            type Windows = Vec<QuotaWindow<&'static str>>;
+            fn fetch(&self, account: Account<&str>) -> Result<Self::Windows, QuotaError> {
+                match account.agent {
+                    "keyed" => Ok(Vec::new()),
+                    "out" => Err(QuotaError::SignedOut),
+                    _ => Ok(vec![QuotaWindow { label: "five_hour", scope: None, used_pct: 40.0, resets_at: None }]),
+                }
+            }
+        }
+        let meter = Meter::new(Told);
+        let all = || ["newcomer", "keyed", "out"].map(|agent| Account { agent: agent.to_owned(), n: 0 }).to_vec();
+        let shown = |reports: Vec<Report>| reports.into_iter().map(|r| r.account).collect::<Vec<_>>();
+        assert_eq!(shown(meter.last(all())), ["newcomer", "keyed", "out"], "not read yet");
+        assert_eq!(meter.for_agents(all()), "newcomer: five_hour 40%\nout: SIGNED_OUT");
+        assert_eq!(shown(meter.last(all())), ["newcomer", "out"]);
+        assert_eq!(shown(meter.refresh_all(all())), ["newcomer", "out"]);
+        assert_eq!(meter.exhausted_until("keyed"), None);
     }
 
     #[test]
