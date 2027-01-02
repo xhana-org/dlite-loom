@@ -174,18 +174,11 @@ export async function reloadFileDocument(path: string): Promise<void> {
   await Promise.all(jobs);
 }
 
-/** Reloads any cached open documents affected by an in-directory replace operation. */
-export async function reloadOpenDocuments(rootPath: string, files?: string[]): Promise<void> {
+/** Reloads the cached open documents among `files` — the files an in-directory replace rewrote. */
+export async function reloadOpenDocuments(files: readonly string[]): Promise<void> {
   const jobs: Promise<void>[] = [];
-  if (files && files.length > 0) {
-    for (const file of files) {
-      if (docs.has(normalizeFsPath(file))) jobs.push(reloadFileDocument(file));
-    }
-  } else {
-    const prefix = normalizeFsPath(rootPath).replace(/\/+$/, "") + "/";
-    for (const [key, entry] of docs) {
-      if (key.startsWith(prefix)) jobs.push(reloadFileDocument(entry.latest.path));
-    }
+  for (const file of files) {
+    if (docs.has(normalizeFsPath(file))) jobs.push(reloadFileDocument(file));
   }
   await Promise.all(jobs);
 }

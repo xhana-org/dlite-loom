@@ -14,7 +14,8 @@ export type ContextMenuIcon =
   | "scissors"
   | "paw-print"
   | "star"
-  | "columns-2-plus-left";
+  | "columns-2-plus-left"
+  | "credit-card-x";
 
 export interface ContextMenuEntry {
   id: string;

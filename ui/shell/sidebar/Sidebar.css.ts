@@ -138,11 +138,8 @@ export const navRow = style({
   alignItems: "center",
   gap: space[1],
   flex: "0 0 auto",
-  marginTop: space[3],
-  padding: `${space[3]} ${space[3]} ${space[1]}`,
-  selectors: {
-    [`${windowTop} + &`]: { paddingTop: space[1] },
-  },
+  minHeight: `calc(${size[9]} + ${space[2]} * 2)`,
+  padding: `${space[2]} ${space[3]}`,
 });
 
 export const collapseBtn = style({});
@@ -258,7 +255,8 @@ export const children = style({
   listStyle: "none",
   gap: space[0.5],
   margin: 0,
-  padding: `${space[1]} 0 0 0`,
+  // 헤더와 첫 탭 사이도 탭끼리의 간격과 같게.
+  padding: `${space[0.5]} 0 0 0`,
 });
 
 const cornerMask = {
@@ -269,6 +267,8 @@ const cornerMask = {
   maskSize: "28px 20px",
   WebkitMaskSize: "28px 20px",
 } as const;
+
+const workspaceGap = space[3];
 
 export const workspace = style({
   position: "relative",
@@ -301,7 +301,19 @@ export const workspace = style({
       maskPosition: "bottom right",
       WebkitMaskPosition: "bottom right",
     },
+    [`& + &`]: { marginTop: workspaceGap },
   },
+});
+
+// 워크스페이스 사이 구분선: 벌어진 간격 한가운데, 양끝이 흐려지는 가로줄.
+globalStyle(`${workspace} + ${workspace} > [data-kind=workspace]::before`, {
+  content: '""',
+  position: "absolute",
+  insetInline: space[3],
+  top: `calc(-1 * (${space[1]} + ${workspaceGap} / 2 + ${stroke[1]} / 2))`,
+  height: stroke[1],
+  background: `linear-gradient(to right, transparent, ${color.border} 20%, ${color.border} 80%, transparent)`,
+  pointerEvents: "none",
 });
 
 // ── 공통 행 (워크스페이스 헤더 / 탭 / 워커 모두 공유) ──────────────
@@ -670,6 +682,30 @@ buttonRule(remove, {
 });
 buttonRule(`${remove}:hover`, { background: tint(color.danger, 24) });
 buttonRule(`${remove}:focus-visible`, { boxShadow: `inset 0 0 0 ${stroke[2]} ${color.danger}` });
+
+/** 워크스페이스 머리줄의 세션 정리 완료 버튼 — 정리 중일 때 추가 버튼들 자리에 선다. */
+export const done = style({});
+buttonRule(done, {
+  ...bareButton,
+  display: "inline-flex",
+  alignItems: "center",
+  gap: space[1],
+  flexShrink: 0,
+  height: size[7],
+  marginRight: space[0.5],
+  paddingInline: `${space[1.5]} ${space[2]}`,
+  borderRadius: radius.xs,
+  color: color.accent,
+  background: tint(color.accent, 12),
+  boxShadow: `inset 0 0 0 ${stroke[1]} ${tint(color.accent, 28)}`,
+  fontSize: font.size.xs,
+  fontWeight: font.weight.semibold,
+  animation: `${revealRow} ${motion.duration.enter} ${motion.ease.out} backwards`,
+  transition: `background ${ease}, box-shadow ${ease}`,
+  "@media": { [responsive.reducedMotion]: { animation: "none" } },
+});
+buttonRule(`${done}:hover`, { background: tint(color.accent, 20), boxShadow: `inset 0 0 0 ${stroke[1]} ${tint(color.accent, 40)}` });
+buttonRule(`${done}:focus-visible`, { boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}` });
 
 // ── 사이드바 너비 리사이즈 핸들 ──────────────────────────────────
 

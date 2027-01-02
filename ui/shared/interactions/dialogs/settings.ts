@@ -16,11 +16,19 @@ export interface SettingsDialogContext {
   /** 키별 종류·한도·기본값(백엔드 `KEYS`). 백엔드가 모르는 키의 칸은 서지 않는다. */
   rules: SettingRule[];
   problem: "FORMAT" | "READ" | null;
+  acp?: {
+    problem?: keyof typeof ACP_PROBLEMS | null;
+    defaults: () => void;
+    edit: () => void;
+    reload: () => void;
+    savingLaunchSwitch: boolean;
+    setLaunchSwitch: (agent: string, name: string, enabled: boolean) => void;
+  };
   /** 마지막 저장 실패 글(없으면 ""). */
   failure: string;
   /** 에이전트별 값은 바꾸는 에이전트만 담는다({ antigravity: "auto" }). */
   save: (key: SettingKey, value: number | boolean | string | Record<string, string>) => void;
-  /** 권한 모드를 고를 에이전트들(설치된 것). */
+  /** 기본 모드를 고를 에이전트들(설치된 것). */
   agents: AgentModes[];
   /** 에이전트 규칙 파일에 xhana 허용 규칙을 넣는다(허용 안 함이라고 답했어도). */
   allowXhana: (agent: string) => void;
@@ -47,7 +55,7 @@ export interface WebCacheContext {
 function cacheItems(c: WebCacheContext): DialogItem[] {
   const clearing = c.step === "clearing";
   return [
-    { kind: "note", id: "cache-about", text: "웹페이지를 보면서 쌓인 임시 파일을 지워 저장 공간을 비워요. 대화, 설정, 로그인, 연결된 기기는 그대로 남아요." },
+    { kind: "note", id: "cache-about", text: "웹브라우징 임시 파일을 제거합니다. 대화, 설정, 로그인, 연결된 기기는 보존됩니다." },
     ...(c.step === "cleared" ? [{ kind: "note", id: "cache-state", text: "캐시를 지웠어요." } satisfies DialogItem] : []),
     ...(c.step === "failed" ? [{ kind: "note", id: "cache-state", tone: "danger", text: "캐시를 지우지 못했어요. 잠시 뒤 다시 해 주세요." } satisfies DialogItem] : []),
     { kind: "actions", id: "cache-actions", buttons: [{ kind: "button", id: "clear-cache", label: clearing ? "지우는 중…" : "캐시 삭제", disabled: clearing, run: c.clear }] },
@@ -214,6 +222,7 @@ function deviceGroups(d: DevicesContext): DialogGroup[] {
 export interface AgentModes {
   key: string;
   name: string;
+  launchSwitches?: Record<string, boolean>;
   modes: readonly { value: string; name: string; description?: string }[];
   /** 규칙 파일이 xhana를 아직 묻지 않고 실행하게 하지 않으면 true(앱이 넣을 수 없는 에이전트는 false). */
   xhanaMissing: boolean;
@@ -221,19 +230,19 @@ export interface AgentModes {
 
 const PERMISSION_MODE = "agents.permissionMode" satisfies SettingKey;
 
-/** 에이전트마다 세션이 열릴 때 들어갈 권한 모드. 선택지는 에이전트가 알려 준 것 그대로, 맨 앞은 에이전트 기본값(""). */
+/** 세션을 열 때 적용할 모드. 에이전트가 알려 준 선택지를 그대로 표시한다. */
 function agentModeItems(ctx: SettingsDialogContext): DialogItem[] {
   if (!ctx.rules.some((r) => r.key === PERMISSION_MODE)) return [];
   const picked = ctx.values[PERMISSION_MODE] ?? {};
-  return ctx.agents.flatMap((agent): DialogItem[] => {
+  return ctx.agents.map((agent): DialogItem => {
     const value = picked[agent.key] ?? "";
     const options = [
-      { value: "", label: "에이전트 기본값", hint: "에이전트가 스스로 시작하는 모드 그대로" },
+      { value: "", label: "Default", hint: "에이전트 기본 설정 값" },
       ...agent.modes.map((m) => ({ value: m.value, label: m.name, hint: m.description })),
     ];
     // 아직 세션을 연 적 없어 선택지를 모르는 값도 지금 값으로 보인다.
     if (!options.some((o) => o.value === value)) options.push({ value, label: value, hint: undefined });
-    const select: DialogItem = {
+    return {
       kind: "select",
       id: `${PERMISSION_MODE}.${agent.key}`,
       label: agent.name,
@@ -242,20 +251,46 @@ function agentModeItems(ctx: SettingsDialogContext): DialogItem[] {
       value,
       pick: (next) => ctx.save(PERMISSION_MODE, { [agent.key]: next }),
     };
-    const allow: DialogItem = {
+  });
+}
+
+const LAUNCH_HINTS: Record<string, string> = {
+  "--dangerously-skip-permissions": "파일 수정과 명령 실행을 포함한 모든 도구 요청 자동 승인",
+  "--disable-telemetry": "Antigravity의 사용 통계 전송을 끕니다.",
+};
+
+function launchGroups(ctx: SettingsDialogContext): DialogGroup[] {
+  const acp = ctx.acp;
+  if (!acp) return [];
+  return ctx.agents.flatMap((agent) => {
+    const items = Object.entries(agent.launchSwitches ?? {}).filter(([name]) => Object.hasOwn(LAUNCH_HINTS, name)).map(([name, checked]): DialogItem => ({
+      kind: "switch",
+      id: `launch:${agent.key}:${name}`,
+      label: name,
+      hint: `${LAUNCH_HINTS[name]} 다음 연결부터 적용돼요.`,
+      checked,
+      disabled: acp.savingLaunchSwitch || !!acp.problem,
+      toggle: (enabled) => acp.setLaunchSwitch(agent.key, name, enabled),
+    }));
+    return items.length ? [{ id: `launch:${agent.key}`, title: `${agent.name} 실행 설정`, items }] : [];
+  });
+}
+
+function xhanaItems(ctx: SettingsDialogContext): DialogItem[] {
+  return ctx.agents.filter((agent) => agent.xhanaMissing).map((agent): DialogItem => {
+    return {
       kind: "actions",
       id: `xhana-actions:${agent.key}`,
       buttons: [
         {
           kind: "button",
           id: `xhana:${agent.key}`,
-          label: "xhana 실행 허용",
+          label: `${agent.name}에서 xhana 실행 허용`,
           run: () => ctx.allowXhana(agent.key),
           title: "에이전트 설정 파일에 규칙을 넣어, xhana 명령 하나짜리 줄은 묻지 않고 실행해요.",
         },
       ],
     };
-    return agent.xhanaMissing ? [select, allow] : [select];
   });
 }
 
@@ -667,14 +702,35 @@ function notifyItems(n: NotifyContext): DialogItem[] {
   if (n.result)
     items.push({ kind: "note", id: "notify-result", text: n.result });
   if (n.waiting)
-    items.push({ kind: "note", id: "notify-waiting", tone: "muted", text: `예약된 알림 ${n.waiting}개가 시간이 되면 가요.` });
+    items.push({ kind: "note", id: "notify-waiting", tone: "muted", text: `예약된 알림이 ${n.waiting}개 있습니다.` });
+  return items;
+}
+
+const ACP_PROBLEMS = {
+  FORMAT: 'acp.json의 형식을 확인해 주세요. 실행 파일과 인자는 "command": "agy", "args": ["acp"]처럼 나눠 적어주세요',
+  READ: "acp.json을 읽을 수 없어요.",
+  VALUE: "에이전트 키, 이름, 실행 파일과 인자를 확인해 주세요.",
+  ENV: "환경변수 이름을 확인하고 앱이 관리하는 경로와 세션 변수를 제외해 주세요.",
+  COMMAND: "acp.json에 command항목 입력이 필요합니다. 기존 에이전트라면 키를 확인해 주세요.",
+};
+
+function acpItems(acp: NonNullable<SettingsDialogContext["acp"]>): DialogItem[] {
+  const items: DialogItem[] = [
+    { kind: "note", id: "acp-help", text: "기본 설정에서 바꿀 항목만 acp.json에 복사하세요. acp.json항목이 override합니다. command: 실행 파일 명령, args: 하위 명령을 포함한 모든 인자를 순서대로 적습니다. 저장 후 다음 연결부터 적용됩니다." },
+    { kind: "actions", id: "acp-actions", buttons: [
+      { kind: "button", id: "acp-defaults", label: "기본 설정 보기", title: "참고용 파일입니다. acp.default.json을 편집해도 설정에 반영되지 않습니다.", run: acp.defaults },
+      { kind: "button", id: "acp-edit", label: "acp.json 열기", run: acp.edit },
+      { kind: "button", id: "acp-reload", label: "다시 읽기", run: acp.reload },
+    ] },
+  ];
+  if (acp.problem) items.push({ kind: "note", tone: "danger", id: "acp-error", text: ACP_PROBLEMS[acp.problem] });
   return items;
 }
 
 const PROBLEMS = {
   FORMAT:
-    "settings.json 형식이 깨져 있어 기본값을 보여줘요. 하나라도 바꾸면 새 파일로 저장해요.",
-  READ: "settings.json을 읽지 못해 기본값을 보여줘요. 하나라도 바꾸면 새로 저장해요.",
+    "settings.json 형식이 깨진 것 같습니다. 기본값을 출력합니다. 변경시 새로 저장됩니다.",
+  READ: "settings.json을 읽지 못해 기본값을 출력합니다. 변경시 새로 저장됩니다.",
 } as const;
 
 /** 키 하나의 칸: SPECS의 화면 말과 백엔드 규칙으로. 규칙이 없거나 `when` 토글이 꺼져 있으면 null. */
@@ -796,7 +852,10 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
           page: { id: `provider:${open.key}`, depth: 1, back: () => c.select(null) } };
       return { ...tabSection("agents", "에이전트", "agent", [
         ...(c.list.length ? providerListGroups(c) : []),
-        card("permissions", "권한", agentModeItems(ctx)),
+        card("modes", "기본 모드", agentModeItems(ctx)),
+        ...launchGroups(ctx),
+        card("xhana", "xhana 실행 규칙", xhanaItems(ctx)),
+        ctx.acp ? card("acp", "ACP 고급 설정", acpItems(ctx.acp)) : null,
         ctx.accounts.agents.some((a) => a.accounts.length > 1) ? groupCard("relay", ctx) : null,
       ]), page: { id: "list", depth: 0 } };
     },

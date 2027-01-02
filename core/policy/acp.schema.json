@@ -1,0 +1,79 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "DliteLoom ACP",
+  "type": "object",
+  "required": [
+    "agents"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "agents": {
+      "type": "object",
+      "description": "Override individual fields for existing agents. New agents require a command.",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9_.-]+$",
+        "not": {
+          "enum": [
+            ".",
+            "..",
+            "__proto__"
+          ]
+        }
+      },
+      "examples": [
+        {
+          "antigravity": {
+            "args": [
+              "acp"
+            ]
+          }
+        },
+        {
+          "my-agent": {
+            "name": "My Agent",
+            "command": "my-agent",
+            "args": [
+              "acp"
+            ],
+            "env": {}
+          }
+        }
+      ],
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "command": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "Executable name or path. Omit to keep the current executable."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "All arguments in order, including any subcommand. Omit to inherit the default arguments or use [] to clear them."
+          },
+          "env": {
+            "type": "object",
+            "description": "Set environment variables for the agent. DliteLoom manages PATH, XHANA session variables, and account paths.",
+            "propertyNames": {
+              "pattern": "^[^=\\u0000]+$"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

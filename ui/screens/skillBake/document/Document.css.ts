@@ -9,6 +9,7 @@ import { mix, tint } from "../../../shared/tokens/color";
 const { color, font, icon: iconSize, palette, radius, shadow, size, space, motion, stroke, zIndex } = vars;
 
 export const docBar = style({
+  minHeight: `calc(${size[9]} + ${space[2]} * 2 + ${stroke[1]})`,
   padding: `${space[2]} ${space[4]}`,
   gap: space[2.5],
 });

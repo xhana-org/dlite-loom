@@ -495,7 +495,7 @@ export function MainShell(props: { splash: JSX.Element }) {
               aria-controls="workspace-list" onClick={drawer.show}><Menu /></button>
           </Show>
           <Show when={!drawerMode()}>
-            <button type="button" class={css.sidebarReveal} data-desktop={desktop ? "" : undefined}
+            <button type="button" class={css.sidebarReveal}
               data-visible={sidebarCollapsed() ? "" : undefined}
               aria-label="사이드바 펼치기" data-tip="사이드바 펼치기"
               aria-expanded={sidebarCollapsed() ? "false" : "true"} aria-controls="workspace-list"

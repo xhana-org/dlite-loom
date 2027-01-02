@@ -7,6 +7,8 @@
 //! ([`Kind::PerAgent`]) and a text ([`Kind::Text`]) are not in `Settings`: modules ask the store for them.
 
 use loom_contract::{AppSettings, AppearanceSettings, ChatSettings, GitSettings, LinkSettings, NoticeGrade, NoticeKind, NotificationSettings, Settings, TerminalSettings, UsageSettings};
+mod acp;
+pub use acp::{ACP_TEMPLATE, AcpFile, acp_schema};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::sync::Mutex;
@@ -438,6 +440,7 @@ pub fn defaults() -> Settings {
 /// limits, and why the file wasn't used if it wasn't.
 #[derive(Clone, Debug, Serialize)]
 pub struct View {
+    pub acp_problem: Option<&'static str>,
     pub values: Map<String, Value>,
     pub keys: &'static [Key],
     /// `FORMAT` (the file isn't JSON; saving replaces it) or `READ`; defaults are in use.
@@ -464,6 +467,7 @@ pub fn store() -> &'static Store {
 /// Live settings. The app loads it once from settings.json and saves edits through it;
 /// modules read [`Store::current`] or [`Store::subscribe`] and never open the file.
 pub struct Store {
+    acp: Mutex<acp::Config>,
     state: Mutex<State>,
     listeners: Mutex<Vec<Listener>>,
 }
@@ -473,6 +477,7 @@ impl Default for Store {
         let mut document = Value::Null;
         migrate(&mut document);
         Store {
+            acp: Mutex::default(),
             state: Mutex::new(State { settings: read(&document), document, problem: None }),
             listeners: Mutex::new(Vec::new()),
         }
@@ -555,7 +560,8 @@ impl Store {
 
     pub fn view(&self) -> View {
         let state = self.state.lock().unwrap();
-        View { values: values(&state.document), keys: KEYS, problem: state.problem }
+        let acp = self.acp.lock().unwrap();
+        View { values: values(&state.document), keys: KEYS, problem: state.problem, acp_problem: acp.problem }
     }
 
     /// Calls `listener` now with the current settings and again after every load or save.

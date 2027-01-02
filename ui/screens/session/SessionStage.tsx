@@ -16,6 +16,7 @@ import { chatFileOverlay, closeChatFileOverlay } from "./state/chatFileOverlay";
 import { firstSize, keepSizes, LIMITS, resize, sizes } from "./state/dockSizes";
 import { barred, focusPin } from "./state/pinFocus";
 import { takeBack } from "./state/terminalBack";
+import { hiddenBottom, hiddenTop } from "../../shared/platform/visibleArea";
 import { headerInset } from "./state/stageInsets";
 import type { PaneSide, StageSide } from "../../services/workspaces";
 import { pins } from "../../shared/state/pins";
@@ -485,5 +486,5 @@ function ReopenHandle(props: {
 }
 
 function PreviewBox(props: { compact: boolean; covered: boolean; open: boolean; children: JSX.Element }) {
-  return <Box page="preview" compact={props.compact} inset={props.compact ? "0px" : `0% 0% 0% ${100 - sizes().preview}%`} covered={props.covered} open={props.open} away={!props.open}>{props.children}</Box>;
+  return <Box page="preview" compact={props.compact} inset={props.compact ? `${hiddenTop} 0px ${hiddenBottom}` : `0% 0% 0% ${100 - sizes().preview}%`} covered={props.covered} open={props.open} away={!props.open}>{props.children}</Box>;
 }

@@ -8,6 +8,9 @@ pub enum Record {
     AgentOptions,
     /// What the app keeps of the ACP registry, and the agents the user added from it.
     AgentCatalog,
+    AcpSettings,
+    AcpDefaults,
+    AcpSchema,
     /// The models and the role the user last used.
     AgentRecent,
     GroupSeats,
@@ -64,6 +67,9 @@ impl AppData {
             Record::Autostart => "autostart.json",
             Record::AgentOptions => "agent-options.json",
             Record::AgentCatalog => "agent-catalog.json",
+            Record::AcpSettings => "acp.json",
+            Record::AcpDefaults => "acp.default.json",
+            Record::AcpSchema => "acp.schema.json",
             Record::GroupSeats => "group-seats.json",
             Record::RuntimeId => "runtime-id",
             Record::AgentRecent => "agent-recent.json",

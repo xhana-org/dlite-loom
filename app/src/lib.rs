@@ -63,6 +63,39 @@ fn local_session(host: tauri::State<'_, Host>) -> LocalSession {
     LocalSession { secret: host.running.secret().to_owned() }
 }
 
+fn acp_data(app: &tauri::AppHandle) -> Result<AppData, &'static str> {
+    let data = app_data(app)?;
+    data.access(Record::AcpSchema, |path| local_files::write_app_json(path, &loom_policy::acp_schema()))?;
+    Ok(data)
+}
+
+#[tauri::command]
+fn show_acp_defaults(app: tauri::AppHandle) -> Result<(), &'static str> {
+    acp_data(&app)?.access(Record::AcpDefaults, |path| {
+        local_files::write_app_json(path, &loom_host::acp_defaults())?;
+        local_shell::edit_document(path)
+    })
+}
+
+#[tauri::command]
+fn edit_acp(app: tauri::AppHandle) -> Result<(), &'static str> {
+    acp_data(&app)?.access(Record::AcpSettings, |path| {
+        local_files::seed_text(path, loom_policy::ACP_TEMPLATE)?;
+        local_shell::edit_document(path)
+    })
+}
+
+#[tauri::command]
+fn set_launch_switch(app: tauri::AppHandle, host: tauri::State<'_, Host>, agent: String, name: String, enabled: bool) -> Result<(), &'static str> {
+    acp_data(&app)?;
+    host.running.set_launch_switch(&agent, &name, enabled)
+}
+
+#[tauri::command]
+fn reload_acp(host: tauri::State<'_, Host>) {
+    host.running.reload_acp();
+}
+
 /// Quits for real (the window asked after checking for unsaved work).
 #[tauri::command]
 fn quit_app(app: tauri::AppHandle) {

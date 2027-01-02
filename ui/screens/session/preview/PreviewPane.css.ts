@@ -291,6 +291,7 @@ export const switcher = style({
   display: "flex",
   flexDirection: "column",
   paddingTop: "env(safe-area-inset-top)",
+  paddingBottom: "env(safe-area-inset-bottom)",
   background: page,
 });
 

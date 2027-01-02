@@ -5,6 +5,10 @@ macro_rules! app_commands {
     ($($then:tt)*) => {
         $($then)*![
             local_session,
+            edit_acp,
+            show_acp_defaults,
+            reload_acp,
+            set_launch_switch,
             quit_app,
             quit_cancelled,
             export_node,

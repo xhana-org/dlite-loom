@@ -62,14 +62,14 @@ export const searchFiles = (opts: {
 
 export const cancelSearch = (id: string) => call<void>("fs_search_cancel", { id });
 
+/** Rewrites matches in `files` only — the search hits on screen; nothing else is scanned. */
 export const replaceFiles = (opts: {
   path: string;
-  files?: string[];
+  files: string[];
   query: string;
   replacement: string;
   regex: boolean;
   caseSensitive: boolean;
-  respectGitignore: boolean;
 }) => call<ReplaceResult>("fs_replace", {
   path: opts.path,
   files: opts.files,
@@ -77,7 +77,6 @@ export const replaceFiles = (opts: {
   replacement: opts.replacement,
   regex: opts.regex,
   case_sensitive: opts.caseSensitive,
-  respect_gitignore: opts.respectGitignore,
 }, "extended");
 
 /** Writes node `path` to a `.toml` of its own (desktop only); its path, or null when cancelled. */

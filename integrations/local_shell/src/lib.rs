@@ -138,6 +138,21 @@ pub fn quote_paths(shell: &str, paths: &[std::path::PathBuf]) -> Result<String, 
     if line.is_empty() { Err("drop") } else { Ok(line) }
 }
 
+/// Opens a local document in a desktop editor without shell parsing.
+pub fn edit_document(path: &std::path::Path) -> Result<(), &'static str> {
+    #[cfg(windows)]
+    let mut editor = std::process::Command::new("notepad.exe");
+    #[cfg(target_os = "macos")]
+    let mut editor = std::process::Command::new("open");
+    #[cfg(target_os = "macos")]
+    editor.arg("-t");
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let mut editor = std::process::Command::new("xdg-open");
+    let mut child = editor.arg(path).spawn().map_err(|_| "EDITOR")?;
+    std::thread::spawn(move || { let _ = child.wait(); });
+    Ok(())
+}
+
 /// A command line as the shell an app's own terminal tab opens reads it.
 pub fn command_line(words: &[String]) -> String {
     shells::command_line("", words)
