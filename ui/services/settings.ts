@@ -8,7 +8,7 @@ export type ToggleRule = { key:string; kind:"toggle"; default:boolean };
 export type ChoiceRule = { key:string; kind:"choice"; choices:string[]; default:string };
 export type TextRule = { key:string; kind:"text"; max:number };
 /** A word per agent key: one of `choices`, any word when it is empty. A save names only the agents it changes; the backend keeps the rest. */
-export type PerAgentRule = { key:string; kind:"perAgent"; choices:string[]; default:Record<string, string> };
+export type PerAgentRule = { key:string; kind:"perAgent"; choices:string[] };
 export type SettingRule = CountRule|ToggleRule|ChoiceRule|TextRule|PerAgentRule;
 export type SettingsView<Values = Record<string, unknown>> = {
   /** Every key's value, flat by dotted key. */
@@ -16,7 +16,7 @@ export type SettingsView<Values = Record<string, unknown>> = {
   keys:SettingRule[];
   /** settings.json couldn't be used, so defaults are shown; saving writes a new file. */
   problem:"FORMAT"|"READ"|null;
-  acp_problem?: "FORMAT"|"READ"|"VALUE"|"ENV"|"COMMAND"|null;
+  acp_problem?: "FORMAT"|"READ"|"VALUE"|"ENV"|null;
 };
 
 export const loadSettings = () => call<SettingsView>("settings");

@@ -19,8 +19,8 @@ const targetOf = (agent: string): string => {
   return targets?.[agent] ?? "";
 };
 
-/** Every account a relay can go to: those of each agent that takes more than its own. */
-const targets = () => accounts().filter((a) => a.agent.login !== null);
+/** Every account a relay can go to: those of each agent in use that takes more than its own. */
+const targets = () => accounts().filter((a) => a.agent.on && a.agent.login !== null);
 
 /** Opens the picker for where `agent`'s new sessions relay to, from the button just pressed. */
 export function pickRelayTarget(agent: string) {

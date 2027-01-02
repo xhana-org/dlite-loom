@@ -1,15 +1,16 @@
 import { createEffect, createSignal } from "solid-js";
-import { addAccount, addAgent, allowXhana, forgetChoice, loadCatalog, loadRegistry, removeAccount, removeAgent, signInAgent, modelKeys, onCatalogChanged, onRegistryChanged, refreshAgentOptions, tryModel, type AgentCatalog, type ConfigOption, type ModelKey, type Registry } from "../../services/agents";
+import { addAccount, addAgent, agentInstalled, allowXhana, forgetChoice, loadCatalog, loadRegistry, removeAccount, removeAgent, setAgent, signInAgent, modelKeys, onCatalogChanged, onRegistryChanged, refreshAgentOptions, tryModel, type AgentCatalog, type AgentInfo, type ConfigOption, type ModelKey, type Registry } from "../../services/agents";
 import { accountKey, accountName } from "../accounts";
 import { closeDialog } from "../interactions/dialog";
-import { changeSetting } from "./settings";
 import { runInNewTerminal } from "./terminalRun";
 
 // The agents the app starts and each one's last reported settings: one list for every tab.
 
 const [registry, setRegistry] = createSignal<Registry>();
 export { registry };
-/** Every agent's icon, and the agents not connected yet: read once, and again when the host says it changed. */
+/** An agent to offer: in use, and installed. */
+export const usable = (agent: AgentInfo) => agent.on && agent.installed;
+/** Every agent's icon, and the agents the ACP registry lists: read once, and again when the host says it changed. */
 const [catalog, setCatalog] = createSignal<AgentCatalog>();
 export { catalog };
 
@@ -67,14 +68,16 @@ function runFor(agent: string, command: string) {
 const finished = (agent: string) => setInstalls(({ [agent]: _, ...rest }) => rest);
 
 /** Runs `agent`'s install line, for the first time or again to update it, in a new terminal tab behind what is open; once it is done, reads whether
- * the agent is installed, and its options, and keeps the time unless the shell said the line failed. Rejects with `terminal` with no tab to run in; when it is still not found, `install_failed` if the line failed or was cut short, else `install`. */
+ * the agent is installed, and its options, and keeps the time unless the shell said the line failed. One installed is in use from then on. Rejects with `terminal` with no tab to run in; when it is still not found, `install_failed` if the line failed or was cut short, else `install`. */
 export async function installAgent(agent: string, command: string) {
   const ok = await runFor(agent, command);
   try {
     const next = await refreshAgentOptions(agent);
     setRegistry(() => next);
-    if (!next.agents.find(a => a.key === agent)?.installed) throw ok ? "install" : "install_failed";
-    if (ok) await changeSetting("agents.updated", { [agent]: String(Date.now()) });
+    const now = next.agents.find(a => a.key === agent);
+    if (!now?.installed) throw ok ? "install" : "install_failed";
+    if (ok) await agentInstalled(agent);
+    if (!now.on) await changeAgent(agent, { enabled: true });
   } finally { finished(agent); }
 }
 
@@ -121,7 +124,13 @@ export async function signInProvider(agent: string, way?: string) {
   await refreshOptions(agent);
 }
 
-/** Takes away a provider the user connected. */
+/** Changes what the user decides of `agent`. */
+export async function changeAgent(agent: string, change: Parameters<typeof setAgent>[1]) {
+  const next = await setAgent(agent, change);
+  setRegistry(() => next);
+}
+
+/** Takes away a provider the user added. */
 export async function removeProvider(agent: string) {
   await removeAgent(agent);
   await refreshRegistry();

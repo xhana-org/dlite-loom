@@ -5,7 +5,7 @@ import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, flush, For, onSettled, Show } from "solid-js";
 import type { AgentInfo, Choice, ConfigOption } from "../../services/agents";
 import { ProviderIcon } from "./ProviderIcon";
-import { askModel, effortsOf, lastOf, modelKey, optionOf, pickedOf, readModelKeys, type Picked } from "../state/agentRegistry";
+import { askModel, effortsOf, lastOf, modelKey, optionOf, pickedOf, readModelKeys, usable, type Picked } from "../state/agentRegistry";
 import { stepFocus } from "../interactions/arrows";
 import { placeSheet } from "../interactions/sheetPlace";
 import { attachSheetPull, type SheetPullHandle } from "../interactions/sheetPull";
@@ -43,7 +43,7 @@ const panes:Step[]=["provider","model","effort"];
  * show at a time: providers and models first; a model slides them over to models and efforts. Lists are each agent's own settings; the
  * input under the panes is for models: it narrows them to those whose name or ID has what is typed, and
  * takes a model ID no row has: the provider the picker is on is asked for it as
- * typed, and it is listed once taken. Here are the installed providers; adding and installing them is in
+ * typed, and it is listed once taken. Here are the providers in use; adding and installing them is in
  * settings (the agents tab). Opens
  * centred on `anchor`, and from the bottom on a phone. With `provider` (fixed by the caller: a running agent, the agent of an account picked
  * below) it is models and efforts only, and goes to a new one's models when it changes.
@@ -92,8 +92,8 @@ export function ModelPicker(props:{
   /** The marked leaves as their parts. */
   const read=readModelKeys(()=>[...props.marks??[]]);
   const marked=createMemo(()=>(props.marks??[]).flatMap(key=>pickedOf(read().get(key))??[]));
-  /** The providers here: the installed ones. */
-  const tree=createMemo(()=>props.agents.filter(a=>props.provider?a.key===props.provider:a.installed));
+  /** The providers here: those to offer, or the fixed one. */
+  const tree=createMemo(()=>props.agents.filter(a=>props.provider?a.key===props.provider:usable(a)));
   const installed=(key:string)=>props.agents.find(a=>a.key===key)?.installed!==false;
   /** The provider's models, and those picked or marked though it does not list them. */
   const families=createMemo(():Choice[]=>{
@@ -253,7 +253,7 @@ export function ModelPicker(props:{
   let opening=0;
   function show(){
     opening++;
-    const provider=props.provider??(props.picked.agent||props.agents.find(a=>a.installed)?.key);
+    const provider=props.provider??(props.picked.agent||props.agents.find(usable)?.key);
     setProvider(()=>provider);
     setFamily(()=>standing(provider)?.model);
     go(provider?"model":"provider");
@@ -321,7 +321,7 @@ export function ModelPicker(props:{
     <div class={css.viewport}>
       <div ref={track} class={css.track} data-stage={stage()}>
         <section class={css.pane} aria-label="프로바이더" inert={stage()==="efforts"}>
-          <Show when={tree().length} fallback={<p class={css.note}>설치된 프로바이더가 없어요. 설정 → 에이전트에서 설치해 주세요.</p>}>
+          <Show when={tree().length} fallback={<p class={css.note}>사용 중인 프로바이더가 없어요. 설정 → 에이전트에서 연결해 주세요.</p>}>
           <ul class={css.list}>
             <For each={tree()} keyed={agent=>agent.key}>{agent=>
               <li class={css.item}>
