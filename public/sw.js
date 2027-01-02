@@ -1,10 +1,12 @@
 // DliteLoom service worker: lets the home-screen app open its shell when the desktop is out of
-// reach. Pages: network first, the last shell when offline. Hashed bundles: cache first (their
+// reach. Pages: network first, the last shell when offline or when nothing came for `PAGE_MS`. Hashed bundles: cache first (their
 // names change with their content). The host's socket is never cached.
 // It also shows the desktop's notifications (Web Push): a push carries only a code, worded here,
 // and tapping the notification opens the app.
 const CACHE = "loom-shell";
 const KEEP = 64;
+/** A desktop that is off leaves the request unanswered for minutes; the shell is what says so to the user. */
+const PAGE_MS = 3000;
 /** The files of the UIs kept from desktops, under `b/` (ui/services/webgate/uiBundle.ts puts them there). */
 const KEPT = "loom-ui";
 /** Where the app lives: the host's root, or a static host's path for Easy Connect's web app. */
@@ -18,15 +20,17 @@ async function trim(cache) {
   for (const key of keys.slice(0, Math.max(0, keys.length - KEEP))) await cache.delete(key);
 }
 
-async function page(request) {
+async function page(event) {
   const cache = await caches.open(CACHE);
-  try {
-    const response = await fetch(request);
+  const last = await cache.match(BASE);
+  const fresh = fetch(event.request).then(async (response) => {
     if (response.ok) await cache.put(BASE, response.clone());
     return response;
-  } catch {
-    return (await cache.match(BASE)) ?? Response.error();
-  }
+  });
+  const late = last ? [new Promise((resolve) => setTimeout(resolve, PAGE_MS, last))] : [];
+  // One that comes late is kept for the next time.
+  event.waitUntil(fresh.catch(() => {}));
+  return Promise.race([fresh, ...late]).catch(() => last ?? Response.error());
 }
 
 async function kept(event) {
@@ -63,7 +67,7 @@ self.addEventListener("fetch", (event) => {
   if (!url.pathname.startsWith(BASE)) return;
   const path = url.pathname.slice(BASE.length);
   if (path === "ws" || request.destination === "iframe") return;
-  if (request.mode === "navigate") event.respondWith(page(request));
+  if (request.mode === "navigate") event.respondWith(page(event));
   else if (path.startsWith("b/")) event.respondWith(kept(event));
   else if (path.startsWith("assets/")) event.respondWith(bundle(request));
 });

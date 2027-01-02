@@ -72,11 +72,12 @@ export function selectTarget(id:string) {
   put(targets().sort((a, b) => Number(b.host === id) - Number(a.host === id)));
 }
 
-export function selectedTarget(desktop:boolean): Target|null {
+/** The desktop this window opens; null: the page's own. `home`: a window that chose none yet starts there. */
+export function selectedTarget(home:boolean): Target|null {
   if (typeof location === "undefined") return null;
   const id = sessionStorage.getItem("loom.selected");
   const list = targets();
-  return list.find(t => t.host === id) ?? (desktop || id === "origin" ? null : list[0] ?? null);
+  return list.find(t => t.host === id) ?? (home ? null : list[0] ?? null);
 }
 
 const hex = (bytes:Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");

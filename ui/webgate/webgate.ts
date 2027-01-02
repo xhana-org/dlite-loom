@@ -16,6 +16,7 @@ import { createPresence } from "../services/host/presence";
 import { heardVersion, isVersion, pageVersion, runsOn } from "../services/host/version";
 import { currentVersion, drop, forget, keep, kept, keptAny, prune, serveMissing, takeBundle, type Kept } from "../services/webgate/uiBundle";
 import { tapUi, type TappedLink } from "../services/webgate/uiTap";
+import { linkWords } from "../shared/linkWords";
 import { inPhoneBrowser } from "../shared/platform/installed";
 import { handedOver, handOver } from "./handOver";
 import { ask, askLink, button, devices, guide, lower, mount, say, scan } from "./page";
@@ -26,11 +27,7 @@ window.addEventListener("beforeinstallprompt", event => { event.preventDefault()
 const LINK = "PC 앱 좌하단의 모바일 연결 버튼을 눌러 QR을 생성하세요.";
 const NOT_GOT = "데스크톱에서 화면을 받지 못했어요.";
 const SAID: Record<string|number, string> = {
-  DENIED: "이 QR로는 연결할 수 없어요. 데스크톱 원격 접근 창에서 새 QR을 받아 주세요.",
-  REMOTE_OFF: "데스크톱에서 Easy Connect가 꺼져 있어요.",
-  NO_RELAY: "인터넷 연결을 확인해 주세요.",
-  NO_ANSWER: "데스크톱이 응답하지 않아요. 앱이 켜져 있는지 확인해 주세요.",
-  NO_ROUTE: "이 네트워크에서는 데스크톱에 직접 연결할 수 없어요. 다른 네트워크나 Private Connect를 사용해 주세요.",
+  ...linkWords,
   NO_UI: NOT_GOT,
   LIST: NOT_GOT,
   FILE: NOT_GOT,

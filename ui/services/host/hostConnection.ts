@@ -1,8 +1,8 @@
 import { createSignal } from "solid-js";
 import { localSession, desktop } from "../native";
-import { dropTicket, type Target, type EasyProblem } from "./easyTarget";
+import { dropTicket, type Target } from "./easyTarget";
 import { keepName, savedName } from "./hostName";
-import { ELSEWHERE, keepLink, type Why, type Wire } from "./keepLink";
+import { ELSEWHERE, keepLink, type Problem, type Why, type Wire } from "./keepLink";
 import * as browserKey from "./deviceKey";
 import * as desktopKey from "./desktopKey";
 import { openSocket } from "./reach";
@@ -17,12 +17,15 @@ export type Principal = { kind:"local" } | { kind:"device"; device:string; scope
  * connection, and this one leaves it there until the user asks.
  */
 export type Link = "connecting"|"open"|"pairing"|"offline"|"revoked"|"outdated"|"elsewhere";
-/** `version`: what the host said it is, last. `problem`: why the page is not getting through, when Easy Connect knows. */
-export type Status = { link:Link; principal:Principal; version:string|null; problem:EasyProblem|null };
+/** `version`: what the host said it is, last. `problem`: why the last try did not get through. None
+ * of the app's own host: it is back by itself. */
+export type Status = { link:Link; principal:Principal; version:string|null; problem:Problem|null };
 
 // Match web_host::CALLS_IN_FLIGHT per connection.
 const CALLS_IN_FLIGHT = 32;
 const REPLY_MS = { normal:120_000, extended:600_000 };
+/** A link that brings nothing for this long after it was asked something is dead. */
+const ALIVE_MS = 5000;
 
 export function createHost(easy:Target|null) {
   const local = desktop && !easy;
@@ -32,9 +35,9 @@ export function createHost(easy:Target|null) {
   /** The QR link's one-time ticket, which pairs this device in place of the code. */
   const easyTicket = easy?.ticket ?? null;
   /** The page's own desktop is reached over the link of the webgate this UI runs in, when there is one. */
-  const link = !easy ? keepLink(openSocket)
+  const link = !easy ? keepLink(openSocket, check)
     : globalThis.loomWebgate?.host === easy.host ? globalThis.loomWebgate.link
-    : keepLink(async failed => (await import("./easy")).openEasy(easy, failed), undefined, undefined,
+    : keepLink(async failed => (await import("./easy")).openEasy(easy, failed), check, undefined,
       async up => (await import("./easy")).listenEasy(easy, up));
 
   /** The ticket is spent: this device signed in with the key it paired, or the desktop refused it. */
@@ -55,6 +58,8 @@ export function createHost(easy:Target|null) {
   const events = new Map<string, Set<(data:unknown)=>void>>();
   const pending = new Map<number, { timer:number; resolve:(value:unknown)=>void; reject:(reason:unknown)=>void }>();
   let socket: Wire|null = null;
+  /** Messages that came, on any link. */
+  let heard = 0;
   let sequence = 0;
   let started = false;
 
@@ -157,15 +162,25 @@ export function createHost(easy:Target|null) {
     socket = wire;
     wire.onmessage = text => {
       if (socket !== wire) return;
+      heard++;
       let message;
       try { message = JSON.parse(text); } catch { return; }
       receive(message, wire);
     };
   }
 
+  /** One that died while the device slept still looks open: asks it something cheap, and closes it when nothing comes. */
+  function check() {
+    const wire = socket, before = heard;
+    if (!wire) return;
+    // Any answer will do, a refusal too.
+    call("remote_device").catch(() => {});
+    window.setTimeout(() => { if (heard === before) wire.close(); }, ALIVE_MS);
+  }
+
   function ended(why: Why) {
     lose();
-    const problem = typeof why === "string" ? why : null;
+    const problem = typeof why === "string" && !local ? why : null;
     if (why === 4001) { forget(); set({ link:"revoked", problem }); }
     else if (why === ELSEWHERE) set({ link:"elsewhere", problem });
     else if (why === "OUTDATED") set({ link:"outdated", problem });

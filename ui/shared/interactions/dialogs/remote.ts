@@ -55,12 +55,13 @@ function countdown(expiresMs: number, now: number): string {
   return `${String(min).padStart(2, "0")}:${String(sec).padStart(2, "0")} 남음`;
 }
 
-const SERVE = (port: number) =>
-  `tailscale serve --bg --https=443 http://127.0.0.1:${port}`;
+const serve = (tool: string, port: number) =>
+  `${tool} serve --bg --https=443 http://127.0.0.1:${port}`;
 /** 자동 설정이 안 될 때의 수동 안내. 사용자 설정은 건드리지 않았다는 점을 함께 알린다. */
 export function exposeProblem(
   problem: string,
   port: number,
+  tool: string,
   detail?: string | null,
 ): string {
   switch (problem) {
@@ -71,17 +72,17 @@ export function exposeProblem(
     case "NO_HTTPS":
       return "tailnet에서 HTTPS 인증서가 꺼져 있어요. Tailscale 관리 콘솔의 DNS 설정에서 MagicDNS와 HTTPS Certificates를 켠 뒤 다시 켜 주세요.";
     case "TAKEN":
-      return `이 컴퓨터의 Tailscale Serve 443 포트를 다른 설정이 쓰고 있어 그대로 두었어요. 정리한 뒤 다시 켜거나 직접 실행하세요: ${SERVE(port)}`;
+      return `이 컴퓨터의 Tailscale Serve 443 포트를 다른 설정이 쓰고 있어 그대로 두었어요. 정리한 뒤 다시 켜거나 직접 실행하세요: ${serve(tool, port)}`;
     case "CONSENT":
       return `tailnet에서 이 컴퓨터의 Serve(HTTPS) 사용을 아직 허용하지 않았어요. 아래 링크를 브라우저로 열어 허용한 뒤 다시 켜 주세요: ${detail ?? ""}`;
     case "GONE":
       return "Tailscale Serve가 더 이상 이 앱을 서빙하지 않아요(직접 끈 경우 등). 다시 쓰려면 끄고 다시 켜 주세요.";
     case "WITHDRAW":
-      return `원격 접근은 껐지만 Tailscale Serve 설정을 거두지 못했어요${detail ? `(${detail})` : ""}. 남은 설정으로는 이 앱이 응답하지 않지만, 지우려면 직접 실행하세요: tailscale serve --https=443 off`;
+      return `원격 접근은 껐지만 Tailscale Serve 설정을 거두지 못했어요${detail ? `(${detail})` : ""}. 남은 설정으로는 이 앱이 응답하지 않지만, 지우려면 직접 실행하세요: ${tool} serve --https=443 off`;
     case "PUBLIC":
       return "443 포트가 Funnel(공개 인터넷)로 열려 있어 그대로 두었어요. 공개 노출은 지원하지 않아요. Funnel을 끈 뒤 다시 켜 주세요.";
     default:
-      return `Tailscale 설정에 실패했어요${detail ? `(${detail})` : ""}. 직접 실행해 보세요: ${SERVE(port)}`;
+      return `Tailscale 설정에 실패했어요${detail ? `(${detail})` : ""}. 직접 실행해 보세요: ${serve(tool, port)}`;
   }
 }
 
@@ -116,7 +117,7 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<
             kind: "note",
             id: "problem",
             tone: "warn",
-            text: exposeProblem(status.problem, ctx.view!.port, status.detail),
+            text: exposeProblem(status.problem, ctx.view!.port, ctx.view!.tool, status.detail),
           }
         : null;
     },
@@ -229,7 +230,7 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<
                 id: "url",
                 label: "주소",
                 text: ctx.view.url,
-                hint: "휴대폰 카메라로 QR을 찍으면 앱이 연결됩니다.",
+                hint: "휴대폰 카메라로 QR을 찍어 앱을 설치한 뒤, 앱에서 아래 코드로 등록하세요.",
               },
               ...(ctx.view.qr
                 ? [

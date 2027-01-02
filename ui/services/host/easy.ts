@@ -1,6 +1,6 @@
 import { rtcWire } from "./rtcWire";
 import type { Wire } from "./keepLink";
-import { ANSWER_MS, within } from "./reach";
+import { ANSWER_MS, patience, within } from "./reach";
 import { finalizeEvent, getPublicKey, verifyEvent } from "nostr-tools/pure";
 import { decrypt, encrypt, getConversationKey } from "nostr-tools/nip44";
 import { bytesToHex, hexToBytes } from "nostr-tools/utils";
@@ -24,10 +24,11 @@ const CHANNEL = "preset";
 const STUN = ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"];
 /**
  * The channel's handshake was measured at 1 to 2.2 s with no distance at all, so this is about twice that.
- * It and `ANSWER_MS` double with every failed try, so a slow network gets there in a later one.
+ * It and `ANSWER_MS` grow with every failed try (`patience`).
  */
 const OPEN_MS = 4000;
-const MOST_TIMES = 4;
+/** How long an answer that is only late is still heard. */
+const LATE_MS = 12_000;
 
 const now = () => Math.floor(Date.now() / 1000);
 const randomHex = (bytes:number) => bytesToHex(crypto.getRandomValues(new Uint8Array(bytes)));
@@ -116,7 +117,7 @@ function signaling(target:Target, secret:Uint8Array) {
  */
 export async function askEasy(target:Target, there:(version:string|null)=>void) {
   const talk = signaling(target, hexToBytes(await targetSecret(target)));
-  setTimeout(talk.close, ANSWER_MS * MOST_TIMES);
+  setTimeout(talk.close, LATE_MS);
   await within(ANSWER_MS, talk.opened, "NO_RELAY");
   await within(ANSWER_MS, talk.request({ type:"ask" }).then(there).finally(talk.close), "NO_ANSWER");
 }
@@ -135,7 +136,7 @@ export async function listenEasy(target:Target, up:()=>void) {
  * Rejects with an EasyProblem (easyTarget.ts).
  */
 export async function openEasy(target:Target, failed:number): Promise<Wire> {
-  const times = Math.min(2 ** failed, MOST_TIMES);
+  const times = patience(failed);
   const secret = hexToBytes(await targetSecret(target));
   const peer = new RTCPeerConnection({ iceServers:[{ urls:STUN }] });
   const channel = peer.createDataChannel(CHANNEL);

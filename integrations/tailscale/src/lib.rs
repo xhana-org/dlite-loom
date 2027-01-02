@@ -31,9 +31,8 @@ impl Default for Tailscale {
 /// How long one CLI call may take before it is stopped.
 const LIMIT: Duration = Duration::from_secs(20);
 
-/// Where the installers put the CLI, tried when PATH has none: an app started before Tailscale
-/// was installed keeps its old PATH, and an app opened from the macOS Finder never gets the
-/// shell's.
+/// Where the installers put the CLI, looked at when PATH has none: an app started before Tailscale
+/// was installed keeps its old PATH, and the macOS app keeps its CLI inside itself.
 fn installed() -> Vec<PathBuf> {
     if cfg!(windows) {
         // ProgramW6432 is the 64-bit folder even for a 32-bit build, which sees (x86) as ProgramFiles.
@@ -43,6 +42,25 @@ fn installed() -> Vec<PathBuf> {
         ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale"].map(PathBuf::from).into()
     } else {
         Vec::new()
+    }
+}
+
+fn on_path() -> Option<PathBuf> {
+    let name = format!("tailscale{}", std::env::consts::EXE_SUFFIX);
+    std::env::split_paths(&std::env::var_os("PATH")?).map(|dir| dir.join(&name)).find(|path| path.is_file())
+}
+
+/// The CLI this crate runs.
+fn program() -> Option<PathBuf> {
+    on_path().or_else(|| installed().into_iter().find(|path| path.is_file()))
+}
+
+/// The CLI as the user types it in a terminal. The Windows installer puts it on PATH, which only an app
+/// started before that lacks; a new terminal has it.
+fn typed() -> String {
+    match program() {
+        Some(path) if !cfg!(windows) && on_path().is_none() => path.display().to_string(),
+        _ => "tailscale".into(),
     }
 }
 
@@ -104,6 +122,9 @@ impl Captured {
 fn spawn(program: &std::ffi::OsStr, args: &[&str]) -> std::io::Result<Child> {
     let mut cmd = Command::new(program);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    // The macOS app's binary is its window and its CLI in one, and takes itself for the window unless it
+    // sees a terminal's variables or this one (Tailscale's CLI docs). Any other CLI ignores it.
+    cmd.env("TAILSCALE_BE_CLI", "1");
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -116,13 +137,7 @@ fn spawn(program: &std::ffi::OsStr, args: &[&str]) -> std::io::Result<Child> {
 /// Runs the CLI with a time limit. A call that stops to ask for consent is ended as soon as its
 /// link shows: it would otherwise wait until someone allows it in a browser.
 fn run_cli(args: &[&str]) -> std::io::Result<Output> {
-    let mut child = match spawn("tailscale".as_ref(), args) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let installed = installed().into_iter().find(|path| path.is_file()).ok_or(e)?;
-            spawn(installed.as_os_str(), args)?
-        }
-        other => other?,
-    };
+    let mut child = spawn(program().ok_or(std::io::ErrorKind::NotFound)?.as_os_str(), args)?;
     let out = Captured::start(child.stdout.take());
     let err = Captured::start(child.stderr.take());
     let deadline = Instant::now() + LIMIT;
@@ -142,15 +157,25 @@ fn run_cli(args: &[&str]) -> std::io::Result<Output> {
         if Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, format!("tailscale did not answer within {} s", LIMIT.as_secs())));
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, format!("tailscale {}: no answer within {} s", args.join(" "), LIMIT.as_secs())));
         }
         std::thread::sleep(Duration::from_millis(100));
     };
     Ok(Output { status, stdout: out.take(), stderr: err.take() })
 }
 
+/// What a call that went wrong tells: the arguments, how it ended and what it said, wherever it wrote that.
+/// People paste this into reports, so the tailnet's host names are left out.
+fn told(args: &[&str], output: &Output) -> String {
+    let said: Vec<String> = [&output.stderr, &output.stdout].into_iter()
+        .flat_map(|bytes| String::from_utf8_lossy(bytes).split_whitespace().map(str::to_owned).collect::<Vec<_>>())
+        .map(|word| if word.contains(".ts.net") { "*.ts.net".into() } else { word })
+        .collect();
+    format!("tailscale {}: {}: {}", args.join(" "), output.status, said.join(" ")).chars().take(400).collect()
+}
+
 impl Tailscale {
-    fn call(&self, args: &[&str]) -> Result<String, Error> {
+    fn call(&self, args: &[&str]) -> Result<Output, Error> {
         let output = (self.run)(args).map_err(|e| match e.kind() {
             std::io::ErrorKind::NotFound => ExposeError::Missing,
             _ => ExposeError::Failed(e.to_string()),
@@ -161,21 +186,20 @@ impl Tailscale {
                 return Err(ExposeError::Consent(link));
             }
         }
-        if output.status.success() {
-            Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-        } else {
-            // Its own words, wherever it wrote them.
-            let said = [&output.stderr, &output.stdout].into_iter().map(|b| String::from_utf8_lossy(b).trim().to_owned()).find(|t| !t.is_empty()).unwrap_or_default();
-            Err(ExposeError::Failed(said.chars().take(400).collect()))
-        }
+        if output.status.success() { Ok(output) } else { Err(ExposeError::Failed(told(args, &output))) }
     }
 
     fn json(&self, args: &[&str]) -> Result<Value, Error> {
-        let text = self.call(args)?;
-        if text.trim().is_empty() {
+        let output = self.call(args)?;
+        let text = output.stdout.trim_ascii();
+        if text.is_empty() {
             return Ok(Value::Object(Default::default()));
         }
-        serde_json::from_str(&text).map_err(|_| ExposeError::Failed("unreadable tailscale output".into()))
+        serde_json::from_slice(text).map_err(|error| ExposeError::Failed(match text {
+            // JSON cut short holds the names of the user's devices: only where it broke is told.
+            [b'{', ..] => format!("tailscale {}: {error}", args.join(" ")),
+            _ => told(args, &output),
+        }))
     }
 
     /// `status --json` answers in every backend state, signed out included. The CLI says "failed
@@ -262,6 +286,10 @@ fn slot(config: &Value, host: &str, port: u16) -> Slot {
 
 impl RemoteExposure for Tailscale {
     type Text = String;
+
+    fn tool(&self) -> String {
+        typed()
+    }
 
     fn expose(&self, port: u16) -> Result<String, Error> {
         let host = self.host()?;

@@ -129,6 +129,13 @@ impl loom_contract::RemoteExposure for Exposure {
             Exposure::Fixed(_) => self.expose(port),
         }
     }
+    fn tool(&self) -> String {
+        match self {
+            Exposure::Tailscale(t) => t.tool(),
+            #[cfg(feature = "dev")]
+            Exposure::Fixed(_) => String::new(),
+        }
+    }
 }
 
 pub struct Config {
@@ -190,6 +197,8 @@ pub(crate) struct Core {
     /// Hears of plugin folders coming, going and changing.
     plugin_folders: OnceLock<file_watch::Guard>,
     remote: Remote,
+    /// Told when remote access may have lost its address ([`keep_exposed`]).
+    address: tokio::sync::Notify,
     /// Every notification, whoever raised it: kept until its time, let through by the settings, sent to the devices.
     notices: Notices,
     reports: loom_user_report::Reports<report_relay::SiteRelay>,
@@ -262,17 +271,18 @@ impl Core {
         move |saved| self.data().access(Record::Remote, |path| local_files::write_app_json(path, saved))
     }
 
-    /// Ends the connections `drop` picks (a revoked device, or a way in that was turned off).
-    /// Makes a device's connections sign in again, with what it may do now.
-    pub(crate) fn resync(&self, device: &str) {
+    /// Makes the connections `pick` picks sign in again: a device with what it may do now, or those of a
+    /// way in that was turned off. These stay out while it is off, and stay paired.
+    pub(crate) fn resync(&self, pick: impl Fn(&Reach<String>, &Principal<String>) -> bool) {
         if let Some(host) = self.host.get() {
-            host.resync(|_, principal| matches!(principal, Principal::Device { id, .. } if id == device));
+            host.resync(pick);
         }
     }
 
-    pub(crate) fn disconnect(&self, drop: impl Fn(&Reach<String>, &Principal<String>) -> bool) {
+    /// Ends the connections of a device that is not paired any more: it is told so, and drops its key.
+    pub(crate) fn disconnect(&self, device: &str) {
         if let Some(host) = self.host.get() {
-            host.disconnect(drop);
+            host.disconnect(|_, principal| matches!(principal, Principal::Device { id, .. } if id == device));
         }
     }
 }
@@ -653,6 +663,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         scripts: Arc::new(plugins::scripts(&data, weak)),
         plugin_folders: OnceLock::new(),
         remote: Remote::new(config.exposure, saved, keys.clone()),
+        address: Default::default(),
         // The push services see the web app's address as the contact, never a person's.
         notices: Notices::new(web_push::WebPush, OFFICIAL_SITE.to_owned(), notices, keys.clone(), scheduler, {
             let weak = weak.clone();
@@ -714,12 +725,13 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     core.agents.runtime().set_xhana(acp_runtime::Xhana { host: format!("127.0.0.1:{}", core.port()), bin: config.cli_dir });
     // Scripts call the host by its port.
     core.scripts.start();
-    // Remote access left on: expose again (the CLI can be slow, so off the start path).
-    let restore = core.clone();
+    // Remote access left on. The ways in start apart, off the start path: one waits for a CLI, the other
+    // for the key store.
+    tokio::spawn(keep_exposed(core.clone()));
+    let signaling = core.clone();
     tokio::task::spawn_blocking(move || {
-        restore.remote.restore(restore.port());
-        easy::sync(&restore);
-        restore.publish("remote-changed", Access::Local, Value::Null);
+        easy::sync(&signaling);
+        signaling.publish("remote-changed", Access::Local, Value::Null);
     });
     let catalog = core.clone();
     tokio::spawn(async move { agent_catalog::first(&catalog).await });
@@ -732,6 +744,25 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         }
     });
     Ok((Running { core }, server))
+}
+
+/// Private Connect's address for as long as the host runs: asked for again while remote access says to, then
+/// whenever it may be gone.
+async fn keep_exposed(core: Arc<Core>) {
+    let mut tries = 0;
+    loop {
+        let asking = core.clone();
+        let again = tokio::task::spawn_blocking(move || {
+            let again = asking.remote.restore(asking.port(), tries);
+            asking.publish("remote-changed", Access::Local, Value::Null);
+            again
+        }).await.ok().flatten();
+        tries = if again.is_some() { tries + 1 } else { 0 };
+        tokio::select! {
+            () = tokio::time::sleep(again.unwrap_or_default()), if again.is_some() => {}
+            () = core.address.notified() => {}
+        }
+    }
 }
 
 #[cfg(test)]

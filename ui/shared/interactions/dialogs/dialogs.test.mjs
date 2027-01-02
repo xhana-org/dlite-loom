@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assemble, buildLauncherBackgroundDialog, buildLauncherRenameDialog, buildPluginDialog, buildQuotaDialog, buildRemoteDialog, buildSettingsDialog, buildHostsDialog, buildXhanaRuleDialog, parseCount } from "./index.ts";
+import { assemble, buildLauncherBackgroundDialog, buildLauncherRenameDialog, buildPluginDialog, buildQuotaDialog, buildRemoteDialog, buildSettingsDialog, buildHostsDialog, buildXhanaRuleDialog, exposeProblem, parseCount } from "./index.ts";
 import { moveId, resetTime, sortReports } from "../../quotaFormat.ts";
 import { readFileSync } from "node:fs";
 import { GROUPS, SPECS } from "../../settingsCatalog.ts";
@@ -101,7 +101,7 @@ test("the desktop manages paired devices in settings, while remote dialog lists 
   assert.equal(withCurrent.groups[1].title, "SM-S928N");
   // Remote dialog shows compact device count + settings gear button + name-only lines.
   const remoteDevicesSection = buildRemoteDialog({
-    view: { status: { enabled: false, host: null, problem: null, detail: null }, url: null, qr: null, port: 7777, easy: { enabled: false, relays: 2 }, keys: "os" },
+    view: { status: { enabled: false, host: null, problem: null, detail: null }, url: null, qr: null, port: 7777, tool: "tailscale", easy: { enabled: false, relays: 2 }, keys: "os" },
     code: null, devices: [phone], busy: false, easyLink: null, copied: false,
     toggleEasy() {}, newEasyLink() {}, openDeviceSettings: () => { openedSettings += 1; }, failure: "", now: 1_000_000,
     toggle() {}, copy() {}, newCode() {}, close() {},
@@ -147,11 +147,17 @@ test("a desktop is one row: its state, name and version, picked by the row and b
   assert.deepEqual([busy.label, busy.disabled], ["동기화 중…", true]);
 });
 
+test("the command to run by hand names the tool as it is found on this computer", () => {
+  const tool = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
+  assert.ok(exposeProblem("FAILED", 7777, tool, "x").endsWith(`${tool} serve --bg --https=443 http://127.0.0.1:7777`));
+  assert.ok(exposeProblem("WITHDRAW", 7777, tool).endsWith(`${tool} serve --https=443 off`));
+});
+
 test("remote dialog shows QR countdown + copy button, hides healthy relays, and puts key note in footer", () => {
   const copiedUrls = [];
   const now = 1_000_000;
   const view = buildRemoteDialog({
-    view: { status: { enabled: false, host: null, problem: null, detail: null }, url: null, qr: null, port: 7777, easy: { enabled: true, relays: 2 }, keys: "os" },
+    view: { status: { enabled: false, host: null, problem: null, detail: null }, url: null, qr: null, port: 7777, tool: "tailscale", easy: { enabled: true, relays: 2 }, keys: "os" },
     code: null, devices: [],
     busy: false, easyLink: { url: "https://app.dliteloom.com/#t=1", qr: "<svg/>", expires_ms: now + 118_000 }, copied: false,
     toggleEasy() {}, newEasyLink() {}, openDeviceSettings() {}, failure: "", now,
@@ -171,7 +177,7 @@ test("remote dialog shows QR countdown + copy button, hides healthy relays, and 
   assert.equal(view.footer[0].text, "서명 키는 각 디바이스 운영체제 암호화를 거쳐 저장됩니다.");
   // When relays === 0, the warning note is shown.
   const noRelays = buildRemoteDialog({
-    view: { status: { enabled: false, host: null, problem: null, detail: null }, url: null, qr: null, port: 7777, easy: { enabled: true, relays: 0 }, keys: "file" },
+    view: { status: { enabled: false, host: null, problem: null, detail: null }, url: null, qr: null, port: 7777, tool: "tailscale", easy: { enabled: true, relays: 0 }, keys: "file" },
     code: null, devices: [],
     busy: false, easyLink: null, copied: false, toggleEasy() {}, newEasyLink() {}, openDeviceSettings() {}, failure: "", now,
     toggle() {}, copy() {}, newCode() {}, close() {},

@@ -7,8 +7,8 @@ const VEIL_MS = 600;
 /**
  * What covers the workspace while its desktop is away. `reconnecting`: a disconnect that outlasts the grace
  * window, tries to connect again included. `lost`: one of those tries failed, so the start screen takes the
- * veil's place, with its way to the other desktops, until this one is back. A page's own host never gets
- * there: only a link to another desktop tells a `problem`, and a host that restarts is back by itself.
+ * veil's place, with its way to the other desktops, until this one is back. The app's own host never
+ * gets there: no `problem` is told of it, and it is back by itself.
  */
 export function createDesktopAway(entered:() => boolean, status:() => Status) {
   const away = createMemo(() => entered() && (status().link === "offline" || status().link === "connecting"), { name:"desktopAway.away" });

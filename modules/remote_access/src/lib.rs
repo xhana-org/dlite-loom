@@ -20,7 +20,7 @@
 use loom_contract::{ExposeError, KeyStore, Reach, RemoteExposure, Scope};
 use ring::signature::{self, UnparsedPublicKey, VerificationAlgorithm};
 use serde::{Deserialize, Serialize};
-use std::sync::{Arc, Mutex};
+use std::{sync::{Arc, Mutex}, time::Duration};
 
 /// A code lives this long and allows this many wrong tries before it is burned.
 pub const CODE_TTL_MS: u64 = 5 * 60 * 1000;
@@ -44,6 +44,9 @@ pub const REFUSALS_PER_MINUTE: usize = 10;
 pub const EASY_VERSION: u64 = 1;
 /// Relays used when `remote.json` names none.
 pub const DEFAULT_RELAYS: [&str; 3] = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net"];
+/// The waits between tries to get the address back: the first, and the longest.
+const RESTORE_FIRST: Duration = Duration::from_secs(2);
+const RESTORE_MOST: Duration = Duration::from_secs(60);
 const SDP_BYTES: usize = 64 * 1024;
 
 /// `last_seen` is saved at most this often; it only has to be good enough for the expiry.
@@ -475,6 +478,11 @@ impl<E: RemoteExposure> Remote<E> {
         self.lock().host.clone()
     }
 
+    /// The tool that exposes, as the user runs it by hand.
+    pub fn tool(&self) -> E::Text {
+        self.exposure.tool()
+    }
+
     fn changing(&self) -> std::sync::MutexGuard<'_, ()> {
         self.changing.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -551,14 +559,20 @@ impl<E: RemoteExposure> Remote<E> {
         self.status()
     }
 
-    /// At start: exposes again when remote access was left on.
-    pub fn restore(&self, port: u16) -> Status {
+    /// At start, and after an address was lost: exposes while remote access is on and there is no
+    /// address. Answers how long to wait before asking again, longer after each of `tries`, when the
+    /// tool is not up yet (a computer that just started, say); `None` when there is nothing to wait
+    /// for: there is an address, or only the user can do something about it.
+    pub fn restore(&self, port: u16, tries: u32) -> Option<Duration> {
+        let waits = |state: &State| state.saved.enabled && state.host.is_none() && matches!(state.problem, None | Some(("STOPPED" | "FAILED", _)));
         let _one = self.changing();
-        if self.lock().saved.enabled {
-            let result = self.exposure.expose(port);
-            Self::exposed(&mut self.lock(), result);
+        if !waits(&self.lock()) {
+            return None;
         }
-        self.status()
+        let result = self.exposure.expose(port);
+        let mut state = self.lock();
+        Self::exposed(&mut state, result);
+        waits(&state).then(|| RESTORE_FIRST.saturating_mul(1 << tries.min(16)).min(RESTORE_MOST))
     }
 
     /// When the desktop looks: while remote access is on, reads what is served now and changes

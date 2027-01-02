@@ -76,7 +76,13 @@ function renderStep(step: InstallStep) {
   return make("li", css.step, make("span", css.stepBody, ...step.map(renderPart)));
 }
 
-export function installGuide() {
+/** How the app registers once it is there: over Easy Connect it scans a desktop's QR; over Private Connect it is of that desktop already. */
+const REGISTER = {
+  scan: ["기본 카메라 대신 앱 사이드바 하단의", "QR 촬영으로 등록해 주세요"],
+  code: ["홈 화면의 앱을 열고", "데스크톱 원격 접근 창의 코드를 입력해 주세요"],
+};
+
+export function installGuide(register:keyof typeof REGISTER) {
   const icon = make("img", css.icon);
   icon.src = "icons/loom-apple-touch-180.png";
   icon.alt = "";
@@ -93,8 +99,7 @@ export function installGuide() {
     make("p", css.done, "설치 후, 앱을 확인해 주세요"),
     // A browser cannot always tell that the app is there already, so the user says so.
     make("details", css.fold, make("summary", css.already, "이미 설치되어 있다면"),
-      make("p", css.hint, "기본 카메라 대신 앱 사이드바 하단의"),
-      make("p", css.hint, "QR 촬영으로 등록해 주세요")));
+      ...REGISTER[register].map(line => make("p", css.hint, line))));
 }
 
 /** A button that has the browser ask, over the steps by hand, folded: those are what it shows when the browser would not. */
