@@ -533,10 +533,10 @@ where
         open || self.restore(tab)
     }
 
-    /// `xhana relay`: has the seat at `address` go on where `target` says (`crate::read_target`: an
+    /// `xhana relay`: has the seat at `address` go on where `target` says (`crate::relay::read_target`: an
     /// account key of any agent, `claude:1`, the model to run on there after it, `codex:1/gpt-5/high`)
     /// when its own account stops at its usage limit, a new agent session there that gets its last
-    /// `turns` turns (the settings' `agents.relayTurns` when not given), the seat's address, role
+    /// `turns` turns (the settings' `agents.handoffTurns` when not given), the seat's address, role
     /// and group kept. At once when it is stopped there now, else whenever it is. `off`: it stops
     /// at its limit. The group's root only, and only while relay is on here (`RELAY_OFF`). Answers
     /// the target, `at its limit` after it when it waits for one.
@@ -549,7 +549,7 @@ where
             return Err("ROOT_ONLY".into());
         }
         self.runs_here(&other.tab, &other.seat)?;
-        // Any number: what fits in `HANDOFF_LINES` is handed over.
+        // Any number: what fits in `crate::handoff::HANDOFF_LINES` is handed over.
         let turns = match turns {
             Some(0) => return Err("ARGS".into()),
             turns => turns.map(|n| n.min(u32::MAX as u64) as u32),
@@ -558,14 +558,14 @@ where
         let relay = if target == OFF {
             None
         } else {
-            let (account, _) = crate::read_target(target, &BTreeMap::new()).filter(|(a, _)| self.runtime.knows(a.agent)).ok_or("NO_ACCOUNT")?;
-            crate::account_home(&self.root, account.agent, account.n).map_err(|_| "NO_ACCOUNT")?;
+            let (account, _) = crate::relay::read_target(target, &BTreeMap::new()).filter(|(a, _)| self.runtime.knows(a.agent)).ok_or("NO_ACCOUNT")?;
+            crate::accounts::account_home(&self.root, account.agent, account.n).map_err(|_| "NO_ACCOUNT")?;
             Some(target.to_owned())
         };
-        let set = crate::Relay { target: relay.clone(), turns };
+        let set = crate::relay::Relay { target: relay.clone(), turns };
         let now = self.set_relay(&other.tab, set).map_err(|code| match code {
             "NO_SESSION" => Refusal::from("ENDED"),
-            code => Refusal { detail: crate::refusal_detail(code), ..Refusal::from(code) },
+            code => Refusal { detail: crate::handoff::refusal_detail(code), ..Refusal::from(code) },
         })?;
         Ok(match relay {
             None => OFF.to_owned(),

@@ -36,6 +36,7 @@ export interface SettingsDialogContext {
   allowXhana: (agent: string) => void;
   /** 계정을 여럿 둘 수 있는 에이전트들과 계정 동작. */
   accounts: AgentAccounts;
+  relay: RelayContext;
   /** 모델 선택에 보일 프로바이더·모델과, 설치·추가·삭제 동작. */
   providers: ProviderModels;
   notify: NotifyContext;
@@ -553,21 +554,14 @@ export interface AgentAccounts {
   arm: (account: string | null) => void;
   /** 계정과 거기 둔 로그인·대화 기록을 지운다. */
   remove: (account: string) => void;
-  /** 그 에이전트의 새 세션이 한도에서 넘어갈 곳을 모델 선택창(아래 칸에 계정)으로 고른다. */
-  pickRelay: (agent: string) => void;
 }
 
 const ACCOUNT = "agents.account" satisfies SettingKey;
-const RELAY = "agents.relay" satisfies SettingKey;
-const RELAY_TARGET = "agents.relayTarget" satisfies SettingKey;
 
-/** 에이전트마다 독립 계정 카드: 기본 계정 선택, 릴레이 대상, 로그인·추가·삭제 동작을 한 카드에 묶는다. */
+/** 에이전트마다 독립 계정 카드: 기본 계정 선택, 로그인·추가·삭제 동작을 한 카드에 묶는다. */
 function accountGroups(ctx: SettingsDialogContext): DialogGroup[] {
   if (!ctx.rules.some((r) => r.key === ACCOUNT)) return [];
   const picked = ctx.values[ACCOUNT] ?? {};
-  const relayTo = ctx.values[RELAY_TARGET] ?? {};
-  // 넘어갈 곳은 어느 에이전트의 계정이든 된다: 계정이 모두 합쳐 둘 이상일 때만 고를 게 있다.
-  const targets = ctx.accounts.agents.reduce((sum, a) => sum + a.accounts.length, 0);
   return ctx.accounts.agents.map((agent): DialogGroup => {
     const name = (n: number) => ctx.accounts.label(accountKey(agent.key, n));
     const value = picked[agent.key] || "0";
@@ -585,23 +579,6 @@ function accountGroups(ctx: SettingsDialogContext): DialogGroup[] {
         pick: (next) => ctx.save(ACCOUNT, { [agent.key]: next === "0" ? "" : next }),
       },
     ];
-    // 릴레이가 켜져 있을 때만. 빈 값은 끔. 고르기는 모델 선택창이다(계정이 프로바이더를 정한다).
-    if (ctx.rules.some((r) => r.key === RELAY_TARGET) && ctx.values[RELAY] && targets > 1) {
-      items.push({
-        kind: "note",
-        id: `${RELAY_TARGET}-row.${agent.key}`,
-        label: "릴레이 대상",
-        text: relayName(relayTo[agent.key] ?? "", ctx.accounts.label) ?? "끔",
-        hint: "사용량 한도에 걸리면 이어 갈 계정과 모델",
-        action: {
-          kind: "button",
-          id: `${RELAY_TARGET}.${agent.key}`,
-          label: "변경",
-          title: "새 세션의 계정이 사용량 한도에 걸리면 고른 계정의 새 세션으로 넘어가 마지막 대화를 받아 이어 가요. 다른 프로바이더면 고른 모델, 안 골랐으면 역할 모델 노드의 그 프로바이더 첫 모델로.",
-          run: () => ctx.accounts.pickRelay(agent.key),
-        },
-      });
-    }
     const loginBtn = (key: string): DialogButton => ({
       kind: "button",
       id: `account-login:${key}`,
@@ -653,6 +630,48 @@ function accountGroups(ctx: SettingsDialogContext): DialogGroup[] {
     items.push({ kind: "actions", id: `account-actions:${agent.key}`, buttons }, ...warnings);
     return { id: `account:${agent.key}`, title: `${agent.name} 계정`, items };
   });
+}
+
+/** 릴레이 대상을 고르는 데 쓰는 것. 계정은 읽기만 한다. */
+export interface RelayContext {
+  /** 쓰는 에이전트: 각자의 새 세션이 한도에서 넘어갈 곳을 고른다. */
+  agents: readonly { key: string; name: string }[];
+  /** 넘어갈 수 있는 계정의 수: 쓰는 에이전트 모두의 것, 계정이 하나뿐인 에이전트도. */
+  targets: number;
+  /** 계정 키를 보이는 이름으로. */
+  label: (account: string) => string;
+  /** 모델 선택창(아래 칸에 계정)으로 고른다. */
+  pick: (agent: string) => void;
+}
+
+const RELAY = "agents.relay" satisfies SettingKey;
+const RELAY_TARGET = "agents.relayTarget" satisfies SettingKey;
+
+/** 릴레이 카드: 켬·끔, 이어 가는 곳, 켜져 있으면 에이전트마다 넘어갈 곳(빈 값은 끔). */
+function relayGroup(ctx: SettingsDialogContext): DialogGroup | null {
+  const group = groupCard("relay", ctx);
+  if (!group || !ctx.values[RELAY]) return group;
+  const to = ctx.values[RELAY_TARGET] ?? {};
+  const rows = ctx.relay.agents.map((agent): DialogItem => ({
+    kind: "note",
+    id: `${RELAY_TARGET}-row.${agent.key}`,
+    label: `${agent.name} 한도에서`,
+    text: relayName(to[agent.key] ?? "", ctx.relay.label) ?? "멈춤",
+    action: {
+      kind: "button",
+      id: `${RELAY_TARGET}.${agent.key}`,
+      label: "변경",
+      title: "새 세션의 계정이 사용량 한도에 걸리면 고른 계정의 새 세션으로 넘어가 마지막 대화를 받아 이어 가요. 다른 프로바이더면 고른 모델, 안 골랐으면 역할 모델 노드의 그 프로바이더 첫 모델로.",
+      run: () => ctx.relay.pick(agent.key),
+    },
+  }));
+  const alone: DialogItem = { kind: "note", id: "relay-alone", tone: "muted", text: "넘어갈 다른 계정이 없어요. 프로바이더를 하나 더 연결하거나 계정을 추가해 주세요." };
+  return { ...group, items: [...group.items, ...(ctx.relay.targets > 1 ? rows : [alone])] };
+}
+
+/** 대화 인계 카드: 계정을 바꾸거나 릴레이로 넘어갈 수 있을 때만. */
+function handoffGroup(ctx: SettingsDialogContext): DialogGroup | null {
+  return ctx.values[RELAY] || ctx.accounts.agents.some((a) => a.accounts.length > 1) ? groupCard("handoff", ctx) : null;
 }
 
 /** 알림 칸 문맥. */
@@ -866,7 +885,8 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
         ...launchGroups(ctx),
         card("xhana", "xhana 실행 규칙", xhanaItems(ctx)),
         ctx.acp ? card("acp", "ACP 고급 설정", acpItems(ctx.acp)) : null,
-        ctx.accounts.agents.some((a) => a.accounts.length > 1) ? groupCard("relay", ctx) : null,
+        relayGroup(ctx),
+        handoffGroup(ctx),
       ]), page: { id: "list", depth: 0 } };
     },
     accounts: (ctx) => tabSection("accounts", "계정 및 사용량", "usage", [

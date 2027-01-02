@@ -61,9 +61,9 @@ export const SPECS = {
   "usage.idlePollMinutes": { kind: "count", label: "비활성 시 조회 주기", unit: "분", hint: "연결된 모든 기기 비활성 시, 조회 간격", when: "usage.autoPoll" },
   "agents.xhanaRule": { kind: "perAgent", label: "xhana 허용", hint: "에이전트 설정에 xhana 허용 규칙을 넣을지 물어본 답" },
   "agents.account": { kind: "perAgent", label: "에이전트 계정", hint: "새 세션이 로그인할 계정" },
+  "agents.handoffTurns": { kind: "count", label: "넘겨줄 턴 수", hint: "다른 계정으로 바꾸거나 릴레이로 넘어갈 때 새 세션이 받는 마지막 턴 수. 다 합쳐 넘겨줄 수 있는 줄 수를 넘으면 오래된 턴부터 빠져요", unit: "턴" },
   "agents.relay": { kind: "toggle", label: "릴레이", hint: "사용량 한도에 걸린 세션을 다른 계정으로 넘겨 이어 가요. 꺼져 있으면 넘기지 않고, 에이전트의 xhana relay도 거절돼요" },
   "agents.relaySession": { kind: "choice", label: "릴레이 이어 가는 곳", choices: ["같은 창", "새 창"], hint: "지금 창에서 이어 갈지, 새 창을 열어 이어 갈지(지금 창은 멈춘 그대로 남아요). 좌석은 늘 같은 창", when: "agents.relay" },
-  "agents.relayTurns": { kind: "count", label: "넘겨줄 턴 수", hint: "다른 계정의 새 세션이 받는 마지막 턴 수. 다 합쳐 넘겨줄 수 있는 줄 수를 넘으면 오래된 턴부터 빠져요", unit: "턴", when: "agents.relay" },
   "agents.relayTarget": { kind: "perAgent", label: "릴레이 대상", hint: "새 세션의 계정이 사용량 한도에 걸리면 넘어가 이어 갈 계정(다른 프로바이더도), 고른 모델이 있으면 그 모델" },
   "terminal.shell": { kind: "text", label: "기본 셸", placeholder: "자동", hint: "새 터미널이 여는 셸. 이름(pwsh, cmd, fish 등)이나\n 전체 경로를 작성하세요." },
   "terminal.rows": { kind: "count", label: "터미널 높이", unit: "줄", hint: "터미널 사이즈 고정 높이" },
@@ -100,8 +100,10 @@ export const GROUPS = {
     keys: ["chat.foldThought", "chat.foldRead", "chat.foldSearch", "chat.foldEdit", "chat.foldExecute", "chat.foldOther"],
   },
   chatSession: { title: "세션 동작", icon: "chat", keys: ["chat.peersAfterIdle"] },
-  /** 계정을 여럿 둔 에이전트가 있을 때만 선다. */
-  relay: { title: "릴레이", icon: "agent", keys: ["agents.relay", "agents.relaySession", "agents.relayTurns"] },
+  /** 에이전트마다의 대상(`agents.relayTarget`)도 이 카드에 선다. */
+  relay: { title: "릴레이", icon: "agent", keys: ["agents.relay", "agents.relaySession"] },
+  /** 계정을 바꾸는 것과 릴레이가 함께 쓴다. */
+  handoff: { title: "대화 인계", icon: "agent", keys: ["agents.handoffTurns"] },
   usage: { title: "사용량", icon: "usage", keys: ["usage.showUsed", "usage.autoPoll", "usage.activePollMinutes", "usage.idlePollMinutes"] },
   notifyKinds: { title: "알림 종류", icon: "notify", keys: ["notifications.quotaReset", "notifications.taskComplete", "notifications.waitingOnUser"] },
   notifyQuiet: { title: "방해 금지 시간", icon: "notify", keys: ["notifications.quietHours", "notifications.quietStart", "notifications.quietEnd", "notifications.agentIgnoresQuiet"] },
