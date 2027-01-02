@@ -7,7 +7,7 @@ import type { DialogIcon } from "./interactions/dialog";
 
 type Words = {
   label: string;
-  hint: string;
+  hint?: string;
   /** 이 토글 키가 켜져 있을 때만 보인다. */
   when?: string;
   /** 전용 UI(예: 아이콘 선택창)에서만 편집하고 설정 창 목록에는 노출하지 않는다. */

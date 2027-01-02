@@ -58,7 +58,7 @@ test("the cache is cleared with one button, which says what stays", () => {
   const card = (cache) => buildSettingsDialog(settings({ cache })).sections.find((s) => s.id === "general")?.groups.find((g) => g.id === "cache");
   assert.equal(card(null), undefined);
   const [about, act] = card({ step: "idle", clear: () => cleared++ }).items;
-  assert.match(about.text, /로그인.*그대로/);
+  assert.match(about.text, /로그인.*보존/);
   act.buttons[0].run();
   assert.equal(cleared, 1);
   assert.equal(card({ step: "clearing", clear() {} }).items.at(-1).buttons[0].disabled, true);
@@ -222,7 +222,7 @@ test("the notification section subscribes this device and sends a test", () => {
   assert.deepEqual(section({ desktop: true, support: "unsupported" }).flatMap((i) => i.kind === "actions" ? i.buttons.map((b) => b.id) : [i.id]), ["notify-test"]);
   assert.ok(section({ busy: true }).find((i) => i.kind === "actions").buttons.find((b) => b.id === "notify-test").disabled);
   // Notifications the user or an agent set wait counted; none, nothing said.
-  assert.equal(section({ waiting: 2 }).find((i) => i.id === "notify-waiting").text, "예약된 알림 2개가 시간이 되면 가요.");
+  assert.equal(section({ waiting: 2 }).find((i) => i.id === "notify-waiting").text, "예약된 알림이 2개 있습니다.");
   assert.ok(!section({}).some((i) => i.id === "notify-waiting"));
   assert.equal(section({ result: "done" }).at(-1).text, "done");
 });
