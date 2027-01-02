@@ -10,7 +10,7 @@ import { followExecutions, hasOtherHosts } from "../shared/state/hostDirectory";
 import { closeDialog } from "../shared/interactions/dialog";
 import { DangerConfirm } from "../shared/components/DangerConfirm";
 import { Dialog } from "../shared/components/Dialog";
-import { StartScreen } from "../shared/components/StartScreen";
+import { AddHost, StartScreen } from "../shared/components/StartScreen";
 import { hostLabel } from "../shared/state/hostAlias";
 import { Firewall } from "../shared/components/Firewall";
 import { HostPicker } from "./sidebar/HostPicker";
@@ -54,10 +54,15 @@ document.documentElement.classList.add(themeClass);
 
 const ADD_HOST = "PC앱의 모바일 버튼에서 QR이나 링크로 연결하세요.";
 
-/** Only a page that knows other desktops, or reaches its own from afar, says which one it is. */
+/**
+ * Only a page that knows other desktops, or reaches its own from afar, says which one it is. With a `caption`,
+ * why that one is not there, another can be added: the way out for a page that knows no other.
+ */
 const Splash = (props: { caption?: string; onRetry?: () => void }) =>
   <StartScreen device={localDesktop && !hasOtherHosts ? undefined : hostLabel(activeHost)} choose={hasOtherHosts ? openHosts : undefined}
-    caption={props.caption} retry={props.onRetry} />;
+    caption={props.caption} retry={props.onRetry}>
+    <Show when={props.caption && !localDesktop}><AddHost /></Show>
+  </StartScreen>;
 
 /** The webgate gets the desktop's UI, and a host's own page reloads; a desktop's page on another desktop stays as it is. */
 const OUTDATED = viaEasy && !globalThis.loomWebgate ? "기기간 버전 동기화를 진행해주세요." : "버전 불일치로 앱 버전 동기화중.";
@@ -68,10 +73,12 @@ export function App() {
   const needLink = () => link() === "offline" && hostStatus().problem === "DENIED";
   const offlineRetryable = () => link() === "offline" && !needLink();
   /** The start screen is up, with its own way to the other desktops. */
-  const starting = () => !entered() && (link() === "connecting" || link() === "open" || offlineRetryable());
+  const starting = () => !entered() && (link() === "connecting" || link() === "open" || link() === "outdated" || offlineRetryable());
   const { reconnecting, lost } = createDesktopAway(entered, hostStatus);
   const retry = () => { if (link() === "offline") retryNow(); };
-  const Start = () => <Splash caption={link() === "offline" ? linkWords[hostStatus().problem!] ?? "연결에 실패했어요" : undefined} onRetry={retry} />;
+  const caption = () => link() === "outdated" ? OUTDATED
+    : link() === "offline" ? linkWords[hostStatus().problem!] ?? "연결에 실패했어요" : undefined;
+  const Start = () => <Splash caption={caption()} onRetry={retry} />;
 
   // Keep the browser status bar color aligned: full black on splash, app surface once MainShell enters.
   createEffect(
@@ -103,9 +110,6 @@ export function App() {
         </Match>
         <Match when={link() === "pairing" || link() === "revoked"}>
           <Pairing revoked={link() === "revoked"}/>
-        </Match>
-        <Match when={link() === "outdated"}>
-          <p class={css.notice}>{OUTDATED}</p>
         </Match>
         <Match when={needLink()}><NeedLink message={linkWords.DENIED!}/></Match>
         <Match when={true}>

@@ -147,7 +147,7 @@ test("permissions follow the live connection and unanswered calls expire indepen
 });
 
 /** A page inside its desktop's workspace, that desktop gone, and what covers it. `connect` answers each try. */
-async function leftBy(target, connect, create = createHost) {
+async function leftBy(target, connect, create = createHost, code = 1006) {
   globalThis.window = Object.assign(new EventTarget(), { setTimeout });
   globalThis.document = page({ visibilityState:"visible" });
   globalThis.location = { protocol:"http:", host:"localhost" };
@@ -189,7 +189,7 @@ async function leftBy(target, connect, create = createHost) {
   await signIn();
   assert.equal(shown(), null);
   up = false;
-  wire.onclose(1006);
+  wire.onclose(code);
   flush();
   return { host, shown, signIn, back() { up = true; host.retryNow(); }, stop() { host.stopHost(); end(); } };
 }
@@ -226,6 +226,19 @@ test("a phone on the private network is told why its desktop is away, like one o
   await signIn();
   assert.deepEqual([shown(), host.currentStatus().problem, globalThis.forgotten], [null, null, false]);
   stop();
+});
+
+test("a link that ended as unreadable leaves the start screen, as nothing tries again by itself", async t => {
+  t.mock.timers.enable({ apis:["setTimeout"] });
+  for (const code of [1002, 1009]) {
+    const { host, shown, signIn, back, stop } = await leftBy(null, undefined, createPhoneHost, code);
+    assert.deepEqual([shown(), host.currentStatus().problem], ["start", "FAILED"]);
+    back();
+    await pass(t, 0);
+    await signIn();
+    assert.equal(shown(), null);
+    stop();
+  }
 });
 
 test("a link that looks open is asked when the page is back in front, and closed when nothing comes", async t => {

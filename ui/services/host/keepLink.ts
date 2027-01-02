@@ -35,8 +35,10 @@ export type KeptLink = {
   retry(): void;
 };
 
+/** The close codes of a link on which something came that cannot be read, or is too large (rtcWire.ts). */
+export const UNREADABLE: ReadonlySet<Why> = new Set<Why>([1002, 1009]);
 /** Connecting again by itself would not help: another window has it, the desktop refused, or what it sends cannot be read. */
-const FOR_THE_USER = new Set<Why>([ELSEWHERE, "DENIED", 1002, 1009]);
+const FOR_THE_USER = new Set<Why>([ELSEWHERE, "DENIED", ...UNREADABLE]);
 /** No word from the desktop. In a page nobody looks at that tells nothing of it: the device may hold the page back. */
 const UNHEARD = new Set<Why>(["NO_ANSWER", "NO_RELAY", "NO_ROUTE", "UNREACHED", "FAILED"]);
 const FIRST_MS = 500;

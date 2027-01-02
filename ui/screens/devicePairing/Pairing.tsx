@@ -4,7 +4,7 @@ import { createSignal, onCleanup, Show } from "solid-js";
 import { activeHost, call, easyTicket, pairingKey, signIn, viaEasy, type Scope } from "../../services/host";
 import { addDesktop } from "../../shared/components/AddDesktop";
 import { installGuide } from "../../shared/components/InstallGuide";
-import { StartScreen } from "../../shared/components/StartScreen";
+import { AddHost, StartScreen } from "../../shared/components/StartScreen";
 import { inPhoneBrowser } from "../../shared/platform/installed";
 import { openEasyLink } from "../../shared/state/hostNavigation";
 import * as css from "./Pairing.css";
@@ -168,6 +168,7 @@ export function Pairing(props: { revoked: boolean }) {
             </div>
           </div>
         </Show>
+        <AddHost />
       </div>
     </Show>
   );

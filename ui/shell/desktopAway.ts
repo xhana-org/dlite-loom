@@ -6,7 +6,7 @@ const VEIL_MS = 600;
 
 /**
  * What covers the workspace while its desktop is away. `reconnecting`: a disconnect that outlasts the grace
- * window, tries to connect again included. `lost`: one of those tries failed, so the start screen takes the
+ * window, tries to connect again included. `lost`: one of those tries failed, or none is made by itself, so the start screen takes the
  * veil's place, with its way to the other desktops, until this one is back. The app's own host never
  * gets there: no `problem` is told of it, and it is back by itself.
  */

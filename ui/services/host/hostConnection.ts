@@ -2,7 +2,7 @@ import { createSignal } from "solid-js";
 import { localSession, desktop } from "../native";
 import { dropTicket, type Target } from "./easyTarget";
 import { keepName, savedName } from "./hostName";
-import { ELSEWHERE, keepLink, type Problem, type Why, type Wire } from "./keepLink";
+import { ELSEWHERE, UNREADABLE, keepLink, type Problem, type Why, type Wire } from "./keepLink";
 import * as browserKey from "./deviceKey";
 import * as desktopKey from "./desktopKey";
 import { openSocket } from "./reach";
@@ -180,7 +180,8 @@ export function createHost(easy:Target|null) {
 
   function ended(why: Why) {
     lose();
-    const problem = typeof why === "string" && !local ? why : null;
+    // A link that ended as unreadable is not tried again by itself: the user has to be told.
+    const problem = local ? null : typeof why === "string" ? why : UNREADABLE.has(why) ? "FAILED" : null;
     if (why === 4001) { forget(); set({ link:"revoked", problem }); }
     else if (why === ELSEWHERE) set({ link:"elsewhere", problem });
     else if (why === "OUTDATED") set({ link:"outdated", problem });

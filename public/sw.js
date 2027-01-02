@@ -4,7 +4,8 @@
 // It also shows the desktop's notifications (Web Push): a push carries only a code, worded here,
 // and tapping the notification opens the app.
 const CACHE = "loom-shell";
-const KEEP = 64;
+/** More than one UI has files (some 700): what is needed with the desktop off must not make way for icons. */
+const KEEP = 1024;
 /** A desktop that is off leaves the request unanswered for minutes; the shell is what says so to the user. */
 const PAGE_MS = 3000;
 /** The files of the UIs kept from desktops, under `b/` (ui/services/webgate/uiBundle.ts puts them there). */

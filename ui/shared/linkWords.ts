@@ -7,5 +7,5 @@ export const linkWords: Partial<Record<Problem, string>> = {
   NO_RELAY: "인터넷 연결을 확인해 주세요.",
   NO_ANSWER: "데스크톱이 응답하지 않아요. 앱이 켜져 있는지 확인해 주세요.",
   NO_ROUTE: "이 네트워크에서는 데스크톱에 직접 연결할 수 없어요. 다른 네트워크나 Private Connect를 사용해 주세요.",
-  UNREACHED: "데스크톱에 닿지 않아요. 데스크톱 앱과 원격 접근, 이 기기의 Tailscale이 켜져 있는지 확인해 주세요.",
+  UNREACHED: "호스트가 응답하지 않습니다. 프로그램의 원격 접근, 이 기기의 Tailscale이 켜져 있는지 확인해 주세요.",
 };

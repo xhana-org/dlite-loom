@@ -149,7 +149,7 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<
             kind: "switch",
             id: "easy",
             label: "QR로 암호화 연결",
-            hint: "연결을 맺은 기기는 공개 Nostr 중계 암호화를 거치고, 외부 연결 없이 WebRTC로 기기와 직결됩니다.",
+            hint: "연결 시, 공개 Nostr 중계 암호화를 거치고, 이후 외부 연결 없이 고속으로 WebRTC로 기기와 직결됩니다.",
             checked: Boolean(easy?.enabled),
             toggle: (on) => ctx.toggleEasy(on),
           },

@@ -46,6 +46,8 @@ async function askUnsigned() {
 }
 /** Asking the same desktop for the same UI again would not help. */
 const FINAL = new Set<unknown>(["NO_UI", "UNSIGNED", "BROWSER", "UNOPENED"]);
+/** The desktop did not give its UI. */
+const NOT_GIVEN = new Set<unknown>(["NO_UI", "LIST", "FILE"]);
 const AGAIN_MS = 5000;
 /** A link that brings nothing for this long after the page came back is dead. */
 const ALIVE_MS = 5000;
@@ -106,7 +108,7 @@ function open(target:Target) {
     say(SAID[why as string] ?? "연결하지 못했어요. 다시 시도하고 있어요.");
     if (why === "DENIED") { dropTicket(target); askLink(paste); }
     else {
-      button(why === ELSEWHERE ? "여기서 사용" : "다시 시도", reached || FINAL.has(why) ? () => location.reload() : () => { connecting(); link.retry(); });
+      button(why === ELSEWHERE ? "여기서 사용" : "다시 시도", reached || FINAL.has(why) ? () => goAnyway() : () => { connecting(); link.retry(); });
       if (why !== ELSEWHERE) button("QR 촬영", () => scan(paste));
     }
   }
@@ -140,7 +142,8 @@ function open(target:Target) {
         });
         if (runsOn(version)) { await prune(version, folder); break; }
       } catch (why) {
-        if (!pageVersion() && link.open) tell(why);
+        // A UI of another version can only wait for this one, so it is covered too.
+        if (link.open && (!pageVersion() || NOT_GIVEN.has(why) && !runsOn(version))) tell(why);
         if (FINAL.has(why)) break;
       }
       await new Promise(resolve => setTimeout(resolve, AGAIN_MS));

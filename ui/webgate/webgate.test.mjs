@@ -137,6 +137,19 @@ test("a desktop that gives no UI is told of as just that", async () => {
   stop();
 });
 
+test("a UI of another version is covered when the desktop does not give its own, and saves before it starts over", async () => {
+  const link = wire();
+  const seen = await visit({ kept:{ [B]:bundle }, reach:async () => { setTimeout(() => link.onmessage('{"t":"challenge","nonce":"n"}')); return link; } });
+  assert.deepEqual([seen.mounted, seen.up, seen.words, Object.keys(seen.press)],
+    ["1.0.0", true, "데스크톱에서 화면을 받지 못했어요.", ["다시 시도", "QR 촬영"]]);
+  let left = 0;
+  globalThis.loomWebgate.leave = async go => { left++; go(); };
+  seen.press["다시 시도"]();
+  await pause(10);
+  assert.deepEqual([left, seen.reloads], [1, 1]);
+  stop();
+});
+
 test("the UI comes out from under the page at once when the desktop was reached first", async () => {
   const link = wire();
   const seen = await visit({ kept:{ [B]:bundle }, reach:async () => { setTimeout(() => link.onmessage('{"t":"challenge","nonce":"n","version":"1.0.0"}')); return link; } });

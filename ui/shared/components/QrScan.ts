@@ -7,6 +7,9 @@ const POINT = "데스크톱 원격 접근 창의 Fast Connect QR을 비춰 주�
 const OTHER = "Fast Connect QR이 아니에요. " + POINT;
 const CLOSED = "카메라를 열지 못했어요. 카메라를 허용하고 다시 찍거나 링크를 붙여 넣어 주세요.";
 
+/** The reader, a file of its own. */
+export const loadReader = () => import("qr/dom.js");
+
 /** Shows the camera over the page until `take` says a code read is the one, or the user closes it. */
 export function scanQr(take:(text:string)=>boolean|Promise<boolean>, page:HTMLElement) {
   const video = make("video", css.video), words = make("p", css.words, POINT), close = make("button", css.close, "닫기");
@@ -22,7 +25,7 @@ export function scanQr(take:(text:string)=>boolean|Promise<boolean>, page:HTMLEl
 
   async function watch() {
     const [{ QRCamera, QRCanvas, frameLoop }, stream] = await Promise.all([
-      import("qr/dom.js"),
+      loadReader(),
       navigator.mediaDevices.getUserMedia({ video:{ facingMode:"environment", width:{ ideal:1280 }, height:{ ideal:1280 } } }),
     ]);
     const camera = new QRCamera(video, stream), canvas = new QRCanvas();

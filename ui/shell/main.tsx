@@ -2,6 +2,7 @@ import { render } from "@solidjs/web";
 import "./global.css";
 import { App } from "./App";
 import { desktop } from "../services/native";
+import { loadReader } from "../shared/components/QrScan";
 import { followVisibleArea } from "../shared/platform/visibleArea";
 
 const root = document.getElementById("root");
@@ -24,7 +25,16 @@ else window.addEventListener("contextmenu", (e) => {
 // The home-screen app keeps its shell for when the desktop is out of reach (public/sw.js). The
 // webgate has registered it for its own page.
 if (!desktop && !globalThis.loomWebgate && import.meta.env.PROD && "serviceWorker" in navigator)
-  void navigator.serviceWorker.register("sw.js").catch(() => {});
+  void navigator.serviceWorker.register("sw.js").then(keepWayOut).catch(() => {});
+
+/** Going to another desktop must work with this page's own off, so what that takes is got while it is there. */
+async function keepWayOut() {
+  const { serviceWorker } = navigator;
+  // Only what passes through the service worker is kept.
+  if (!serviceWorker.controller)
+    await new Promise(resolve => serviceWorker.addEventListener("controllerchange", resolve, { once:true }));
+  await Promise.all([loadReader(), import("../services/host/easy")]);
+}
 render(() => <App />, root, undefined, {
   onError: (error) => {
     console.error(error);

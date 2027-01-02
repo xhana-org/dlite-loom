@@ -47,13 +47,6 @@ export const topEdge = style({
   backgroundClip: "text",
 });
 
-export const notice = style({
-  margin: 0,
-  padding: space[5],
-  textAlign: "center",
-  color: color.textMuted,
-});
-
 /** Quiet reconnect veil over the workspace after a brief grace window. */
 export const reconnectOverlay = style({
   position: "fixed",

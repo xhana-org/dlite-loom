@@ -1,6 +1,7 @@
 import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import ChevronDown from "@lucide/solid/icons/chevron-down";
+import { setAddingHost } from "../state/hostNavigation";
 import { inStep } from "../tokens/startup";
 import * as css from "./StartScreen.css";
 
@@ -27,4 +28,9 @@ export function StartScreen(props: { device?: string; choose?: () => void; capti
       </div>
     </div>
   );
+}
+
+/** Opens the screen to add a desktop over the one this is on, named as the webgate names it. */
+export function AddHost() {
+  return <button type="button" class={css.press} onClick={event => { event.stopPropagation(); setAddingHost(() => true); }}>QR 촬영</button>;
 }
