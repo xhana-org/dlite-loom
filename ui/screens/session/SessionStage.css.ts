@@ -1,4 +1,5 @@
 import { createGlobalVar, globalStyle, style } from "@vanilla-extract/css";
+import { homeInset } from "../../shared/platform/visibleArea";
 import { responsive } from "../../shared/tokens/responsive";
 import { neutral, vars } from "../../shared/tokens/theme.css";
 
@@ -73,7 +74,7 @@ export const box = style({
           position: "fixed",
           borderLeft: "none",
           paddingTop: "env(safe-area-inset-top)",
-          paddingBottom: "env(safe-area-inset-bottom)",
+          paddingBottom: homeInset,
           transform: "translateX(100%)",
         },
         [`${stage}[data-column] > &[data-page=column]`]: { transform: "none", visibility: "visible" },

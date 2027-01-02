@@ -2,12 +2,14 @@ import { render } from "@solidjs/web";
 import "./global.css";
 import { App } from "./App";
 import { desktop } from "../services/native";
+import { followVisibleArea } from "../shared/platform/visibleArea";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root not found");
 
 // 앱 전역 입력창·코드창에서 브라우저 맞춤법 검사를 끈다(문서 루트에서 모든 입력으로 상속된다).
 document.documentElement.spellcheck = false;
+followVisibleArea();
 
 if (import.meta.env.DEV) void import("./devDiagnostics");
 // 앱이 메뉴를 두지 않은 자리의 웹뷰 기본 메뉴(뒤로·새로고침·인쇄 등)는 막는다. 앱 메뉴는

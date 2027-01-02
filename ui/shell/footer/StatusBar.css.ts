@@ -1,3 +1,4 @@
+import { homeInset } from "../../shared/platform/visibleArea";
 import { responsive } from "../../shared/tokens/responsive";
 import { globalStyle, style } from "@vanilla-extract/css";
 import { vars } from "../../shared/tokens/theme.css";
@@ -5,7 +6,7 @@ import { vars } from "../../shared/tokens/theme.css";
 const { color, font, space, size, icon, stroke } = vars;
 
 export const bar = style({
-  display:"flex",boxSizing:"content-box",paddingBottom:"env(safe-area-inset-bottom)",
+  display:"flex",boxSizing:"content-box",paddingBottom:homeInset,
   background:color.surface,fontSize:font.size.xs,height:size[8],flexShrink:0,
   "@media": { [responsive.compact]: { height: size[6.5] } },
 });

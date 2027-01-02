@@ -1,4 +1,5 @@
 import { globalStyle } from "@vanilla-extract/css";
+import { hiddenBottom, hiddenTop } from "../shared/platform/visibleArea";
 import { syntaxKindColors } from "../shared/tokens/syntax";
 import { vars } from "../shared/tokens/theme.css";
 
@@ -20,7 +21,8 @@ globalStyle("html, body", { overscrollBehavior: "none" });
 
 globalStyle("body", {
   position: "fixed",
-  inset: 0,
+  inset: `${hiddenTop} 0px ${hiddenBottom}`,
+  height: "auto",
   background: vars.color.bg,
   color: vars.color.text,
   fontFamily: vars.font.family.ui,

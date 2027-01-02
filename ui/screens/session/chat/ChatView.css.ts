@@ -52,6 +52,8 @@ export const feed = style({
   flex: 1,
   minHeight: 0,
   overflowAnchor: "none",
+  // At either end the drag stops here: iOS would pan the page with the keyboard up.
+  overscrollBehaviorY: "contain",
   // What the dock covers is not in view: a selection dragged down scrolls before it gets under there.
   scrollPaddingBottom: "var(--dock-height, 0px)",
   width: `min(100%, ${container["4xl"]})`,
