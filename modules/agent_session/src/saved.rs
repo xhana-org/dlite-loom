@@ -5,6 +5,7 @@
 use crate::{Seat, Setting};
 use crate::ask::Questionnaire;
 use crate::entry::{AgentEntry, Turn};
+use crate::relay::Relay;
 use loom_storage_io::{append_line, replace};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -66,18 +67,6 @@ pub(crate) struct Meta {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub compacts: bool,
 }
-
-/// A relay at the usage limit as set for one session: where it goes on, as a relay target word
-/// (`crate::read_target`; None: nowhere), and how many of its last turns the new agent session
-/// there gets (None: the settings').
-#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
-pub(crate) struct Relay {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub turns: Option<u32>,
-}
-
 
 fn is_zero(n: &u64) -> bool {
     *n == 0

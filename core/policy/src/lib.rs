@@ -93,7 +93,7 @@ pub const RELAY_SAME: &str = "same";
 pub const RELAY_NEW: &str = "new";
 /// How many of its last turns a session handed to another account gets, unless `xhana relay
 /// --turn` says otherwise.
-pub const AGENTS_RELAY_TURNS: &str = "agents.relayTurns";
+pub const AGENTS_HANDOFF_TURNS: &str = "agents.handoffTurns";
 /// The shell a new terminal tab opens: a program's name or its path. Empty: the one this computer picks
 /// (`local_shell`).
 pub const TERMINAL_SHELL: &str = "terminal.shell";
@@ -196,7 +196,7 @@ pub const KEYS: &[Key] = &[
     Key { key: AGENTS_RELAY, kind: Kind::Toggle { default: false } },
     Key { key: AGENTS_RELAY_TARGET, kind: Kind::PerAgent { choices: &[] } },
     Key { key: AGENTS_RELAY_SESSION, kind: Kind::Choice { choices: &[RELAY_SAME, RELAY_NEW], default: RELAY_SAME } },
-    Key { key: AGENTS_RELAY_TURNS, kind: Kind::Count { min: 1, max: 100, default: 5 } },
+    Key { key: AGENTS_HANDOFF_TURNS, kind: Kind::Count { min: 1, max: 100, default: 5 } },
     Key { key: TERMINAL_SHELL, kind: Kind::Text { max: 1024 } },
     Key { key: TERMINAL_ROWS, kind: Kind::Count { min: 12, max: 120, default: 70 } },
     Key { key: TERMINAL_FONT_SIZE, kind: Kind::Count { min: 10, max: 32, default: 14 } },
@@ -497,10 +497,10 @@ impl Store {
         self.word(AGENTS_RELAY_TARGET, agent)
     }
 
-    /// How many last turns a handed-over conversation gets ([`AGENTS_RELAY_TURNS`]).
-    pub fn relay_turns(&self) -> u32 {
+    /// How many last turns a handed-over conversation gets ([`AGENTS_HANDOFF_TURNS`]).
+    pub fn handoff_turns(&self) -> u32 {
         let state = self.state.lock().unwrap();
-        count(&values(&state.document), AGENTS_RELAY_TURNS)
+        count(&values(&state.document), AGENTS_HANDOFF_TURNS)
     }
 
     /// Where a relayed session goes on ([`AGENTS_RELAY_SESSION`]): `same` or `new`.

@@ -14,11 +14,11 @@ import {
   watchInstall,
   type InstallWay,
 } from "../../shared/platform/install";
-import type { AgentAccounts, AgentModes, AppInstallContext, WebCacheContext } from "../../shared/interactions/dialogs";
+import type { AgentAccounts, AgentModes, AppInstallContext, RelayContext, WebCacheContext } from "../../shared/interactions/dialogs";
 import { leave, remoteDevices, revokeDevice, setDeviceScope, thisDevice, watchRemote, type RemoteDevice } from "../../services/remote";
 import { accountLabel, addAccountFor, allowXhanaFor, changeAgent, ensureRegistry, registry, removeAccountOf, usable } from "../../shared/state/agentRegistry";
 import { runInNewTerminal } from "../../shared/state/terminalRun";
-import { pickRelayTarget } from "./RelayTargetPicker";
+import { pickRelayTarget, relayTargets } from "./RelayTargetPicker";
 import { ACP_UNREAD, providerModels, resetProviderModels } from "./providerModels";
 import { openReport } from "../feedback/ReportSheet";
 import {
@@ -219,14 +219,16 @@ const REMOVE_REFUSED: Record<string, string> = {
   DEFAULT: "새 세션이 쓰는 계정이라 지울 수 없어요. 위에서 다른 계정을 고른 뒤 지워 주세요.",
 };
 
+/** Whether this device may change accounts, and says so when it may not. */
+function manage() {
+  setFailure(() => "");
+  if (activeHost.canNow("manage")) return true;
+  setFailure(() => "설정 변경에는 완전 권한이 필요합니다.");
+  return false;
+}
+
 /** Agents in use that can take more than one account, with theirs; adding, signing in and removing one. */
 function agentAccounts(): AgentAccounts {
-  const manage = () => {
-    setFailure(() => "");
-    if (activeHost.canNow("manage")) return true;
-    setFailure(() => "계정 변경에는 완전 권한이 필요합니다.");
-    return false;
-  };
   return {
     agents: (registry()?.agents ?? []).filter((a) => a.on && a.login !== null),
     label: accountLabel,
@@ -244,7 +246,16 @@ function agentAccounts(): AgentAccounts {
         setFailure(() => REMOVE_REFUSED[String(reason)] ?? "계정을 지우지 못했어요. 잠시 뒤 다시 해 주세요."),
       );
     },
-    pickRelay: (agent) => { if (manage()) pickRelayTarget(agent); },
+  };
+}
+
+/** Where the new sessions of each agent to offer go on at their usage limit. */
+function relay(): RelayContext {
+  return {
+    agents: (registry()?.agents ?? []).filter(usable),
+    targets: relayTargets().length,
+    label: accountLabel,
+    pick: (agent) => { if (manage()) pickRelayTarget(agent); },
   };
 }
 
@@ -321,6 +332,7 @@ export function openSettings(section?: string) {
         allowXhanaFor(agent).catch(() => setFailure(() => "xhana 허용 규칙을 넣지 못했어요. 설정 파일이 주석 등으로 고칠 수 없는 모양일 수 있어요."));
       },
       accounts: agentAccounts(),
+      relay: relay(),
       providers: providerModels(
         (text) => setFailure(() => text),
         () => {

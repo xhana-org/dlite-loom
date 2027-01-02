@@ -48,7 +48,7 @@ test("parseCount takes whole numbers within limits", () => {
 
 const settings = (over) => ({
   values: { "chat.historyLines": 5000, "usage.showUsed": false, "usage.autoPoll": true }, rules: [], problem: null,
-  failure: "", save() {}, close() {}, agents: [], setMode() {}, allowXhana() {}, accounts: { agents: [], add() {}, login() {}, arming: null, arm() {}, remove() {} }, providers: providers(), notify: notify(), devices: { desktop: false, list: [], setScope() {}, release() {}, connect() {} }, cache: null, app: null, ...over,
+  failure: "", save() {}, close() {}, agents: [], setMode() {}, allowXhana() {}, accounts: { agents: [], add() {}, login() {}, arming: null, arm() {}, remove() {} }, relay: { agents: [], targets: 0, label: (key) => key, pick() {} }, providers: providers(), notify: notify(), devices: { desktop: false, list: [], setScope() {}, release() {}, connect() {} }, cache: null, app: null, ...over,
 });
 const providers = (over) => ({ list: [], query: "", find() {}, more: false, setMore() {}, reloading: false, reload() {}, open: null, refreshing: null, asking: null, select() {}, refresh() {}, install() {}, installNeed() {}, connect() {}, disconnect() {}, connectLine() {}, signIn() {}, openPage() {}, remove() {}, addModel() {}, forget() {}, ...over });
 const notify = (over) => ({ desktop: false, support: "ok", subscribed: false, busy: false, result: "", waiting: 0, toggle() {}, test() {}, ...over });
@@ -203,7 +203,7 @@ test("every grouped key has a spec, sits in one group, and shows only while its 
   for (const spec of Object.values(SPECS)) if (spec.when) assert.equal(SPECS[spec.when].kind, "toggle");
   const rules = Object.entries(SPECS).filter(([, s]) => s.kind !== "perAgent").map(([key, s]) => ({ key, kind: s.kind, min: 0, max: 9, default: 0, choices: ["ko", "en"] }));
   const view = buildSettingsDialog(settings({ rules }));
-  assert.deepEqual(view.sections.map((s) => s.id), ["general", "chat", "workspace", "accounts", "notify", "feedback", "licenses"]);
+  assert.deepEqual(view.sections.map((s) => s.id), ["general", "chat", "workspace", "agents", "accounts", "notify", "feedback", "licenses"]);
   assert.ok(view.nav);
 });
 
@@ -437,64 +437,70 @@ test("each agent that takes more accounts picks the one new sessions use, and ad
   const saved = [];
   const ran = [];
   const rule = { key: "agents.account", kind: "perAgent" };
-  const limitRule = { key: "agents.relayTarget", kind: "perAgent" };
-  const relayPicks = [];
   const accounts = {
     agents: [{ key: "claude", name: "Claude", accounts: [0, 1] }, { key: "codex", name: "Codex", accounts: [0] }],
     label: (key) => key.replace(/^./, (c) => c.toUpperCase()),
     add: (agent) => ran.push(["add", agent]), login: (key) => ran.push(["login", key]), arming: null,
     arm: (key) => ran.push(["arm", key]), remove: (key) => ran.push(["remove", key]),
-    pickRelay: (agent) => relayPicks.push(agent),
   };
-  const section = (id, over) => buildSettingsDialog(settings({
-    rules: [rule, limitRule], accounts, values: { "agents.account": { claude: "1" }, "agents.relay": true }, save: (key, value) => saved.push([key, value]), ...over,
-  })).sections.find((s) => s.id === id)?.groups;
-  const groups = (over) => section("accounts", over);
-  const agentGroups = (over) => section("agents", over);
+  const groups = (over) => buildSettingsDialog(settings({
+    rules: [rule], accounts, values: { "agents.account": { claude: "1" }, "agents.relay": true }, save: (key, value) => saved.push([key, value]), ...over,
+  })).sections.find((s) => s.id === "accounts")?.groups;
   const [claudeCard, codexCard] = groups();
   assert.equal(claudeCard.id, "account:claude");
   assert.equal(codexCard.id, "account:codex");
-  const [claude, limit, claudeActions] = claudeCard.items;
+  const [claude, claudeActions] = claudeCard.items;
   assert.deepEqual(claude.options.map((o) => [o.value, o.label]), [["0", "Claude"], ["1", "Claude:1"]]);
   assert.equal(claude.value, "1");
   claude.pick("0");
   assert.deepEqual(saved, [["agents.account", { claude: "" }]], "the agent's own is the empty word");
-  assert.equal(limit.kind, "note", "relay target shows current target with a change button");
-  assert.equal(limit.text, "끔", "off until picked");
-  limit.action.run();
-  assert.deepEqual(relayPicks, ["claude"]);
-  const set = groups({ values: { "agents.account": {}, "agents.relay": true, "agents.relayTarget": { claude: "codex:1/gpt-5[1m]/high", codex: "claude" } } });
-  assert.equal(set[0].items.find((i) => i.id === "agents.relayTarget-row.claude").text, "Codex:1 · gpt-5[1m]/high");
-  assert.equal(set[1].items.find((i) => i.id === "agents.relayTarget-row.codex").text, "Claude");
   assert.equal(codexCard.items[0].value, "0");
   assert.deepEqual(claudeActions.buttons.map((b) => b.id), ["account-login:claude", "account-login:claude:1", "account-arm:claude:1", "account-add:claude"]);
   for (const b of claudeActions.buttons) b.run();
   assert.deepEqual(ran, [["login", "claude"], ["login", "claude:1"], ["arm", "claude:1"], ["add", "claude"]], "the first press only asks again");
   // Asked again: a warning, then the press that removes it or keeps it.
   const armed = groups({ accounts: { ...accounts, arming: "claude:1" } })[0].items;
-  assert.deepEqual(armed.slice(3).map((i) => [i.id, i.kind]), [
+  assert.deepEqual(armed.slice(2).map((i) => [i.id, i.kind]), [
     ["account-warn:claude:1", "note"], ["account-confirm:claude:1", "actions"],
   ]);
-  armed[4].buttons[0].run();
-  armed[4].buttons[1].run();
+  armed[3].buttons[0].run();
+  armed[3].buttons[1].run();
   assert.deepEqual(ran.slice(4), [["remove", "claude:1"], ["arm", null]]);
-  // Relay off: no account to relay to, and where it goes on is not asked.
-  const relayRules = [rule, limitRule,
+  assert.equal(groups({ rules: [] }), undefined);
+});
+
+test("the relay card has all of relay, for every agent in use; what is handed over is asked wherever a session can change accounts", () => {
+  const picks = [];
+  const rules = [
     { key: "agents.relay", kind: "toggle", default: false },
     { key: "agents.relaySession", kind: "choice", choices: ["same", "new"], default: "same" },
-    { key: "agents.relayTurns", kind: "count", min: 1, max: 100, default: 5 }];
-  const offAccountItems = groups({ rules: relayRules, values: { "agents.account": {}, "agents.relay": false, "agents.relaySession": "same", "agents.relayTurns": 5 } }).flatMap((g) => g.items);
-  const offAgentGroups = agentGroups({ rules: relayRules, values: { "agents.account": {}, "agents.relay": false, "agents.relaySession": "same", "agents.relayTurns": 5 } });
-  assert.ok(![...offAccountItems, ...offAgentGroups.flatMap((g) => g.items)].some((i) => i.id.startsWith("agents.relayTarget") || i.id === "agents.relaySession" || i.id === "agents.relayTurns"));
-  assert.deepEqual(offAgentGroups.find((g) => g.id === "relay").items.map((i) => i.id), ["agents.relay"]);
-  // On: relay card sits in agents section, only while some agent has another account to relay to.
-  const onRelay = agentGroups({ rules: relayRules, values: { "agents.account": {}, "agents.relay": true, "agents.relaySession": "same", "agents.relayTurns": 5 } }).find((g) => g.id === "relay").items;
-  assert.deepEqual(onRelay.map((i) => i.id), ["agents.relay", "agents.relaySession", "agents.relayTurns"]);
-  assert.deepEqual(onRelay[1].options.map((o) => o.label), ["같은 창", "새 창"]);
-  assert.equal(onRelay[2].value, 5);
-  const alone = agentGroups({ rules: relayRules, accounts: { ...accounts, agents: [{ key: "codex", name: "Codex", accounts: [0] }] } });
-  assert.equal(alone, undefined);
-  assert.equal(groups({ rules: [] }), undefined);
+    { key: "agents.relayTarget", kind: "perAgent" },
+    { key: "agents.handoffTurns", kind: "count", min: 1, max: 100, default: 5 }];
+  // Each signs in as one account only: a relay still goes from one to the other.
+  const single = { agents: [{ key: "codex", name: "Codex", accounts: [0] }] };
+  const relay = { agents: [{ key: "antigravity", name: "Antigravity" }, { key: "codex", name: "Codex" }], targets: 2,
+    label: (key) => key.replace(/^./, (c) => c.toUpperCase()), pick: (agent) => picks.push(agent) };
+  const cards = (on, over) => {
+    const { accounts } = settings();
+    const groups = buildSettingsDialog(settings({ rules, relay, ...over, accounts: { ...accounts, ...single, ...over?.accounts },
+      values: { "agents.relay": on, "agents.relaySession": "same", "agents.handoffTurns": 5, "agents.relayTarget": { codex: "antigravity", antigravity: "codex/gpt-5[1m]/high" }, ...over?.values } }))
+      .sections.find((s) => s.id === "agents").groups;
+    return (id) => groups.find((g) => g.id === id)?.items;
+  };
+  const off = cards(false);
+  assert.deepEqual(off("relay").map((i) => i.id), ["agents.relay"], "the switch shows with one account each; the rest waits for it");
+  assert.equal(off("handoff"), undefined, "no session can change accounts");
+  const on = cards(true);
+  assert.deepEqual(on("relay").map((i) => i.id), ["agents.relay", "agents.relaySession", "agents.relayTarget-row.antigravity", "agents.relayTarget-row.codex"]);
+  assert.deepEqual(on("relay")[1].options.map((o) => o.label), ["같은 창", "새 창"]);
+  assert.deepEqual(on("relay").slice(2).map((i) => i.text), ["Codex · gpt-5[1m]/high", "Antigravity"]);
+  on("relay")[2].action.run();
+  assert.deepEqual(picks, ["antigravity"]);
+  assert.equal(on("handoff")[0].value, 5);
+  assert.equal(cards(true, { values: { "agents.relayTarget": {} } })("relay")[2].text, "멈춤", "no target: it stops there");
+  // The user changes accounts by hand: what is handed over is asked with relay off too.
+  assert.deepEqual(cards(false, { accounts: { agents: [{ key: "claude", name: "Claude", accounts: [0, 1] }] } })("handoff").map((i) => i.id), ["agents.handoffTurns"]);
+  assert.deepEqual(cards(true, { relay: { ...relay, targets: 1 } })("relay").map((i) => i.id), ["agents.relay", "agents.relaySession", "relay-alone"]);
 });
 
 test("the agents tab is one list: what can be used, what is here, and the rest folded; each row has the one thing to do", () => {

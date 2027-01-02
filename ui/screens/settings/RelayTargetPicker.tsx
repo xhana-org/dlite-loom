@@ -2,7 +2,7 @@ import { createMemo, createSignal, For } from "solid-js";
 import { activeHost, can } from "../../services/host";
 import { ModelPicker } from "../../shared/components/ModelPicker";
 import { accountParts, relayParts, relayWord } from "../../shared/accounts";
-import { accounts, pickedOf, readModelKeys, registry } from "../../shared/state/agentRegistry";
+import { accounts, pickedOf, readModelKeys, registry, usable } from "../../shared/state/agentRegistry";
 import { changeSetting, settingsView } from "../../shared/state/settings";
 import * as css from "./RelayTargetPicker.css";
 
@@ -19,15 +19,15 @@ const targetOf = (agent: string): string => {
   return targets?.[agent] ?? "";
 };
 
-/** Every account a relay can go to: those of each agent in use that takes more than its own. */
-const targets = () => accounts().filter((a) => a.agent.on && a.agent.login !== null);
+/** Every account a relay can go to: those of each agent to offer, an agent's only one too. */
+export const relayTargets = () => accounts().filter((a) => usable(a.agent));
 
 /** Opens the picker for where `agent`'s new sessions relay to, from the button just pressed. */
 export function pickRelayTarget(agent: string) {
   const from = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const word = targetOf(agent);
   setAsked(() => ({ agent, from }));
-  setAccount(() => relayParts(word).account || (targets().find((a) => a.value !== agent)?.value ?? agent));
+  setAccount(() => relayParts(word).account || (relayTargets().find((a) => a.value !== agent)?.value ?? agent));
   setFailure(() => "");
   open();
 }
@@ -73,7 +73,7 @@ export function RelayTargetPicker() {
       <span class={css.label}>계정</span>
       <select class={css.account} aria-label="릴레이 계정" value={account()} disabled={!can("manage")}
         onChange={(e) => { setAccount(() => e.currentTarget.value); setFailure(() => ""); }}>
-        <For each={targets()} keyed={(a) => a.value}>{(a) => <option value={a().value}>{a().label}</option>}</For>
+        <For each={relayTargets()} keyed={(a) => a.value}>{(a) => <option value={a().value}>{a().label}</option>}</For>
       </select>
       <button class={css.action} type="button" disabled={!can("manage")}
         data-tip="모델을 고르지 않아요. 같은 프로바이더면 세션의 모델 그대로, 다른 프로바이더면 역할 모델 노드의 그 프로바이더 첫 모델"

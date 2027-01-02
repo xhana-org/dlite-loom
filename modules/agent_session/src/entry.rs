@@ -161,7 +161,7 @@ pub(crate) enum Part {
 
 /// What another seat reads with `xhana peek`: a glance at where the seat is, thoughts left out.
 pub(crate) const PEEK: &[Part] = &[Part::Input, Part::Reply, Part::Tool, Part::End, Part::NewSession];
-/// What a new agent session of the same conversation gets first (`meta.handoff` turns, within [`crate::HANDOFF_LINES`]): the
+/// What a new agent session of the same conversation gets first (`meta.handoff` turns, within [`crate::handoff::HANDOFF_LINES`]): the
 /// reasoning too, which carries the most of where the work stands.
 pub(crate) const HANDOFF: &[Part] = &[Part::Input, Part::Reply, Part::Thought, Part::Tool, Part::Diff, Part::End];
 

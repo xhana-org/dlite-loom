@@ -1,6 +1,8 @@
 //! Sessions against a scripted agent that implements the runtime contract only.
 
 use super::*;
+use crate::handoff::{HANDOFF_LINES, Hop};
+use crate::relay::{fork, read_target};
 use loom_contract::BRIEF;
 use std::collections::HashSet;
 use loom_contract::{
@@ -2839,6 +2841,11 @@ async fn a_seat_relayed_at_its_limit_goes_on_with_the_other_account_once() {
     let log = script.log();
     let at = log.iter().rposition(|l| l == "connect claude").unwrap();
     assert!(log[at..].iter().any(|l| l == "set model=quick") && !log[at..].iter().any(|l| l.starts_with("set thought_level")), "{log:?}");
+    // An agent that takes no account but its own is somewhere to go all the same.
+    assert_eq!(s.add_account("antigravity").err(), Some("NO_ACCOUNT"));
+    assert_eq!(s.relay("g", w1, "antigravity/any", None), Ok("antigravity/any at its limit".into()));
+    s.request(&seat_at("g"), w1, "limit".into(), vec![], None).unwrap();
+    until("on antigravity", || s.status("w1").is_some_and(|st| st.agent == "antigravity" && st.state == State::Idle)).await;
 }
 
 #[tokio::test]
