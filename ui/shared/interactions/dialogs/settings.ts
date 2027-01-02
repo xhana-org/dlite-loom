@@ -55,7 +55,7 @@ export interface WebCacheContext {
 function cacheItems(c: WebCacheContext): DialogItem[] {
   const clearing = c.step === "clearing";
   return [
-    { kind: "note", id: "cache-about", text: "웹페이지를 보면서 쌓인 임시 파일을 지워 저장 공간을 비워요. 대화, 설정, 로그인, 연결된 기기는 그대로 남아요." },
+    { kind: "note", id: "cache-about", text: "웹브라우징 임시 파일을 제거합니다. 대화, 설정, 로그인, 연결된 기기는 보존됩니다." },
     ...(c.step === "cleared" ? [{ kind: "note", id: "cache-state", text: "캐시를 지웠어요." } satisfies DialogItem] : []),
     ...(c.step === "failed" ? [{ kind: "note", id: "cache-state", tone: "danger", text: "캐시를 지우지 못했어요. 잠시 뒤 다시 해 주세요." } satisfies DialogItem] : []),
     { kind: "actions", id: "cache-actions", buttons: [{ kind: "button", id: "clear-cache", label: clearing ? "지우는 중…" : "캐시 삭제", disabled: clearing, run: c.clear }] },
@@ -237,7 +237,7 @@ function agentModeItems(ctx: SettingsDialogContext): DialogItem[] {
   return ctx.agents.map((agent): DialogItem => {
     const value = picked[agent.key] ?? "";
     const options = [
-      { value: "", label: "에이전트 기본값", hint: "에이전트가 스스로 시작하는 모드 그대로" },
+      { value: "", label: "Default", hint: "에이전트 기본 설정 값" },
       ...agent.modes.map((m) => ({ value: m.value, label: m.name, hint: m.description })),
     ];
     // 아직 세션을 연 적 없어 선택지를 모르는 값도 지금 값으로 보인다.
@@ -255,7 +255,7 @@ function agentModeItems(ctx: SettingsDialogContext): DialogItem[] {
 }
 
 const LAUNCH_HINTS: Record<string, string> = {
-  "--dangerously-skip-permissions": "파일 수정과 명령 실행을 포함한 모든 도구 요청을 묻지 않고 승인해요.",
+  "--dangerously-skip-permissions": "파일 수정과 명령 실행을 포함한 모든 도구 요청 자동 승인",
   "--disable-telemetry": "Antigravity의 사용 통계 전송을 끕니다.",
 };
 

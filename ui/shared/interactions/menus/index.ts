@@ -110,7 +110,8 @@ const SIDEBAR_MENU: Blueprint<SidebarMenuItemId> = ["add-workspace-folder", "add
 /** 사이드바 기기 이름 버튼 우클릭. 조건부: reset-host-alias(별명이 있을 때만). */
 const HOST_MENU: Blueprint<HostMenuItemId> = ["rename-host", "reset-host-alias"];
 
-const WORKSPACE_MENU: Blueprint<WorkspaceMenuItemId> = ["close-workspace"];
+/** 워크스페이스 머리줄 우클릭·길게 누르기. 조건부: manage-sessions(탭이 있고 정리 중이 아닐 때만). */
+const WORKSPACE_MENU: Blueprint<WorkspaceMenuItemId> = ["manage-sessions", "|", "close-workspace"];
 
 const TAB_MENU: Blueprint<TabMenuItemId> = ["close-tab", "delete-tab", "copy-id"];
 

@@ -81,14 +81,14 @@ test("terminal copy appears only with selected text", () => {
 });
 
 test("workspace and tab chip menus follow their target and limits", () => {
-  const ws = buildWorkspaceMenu({ id: "w1", onlyOne: false, handlers });
-  assert.deepEqual(ids(ws), ["close-workspace"]);
-  assert.equal(ws[0].icon, "close");
-  assert.equal(ws[0].label, "워크스페이스 닫기");
+  const ws = buildWorkspaceMenu({ id: "w1", onlyOne: false, manageable: true, handlers });
+  assert.deepEqual(ids(ws), ["manage-sessions", "|close-workspace"]);
+  assert.deepEqual(ws.map(e => [e.icon, e.label]), [["credit-card-x", "세션 정리"], ["close", "워크스페이스 닫기"]]);
   calls.length = 0;
-  ws[0].run();
-  assert.deepEqual(calls, [["closeWorkspace", "w1"]]);
-  const last = buildWorkspaceMenu({ id: "w1", onlyOne: true, handlers });
+  ws.forEach(e => e.run());
+  assert.deepEqual(calls, [["manageSessions", "w1"], ["closeWorkspace", "w1"]]);
+  const last = buildWorkspaceMenu({ id: "w1", onlyOne: true, manageable: false, handlers });
+  assert.deepEqual(ids(last), ["close-workspace"]);
   assert.equal(last[0].disabled, true);
   assert.equal(last[0].run, undefined);
 

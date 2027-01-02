@@ -34,6 +34,7 @@ import * as css from "./Sidebar.css";
 
 import Box from "@lucide/solid/icons/box";
 import FolderPlus from "@lucide/solid/icons/folder-plus";
+import Check from "@lucide/solid/icons/check";
 import Chevron from "@lucide/solid/icons/chevron-right";
 import GitBranch from "@lucide/solid/icons/git-branch";
 import Layers from "@lucide/solid/icons/layers";
@@ -42,7 +43,6 @@ import Plus from "@lucide/solid/icons/plus";
 import SquareTerminal from "@lucide/solid/icons/square-terminal";
 import Bot from "@lucide/solid/icons/bot";
 import MessagesSquare from "@lucide/solid/icons/messages-square";
-import CreditCardX from "@lucide/solid/icons/credit-card-x";
 
 const newId = ops.newId;
 const WARN_AFTER_MS = 5 * 60_000;
@@ -127,6 +127,7 @@ export function Sidebar(props:{
       if (props.screen === "session") props.openTab(tab);
     },
     closeWorkspace:workspace => props.change(l => ops.closeWorkspace(l, workspace)),
+    manageSessions:workspace => startManage(workspace),
     closeTab:tab => props.change(l => ops.closeTab(l, tab)),
     deleteTab:tab => props.change(l => ops.closeTab(l, tab), { deleteSessions:true }),
   };
@@ -149,13 +150,12 @@ export function Sidebar(props:{
       return next;
     });
   }
-  function toggleManage(workspace: WorkspaceEntry) {
+  function startManage(workspaceId: string) {
     roles.dismiss();
-    const next = !managingWorkspaces().has(workspace.id);
-    if (next && workspace.collapsed) {
-      props.change(l => ops.toggleCollapsed(l, workspace.id));
+    if (props.layout.workspaces.find(w => w.id === workspaceId)?.collapsed) {
+      props.change(l => ops.toggleCollapsed(l, workspaceId));
     }
-    setManaging(workspace.id, next);
+    setManaging(workspaceId, true);
   }
   createEffect(() => props.mobile && !props.drawerOpen, closed => {
     if (closed) roles.dismiss();
@@ -179,6 +179,16 @@ export function Sidebar(props:{
       });
     },
   );
+  // 세션 정리는 잠깐 켜는 모드라, 정리 중인 워크스페이스 바깥을 누르면 끝난다.
+  createEffect(() => managingWorkspaces().size > 0, any => {
+    if (!any) return;
+    const endOutside = (e: PointerEvent) => {
+      const inside = (e.target as Element | null)?.closest?.<HTMLElement>("li[data-managing]")?.dataset.dragId;
+      setManagingWorkspaces(prev => prev.size === 1 && inside && prev.has(inside) ? prev : new Set(inside && prev.has(inside) ? [inside] : []));
+    };
+    window.addEventListener("pointerdown", endOutside, true);
+    return () => window.removeEventListener("pointerdown", endOutside, true);
+  });
   // Only newly mounted rows share a stagger, including workers deep in the list.
   let revealIndex = 0;
   function staggerRow(el:HTMLLIElement) {
@@ -198,7 +208,10 @@ export function Sidebar(props:{
     if (!activeHost.canNow("manage")) return;
     roles.dismiss();
     openMenu(x, y, kind === "workspace"
-      ? buildWorkspaceMenu({ id, onlyOne:props.layout.workspaces.length === 1, handlers })
+      ? buildWorkspaceMenu({
+        id, onlyOne:props.layout.workspaces.length === 1, handlers,
+        manageable:!!props.layout.workspaces.find(w => w.id === id)?.tabs.length && !isManaging(id),
+      })
       : buildTabMenu({ id, noDelete:!deletes(id), handlers }));
   }
   function contextMenu(e:MouseEvent, kind:RowKind, id:string) {
@@ -483,7 +496,8 @@ export function Sidebar(props:{
     })}>
       <For each={props.layout.workspaces} keyed={w => w.id}>{w => {
         const managing = () => isManaging(w().id);
-        return <li class={css.workspace} data-drag-id={w().id} data-active={w().id === props.layout.active ? "" : undefined}>
+        return <li class={css.workspace} data-drag-id={w().id} data-active={w().id === props.layout.active ? "" : undefined}
+          data-managing={managing() ? "" : undefined}>
           <div class={css.row} data-kind="workspace" data-active={w().id === props.layout.active ? "" : undefined}
             onPointerDown={e => beginDrag(e, { kind: "workspace", id: w().id }, "workspace")}
             onContextMenu={e => contextMenu(e,"workspace",w().id)}
@@ -504,15 +518,15 @@ export function Sidebar(props:{
             <button class={css.label} aria-expanded={w().collapsed ? "false" : "true"}
               title={w().folder ?? "홈 폴더"}>{ops.workspaceName(w())}</button>
             <Show when={w().collapsed}><Dot state={ops.strongest(w().tabs.map(t => props.activity[t.id]))}/></Show>
-            <button class={css.icon} data-tip={managing() ? "세션 정리 마치기" : "세션 정리"}
-              aria-label={managing() ? "세션 정리 마치기" : "세션 정리"}
-              aria-pressed={managing() ? "true" : "false"}
-              disabled={!can("manage") || !w().tabs.length}
-              onClick={e => { e.stopPropagation(); toggleManage(w()); }}><CreditCardX/></button>
-            <button class={css.icon} data-tip="새 터미널" aria-label="새 터미널" disabled={!can("manage") || w().tabs.length >= ops.MAX_TABS}
-              onClick={e => { e.stopPropagation(); addTab(w().id, undefined, "terminal"); }}><SquareTerminal/></button>
-            <button class={css.icon} data-tip="새 에이전트" aria-label="새 에이전트" disabled={!can("manage") || w().tabs.length >= ops.MAX_TABS}
-              onClick={e => { e.stopPropagation(); addTab(w().id); }}><Plus/></button>
+            <Show when={managing()} fallback={<>
+              <button class={css.icon} data-tip="새 터미널" aria-label="새 터미널" disabled={!can("manage") || w().tabs.length >= ops.MAX_TABS}
+                onClick={e => { e.stopPropagation(); addTab(w().id, undefined, "terminal"); }}><SquareTerminal/></button>
+              <button class={css.icon} data-tip="새 에이전트" aria-label="새 에이전트" disabled={!can("manage") || w().tabs.length >= ops.MAX_TABS}
+                onClick={e => { e.stopPropagation(); addTab(w().id); }}><Plus/></button>
+            </>}>
+              <button class={css.done} aria-label="세션 정리 마치기"
+                onClick={e => { e.stopPropagation(); setManaging(w().id, false); }}><Check/>완료</button>
+            </Show>
           </div>
           <Show when={!w().collapsed && w().tabs.length}>
             <ul class={css.children} aria-label={ops.workspaceName(w()) + " 탭"} ref={tabZones}>

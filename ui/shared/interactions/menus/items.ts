@@ -239,6 +239,8 @@ export interface SidebarMenuHandlers {
   /** 새 워크스페이스. withFolder면 폴더를 먼저 고르고(취소하면 아무것도 안 함), 아니면 홈 폴더. */
   addWorkspace: (withFolder: boolean) => void;
   closeWorkspace: (workspace: string) => void;
+  /** 워크스페이스의 탭마다 닫기·삭제 버튼을 펼친다. 끝내기는 머리줄의 완료 버튼. */
+  manageSessions: (workspace: string) => void;
   closeTab: (tab: string) => void;
   deleteTab: (tab: string) => void;
 }
@@ -261,15 +263,19 @@ export const SIDEBAR_ITEM_SPECS: Record<
     !canAdd ? null : { id: "add-workspace-blank", label: "빈 워크스페이스(홈 폴더)", run: () => handlers.addWorkspace(false) },
 };
 
-export type WorkspaceMenuItemId = "close-workspace";
+export type WorkspaceMenuItemId = "manage-sessions" | "close-workspace";
 
 export interface WorkspaceMenuContext {
   id: string;
   onlyOne: boolean;
+  /** 정리할 탭이 있고, 아직 정리 중이 아닌지. */
+  manageable: boolean;
   handlers: SidebarMenuHandlers;
 }
 
-export const WORKSPACE_ITEM_SPECS: Record<WorkspaceMenuItemId, (ctx: WorkspaceMenuContext) => ContextMenuEntry> = {
+export const WORKSPACE_ITEM_SPECS: Record<WorkspaceMenuItemId, (ctx: WorkspaceMenuContext) => ContextMenuEntry | null> = {
+  "manage-sessions": ({ id, manageable, handlers }) =>
+    !manageable ? null : { id: "manage-sessions", label: "세션 정리", icon: "credit-card-x", run: () => handlers.manageSessions(id) },
   "close-workspace": ({ id, onlyOne, handlers }) => ({
     id: "close-workspace", label: "워크스페이스 닫기", icon: "close", disabled: onlyOne,
     run: onlyOne ? undefined : () => handlers.closeWorkspace(id),

@@ -8,6 +8,7 @@ import ClipboardCopy from "@lucide/solid/icons/clipboard-copy";
 import ClipboardPaste from "@lucide/solid/icons/clipboard-paste";
 import Columns2PlusLeft from "@lucide/solid/icons/columns-2-plus-left";
 import Copy from "@lucide/solid/icons/copy";
+import CreditCardX from "@lucide/solid/icons/credit-card-x";
 import FolderPlus from "@lucide/solid/icons/folder-plus";
 import PawPrint from "@lucide/solid/icons/paw-print";
 import Pencil from "@lucide/solid/icons/pencil";
@@ -163,6 +164,7 @@ function Items(props: { entries: ContextMenuEntry[]; collapse?: () => void; recl
           {entry.icon === "paw-print" && <PawPrint aria-hidden="true"/>}
           {entry.icon === "star" && <Star aria-hidden="true"/>}
           {entry.icon === "columns-2-plus-left" && <Columns2PlusLeft aria-hidden="true"/>}
+          {entry.icon === "credit-card-x" && <CreditCardX aria-hidden="true"/>}
           {entry.label}
           {entry.checked && <span class={css.keys}><Check aria-hidden="true"/></span>}
           <Show when={entry.submenu} fallback={<Show when={entry.keys}><span class={css.keys}>{entry.keys}</span></Show>}>

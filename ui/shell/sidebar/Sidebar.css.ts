@@ -683,6 +683,30 @@ buttonRule(remove, {
 buttonRule(`${remove}:hover`, { background: tint(color.danger, 24) });
 buttonRule(`${remove}:focus-visible`, { boxShadow: `inset 0 0 0 ${stroke[2]} ${color.danger}` });
 
+/** 워크스페이스 머리줄의 세션 정리 완료 버튼 — 정리 중일 때 추가 버튼들 자리에 선다. */
+export const done = style({});
+buttonRule(done, {
+  ...bareButton,
+  display: "inline-flex",
+  alignItems: "center",
+  gap: space[1],
+  flexShrink: 0,
+  height: size[7],
+  marginRight: space[0.5],
+  paddingInline: `${space[1.5]} ${space[2]}`,
+  borderRadius: radius.xs,
+  color: color.accent,
+  background: tint(color.accent, 12),
+  boxShadow: `inset 0 0 0 ${stroke[1]} ${tint(color.accent, 28)}`,
+  fontSize: font.size.xs,
+  fontWeight: font.weight.semibold,
+  animation: `${revealRow} ${motion.duration.enter} ${motion.ease.out} backwards`,
+  transition: `background ${ease}, box-shadow ${ease}`,
+  "@media": { [responsive.reducedMotion]: { animation: "none" } },
+});
+buttonRule(`${done}:hover`, { background: tint(color.accent, 20), boxShadow: `inset 0 0 0 ${stroke[1]} ${tint(color.accent, 40)}` });
+buttonRule(`${done}:focus-visible`, { boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}` });
+
 // ── 사이드바 너비 리사이즈 핸들 ──────────────────────────────────
 
 export const resizeHandle = style({
