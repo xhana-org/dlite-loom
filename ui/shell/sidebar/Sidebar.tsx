@@ -504,8 +504,8 @@ export function Sidebar(props:{
             <button class={css.label} aria-expanded={w().collapsed ? "false" : "true"}
               title={w().folder ?? "홈 폴더"}>{ops.workspaceName(w())}</button>
             <Show when={w().collapsed}><Dot state={ops.strongest(w().tabs.map(t => props.activity[t.id]))}/></Show>
-            <button class={css.icon} data-tip={managing() ? "세션 정리 마치기" : "세션 닫기·삭제"}
-              aria-label={managing() ? "세션 정리 마치기" : "세션 닫기·삭제"}
+            <button class={css.icon} data-tip={managing() ? "세션 정리 마치기" : "세션 정리"}
+              aria-label={managing() ? "세션 정리 마치기" : "세션 정리"}
               aria-pressed={managing() ? "true" : "false"}
               disabled={!can("manage") || !w().tabs.length}
               onClick={e => { e.stopPropagation(); toggleManage(w()); }}><CreditCardX/></button>

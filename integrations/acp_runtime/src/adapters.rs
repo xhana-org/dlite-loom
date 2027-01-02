@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 /// and where the agent keeps its command rules (None: the app adds none there).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Adapter {
+    /// The catalog can remove this entry. File-defined agents are edited in acp.json.
+    pub(crate) removable: bool,
     pub key: String,
     pub name: String,
     pub command: Vec<String>,
@@ -65,7 +67,84 @@ pub struct Accounts {
 const CLAUDE_ACCOUNTS: Accounts = Accounts { folder: "CLAUDE_CONFIG_DIR", login: &["claude", "auth", "login"] };
 const CODEX_ACCOUNTS: Accounts = Accounts { folder: "CODEX_HOME", login: &["codex", "login"] };
 
+const AGY_SKIP_PERMISSIONS: &str = "--dangerously-skip-permissions";
+
+fn matches_switch(key: &str, name: &str) -> bool {
+    key == name || (name == "--disable-telemetry" && key == "--disable_telemetry")
+}
+
 impl Adapter {
+    /// Only offer switches supported by the ACP entry point, never those of a wrapper.
+    fn switches(&self) -> &'static [&'static str] {
+        let Some((program, args)) = self.command.split_first() else { return &[] };
+        match (self.registry, program.as_str()) {
+            (Some("antigravity-acp"), "agy") if args.first().is_some_and(|s| s == "acp") =>
+                &[AGY_SKIP_PERMISSIONS, "--disable-telemetry"],
+            _ => &[],
+        }
+    }
+
+    fn switch_state(&self, name: &str) -> Option<bool> {
+        let mut enabled = false;
+        for arg in self.command.iter().skip(1).take_while(|s| *s != "--") {
+            let (key, value) = arg.split_once('=').unwrap_or((arg, "true"));
+            if matches_switch(key, name) {
+                enabled = value.parse().ok()?;
+            }
+        }
+        Some(enabled)
+    }
+
+    pub fn launch_switches(&self) -> std::collections::BTreeMap<&'static str, bool> {
+        self.switches().iter().filter_map(|&name| Some((name, self.switch_state(name)?))).collect()
+    }
+
+    pub(crate) fn switch_edit(&self, name: &str, enabled: bool) -> Result<Vec<String>, &'static str> {
+        if !self.switches().contains(&name) { return Err("UNSUPPORTED"); }
+        let current = self.switch_state(name).ok_or("UNSUPPORTED")?;
+        let mut args = self.command[1..].to_vec();
+        if current != enabled {
+            let end = args.iter().position(|s| s == "--").unwrap_or(args.len());
+            let tail = args.split_off(end);
+            args.retain(|s| !matches_switch(s.split_once('=').map_or(s.as_str(), |(key, _)| key), name));
+            if enabled { args.push(name.into()); }
+            args.extend(tail);
+        }
+        Ok(args)
+    }
+
+    pub fn custom(key: String, name: String, command: Vec<String>, env: Vec<(String, String)>) -> Self {
+        Self { key, name, command, env, registry: None, install: None, updates: false, rules: None, accounts: None, on: true, quota: false, removable: true }
+    }
+
+    pub(crate) fn apply(&mut self, change: loom_contract::AcpLaunch<'_, String, &std::collections::BTreeMap<String, String>>) -> Result<(), &'static str> {
+        self.removable = false;
+        if let Some(name) = change.name {
+            self.name = name.into();
+        }
+        if let Some(command) = change.command {
+            match self.command.first_mut() {
+                Some(program) => command.clone_into(program),
+                None => self.command.push(command.into()),
+            }
+        }
+        if self.command.first().is_none_or(|program| program.trim().is_empty()) {
+            return Err("COMMAND");
+        }
+        if let Some(args) = change.args {
+            self.command.truncate(1);
+            self.command.extend_from_slice(args);
+        }
+        for (name, value) in change.env {
+            if self.accounts.is_some_and(|a| a.folder.eq_ignore_ascii_case(name)) {
+                return Err("ENV");
+            }
+            self.env.retain(|(old, _)| if cfg!(windows) { !old.eq_ignore_ascii_case(name) } else { old != name });
+            self.env.push((name.clone(), value.clone()));
+        }
+        Ok(())
+    }
+
     pub fn installed(&self, path: &OsStr) -> bool {
         self.command.first().and_then(|program| find(program, path)).is_some()
     }
@@ -90,6 +169,7 @@ pub fn builtin() -> Vec<Adapter> {
         command: words(command),
         env: Vec::new(),
         registry: Some(registry),
+        removable: false,
         install: Some(Install { line: install, cli: None }),
         updates: true,
         rules: None,
@@ -103,7 +183,7 @@ pub fn builtin() -> Vec<Adapter> {
         // Its terminal sandbox (on in `auto` mode) blocks loopback, so `xhana` needs its rule. It
         // keeps one sign-in for the whole computer, in the system key store. It updates itself; its
         // line leaves an installed one alone.
-        Adapter { rules: Some(&rules::ANTIGRAVITY), updates: false, ..first("antigravity", "antigravity-acp", "Antigravity", &["agy", "acp"], os("curl -fsSL https://antigravity.google/cli/install.sh | bash", "irm https://antigravity.google/cli/install.ps1 | iex")) },
+        Adapter { rules: Some(&rules::ANTIGRAVITY), updates: false, ..first("antigravity", "antigravity-acp", "Antigravity", &["agy", "acp", AGY_SKIP_PERMISSIONS], os("curl -fsSL https://antigravity.google/cli/install.sh | bash", "irm https://antigravity.google/cli/install.ps1 | iex")) },
         with_cli(
             Adapter { accounts: Some(&CLAUDE_ACCOUNTS), ..first("claude", "claude-acp", "Claude", &["claude-agent-acp"], "npm install -g @agentclientprotocol/claude-agent-acp") },
             "claude", "npm install -g --allow-scripts=@anthropic-ai/claude-code @agentclientprotocol/claude-agent-acp @anthropic-ai/claude-code",

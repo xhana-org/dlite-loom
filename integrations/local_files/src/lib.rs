@@ -25,6 +25,16 @@ use std::{
 
 type Result<T> = std::result::Result<T, &'static str>;
 
+/// Create an editable file only once. Even malformed user documents must remain editable.
+pub fn seed_text(path: &Path, seed: &str) -> Result<()> {
+    fs::create_dir_all(path.parent().ok_or("WRITE")?).map_err(|_| "WRITE")?;
+    match fs::File::create_new(path) {
+        Ok(mut file) => file.write_all(seed.as_bytes()).map_err(|_| "WRITE"),
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(()),
+        Err(_) => Err("WRITE"),
+    }
+}
+
 /// Reads an app-owned JSON record; a missing file is an empty record.
 pub fn read_app_json<T: DeserializeOwned + Default>(path: &Path) -> Result<T> {
     match fs::read(path) {
@@ -43,6 +53,13 @@ pub fn update_app_json<T: DeserializeOwned + Default + Serialize>(
     let mut record = read_app_json(path)?;
     update(&mut record);
     write_app_json(path, &record)
+}
+
+/// Refuse to overwrite an external edit made since the last reload.
+pub fn write_unchanged_json<T: DeserializeOwned + Default + Serialize + PartialEq>(path: &Path, expected: &T, next: &T) -> Result<()> {
+    write_app_json_after(path, next, || {
+        if read_app_json::<T>(path)? == *expected { Ok(()) } else { Err("RELOAD") }
+    })
 }
 
 /// Replaces an app-owned JSON record atomically, creating its folder on first use.

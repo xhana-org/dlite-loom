@@ -16,6 +16,7 @@ export type SettingsView<Values = Record<string, unknown>> = {
   keys:SettingRule[];
   /** settings.json couldn't be used, so defaults are shown; saving writes a new file. */
   problem:"FORMAT"|"READ"|null;
+  acp_problem?: "FORMAT"|"READ"|"VALUE"|"ENV"|"COMMAND"|null;
 };
 
 export const loadSettings = () => call<SettingsView>("settings");

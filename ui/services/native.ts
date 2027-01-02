@@ -20,6 +20,10 @@ export const quitCancelled = () => invoke<void>("quit_cancelled");
 
 /** Clears what the webviews keep only to load pages faster. Sign-ins, pages' storage and the app's data stay. */
 export const clearWebCache = () => invoke<void>("clear_web_cache");
+export const editAcp = () => invoke<void>("edit_acp");
+export const showAcpDefaults = () => invoke<void>("show_acp_defaults");
+export const reloadAcp = () => invoke<void>("reload_acp");
+export const setLaunchSwitch = (agent: string, name: string, enabled: boolean) => invoke<void>("set_launch_switch", { agent, name, enabled });
 
 /** The app's new version, or null when this is the latest. `UNSUPPORTED` where the app cannot replace itself. */
 export const findUpdate = () => invoke<string | null>("update_check");

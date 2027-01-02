@@ -1,5 +1,15 @@
 #![no_std]
 
+/// Local changes to one ACP launch definition. Owner: agent_session.
+pub struct AcpLaunch<'a, S, Env> {
+    pub key: &'a str,
+    pub name: Option<&'a str>,
+    pub command: Option<&'a str>,
+    /// None keeps the base arguments. An empty slice removes them.
+    pub args: Option<&'a [S]>,
+    pub env: Env,
+}
+
 /// Owner: file_watch. Paths are relative to the watched directory. None requests a rescan.
 pub enum WatchScope { Directory, Tree }
 
@@ -369,7 +379,7 @@ pub struct Provider<S, Numbers> {
     pub key: S,
     /// Product name; a proper noun, so it is not translated.
     pub name: S,
-    /// The user typed it in.
+    /// Removable from the agent catalog.
     pub custom: bool,
     /// The line that installs it, whether that line updates one installed, and when the app last ran
     /// it to its end (Unix milliseconds).

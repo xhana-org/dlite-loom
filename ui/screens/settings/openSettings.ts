@@ -7,7 +7,7 @@ import { changeSetting, settingsView } from "../../shared/state/settings";
 import { activeHost, currentStatus, type Scope } from "../../services/host";
 import { hostFallbackName, readHostAlias, writeHostAlias } from "../../shared/state/hostAlias";
 import { localDesktop } from "../../services/host";
-import { clearWebCache, desktop as inApp } from "../../services/native";
+import { clearWebCache, desktop as inApp, editAcp, reloadAcp, setLaunchSwitch, showAcpDefaults } from "../../services/native";
 import {
   installStepText,
   installWay,
@@ -32,6 +32,22 @@ import {
 import { pendingNotices } from "../../shared/state/notices";
 
 const [failure, setFailure] = createSignal("");
+const [savingLaunchSwitch, setSavingLaunchSwitch] = createSignal(false);
+
+async function saveLaunchSwitch(agent: string, name: string, enabled: boolean) {
+  if (savingLaunchSwitch()) return;
+  setSavingLaunchSwitch(() => true);
+  setFailure(() => "");
+  try {
+    await setLaunchSwitch(agent, name, enabled);
+  } catch (reason) {
+    setFailure(() => ["RELOAD", "FORMAT", "READ"].includes(String(reason))
+      ? "acp.json을 확인하고 ‘다시 읽기’를 누른 뒤 변경해 주세요."
+      : "실행 설정을 저장하지 못했어요. 실행 명령과 파일 쓰기 권한을 확인해 주세요.");
+  } finally {
+    setSavingLaunchSwitch(() => false);
+  }
+}
 const [subscribed, setSubscribed] = createSignal<boolean | null>(null);
 const [support, setSupport] = createSignal(pushSupport());
 const [busy, setBusy] = createSignal(false);
@@ -181,6 +197,7 @@ function agentModes(): AgentModes[] {
     key: a.key,
     name: a.name,
     modes: (known?.options[a.key] ?? []).find((o) => o.category === "mode")?.choices ?? [],
+    launchSwitches: known?.launch_switches?.[a.key],
     xhanaMissing: known?.rules[a.key]?.present === false,
   }));
 }
@@ -268,6 +285,23 @@ export function openSettings(section?: string) {
       values: settingsView().values,
       rules: settingsView().keys,
       problem: settingsView().problem,
+      acp: inApp && desktop && localDesktop ? {
+        problem: settingsView().acp_problem,
+        savingLaunchSwitch: savingLaunchSwitch(),
+        setLaunchSwitch: saveLaunchSwitch,
+        defaults: () => {
+          setFailure(() => "");
+          void showAcpDefaults().catch(() => setFailure(() => "ACP 기본 설정을 열 수 없어요."));
+        },
+        edit: () => {
+          setFailure(() => "");
+          void editAcp().catch(() => setFailure(() => "acp.json을 열 수 없어요."));
+        },
+        reload: () => {
+          setFailure(() => "");
+          void reloadAcp().catch(() => setFailure(() => "ACP 설정을 다시 읽지 못했어요."));
+        },
+      } : undefined,
       failure: failure(),
       save: (key, value) => {
         setFailure(() => "");
