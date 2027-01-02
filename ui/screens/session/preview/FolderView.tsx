@@ -412,7 +412,7 @@ export function FolderView(props: {
         onFileContextMenu={openFileMenu}
         onReplaced={changed => {
           refreshAll();
-          void reloadOpenDocuments(root(), changed);
+          void reloadOpenDocuments(changed);
         }}
         onClose={() => setSearchOpen(() => false)} />}
     </Show>

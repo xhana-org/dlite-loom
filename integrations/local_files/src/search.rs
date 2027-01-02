@@ -114,16 +114,14 @@ pub struct SearchResult {
 #[derive(Deserialize)]
 pub struct ReplaceArgs {
     pub path: PathBuf,
-    #[serde(default)]
-    pub files: Option<Vec<PathBuf>>,
+    /// The files to rewrite — the caller's search hits; nothing outside this list is touched.
+    pub files: Vec<PathBuf>,
     pub query: String,
     pub replacement: String,
     #[serde(default)]
     pub regex: bool,
     #[serde(default)]
     pub case_sensitive: bool,
-    #[serde(default = "default_true")]
-    pub respect_gitignore: bool,
 }
 
 #[derive(Serialize)]
@@ -420,28 +418,13 @@ pub fn replace_in_dir(args: ReplaceArgs) -> Result<ReplaceResult> {
     let re = build_regex(&args.query, args.regex, args.case_sensitive)?;
     let root = args.path;
 
-    let targets: Vec<PathBuf> = if let Some(explicit) = args.files {
-        let mut list = Vec::with_capacity(explicit.len());
-        for p in explicit {
-            if !local(&p) || !p.starts_with(&root) {
-                return Err("PATH");
-            }
-            list.push(p);
-        }
-        list
-    } else {
-        let mut list = Vec::new();
-        for entry in build_walker(&root, args.respect_gitignore).build().flatten() {
-            if entry.file_type().is_some_and(|ft| ft.is_file()) {
-                list.push(entry.into_path());
-            }
-        }
-        list
-    };
+    if args.files.iter().any(|p| !local(p) || !p.starts_with(&root)) {
+        return Err("PATH");
+    }
 
     let mut files_changed = 0usize;
     let mut replacements = 0usize;
-    for file in targets {
+    for file in args.files {
         let n = replace_file(&file, &re, &args.replacement, args.regex)?;
         if n > 0 {
             files_changed += 1;
@@ -493,12 +476,11 @@ mod tests {
 
         let rep = replace_in_dir(ReplaceArgs {
             path: root.clone(),
-            files: None,
+            files: respected.files.iter().map(|f| f.path.clone()).collect(),
             query: "hello".into(),
             replacement: "hi".into(),
             regex: false,
             case_sensitive: true,
-            respect_gitignore: true,
         })
         .unwrap();
         assert_eq!(rep.files_changed, 1);
@@ -525,12 +507,11 @@ mod tests {
 
         let rep = replace_in_dir(ReplaceArgs {
             path: root.clone(),
-            files: Some(vec![root.join("a.ts")]),
+            files: vec![root.join("a.ts")],
             query: r"foo_(\d+)".into(),
             replacement: "bar_$1".into(),
             regex: true,
             case_sensitive: true,
-            respect_gitignore: true,
         })
         .unwrap();
         assert_eq!(rep.files_changed, 1);

@@ -27,6 +27,8 @@ const INITIAL_ROW_BUDGET = 80;
 const ROW_BUDGET_STEP = 80;
 const LOAD_AHEAD_PX = 280;
 
+interface SearchOpts { path: string; q: string; regex: boolean; cs: boolean; gitignore: boolean }
+
 function dirOf(rel: string): string {
   const slash = rel.lastIndexOf("/");
   return slash === -1 ? "" : rel.slice(0, slash);
@@ -63,7 +65,7 @@ export function FolderSearch(props: {
   statsOf: (entryPath: string) => DiffCounts | undefined;
   onOpenFile: (path: string, line?: number) => void;
   onFileContextMenu: (x: number, y: number, path: string, name: string) => void;
-  onReplaced: (changedFiles?: string[]) => void;
+  onReplaced: (changedFiles: string[]) => void;
   onClose: () => void;
 }) {
   const [query, setQuery] = createSignal("");
@@ -74,6 +76,8 @@ export function FolderSearch(props: {
   const [respectGitignore, setRespectGitignore] = createSignal(true);
 
   const [result, setResult] = createSignal<SearchResult | null>(null);
+  /** The query and options `result` was found with; replace acts on that result only. */
+  const [resultOpts, setResultOpts] = createSignal<SearchOpts | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [replacing, setReplacing] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -128,13 +132,7 @@ export function FolderSearch(props: {
     }
   }
 
-  async function executeSearch(opts: {
-    path: string;
-    q: string;
-    regex: boolean;
-    cs: boolean;
-    gitignore: boolean;
-  }) {
+  async function executeSearch(opts: SearchOpts) {
     const mine = ++seq;
     if (!opts.q) {
       if (inFlight) {
@@ -165,6 +163,7 @@ export function FolderSearch(props: {
       if (composing && res.files.length === 0 && hasMatches) return;
       hasMatches = res.files.length > 0;
       resetPagination();
+      setResultOpts(() => opts);
       setResult(() => res);
     } catch (e) {
       if (mine !== seq) return;
@@ -242,38 +241,43 @@ export function FolderSearch(props: {
     });
   }
 
-  async function runReplace(targetFiles?: string[]) {
-    const q = query();
-    if (!q || replacing() || busy()) return;
+  /** True when the shown result was found with the current query and options. */
+  const resultIsCurrent = () => {
+    const o = resultOpts();
+    return !!o && !!result() && o.path === props.rootPath && o.q === query()
+      && o.regex === useRegex() && o.cs === caseSensitive() && o.gitignore === respectGitignore();
+  };
+
+  /** Replaces within the shown search hits only (all of them, or `targetFile`). */
+  async function runReplace(targetFile?: string) {
+    const shown = result(), found = resultOpts();
+    if (!shown || !found || !resultIsCurrent() || replacing() || busy()) return;
+    const files = targetFile
+      ? [targetFile]
+      : shown.files.filter(f => f.matches.length > 0).map(f => f.path);
+    if (files.length === 0) return;
+    const partial = !targetFile && (shown.truncated || !!shown.cancelled);
     setReplacing(() => true);
     setError(() => "");
     setNotice(() => "");
-    const opts = {
-      path: props.rootPath,
-      files: targetFiles,
-      query: q,
-      replacement: replacement(),
-      regex: useRegex(),
-      caseSensitive: caseSensitive(),
-      respectGitignore: respectGitignore(),
-    };
     try {
-      const res = await replaceFiles(opts);
+      const res = await replaceFiles({
+        path: found.path,
+        files,
+        query: found.q,
+        replacement: replacement(),
+        regex: found.regex,
+        caseSensitive: found.cs,
+      });
       setNotice(() =>
-        res.replacements > 0
-          ? `${res.files_changed}개 파일에서 ${res.replacements}건 바꿈`
-          : "변경된 항목이 없습니다.",
+        res.replacements === 0 ? "변경된 항목이 없습니다."
+          : partial ? `결과가 많아 ${res.files_changed}개 파일만 변경되었습니다.`
+          : `${res.files_changed}개 파일에서 ${res.replacements}건 바꿈`,
       );
       if (res.files_changed > 0) {
-        props.onReplaced(targetFiles);
+        props.onReplaced(files);
       }
-      void executeSearch({
-        path: opts.path,
-        q: opts.query,
-        regex: opts.regex,
-        cs: opts.caseSensitive,
-        gitignore: opts.respectGitignore,
-      });
+      void executeSearch(found);
     } catch (e) {
       setError(() => errorLabel(e));
     } finally {
@@ -341,7 +345,7 @@ export function FolderSearch(props: {
     });
   });
 
-  const canReplaceAll = () => !!query() && !busy() && !replacing() && (result()?.total_matches ?? 0) > 0;
+  const canReplaceAll = () => resultIsCurrent() && !busy() && !replacing() && (result()?.total_matches ?? 0) > 0;
   const summaryText = createMemo(() => {
     if (error()) return error();
     if (replacing()) return "바꾸는 중…";
@@ -516,9 +520,9 @@ export function FolderSearch(props: {
             </Show>
             <Show when={showReplace() && hasLineMatches()}>
               <button type="button" class={css.fileReplaceBtn}
-                disabled={replacing() || busy()}
+                disabled={replacing() || busy() || !resultIsCurrent()}
                 aria-label="이 파일에서 모두 바꾸기" data-tip="이 파일에서 모두 바꾸기"
-                onClick={e => { e.stopPropagation(); void runReplace([filePath()]); }}>
+                onClick={e => { e.stopPropagation(); void runReplace(filePath()); }}>
                 <Replace aria-hidden="true" />
               </button>
             </Show>
