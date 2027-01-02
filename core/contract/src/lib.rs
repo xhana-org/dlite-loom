@@ -863,6 +863,8 @@ pub trait RemoteExposure {
     fn withdraw(&self, port: u16) -> Result<(), ExposeError<Self::Text>>;
     /// Reads and changes nothing: the host name while `port` is served as `expose` set it up.
     fn served(&self, port: u16) -> Result<Self::Text, ExposeError<Self::Text>>;
+    /// The tool that exposes, as the user runs it in a terminal of their own.
+    fn tool(&self) -> Self::Text;
 }
 
 /// What a notification is about: the code a device words it by (an agent's carries its own words).

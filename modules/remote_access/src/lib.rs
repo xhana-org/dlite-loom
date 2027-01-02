@@ -475,6 +475,11 @@ impl<E: RemoteExposure> Remote<E> {
         self.lock().host.clone()
     }
 
+    /// The tool that exposes, as the user runs it by hand.
+    pub fn tool(&self) -> E::Text {
+        self.exposure.tool()
+    }
+
     fn changing(&self) -> std::sync::MutexGuard<'_, ()> {
         self.changing.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }

@@ -19,6 +19,9 @@ impl RemoteExposure for FakeExposure {
     fn served(&self, port: u16) -> std::result::Result<String, ExposeError<String>> {
         self.expose(port)
     }
+    fn tool(&self) -> String {
+        "tailscale".into()
+    }
     fn withdraw(&self, _port: u16) -> std::result::Result<(), ExposeError<String>> {
         self.withdrawn.set(self.withdrawn.get() + 1);
         self.refuse_withdraw.clone().map_or(Ok(()), Err)
@@ -314,6 +317,9 @@ impl RemoteExposure for Held {
     }
     fn served(&self, port: u16) -> std::result::Result<String, ExposeError<String>> {
         self.expose(port)
+    }
+    fn tool(&self) -> String {
+        "tailscale".into()
     }
     fn withdraw(&self, _port: u16) -> std::result::Result<(), ExposeError<String>> {
         Ok(())

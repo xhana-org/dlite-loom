@@ -127,6 +127,13 @@ impl loom_contract::RemoteExposure for Exposure {
             Exposure::Fixed(_) => self.expose(port),
         }
     }
+    fn tool(&self) -> String {
+        match self {
+            Exposure::Tailscale(t) => t.tool(),
+            #[cfg(feature = "dev")]
+            Exposure::Fixed(_) => String::new(),
+        }
+    }
 }
 
 pub struct Config {

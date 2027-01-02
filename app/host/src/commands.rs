@@ -526,7 +526,7 @@ fn remote_status(core: &Core) -> Answer {
         "enabled": easy.enabled,
         "relays": easy::relays(core),
     });
-    ok(json!({ "status": status, "url": url, "qr": qr, "port": core.port(), "easy": easy, "keys": core.keys.protection() }))
+    ok(json!({ "status": status, "url": url, "qr": qr, "port": core.port(), "tool": core.remote.tool(), "easy": easy, "keys": core.keys.protection() }))
 }
 
 /// A new one-time link (and its QR) that lets a device in and pairs it.

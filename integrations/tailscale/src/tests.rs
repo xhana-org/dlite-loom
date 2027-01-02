@@ -140,19 +140,25 @@ fn status_reads_are_not_taken_for_consent() {
     assert_eq!(Tailscale { run: signed_out }.expose(8080), Err(ExposeError::Stopped));
 }
 
-/// The real runner against a stand-in `tailscale` that prints a consent link and then hangs.
+/// The real runner against a stand-in `tailscale`: like the macOS app's binary, it is a window unless it is
+/// told to be a CLI, and a `serve` prints a consent link and then hangs.
 #[cfg(unix)]
 #[test]
-fn the_cli_runner_stops_a_call_that_waits_for_consent() {
+fn the_cli_runner_asks_for_the_cli_and_stops_a_call_that_waits_for_consent() {
     use std::os::unix::fs::PermissionsExt;
     let dir = std::env::temp_dir().join(format!("tailscale-fake-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let script = dir.join("tailscale");
-    std::fs::write(&script, format!("#!/bin/sh\nprintf '{}'\nsleep 60\n", ASKS.replace('\n', "\\n"))).unwrap();
+    std::fs::write(&script, format!(
+        "#!/bin/sh\n[ -n \"$TAILSCALE_BE_CLI\" ] || {{ echo '{WINDOW}'; exit 0; }}\n[ \"$1\" = status ] && {{ echo '{{}}'; exit 0; }}\nprintf '{}'\nsleep 60\n",
+        ASKS.replace('\n', "\\n")
+    )).unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap_or_default());
     // SAFETY: no other test in this crate reads PATH or runs the real CLI.
     unsafe { std::env::set_var("PATH", path) };
+    assert_eq!(Tailscale::default().json(&["status", "--json"]), Ok(json!({})));
+    assert_eq!(Tailscale::default().tool(), "tailscale");
     let started = Instant::now();
     let output = run_cli(&["serve", "--bg", "--https=443", "http://127.0.0.1:8080"]).unwrap();
     assert!(started.elapsed() < Duration::from_secs(5), "stopped as soon as the link showed");
@@ -202,7 +208,60 @@ fn a_daemon_that_cannot_be_reached_is_stopped_and_other_failures_keep_their_word
     let unreachable = Tailscale { run: |_| Ok(Output { status: failure(), stdout: vec![], stderr: b"failed to connect to local tailscaled; it doesn't appear to be running".to_vec() }) };
     assert_eq!(unreachable.expose(8080), Err(ExposeError::Stopped));
     let denied = Tailscale { run: |_| Ok(Output { status: failure(), stdout: vec![], stderr: b"access denied".to_vec() }) };
-    assert_eq!(denied.expose(8080), Err(ExposeError::Failed("access denied".into())));
+    assert_eq!(denied.expose(8080), Err(ExposeError::Failed(format!("tailscale status --json: {}: access denied", failure()))));
+}
+
+/// What the macOS app's binary prints, and exits 0, when it takes itself for the window.
+const WINDOW: &str = "The operation could not be completed. (Tailscale.CLIError error 3.)";
+
+#[test]
+fn an_answer_that_is_not_json_is_told_without_the_tailnets_names() {
+    let failed = |run| match (Tailscale { run }).expose(8080) {
+        Err(ExposeError::Failed(said)) => said,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(failed(|_| ok(WINDOW)), format!("tailscale status --json: {}: {WINDOW}", success()));
+    let named = failed(|_| ok("no route to https://pc.tail1.ts.net:443 now"));
+    assert!(named.ends_with("no route to *.ts.net now"), "{named}");
+    // JSON cut short has every device in it.
+    let cut = failed(|_| ok(r#"{"Self":{"HostName":"kims-laptop","DNSName":"pc.tail1"#));
+    assert!(cut.contains("EOF") && !cut.contains("kims") && !cut.contains("tail1"), "{cut}");
+}
+
+/// The user's own serve on another port is neither in the way nor touched, and one set by hand as ours is
+/// taken as it is.
+#[test]
+fn a_serve_on_another_port_is_left_alone() {
+    static CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    static OURS: Mutex<bool> = Mutex::new(false);
+    fn beside(args: &[&str]) -> std::io::Result<Output> {
+        let line = args.join(" ");
+        CALLS.lock().unwrap().push(line.clone());
+        let mut ours = OURS.lock().unwrap();
+        match line.as_str() {
+            "status --json" => return ok(&status().to_string()),
+            "serve status --json" => {
+                let mut config = json!({"TCP":{"8443":{"HTTPS":true}},"Web":{"pc.tail1.ts.net:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:6767"}}}}});
+                if *ours {
+                    config["TCP"]["443"] = json!({"HTTPS":true});
+                    config["Web"]["pc.tail1.ts.net:443"] = json!({"Handlers":{"/":{"Proxy":"http://127.0.0.1:8080"}}});
+                }
+                return ok(&config.to_string());
+            }
+            "serve --bg --https=443 http://127.0.0.1:8080" => *ours = true,
+            "serve --https=443 off" => *ours = false,
+            other => panic!("unexpected {other}"),
+        }
+        ok("")
+    }
+    let tailscale = Tailscale { run: beside };
+    let changes = || CALLS.lock().unwrap().iter().filter(|c| c.starts_with("serve -")).cloned().collect::<Vec<_>>();
+    assert_eq!(tailscale.expose(8080).unwrap(), HOST);
+    tailscale.withdraw(8080).unwrap();
+    assert_eq!(changes(), ["serve --bg --https=443 http://127.0.0.1:8080", "serve --https=443 off"]);
+    *OURS.lock().unwrap() = true;
+    assert_eq!(tailscale.expose(8080).unwrap(), HOST);
+    assert_eq!(changes().len(), 2);
 }
 
 #[test]
